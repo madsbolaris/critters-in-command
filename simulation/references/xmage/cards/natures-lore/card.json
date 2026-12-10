@@ -1,0 +1,11 @@
+{
+  "name": "Nature's Lore",
+  "slug": "natures-lore",
+  "xmage_class": "NaturesLore",
+  "xmage_package": "mage.cards.n",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2b5bd10dccb43b29e3e86ec89f39fee951408adc0067ef303afde2757ec8ca8d",
+  "generated_module": "natures_lore",
+  "adapter_class": "CicGeneratedNaturesLoreTest"
+}

@@ -1,0 +1,94 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "02cb83daaa154c3309f5893e51197864c11e47197384ba8bb007a44e918ddf2a",
+  "adapter_source_sha256": "d3a23bb426269737d23f20a518da57d804c186ef2d556a476043e9c0dd3b3861",
+  "prompt_sha256": "4d47f16e58aafb2543ce738f6a335861ac89c58b1ca176ddc6d8f102501763e1",
+  "scenarios": {
+    "white": {
+      "method": "sacrificeProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "tap and sacrifice source as cost",
+        "choose White",
+        "one white mana",
+        "source in graveyard"
+      ]
+    },
+    "blue": {
+      "method": "sacrificeProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "tap and sacrifice source as cost",
+        "choose Blue",
+        "one blue mana",
+        "source in graveyard"
+      ]
+    },
+    "black": {
+      "method": "sacrificeProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "tap and sacrifice source as cost",
+        "choose Black",
+        "one black mana",
+        "source in graveyard"
+      ]
+    },
+    "red": {
+      "method": "sacrificeProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "tap and sacrifice source as cost",
+        "choose Red",
+        "one red mana",
+        "source in graveyard"
+      ]
+    },
+    "green": {
+      "method": "sacrificeProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "tap and sacrifice source as cost",
+        "choose Green",
+        "one green mana",
+        "source in graveyard"
+      ]
+    },
+    "tapped": {
+      "method": "alreadyTappedPetalCannotPayTapCost",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "no activation when tapped",
+        "no sacrifice or mana on failed activation"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotSacrificeYourPetal",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "cannot sacrifice opponent source"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "sacrifice still paid",
+        "one allowed mana"
+      ]
+    },
+    "new-artifact": {
+      "method": "newlyCastPetalCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "zero casting cost",
+        "artifact not summoning-sick creature",
+        "same-turn tap and sacrifice"
+      ]
+    }
+  }
+}

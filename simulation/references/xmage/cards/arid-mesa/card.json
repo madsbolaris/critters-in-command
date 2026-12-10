@@ -1,0 +1,12 @@
+{
+  "name": "Arid Mesa",
+  "slug": "arid-mesa",
+  "xmage_class": "AridMesa",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f09910311874f7014b3b8cfc548ac7dc10bc592b5d34e004e078d01a82b0bf8b",
+  "generated_module": "arid_mesa",
+  "adapter_class": "CicGeneratedAridMesaTest"
+}

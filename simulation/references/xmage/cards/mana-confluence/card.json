@@ -1,0 +1,12 @@
+{
+  "name": "Mana Confluence",
+  "slug": "mana-confluence",
+  "xmage_class": "ManaConfluence",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "68a633d5b38f73b4d0143b89b02fb28019928dfaaf7782cc67a1890681d0f862",
+  "generated_module": "mana_confluence",
+  "adapter_class": "CicGeneratedManaConfluenceTest"
+}

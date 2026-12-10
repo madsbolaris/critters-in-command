@@ -1,0 +1,11 @@
+{
+  "name": "Bello, Bard of the Brambles",
+  "slug": "bello-bard-of-the-brambles",
+  "xmage_class": "BelloBardOfTheBrambles",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.single.blc",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3b7c289d5f660dad4c35f163b07bc3246e6beb37a5516097660d55240971af0e",
+  "generated_module": "bello_bard_of_the_brambles",
+  "adapter_class": "CicGeneratedBelloTest"
+}

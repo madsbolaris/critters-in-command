@@ -1,0 +1,210 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "69cb8cfc98ba1268a0990288a7765b95f267efebab9638debf6a599b8b77d87a",
+  "adapter_source_sha256": "3403f1e7553a94ed70bb32802b5af01a7c6870d2e28dee2c10c44448fbe08211",
+  "prompt_sha256": "531f4bf505bcd6cd1d881c89144f1baf78bf5aaf4857e69e7e366c7e20d65368",
+  "scenarios": {
+    "white": {
+      "method": "readyBirdProducesWhite",
+      "status": "passed",
+      "semantics": [
+        "one white mana",
+        "tap source",
+        "no other mana colors"
+      ]
+    },
+    "blue": {
+      "method": "readyBirdProducesBlue",
+      "status": "passed",
+      "semantics": [
+        "one blue mana",
+        "tap source",
+        "no other mana colors"
+      ]
+    },
+    "black": {
+      "method": "readyBirdProducesBlack",
+      "status": "passed",
+      "semantics": [
+        "one black mana",
+        "tap source",
+        "no other mana colors"
+      ]
+    },
+    "red": {
+      "method": "readyBirdProducesRed",
+      "status": "passed",
+      "semantics": [
+        "one red mana",
+        "tap source",
+        "no other mana colors"
+      ]
+    },
+    "green": {
+      "method": "readyBirdProducesGreen",
+      "status": "passed",
+      "semantics": [
+        "one green mana",
+        "tap source",
+        "no other mana colors"
+      ]
+    },
+    "summoning-sick": {
+      "method": "freshlyCastBirdCannotPayTapSymbol",
+      "status": "passed",
+      "semantics": [
+        "newly cast creature has summoning sickness",
+        "tap-symbol activation unavailable",
+        "no mana produced",
+        "source remains untapped"
+      ]
+    },
+    "next-turn": {
+      "method": "birdCanProduceManaOnNextControllerTurn",
+      "status": "passed",
+      "semantics": [
+        "continuous control since beginning of turn",
+        "tap-symbol activation available",
+        "one green mana"
+      ]
+    },
+    "haste": {
+      "method": "hasteAllowsFreshBirdToProduceMana",
+      "status": "passed",
+      "semantics": [
+        "freshly cast creature gains haste",
+        "tap-symbol cost paid despite summoning sickness",
+        "one blue mana"
+      ]
+    },
+    "haste-removed": {
+      "method": "humbleRemovesHasteAndManaAbility",
+      "status": "passed",
+      "semantics": [
+        "all source abilities removed",
+        "haste and mana ability unavailable",
+        "no mana produced"
+      ]
+    },
+    "tapped": {
+      "method": "tappedBirdCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "source must be untapped",
+        "one activation only",
+        "one red mana"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopBirdMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one green mana",
+        "tap source"
+      ]
+    },
+    "abilities-removed": {
+      "method": "humbleRemovesBirdManaAndFlying",
+      "status": "passed",
+      "semantics": [
+        "all source abilities removed",
+        "mana ability unavailable",
+        "ordinary creature can block source"
+      ]
+    },
+    "ordinary-blocker": {
+      "method": "ordinaryCreatureCannotBlockFlyingBird",
+      "status": "passed",
+      "semantics": [
+        "intrinsic flying restricts blocking",
+        "ordinary blocker illegal",
+        "pumped bird deals combat damage"
+      ]
+    },
+    "flying-blocker": {
+      "method": "flyingCreatureCanBlockBird",
+      "status": "passed",
+      "semantics": [
+        "flying blocker legal",
+        "bird combat damage blocked",
+        "blocker takes combat damage"
+      ]
+    },
+    "reach-blocker": {
+      "method": "reachCreatureCanBlockBird",
+      "status": "passed",
+      "semantics": [
+        "reach blocker legal against flying",
+        "bird combat damage blocked",
+        "reach is not flying"
+      ]
+    },
+    "bird-blocks-flyer": {
+      "method": "summoningSickBirdCanBlockFlyingCreature",
+      "status": "passed",
+      "semantics": [
+        "source flying permits blocking another flyer",
+        "summoning sickness does not prevent blocking",
+        "flying attacker blocked"
+      ]
+    },
+    "bird-blocks-ground": {
+      "method": "summoningSickBirdCanBlockOrdinaryCreature",
+      "status": "passed",
+      "semantics": [
+        "flying does not prohibit blocking ground creatures",
+        "summoning sickness does not prevent blocking",
+        "ordinary attacker blocked"
+      ]
+    },
+    "removed-bird-blocker": {
+      "method": "humbleBirdCannotBlockFlyingCreature",
+      "status": "passed",
+      "semantics": [
+        "removed intrinsic flying no longer permits blocking flyers",
+        "flying attacker unblocked",
+        "combat damage to defending player"
+      ]
+    },
+    "removed-blocker-reach": {
+      "method": "humbleSpiderCannotBlockFlyingBird",
+      "status": "passed",
+      "semantics": [
+        "removed reach no longer permits blocking flyers",
+        "source retains flying",
+        "pumped bird deals combat damage"
+      ]
+    },
+    "tapped-bird-blocker": {
+      "method": "manaTappedBirdCannotBlockFlyingCreature",
+      "status": "passed",
+      "semantics": [
+        "mana activation taps source",
+        "tapped flying creature cannot block",
+        "flying attacker unblocked"
+      ]
+    },
+    "source-departure": {
+      "method": "removingBirdLeavesManaButNoCreatureToBlock",
+      "status": "passed",
+      "semantics": [
+        "mana resolves immediately",
+        "source leaves battlefield",
+        "previously produced mana remains",
+        "departed bird cannot block"
+      ]
+    },
+    "returned-source": {
+      "method": "returnedBirdHasFlyingButIsSummoningSick",
+      "status": "passed",
+      "semantics": [
+        "zone return creates new object",
+        "intrinsic flying restored",
+        "tap-symbol activation unavailable on return",
+        "returned bird can block flyer"
+      ]
+    }
+  }
+}

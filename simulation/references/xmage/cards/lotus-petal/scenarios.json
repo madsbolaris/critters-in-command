@@ -1,0 +1,15 @@
+{
+  "card": "Lotus Petal",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "white", "method": "sacrificeProducesExactlyOneWhite", "semantics": ["tap and sacrifice source as cost", "choose White", "one white mana", "source in graveyard"]},
+    {"id": "blue", "method": "sacrificeProducesExactlyOneBlue", "semantics": ["tap and sacrifice source as cost", "choose Blue", "one blue mana", "source in graveyard"]},
+    {"id": "black", "method": "sacrificeProducesExactlyOneBlack", "semantics": ["tap and sacrifice source as cost", "choose Black", "one black mana", "source in graveyard"]},
+    {"id": "red", "method": "sacrificeProducesExactlyOneRed", "semantics": ["tap and sacrifice source as cost", "choose Red", "one red mana", "source in graveyard"]},
+    {"id": "green", "method": "sacrificeProducesExactlyOneGreen", "semantics": ["tap and sacrifice source as cost", "choose Green", "one green mana", "source in graveyard"]},
+    {"id": "tapped", "method": "alreadyTappedPetalCannotPayTapCost", "semantics": ["tap cost", "no activation when tapped", "no sacrifice or mana on failed activation"]},
+    {"id": "control", "method": "opponentCannotSacrificeYourPetal", "semantics": ["controller restriction", "cannot sacrifice opponent source"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopMana", "semantics": ["named prohibition excludes mana abilities", "sacrifice still paid", "one allowed mana"]},
+    {"id": "new-artifact", "method": "newlyCastPetalCanProduceMana", "semantics": ["zero casting cost", "artifact not summoning-sick creature", "same-turn tap and sacrifice"]}
+  ]
+}

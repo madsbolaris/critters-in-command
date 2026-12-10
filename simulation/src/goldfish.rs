@@ -1,0 +1,5264 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::game::{
+    CardInstanceId, EntryChoice, GameState, LibrarySearchChoice, Mana, MoveOptions, Phase,
+    PlayerId, Step, Zone, ZonePosition,
+};
+use crate::{
+    importer::{AuditStatus, CompiledDeck},
+    ir::{
+        Ability, AbilityKind, AffectedPlayer, CardDefinition, CardType, Condition,
+        ControllerPredicate, Cost, Effect, Keyword, ManaSymbol, Subtype, Supertype, TriggerEvent,
+        TurnCondition,
+    },
+};
+
+const GOLDFISH_PLAYER: PlayerId = PlayerId::new(0);
+const OPPONENTS: [PlayerId; 3] = [PlayerId::new(1), PlayerId::new(2), PlayerId::new(3)];
+const OPENING_HAND_SIZE: usize = 7;
+const MAX_PAID_MULLIGANS: usize = 7;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GoldfishResult {
+    pub seed: u64,
+    pub turns: u8,
+    pub outcome: GoldfishOutcome,
+    pub cards_drawn: usize,
+    pub permanents_cast: usize,
+    pub cards_remaining: usize,
+}
+
+fn cost_contains_sacrifice(cost: &Cost) -> bool {
+    match cost {
+        Cost::SacrificeSource => true,
+        Cost::Composite(costs) => costs.iter().any(cost_contains_sacrifice),
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GoldfishOutcome {
+    OpponentsDefeated,
+    DeckPlayerDefeated,
+    EmptyLibrary,
+    TurnLimit,
+}
+
+fn pay_mana_activation_cost(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    cost: &Cost,
+) -> Result<bool> {
+    let costs = match cost {
+        Cost::TapSource => vec![cost],
+        Cost::Composite(costs) => costs.iter().collect(),
+        _ => bail!("unsupported mana activation cost reached runtime: {cost:?}"),
+    };
+    let life_payment = costs
+        .iter()
+        .find_map(|cost| match cost {
+            Cost::PayLife(amount) => Some(i32::from(*amount)),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let player = simulation.state.player(GOLDFISH_PLAYER)?;
+    if player.eliminated
+        || (life_payment > 0 && player.life < life_payment)
+        || (life_payment > 0 && player.life_payments_prohibited)
+        || (cost_contains_sacrifice(cost)
+            && simulation.state.prohibited_sacrifices.contains(&source))
+    {
+        return Ok(false);
+    }
+
+    if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)? {
+        return Ok(false);
+    }
+    if !tap_permanent(simulation, source)? {
+        return Ok(false);
+    }
+    if life_payment > 0 {
+        simulation.state.player_mut(GOLDFISH_PLAYER)?.life -= life_payment;
+    }
+    if costs
+        .iter()
+        .any(|cost| matches!(cost, Cost::SacrificeSource))
+    {
+        let owner = simulation.state.card(source)?.owner;
+        simulation.state.move_card(source, Zone::Graveyard(owner))?;
+    }
+    Ok(true)
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GoldfishBenchmark {
+    pub games: usize,
+    pub max_turns: u8,
+    pub elapsed_ms: u128,
+    pub games_per_second: f64,
+    pub median_game_ns: u128,
+    pub p95_game_ns: u128,
+    pub completed_games: usize,
+    pub outcome_counts: GoldfishOutcomeCounts,
+    pub turn_histogram: BTreeMap<u8, usize>,
+    pub median_own_turns: u8,
+    pub p95_own_turns: u8,
+    pub result_sha256: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GoldfishOutcomeCounts {
+    pub opponents_defeated: usize,
+    pub deck_player_defeated: usize,
+    pub empty_library: usize,
+    pub turn_limit: usize,
+}
+
+pub fn benchmark_compiled_deck(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+) -> Result<GoldfishBenchmark> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    if deck.unsupported_cards != 0 {
+        bail!(
+            "compiled deck has {} unsupported cards; refusing success-shaped simulation",
+            deck.unsupported_cards
+        );
+    }
+    validate_benchmark_request(games, max_turns)?;
+    validate_compiled_deck_metadata(&deck)?;
+    let definitions = expand_deck(&deck)?;
+    validate_runtime_capabilities(&definitions)?;
+    let commander_index = resolve_commander_index(&deck, commander_name)?;
+
+    let started = Instant::now();
+    let mut durations = Vec::with_capacity(games);
+    let mut hasher = Sha256::new();
+    let mut results = Vec::with_capacity(games);
+    for game_number in 0..games {
+        let game_started = Instant::now();
+        let result = simulate(
+            &definitions,
+            commander_index,
+            game_number as u64 + 1,
+            max_turns,
+        )?;
+        durations.push(game_started.elapsed());
+        hasher.update(serde_json::to_vec(&result)?);
+        results.push(result);
+    }
+    let elapsed = started.elapsed();
+    durations.sort_unstable();
+    let aggregation = aggregate_results(&results)?;
+    validate_completion_gate(games, &aggregation.outcome_counts)?;
+    let benchmark = GoldfishBenchmark {
+        games,
+        max_turns,
+        elapsed_ms: elapsed.as_millis(),
+        games_per_second: games as f64 / elapsed.as_secs_f64(),
+        median_game_ns: percentile(&durations, 50).as_nanos(),
+        p95_game_ns: percentile(&durations, 95).as_nanos(),
+        completed_games: aggregation.completed_games,
+        outcome_counts: aggregation.outcome_counts,
+        turn_histogram: aggregation.turn_histogram,
+        median_own_turns: aggregation.median_own_turns,
+        p95_own_turns: aggregation.p95_own_turns,
+        result_sha256: format!("{:x}", hasher.finalize()),
+    };
+    if games >= 10_000 && elapsed > Duration::from_secs(60) {
+        bail!(
+            "10,000-game goldfish gate exceeded 60 seconds: {:.3}s",
+            elapsed.as_secs_f64()
+        );
+    }
+    Ok(benchmark)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ResultAggregation {
+    completed_games: usize,
+    outcome_counts: GoldfishOutcomeCounts,
+    turn_histogram: BTreeMap<u8, usize>,
+    median_own_turns: u8,
+    p95_own_turns: u8,
+}
+
+fn aggregate_results(results: &[GoldfishResult]) -> Result<ResultAggregation> {
+    let mut outcome_counts = GoldfishOutcomeCounts::default();
+    let mut turn_histogram: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut completed_turns = Vec::new();
+    for result in results {
+        let count = turn_histogram.entry(result.turns).or_default();
+        *count = count.checked_add(1).context("turn histogram overflow")?;
+        let outcome_count = match result.outcome {
+            GoldfishOutcome::OpponentsDefeated => &mut outcome_counts.opponents_defeated,
+            GoldfishOutcome::DeckPlayerDefeated => &mut outcome_counts.deck_player_defeated,
+            GoldfishOutcome::EmptyLibrary => &mut outcome_counts.empty_library,
+            GoldfishOutcome::TurnLimit => &mut outcome_counts.turn_limit,
+        };
+        *outcome_count = outcome_count
+            .checked_add(1)
+            .context("outcome count overflow")?;
+        if result.outcome != GoldfishOutcome::TurnLimit {
+            completed_turns.push(result.turns);
+        }
+    }
+    completed_turns.sort_unstable();
+    let completed_games = completed_turns.len();
+    let percentile_turns = |percentile: usize| {
+        if completed_turns.is_empty() {
+            0
+        } else {
+            completed_turns[(completed_turns.len() - 1) * percentile / 100]
+        }
+    };
+    Ok(ResultAggregation {
+        completed_games,
+        outcome_counts,
+        turn_histogram,
+        median_own_turns: percentile_turns(50),
+        p95_own_turns: percentile_turns(95),
+    })
+}
+
+fn validate_completion_gate(games: usize, counts: &GoldfishOutcomeCounts) -> Result<()> {
+    if games >= 10_000 && counts.turn_limit > 0 {
+        bail!(
+            "10,000-game goldfish gate rejects {} turn-limit censored runs",
+            counts.turn_limit
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+struct Simulation {
+    state: GameState,
+    definitions: BTreeMap<CardInstanceId, CardDefinition>,
+    commander: CardInstanceId,
+    seed: u64,
+    cards_drawn: usize,
+    permanents_cast: usize,
+    turns_played: u8,
+    outcome: GoldfishOutcome,
+    living_opponents: BTreeSet<PlayerId>,
+    commander_damage: BTreeMap<PlayerId, u32>,
+    ability_stack: Vec<PendingAbility>,
+    #[cfg(test)]
+    mulligans_taken: usize,
+}
+
+#[derive(Clone, Debug)]
+struct PendingAbility {
+    controller: PlayerId,
+    effects: Vec<Effect>,
+}
+
+fn tap_permanent(simulation: &mut Simulation, source: CardInstanceId) -> Result<bool> {
+    let controller = simulation.state.object(source)?.controller;
+    if !simulation.state.tap(source)? {
+        return Ok(false);
+    }
+    if simulation.state.object(source)?.abilities_removed {
+        return Ok(true);
+    }
+    let definition = &simulation.definitions[&source];
+    for ability in &definition.abilities {
+        if ability.kind == AbilityKind::Triggered
+            && ability
+                .trigger
+                .as_ref()
+                .is_some_and(|trigger| trigger.event == TriggerEvent::PermanentTapped)
+        {
+            simulation.ability_stack.push(PendingAbility {
+                controller,
+                effects: ability.effects.clone(),
+            });
+        }
+    }
+    Ok(true)
+}
+
+fn resolve_pending_abilities(simulation: &mut Simulation) -> Result<()> {
+    while !simulation.ability_stack.is_empty() {
+        resolve_top_ability(simulation, LibrarySearchChoice::FirstLegal, false)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_top_ability(
+    simulation: &mut Simulation,
+    choice: LibrarySearchChoice,
+    countered: bool,
+) -> Result<()> {
+    let ability = simulation
+        .ability_stack
+        .last()
+        .context("no pending ability to resolve")?
+        .clone();
+    let mut next = simulation.clone();
+    next.ability_stack.pop();
+    if !countered && !next.state.player(ability.controller)?.eliminated {
+        for effect in ability.effects {
+            match effect {
+                Effect::SearchLibraryPut { .. } => {
+                    let entry = EntryChoice::ConserveLife;
+                    next.state.resolve_library_search_with_entry_choice(
+                        ability.controller,
+                        &effect,
+                        &next.definitions,
+                        choice.clone(),
+                        entry,
+                    )?;
+                }
+                Effect::DealDamage {
+                    player: AffectedPlayer::Controller,
+                    amount,
+                } => {
+                    let life = next.state.player(ability.controller)?.life;
+                    next.state.player_mut(ability.controller)?.life = life
+                        .checked_sub(i32::from(amount))
+                        .context("triggered damage underflow")?;
+                }
+                Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount,
+                } => {
+                    let life = next.state.player(ability.controller)?.life;
+                    next.state.player_mut(ability.controller)?.life = life
+                        .checked_add(i32::from(amount))
+                        .context("triggered life overflow")?;
+                }
+                _ => bail!("unsupported pending ability effect reached runtime"),
+            }
+        }
+    }
+    check_player_defeat(&mut next, ability.controller)?;
+    next.state.validate_invariants()?;
+    *simulation = next;
+    Ok(())
+}
+
+fn check_player_defeat(simulation: &mut Simulation, controller: PlayerId) -> Result<()> {
+    if simulation.state.player(controller)?.life <= 0 {
+        simulation.state.player_mut(controller)?.eliminated = true;
+        simulation
+            .ability_stack
+            .retain(|ability| ability.controller != controller);
+        if controller == GOLDFISH_PLAYER {
+            simulation.outcome = GoldfishOutcome::DeckPlayerDefeated;
+        } else {
+            simulation.living_opponents.remove(&controller);
+        }
+    }
+    Ok(())
+}
+
+fn supported_search_activation(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(&ability.cost, Cost::Composite(costs)
+            if costs.as_slice() == [Cost::TapSource, Cost::PayLife(1), Cost::SacrificeSource])
+        && !ability.effects.is_empty()
+        && ability
+            .effects
+            .iter()
+            .all(|effect| validate_search_effect(effect, "activation").is_ok())
+}
+
+fn can_activate_search(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    controller: PlayerId,
+) -> Result<bool> {
+    let player = simulation.state.player(controller)?;
+    let definition = simulation
+        .definitions
+        .get(&source)
+        .context("missing source definition")?;
+    let ability = definition
+        .abilities
+        .get(ability_index)
+        .context("unknown ability index")?;
+    if !supported_search_activation(ability) {
+        bail!("unsupported activated-library-search ability");
+    }
+    Ok(!player.eliminated
+        && !player.life_payments_prohibited
+        && !simulation.state.prohibited_sacrifices.contains(&source)
+        && player.life >= activation_life_payment(&ability.cost)
+        && tap_symbol_available(simulation, source, controller)?
+        && !simulation
+            .state
+            .prohibited_activated_names
+            .contains(&definition.name))
+}
+
+fn tap_symbol_available(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    controller: PlayerId,
+) -> Result<bool> {
+    if simulation.state.zone_of(source)? != Zone::Battlefield {
+        return Ok(false);
+    }
+    let object = simulation.state.object(source)?;
+    let characteristics = dynamic_characteristics(simulation, source)?;
+    Ok(!simulation.state.player(controller)?.eliminated
+        && object.controller == controller
+        && !object.abilities_removed
+        && !object.tapped
+        && (!object.summoning_sick
+            || !characteristics.card_types.contains(&CardType::Creature)
+            || characteristics.haste))
+}
+
+fn activate_search(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    controller: PlayerId,
+) -> Result<()> {
+    if !can_activate_search(simulation, source, ability_index, controller)? {
+        bail!("activated-library-search costs or source restrictions are not satisfied");
+    }
+    let ability = simulation.definitions[&source].abilities[ability_index].clone();
+    let mut next = simulation.clone();
+    // Tap triggers go above the activated ability after all its costs are paid.
+    let old_stack_len = next.ability_stack.len();
+    tap_permanent(&mut next, source)?;
+    next.state.player_mut(controller)?.life -= activation_life_payment(&ability.cost);
+    let owner = next.state.card(source)?.owner;
+    next.state.move_card(source, Zone::Graveyard(owner))?;
+    next.ability_stack.insert(
+        old_stack_len,
+        PendingAbility {
+            controller,
+            effects: ability.effects,
+        },
+    );
+    check_player_defeat(&mut next, controller)?;
+    next.state.validate_invariants()?;
+    *simulation = next;
+    Ok(())
+}
+
+impl Simulation {
+    fn result(&self) -> GoldfishResult {
+        GoldfishResult {
+            seed: self.seed,
+            turns: self.turns_played,
+            outcome: self.outcome,
+            cards_drawn: self.cards_drawn,
+            permanents_cast: self.permanents_cast,
+            cards_remaining: self.state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len(),
+        }
+    }
+}
+
+fn simulate(
+    deck: &[CardDefinition],
+    commander_index: usize,
+    seed: u64,
+    max_turns: u8,
+) -> Result<GoldfishResult> {
+    let mut simulation = prepare_game(deck, commander_index, seed)?;
+    play_turns(&mut simulation, max_turns)?;
+    Ok(simulation.result())
+}
+
+fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> Result<Simulation> {
+    if commander_index >= deck.len() {
+        bail!(
+            "commander index {commander_index} is outside deck length {}",
+            deck.len()
+        );
+    }
+    let mut state = GameState::new(
+        [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]],
+        seed,
+    )?;
+    let mut definitions = BTreeMap::new();
+    let mut commander = None;
+
+    for (index, definition) in deck.iter().enumerate() {
+        let is_commander = index == commander_index;
+        let zone = if is_commander {
+            Zone::Command(GOLDFISH_PLAYER)
+        } else {
+            Zone::Library(GOLDFISH_PLAYER)
+        };
+        let card =
+            state.register_card(definition.name.clone(), GOLDFISH_PLAYER, zone, is_commander)?;
+        definitions.insert(card, definition.clone());
+        if is_commander {
+            commander = Some(card);
+        }
+    }
+
+    state.shuffle_library(GOLDFISH_PLAYER)?;
+    let opening_hand = london_mulligan(&mut state, &definitions)?;
+    state.validate_invariants()?;
+    Ok(Simulation {
+        state,
+        definitions,
+        commander: commander.context("commander disappeared during setup")?,
+        seed,
+        cards_drawn: opening_hand.cards_drawn,
+        permanents_cast: 0,
+        turns_played: 0,
+        outcome: GoldfishOutcome::TurnLimit,
+        living_opponents: OPPONENTS.into_iter().collect(),
+        commander_damage: BTreeMap::new(),
+        ability_stack: Vec::new(),
+        #[cfg(test)]
+        mulligans_taken: opening_hand.mulligans_taken,
+    })
+}
+
+fn resolve_commander_index(deck: &CompiledDeck, commander_name: &str) -> Result<usize> {
+    if commander_name.trim().is_empty() {
+        bail!("commander name cannot be empty");
+    }
+    let mut offset = 0;
+    let mut matches = Vec::new();
+    for card in &deck.cards {
+        let definition = card
+            .definition
+            .as_ref()
+            .with_context(|| format!("compiled deck card '{}' has no definition", card.name))?;
+        if definition.name == commander_name {
+            matches.push((offset, card.quantity, definition));
+        }
+        offset += card.quantity;
+    }
+    if matches.len() != 1 {
+        bail!(
+            "commander '{commander_name}' must match exactly one compiled deck definition, found {}",
+            matches.len()
+        );
+    }
+    let (index, quantity, definition) = matches[0];
+    if quantity != 1 {
+        bail!("commander '{commander_name}' must have quantity 1, found {quantity}");
+    }
+    if !definition.supertypes.contains(&Supertype::Legendary)
+        || !definition.card_types.contains(&CardType::Creature)
+    {
+        bail!("commander '{commander_name}' must be a legendary creature");
+    }
+    Ok(index)
+}
+
+fn validate_benchmark_request(games: usize, max_turns: u8) -> Result<()> {
+    if games == 0 {
+        bail!("goldfish benchmark requires at least one game");
+    }
+    if max_turns == 0 {
+        bail!("goldfish benchmark requires at least one turn");
+    }
+    Ok(())
+}
+
+fn validate_compiled_deck_metadata(deck: &CompiledDeck) -> Result<()> {
+    if deck.xmage_commit.trim().is_empty() {
+        bail!("compiled deck metadata xmage_commit cannot be empty");
+    }
+    if deck.cards.is_empty() {
+        bail!("compiled deck metadata contains no card entries");
+    }
+
+    let mut total_cards = 0usize;
+    let mut supported_cards = 0usize;
+    let mut unsupported_cards = 0usize;
+    for (index, card) in deck.cards.iter().enumerate() {
+        let path = format!("compiled_deck.cards[{index}]");
+        if card.name.trim().is_empty() {
+            bail!("{path}.name cannot be empty");
+        }
+        if card.quantity == 0 {
+            bail!("{path}.quantity must be greater than zero");
+        }
+        total_cards = total_cards
+            .checked_add(card.quantity)
+            .with_context(|| format!("{path}.quantity overflows total_cards"))?;
+        match card.status {
+            AuditStatus::Supported => {
+                supported_cards = supported_cards
+                    .checked_add(card.quantity)
+                    .with_context(|| format!("{path}.quantity overflows supported_cards"))?;
+                let definition = card.definition.as_ref().with_context(|| {
+                    format!("{path}.definition is missing for a supported card")
+                })?;
+                if definition.name != card.name {
+                    bail!(
+                        "{path}.definition.name '{}' does not match metadata name '{}'",
+                        definition.name,
+                        card.name
+                    );
+                }
+            }
+            AuditStatus::Unsupported | AuditStatus::Missing | AuditStatus::Ambiguous => {
+                unsupported_cards = unsupported_cards
+                    .checked_add(card.quantity)
+                    .with_context(|| format!("{path}.quantity overflows unsupported_cards"))?;
+            }
+        }
+    }
+
+    if deck.total_cards != total_cards {
+        bail!(
+            "compiled_deck.total_cards is {}, but card quantities sum to {total_cards}",
+            deck.total_cards
+        );
+    }
+    if deck.supported_cards != supported_cards {
+        bail!(
+            "compiled_deck.supported_cards is {}, but supported quantities sum to {supported_cards}",
+            deck.supported_cards
+        );
+    }
+    if deck.unsupported_cards != unsupported_cards {
+        bail!(
+            "compiled_deck.unsupported_cards is {}, but unsupported quantities sum to {unsupported_cards}",
+            deck.unsupported_cards
+        );
+    }
+    Ok(())
+}
+
+fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
+    if deck.is_empty() {
+        bail!("runtime deck cannot be empty");
+    }
+    for (card_index, card) in deck.iter().enumerate() {
+        let card_path = format!("cards[{card_index}] '{}'", card.name);
+        card.validate()
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("{card_path}: invalid card definition"))?;
+        if card
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+            && (card.card_types != vec![CardType::Sorcery]
+                || card.abilities.len() != 1
+                || card.abilities[0].kind != AbilityKind::Spell)
+        {
+            bail!("{card_path}.card_types: unsupported spell configuration");
+        }
+        for (ability_index, ability) in card.abilities.iter().enumerate() {
+            validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
+    if supported_search_activation(ability) {
+        return Ok(());
+    }
+    if ability.kind == AbilityKind::Replacement {
+        if ability.cost != Cost::None
+            || ability.trigger.is_some()
+            || ability.activation_condition.is_some()
+            || !ability.targets.is_empty()
+            || ability.effects.len() != 1
+        {
+            bail!("{path}: malformed self-entry replacement");
+        }
+        match &ability.effects[0] {
+            Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount },
+            } if *amount > 0 => {}
+            Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnless { condition },
+            } => {
+                if !matches!(condition, Condition::ActiveOpponentsAtLeast(_)) {
+                    bail!("{path}: unsupported self-entry condition");
+                }
+            }
+            Effect::SelfEntry {
+                replacement:
+                    crate::ir::EntryReplacement::OptionalDiscard {
+                        otherwise: crate::ir::EntryFailureDestination::OwnerGraveyard,
+                        ..
+                    },
+            } => {}
+            _ => bail!("{path}: unsupported self-entry replacement"),
+        }
+        return Ok(());
+    }
+    if ability.kind == AbilityKind::Spell {
+        if ability.trigger.is_some()
+            || ability.activation_condition.is_some()
+            || ability.cost != Cost::None
+            || !ability.targets.is_empty()
+            || ability.effects.is_empty()
+        {
+            bail!("{path}: malformed non-targeted search spell");
+        }
+        for (index, effect) in ability.effects.iter().enumerate() {
+            validate_search_effect(effect, &format!("{path}.effects[{index}]"))?;
+        }
+        return Ok(());
+    }
+    if ability.kind == AbilityKind::Triggered {
+        let trigger = ability
+            .trigger
+            .as_ref()
+            .with_context(|| format!("{path}.trigger is missing"))?;
+        if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
+            bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
+        }
+        if ability.activation_condition.is_some()
+            || ability.cost != Cost::None
+            || !ability.targets.is_empty()
+        {
+            bail!("{path}: malformed PermanentTapped trigger metadata");
+        }
+        for (index, effect) in ability.effects.iter().enumerate() {
+            if !matches!(
+                effect,
+                Effect::DealDamage {
+                    player: AffectedPlayer::Controller,
+                    ..
+                } | Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    ..
+                }
+            ) {
+                bail!("{path}.effects[{index}]: unsupported PermanentTapped trigger effect");
+            }
+        }
+        return Ok(());
+    }
+    if ability.kind == AbilityKind::Static {
+        if ability.trigger.is_some()
+            || ability.activation_condition.is_some()
+            || ability.cost != Cost::None
+            || !ability.targets.is_empty()
+        {
+            bail!("{path}: malformed static ability metadata");
+        }
+        for (effect_index, effect) in ability.effects.iter().enumerate() {
+            validate_static_effect(effect, &format!("{path}.effects[{effect_index}]"))?;
+        }
+        return Ok(());
+    }
+    if ability.kind != AbilityKind::Mana {
+        bail!("{path}.kind: {:?} abilities are unsupported", ability.kind);
+    }
+    if ability.trigger.is_some() {
+        bail!("{path}.trigger: mana abilities cannot have runtime triggers");
+    }
+    if let Some(condition) = &ability.activation_condition {
+        validate_runtime_condition(condition, &format!("{path}.activation_condition"))?;
+    }
+    validate_mana_activation_cost(&ability.cost, &format!("{path}.cost"))?;
+    if !ability.targets.is_empty() {
+        bail!("{path}.targets: targeted mana abilities are unsupported");
+    }
+
+    for (effect_index, effect) in ability.effects.iter().enumerate() {
+        if cost_contains_sacrifice(&ability.cost)
+            && matches!(effect, Effect::AddCountersToSource { .. })
+        {
+            bail!("{path}.effects[{effect_index}]: sacrificed source cannot receive counters");
+        }
+        validate_runtime_effect(effect, &format!("{path}.effects[{effect_index}]"))?;
+    }
+    Ok(())
+}
+
+fn validate_search_effect(effect: &Effect, path: &str) -> Result<()> {
+    let Effect::SearchLibraryPut {
+        minimum,
+        maximum,
+        library_owner,
+        destination,
+        destination_controller,
+        ..
+    } = effect
+    else {
+        bail!("{path}: only library-search spell effects are supported");
+    };
+    if *maximum == 0
+        || minimum > maximum
+        || *library_owner != AffectedPlayer::Controller
+        || *destination != crate::ir::Zone::Battlefield
+        || *destination_controller != AffectedPlayer::Controller
+    {
+        bail!("{path}: unsupported search bounds or context");
+    }
+    Ok(())
+}
+
+fn validate_mana_activation_cost(cost: &Cost, path: &str) -> Result<()> {
+    match cost {
+        Cost::TapSource => Ok(()),
+        Cost::Composite(costs)
+            if matches!(
+                costs.as_slice(),
+                [Cost::TapSource, Cost::PayLife(_)]
+                    | [Cost::PayLife(_), Cost::TapSource]
+                    | [Cost::TapSource, Cost::SacrificeSource]
+                    | [Cost::SacrificeSource, Cost::TapSource]
+            ) =>
+        {
+            Ok(())
+        }
+        _ => bail!("{path}: mana activation cost {cost:?} is unsupported"),
+    }
+}
+
+fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
+    if matches!(
+        effect,
+        Effect::AdditionalLandPlays { .. }
+            | Effect::ReduceSpellGenericCost { .. }
+            | Effect::UntapDuringUntapStep { .. }
+    ) {
+        return Ok(());
+    }
+    if let Effect::StaticSourceKeyword { keyword } = effect
+        && matches!(
+            keyword,
+            Keyword::Flying
+                | Keyword::Reach
+                | Keyword::Trample
+                | Keyword::Indestructible
+                | Keyword::Haste
+        )
+    {
+        return Ok(());
+    }
+    let Effect::AnimatePermanents {
+        condition,
+        filter,
+        keywords,
+        ..
+    } = effect
+    else {
+        bail!("{path}: only AnimatePermanents static effects are supported");
+    };
+    if *condition != TurnCondition::YourTurn {
+        bail!("{path}.condition: only YourTurn animation is supported");
+    }
+    if keywords
+        .iter()
+        .any(|keyword| !matches!(keyword, Keyword::Haste | Keyword::Indestructible))
+    {
+        bail!("{path}.keywords: unsupported animation keyword");
+    }
+    if filter
+        .card_types
+        .iter()
+        .any(|card_type| !matches!(card_type, CardType::Artifact | CardType::Enchantment))
+    {
+        bail!("{path}.filter.card_types: only artifact/enchantment animation is supported");
+    }
+    Ok(())
+}
+
+fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
+    match condition {
+        Condition::YourTurn
+        | Condition::ActiveOpponentsAtLeast(_)
+        | Condition::SourceOnBattlefield
+        | Condition::CommanderControlled
+        | Condition::OpponentPresent => Ok(()),
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            for (index, condition) in conditions.iter().enumerate() {
+                validate_runtime_condition(condition, &format!("{path}[{index}]"))?;
+            }
+            Ok(())
+        }
+        Condition::Not(condition) => validate_runtime_condition(condition, &format!("{path}.not")),
+        Condition::Threshold { .. } | Condition::ManaValueAtLeast(_) | Condition::XAtLeast(_) => {
+            bail!("{path}: condition {condition:?} is unsupported")
+        }
+    }
+}
+
+fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
+    match effect {
+        Effect::AddMana { mana, .. } => {
+            if matches!(mana, ManaSymbol::Generic(_)) {
+                bail!("{path}.mana: generic mana cannot be produced directly");
+            }
+        }
+        Effect::AddManaAnyColor { .. } | Effect::AddManaCommanderIdentity { .. } => {}
+        Effect::AddManaChoice { choices, .. } => {
+            if choices.is_empty() {
+                bail!("{path}.choices cannot be empty");
+            }
+            if choices
+                .iter()
+                .any(|choice| matches!(choice, ManaSymbol::Generic(_)))
+            {
+                bail!("{path}.choices cannot contain generic mana");
+            }
+        }
+        Effect::ChangeLife {
+            player: AffectedPlayer::Controller,
+            ..
+        }
+        | Effect::DealDamage {
+            player: AffectedPlayer::Controller,
+            ..
+        }
+        | Effect::DrawCards { .. }
+        | Effect::AddCountersToSource { .. } => {}
+        Effect::ChangeLife {
+            player: AffectedPlayer::EachOpponent,
+            amount,
+        } => {
+            if *amount < 0 {
+                bail!("{path}.amount: opponent life loss is not yet executable");
+            }
+        }
+        Effect::ChangeLife { player, .. } | Effect::DealDamage { player, .. } => {
+            bail!("{path}.player: affected player {player:?} is unsupported")
+        }
+        Effect::SelfEntry { .. }
+        | Effect::AdditionalLandPlays { .. }
+        | Effect::ReduceSpellGenericCost { .. }
+        | Effect::UntapDuringUntapStep { .. }
+        | Effect::StaticSourceKeyword { .. }
+        | Effect::SearchLibraryPut { .. }
+        | Effect::GrantKeywordToSource { .. }
+        | Effect::AnimatePermanents { .. } => {
+            bail!("{path}: effect {effect:?} is unsupported")
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OpeningHand {
+    cards_drawn: usize,
+    #[cfg(test)]
+    mulligans_taken: usize,
+}
+
+fn london_mulligan(
+    state: &mut GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Result<OpeningHand> {
+    for mulligans_taken in 0..=MAX_PAID_MULLIGANS + 1 {
+        let draw_count =
+            OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len());
+        state.draw_cards(GOLDFISH_PLAYER, draw_count)?;
+        let land_count = count_lands_in_hand(state, definitions);
+        let keep = (2..=5).contains(&land_count)
+            || mulligans_taken == MAX_PAID_MULLIGANS + 1
+            || state.cards_in(Zone::Library(GOLDFISH_PLAYER)).is_empty();
+        if keep {
+            bottom_after_mulligan(state, definitions, mulligans_taken.saturating_sub(1))?;
+            return Ok(OpeningHand {
+                cards_drawn: draw_count,
+                #[cfg(test)]
+                mulligans_taken,
+            });
+        }
+
+        for card in state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).to_vec() {
+            state.move_card(card, Zone::Library(GOLDFISH_PLAYER))?;
+        }
+        state.shuffle_library(GOLDFISH_PLAYER)?;
+    }
+    unreachable!("the final Commander London mulligan is always kept")
+}
+
+fn count_lands_in_hand(
+    state: &GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> usize {
+    state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .iter()
+        .filter(|card| definitions[card].card_types.contains(&CardType::Land))
+        .count()
+}
+
+fn bottom_after_mulligan(
+    state: &mut GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+    count: usize,
+) -> Result<()> {
+    for _ in 0..count.min(state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len()) {
+        let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+        let land_count = count_lands_in_hand(state, definitions);
+        let selected = if land_count > 5 {
+            hand.iter()
+                .find(|card| definitions[card].card_types.contains(&CardType::Land))
+        } else if land_count <= 2 {
+            hand.iter()
+                .find(|card| !definitions[card].card_types.contains(&CardType::Land))
+        } else {
+            hand.first()
+        }
+        .copied()
+        .context("cannot bottom a card from an empty hand")?;
+        state.move_card_with(
+            selected,
+            Zone::Library(GOLDFISH_PLAYER),
+            MoveOptions {
+                position: ZonePosition::Bottom,
+                commander_replacement: false,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
+    for _ in 0..max_turns {
+        simulation.turns_played += 1;
+        if !beginning_phase(simulation)? {
+            simulation.outcome = GoldfishOutcome::EmptyLibrary;
+            return Ok(());
+        }
+        precombat_main_phase(simulation)?;
+        if simulation.state.player(GOLDFISH_PLAYER)?.life <= 0 {
+            simulation.outcome = GoldfishOutcome::DeckPlayerDefeated;
+            return Ok(());
+        }
+        combat_phase(simulation)?;
+        if simulation.outcome == GoldfishOutcome::EmptyLibrary {
+            return Ok(());
+        }
+        if simulation.living_opponents.is_empty() {
+            simulation.outcome = GoldfishOutcome::OpponentsDefeated;
+            return Ok(());
+        }
+        main_phase(simulation, Phase::PostcombatMain)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
+        finish_active_turn(simulation)?;
+        while simulation.state.turn.active_player != GOLDFISH_PLAYER {
+            if !OPPONENTS.contains(&simulation.state.turn.active_player) {
+                bail!("turn order invariant failed before opponent turn");
+            }
+            transition_to(simulation, Phase::Beginning, Step::Untap)?;
+            if !simulation.ability_stack.is_empty() {
+                bail!("opponent untap step has pending abilities");
+            }
+            simulation
+                .state
+                .perform_untap_step(&simulation.definitions)?;
+            finish_active_turn(simulation)?;
+        }
+    }
+    Ok(())
+}
+
+fn finish_active_turn(simulation: &mut Simulation) -> Result<()> {
+    transition_to(simulation, Phase::Ending, Step::End)?;
+    transition_to(simulation, Phase::Ending, Step::Cleanup)?;
+    if simulation.state.turn.active_player == GOLDFISH_PLAYER {
+        cleanup_hand(simulation)?;
+    }
+    simulation.state.finish_turn()?;
+    Ok(())
+}
+
+fn transition_to(simulation: &mut Simulation, phase: Phase, step: Step) -> Result<()> {
+    if phase == Phase::Beginning && step == Step::Untap {
+        return Ok(simulation.state.start_untap_step()?);
+    }
+    for player in [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]] {
+        simulation.state.player_mut(player)?.mana_pool.clear();
+    }
+    simulation.state.turn.phase = phase;
+    simulation.state.turn.step = step;
+    Ok(())
+}
+
+fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
+    while simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len() > 7 {
+        let card = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
+        let is_commander = simulation.state.card(card)?.commander;
+        simulation.state.move_card_with(
+            card,
+            Zone::Graveyard(GOLDFISH_PLAYER),
+            MoveOptions {
+                position: ZonePosition::Top,
+                commander_replacement: is_commander,
+            },
+        )?;
+    }
+    simulation.state.validate_invariants()?;
+    Ok(())
+}
+
+fn beginning_phase(simulation: &mut Simulation) -> Result<bool> {
+    transition_to(simulation, Phase::Beginning, Step::Untap)?;
+    if !simulation.ability_stack.is_empty() {
+        bail!("untap step has pending abilities");
+    }
+    simulation
+        .state
+        .perform_untap_step(&simulation.definitions)?;
+
+    transition_to(simulation, Phase::Beginning, Step::Upkeep)?;
+    transition_to(simulation, Phase::Beginning, Step::Draw)?;
+    if simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .is_empty()
+    {
+        return Ok(false);
+    }
+    simulation.state.draw_card(GOLDFISH_PLAYER)?;
+    simulation.cards_drawn += 1;
+    Ok(true)
+}
+
+fn precombat_main_phase(simulation: &mut Simulation) -> Result<()> {
+    main_phase(simulation, Phase::PrecombatMain)
+}
+
+fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
+    transition_to(simulation, phase, Step::Main)?;
+
+    loop {
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        play_available_lands(simulation)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        if !activate_available_mana(simulation)? {
+            break;
+        }
+        if !cast_next_permanent(simulation)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
+    while simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used
+        < simulation
+            .state
+            .land_play_limit(GOLDFISH_PLAYER, &simulation.definitions)?
+    {
+        let land = simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .iter()
+            .find(|card| {
+                simulation.definitions[card]
+                    .card_types
+                    .contains(&CardType::Land)
+            })
+            .copied();
+        let Some(land) = land else {
+            break;
+        };
+        let entry = EntryChoice::ConserveLife;
+        simulation.state.play_land(
+            land,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            entry,
+            simulation.ability_stack.is_empty(),
+        )?;
+        check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn choose_search_card(
+    simulation: &Simulation,
+    controller: PlayerId,
+    effect: &Effect,
+) -> Result<LibrarySearchChoice> {
+    let Effect::SearchLibraryPut {
+        filter, maximum, ..
+    } = effect
+    else {
+        bail!("library choice requires a search effect");
+    };
+    let mut desired_cost = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(controller) {
+        desired_cost.extend(&simulation.definitions[&simulation.commander].mana_cost);
+    }
+    for card in simulation.state.cards_in(Zone::Hand(controller)) {
+        if is_castable_card(&simulation.definitions[card]) {
+            desired_cost.extend(&simulation.definitions[card].mana_cost);
+        }
+    }
+    let pool = &simulation.state.player(controller)?.mana_pool;
+    let mut ranked = Vec::new();
+    for card in simulation.state.cards_in(Zone::Library(controller)) {
+        let definition = simulation
+            .definitions
+            .get(card)
+            .context("missing library definition")?;
+        if !filter.matches(definition) {
+            continue;
+        }
+        let mut colors = BTreeSet::new();
+        let mut enters_tapped = false;
+        for ability in &definition.abilities {
+            if supported_mana_ability(ability) {
+                for effect in &ability.effects {
+                    match effect {
+                        Effect::AddMana { mana, .. } => {
+                            if let Some(mana) = game_mana(*mana) {
+                                colors.insert(mana);
+                            }
+                        }
+                        Effect::AddManaChoice { choices, .. } => {
+                            colors.extend(choices.iter().filter_map(|mana| game_mana(*mana)));
+                        }
+                        Effect::AddManaAnyColor { .. } => {
+                            colors.extend([
+                                Mana::White,
+                                Mana::Blue,
+                                Mana::Black,
+                                Mana::Red,
+                                Mana::Green,
+                            ]);
+                        }
+                        Effect::AddManaCommanderIdentity { .. } => {
+                            colors.extend(commander_colors(simulation));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if let Some(Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnless { condition },
+            }) = ability.effects.first()
+            {
+                enters_tapped |= !simulation
+                    .state
+                    .entry_condition_matches(controller, condition)?;
+            }
+            if let Some(Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount },
+            }) = ability.effects.first()
+            {
+                let player = simulation.state.player(controller)?;
+                enters_tapped |=
+                    player.life_payments_prohibited || player.life <= i32::from(*amount);
+            }
+        }
+        let needed = desired_cost
+            .iter()
+            .filter(|symbol| {
+                game_mana(**symbol).is_some_and(|mana| {
+                    colors.contains(&mana) && pool.get(&mana).copied().unwrap_or_default() == 0
+                })
+            })
+            .count();
+        ranked.push((
+            *card,
+            (!enters_tapped, !colors.is_empty(), needed, colors.len()),
+        ));
+    }
+    ranked.sort_by_key(|candidate| std::cmp::Reverse(candidate.1));
+    Ok(LibrarySearchChoice::Select(
+        ranked
+            .into_iter()
+            .take(*maximum)
+            .map(|(card, _)| card)
+            .collect(),
+    ))
+}
+
+fn activate_available_searches(simulation: &mut Simulation) -> Result<()> {
+    for source in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let indices: Vec<_> = simulation.definitions[&source]
+            .abilities
+            .iter()
+            .enumerate()
+            .filter(|(_, ability)| supported_search_activation(ability))
+            .map(|(index, _)| index)
+            .collect();
+        for index in indices {
+            if !can_activate_search(simulation, source, index, GOLDFISH_PLAYER)? {
+                continue;
+            }
+            let effect = &simulation.definitions[&source].abilities[index].effects[0];
+            let choice = choose_search_card(simulation, GOLDFISH_PLAYER, effect)?;
+            if matches!(&choice, LibrarySearchChoice::Select(cards) if cards.is_empty())
+                || simulation.state.player(GOLDFISH_PLAYER)?.life <= 1
+            {
+                continue;
+            }
+            activate_search(simulation, source, index, GOLDFISH_PLAYER)?;
+            while !simulation.ability_stack.is_empty()
+                && simulation.outcome == GoldfishOutcome::TurnLimit
+            {
+                let pending = simulation.ability_stack.last().expect("stack is not empty");
+                let choice = if let Some(effect @ Effect::SearchLibraryPut { .. }) =
+                    pending.effects.first()
+                {
+                    choose_search_card(simulation, pending.controller, effect)?
+                } else {
+                    LibrarySearchChoice::FirstLegal
+                };
+                resolve_top_ability(simulation, choice, false)?;
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
+    activate_available_searches(simulation)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(false);
+    }
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
+        let cost = simulation.state.casting_cost(
+            simulation.commander,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        candidates.push((simulation.commander, cost.symbols, cost.additional_generic));
+    }
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if is_castable_card(definition) {
+            let cost = simulation.state.casting_cost(
+                *card,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                &crate::game::CostReductionChoice::Maximum,
+            )?;
+            candidates.push((*card, cost.symbols, cost.additional_generic));
+        }
+    }
+    for (_candidate, cost, tax) in candidates {
+        let Some(plan) = plan_mana_sources(simulation, &cost, tax)? else {
+            continue;
+        };
+        for (source, ability) in plan {
+            if !pay_mana_activation_cost(simulation, source, &ability.cost)? {
+                bail!("validated mana plan became unpayable");
+            }
+            execute_mana_ability(simulation, source, &ability, Some(&cost))?;
+            check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+            resolve_pending_abilities(simulation)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn plan_mana_sources(
+    simulation: &Simulation,
+    cost: &[ManaSymbol],
+    tax: u32,
+) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
+    let mut pool = simulation.state.player(GOLDFISH_PLAYER)?.mana_pool.clone();
+    if mana_pool_can_pay(&pool, cost, tax)? {
+        return Ok(Some(Vec::new()));
+    }
+    let mut remaining_life = simulation.state.player(GOLDFISH_PLAYER)?.life;
+    let mut plan = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        if !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
+            continue;
+        }
+        let definition = &simulation.definitions[&card];
+        let mut best = None;
+        for candidate in &definition.abilities {
+            if supported_mana_ability(candidate)
+                && activation_condition_holds(
+                    simulation,
+                    card,
+                    candidate.activation_condition.as_ref(),
+                )?
+                && mana_ability_has_legal_choice(simulation, candidate)
+            {
+                let life_payment = activation_life_payment(&candidate.cost);
+                if (life_payment > 0
+                    && (remaining_life < life_payment
+                        || simulation
+                            .state
+                            .player(GOLDFISH_PLAYER)?
+                            .life_payments_prohibited))
+                    || (cost_contains_sacrifice(&candidate.cost)
+                        && simulation.state.prohibited_sacrifices.contains(&card))
+                {
+                    continue;
+                }
+                let mut candidate_pool = pool.clone();
+                let mut produced = false;
+                for effect in &candidate.effects {
+                    produced |= add_estimated_mana(simulation, effect, cost, &mut candidate_pool)?;
+                }
+                if !produced {
+                    continue;
+                }
+                let life_delta = mana_activation_life_delta(definition, candidate)?;
+                let score = (
+                    satisfied_colored_symbols(cost, &candidate_pool),
+                    mana_pool_can_pay(&candidate_pool, cost, tax)?,
+                    life_delta,
+                    candidate_pool
+                        .values()
+                        .map(|amount| u64::from(*amount))
+                        .sum::<u64>(),
+                );
+                if best.as_ref().is_none_or(
+                    |(best_score, _, _): &(_, &Ability, BTreeMap<Mana, u32>)| score > *best_score,
+                ) {
+                    best = Some((score, candidate, candidate_pool));
+                }
+            }
+        }
+        if let Some((score, candidate, candidate_pool)) = best {
+            remaining_life = remaining_life
+                .checked_add(score.2)
+                .context("planned life overflow")?;
+            pool = candidate_pool;
+            plan.push((card, candidate.clone()));
+        }
+        if mana_pool_can_pay(&pool, cost, tax)? {
+            return Ok(Some(plan));
+        }
+    }
+    Ok(None)
+}
+
+fn satisfied_colored_symbols(cost: &[ManaSymbol], pool: &BTreeMap<Mana, u32>) -> usize {
+    [
+        Mana::White,
+        Mana::Blue,
+        Mana::Black,
+        Mana::Red,
+        Mana::Green,
+        Mana::Colorless,
+    ]
+    .iter()
+    .map(|mana| {
+        let required = cost
+            .iter()
+            .filter(|symbol| game_mana(**symbol) == Some(*mana))
+            .count();
+        required.min(pool.get(mana).copied().unwrap_or_default() as usize)
+    })
+    .sum()
+}
+
+fn mana_activation_life_delta(definition: &CardDefinition, ability: &Ability) -> Result<i32> {
+    let mut delta = -activation_life_payment(&ability.cost);
+    let tap_effects = definition.abilities.iter().filter(|ability| {
+        ability.kind == AbilityKind::Triggered
+            && ability.trigger.as_ref().is_some_and(|trigger| {
+                trigger.event == TriggerEvent::PermanentTapped && trigger.condition.is_none()
+            })
+    });
+    for effect in ability
+        .effects
+        .iter()
+        .chain(tap_effects.flat_map(|ability| &ability.effects))
+    {
+        let change = match effect {
+            Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount,
+            } => i32::from(*amount),
+            Effect::DealDamage {
+                player: AffectedPlayer::Controller,
+                amount,
+            } => -i32::from(*amount),
+            _ => 0,
+        };
+        delta = delta.checked_add(change).context("planned life overflow")?;
+    }
+    Ok(delta)
+}
+
+fn activation_life_payment(cost: &Cost) -> i32 {
+    match cost {
+        Cost::PayLife(amount) => i32::from(*amount),
+        Cost::Composite(costs) => costs.iter().map(activation_life_payment).sum(),
+        _ => 0,
+    }
+}
+
+fn add_estimated_mana(
+    simulation: &Simulation,
+    effect: &Effect,
+    cost: &[ManaSymbol],
+    pool: &mut BTreeMap<Mana, u32>,
+) -> Result<bool> {
+    let (mana, amount) = match effect {
+        Effect::AddMana { mana, amount } => (
+            game_mana(*mana).context("generic mana cannot be produced directly")?,
+            u32::from(*amount),
+        ),
+        Effect::AddManaAnyColor { amount } => (
+            choose_mana_for_cost(
+                cost,
+                pool,
+                &[Mana::White, Mana::Blue, Mana::Black, Mana::Red, Mana::Green],
+            ),
+            u32::from(*amount),
+        ),
+        Effect::AddManaChoice { choices, amount } => {
+            let choices: Vec<_> = choices
+                .iter()
+                .filter_map(|choice| game_mana(*choice))
+                .collect();
+            (
+                choose_mana_for_cost(cost, pool, &choices),
+                u32::from(*amount),
+            )
+        }
+        Effect::AddManaCommanderIdentity { amount } => (
+            choose_mana_for_cost(cost, pool, &commander_colors(simulation)),
+            u32::from(*amount),
+        ),
+        _ => return Ok(false),
+    };
+    let current = pool.entry(mana).or_default();
+    *current = current
+        .checked_add(amount)
+        .context("planned mana overflow")?;
+    Ok(amount > 0)
+}
+
+fn choose_mana_for_cost(cost: &[ManaSymbol], pool: &BTreeMap<Mana, u32>, choices: &[Mana]) -> Mana {
+    for choice in choices {
+        let required = cost
+            .iter()
+            .filter(|symbol| game_mana(**symbol) == Some(*choice))
+            .count() as u32;
+        if required > pool.get(choice).copied().unwrap_or_default() {
+            return *choice;
+        }
+    }
+    choices.first().copied().unwrap_or(Mana::Colorless)
+}
+
+fn supported_mana_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.targets.is_empty()
+        && validate_mana_activation_cost(&ability.cost, "cost").is_ok()
+        && ability
+            .activation_condition
+            .as_ref()
+            .is_none_or(|condition| {
+                validate_runtime_condition(condition, "activation_condition").is_ok()
+            })
+        && ability.effects.iter().all(|effect| {
+            if matches!(effect, Effect::ChangeLife {
+                player: AffectedPlayer::EachOpponent,
+                amount,
+            } if *amount < 0)
+            {
+                return false;
+            }
+            matches!(
+                effect,
+                Effect::AddMana { .. }
+                    | Effect::AddManaAnyColor { .. }
+                    | Effect::AddManaChoice { .. }
+                    | Effect::AddManaCommanderIdentity { .. }
+                    | Effect::ChangeLife {
+                        player: AffectedPlayer::Controller,
+                        ..
+                    }
+                    | Effect::ChangeLife {
+                        player: AffectedPlayer::EachOpponent,
+                        ..
+                    }
+                    | Effect::DealDamage {
+                        player: AffectedPlayer::Controller,
+                        ..
+                    }
+                    | Effect::DrawCards { .. }
+                    | Effect::AddCountersToSource { .. }
+            )
+        })
+}
+
+fn activation_condition_holds(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    condition: Option<&Condition>,
+) -> Result<bool> {
+    let Some(condition) = condition else {
+        return Ok(true);
+    };
+    match condition {
+        Condition::ActiveOpponentsAtLeast(count) => Ok(simulation
+            .state
+            .active_opponents(simulation.state.object(source)?.controller)?
+            >= *count),
+        Condition::YourTurn => Ok(simulation.state.turn.active_player == GOLDFISH_PLAYER),
+        Condition::SourceOnBattlefield => {
+            Ok(simulation.state.zone_of(source)? == Zone::Battlefield)
+        }
+        Condition::CommanderControlled => Ok(simulation.state.zone_of(simulation.commander)?
+            == Zone::Battlefield
+            && simulation.state.object(simulation.commander)?.controller == GOLDFISH_PLAYER),
+        Condition::OpponentPresent => Ok(!simulation.living_opponents.is_empty()),
+        Condition::And(conditions) => {
+            for condition in conditions {
+                if !activation_condition_holds(simulation, source, Some(condition))? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Condition::Or(conditions) => {
+            for condition in conditions {
+                if activation_condition_holds(simulation, source, Some(condition))? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Condition::Not(condition) => Ok(!activation_condition_holds(
+            simulation,
+            source,
+            Some(condition),
+        )?),
+        Condition::Threshold { .. } | Condition::ManaValueAtLeast(_) | Condition::XAtLeast(_) => {
+            bail!("unsupported activation condition reached runtime: {condition:?}")
+        }
+    }
+}
+
+fn mana_ability_has_legal_choice(simulation: &Simulation, ability: &Ability) -> bool {
+    ability.effects.iter().all(|effect| match effect {
+        Effect::AddManaCommanderIdentity { .. } => !commander_colors(simulation).is_empty(),
+        Effect::AddManaChoice { choices, .. } => {
+            choices.iter().any(|choice| game_mana(*choice).is_some())
+        }
+        _ => true,
+    })
+}
+
+fn execute_mana_ability(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability: &Ability,
+    desired_cost: Option<&[ManaSymbol]>,
+) -> Result<()> {
+    for effect in &ability.effects {
+        match effect {
+            Effect::AddMana { mana, amount } => {
+                let mana = game_mana(*mana).context("generic mana cannot be produced directly")?;
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)?
+                    .add_mana(mana, u32::from(*amount))?;
+            }
+            Effect::AddManaAnyColor { amount } => {
+                let choices = [Mana::White, Mana::Blue, Mana::Black, Mana::Red, Mana::Green];
+                let selected = desired_cost
+                    .map(|cost| {
+                        choose_mana_for_cost(
+                            cost,
+                            &simulation
+                                .state
+                                .player(GOLDFISH_PLAYER)
+                                .expect("player exists")
+                                .mana_pool,
+                            &choices,
+                        )
+                    })
+                    .or_else(|| choose_mana_for_playable_card(simulation, &choices))
+                    .unwrap_or(Mana::White);
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)?
+                    .add_mana(selected, u32::from(*amount))?;
+            }
+            Effect::AddManaChoice { choices, amount } => {
+                let choices: Vec<_> = choices.iter().filter_map(|mana| game_mana(*mana)).collect();
+                let selected = desired_cost
+                    .map(|cost| {
+                        choose_mana_for_cost(
+                            cost,
+                            &simulation
+                                .state
+                                .player(GOLDFISH_PLAYER)
+                                .expect("player exists")
+                                .mana_pool,
+                            &choices,
+                        )
+                    })
+                    .or_else(|| choose_mana_for_playable_card(simulation, &choices))
+                    .or_else(|| choices.first().copied())
+                    .context("mana-choice ability has no producible color")?;
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)?
+                    .add_mana(selected, u32::from(*amount))?;
+            }
+            Effect::AddManaCommanderIdentity { amount } => {
+                let choices = commander_colors(simulation);
+                let selected = desired_cost
+                    .map(|cost| {
+                        choose_mana_for_cost(
+                            cost,
+                            &simulation
+                                .state
+                                .player(GOLDFISH_PLAYER)
+                                .expect("player exists")
+                                .mana_pool,
+                            &choices,
+                        )
+                    })
+                    .or_else(|| choose_mana_for_playable_card(simulation, &choices))
+                    .or_else(|| choices.first().copied())
+                    .context("commander identity contains no producible color")?;
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)?
+                    .add_mana(selected, u32::from(*amount))?;
+            }
+
+            Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount,
+            } => {
+                let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
+                player.life = player
+                    .life
+                    .checked_add(i32::from(*amount))
+                    .context("life total overflow")?;
+            }
+            Effect::ChangeLife {
+                player: AffectedPlayer::EachOpponent,
+                amount,
+            } => {
+                for opponent in simulation.state.active_opponent_ids(GOLDFISH_PLAYER)? {
+                    let player = simulation.state.player_mut(opponent)?;
+                    player.life = player
+                        .life
+                        .checked_add(i32::from(*amount))
+                        .context("life total overflow")?;
+                }
+            }
+            Effect::DealDamage {
+                player: AffectedPlayer::Controller,
+                amount,
+            } => {
+                let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
+                player.life = player
+                    .life
+                    .checked_sub(i32::from(*amount))
+                    .context("life total overflow")?;
+            }
+            Effect::DrawCards { amount } => {
+                for _ in 0..*amount {
+                    if simulation
+                        .state
+                        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                        .is_empty()
+                    {
+                        simulation.outcome = GoldfishOutcome::EmptyLibrary;
+                        break;
+                    }
+                    simulation.state.draw_card(GOLDFISH_PLAYER)?;
+                    simulation.cards_drawn = simulation
+                        .cards_drawn
+                        .checked_add(1)
+                        .context("cards-drawn counter overflow")?;
+                }
+            }
+            Effect::AddCountersToSource { counter, amount } => {
+                simulation
+                    .state
+                    .add_counter(source, format!("{counter:?}"), u32::from(*amount))?;
+            }
+            _ => bail!("unsupported effect reached mana-ability execution"),
+        }
+    }
+    Ok(())
+}
+
+fn choose_mana_for_playable_card(simulation: &Simulation, choices: &[Mana]) -> Option<Mana> {
+    let pool = &simulation.state.player(GOLDFISH_PLAYER).ok()?.mana_pool;
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander).ok() == Some(Zone::Command(GOLDFISH_PLAYER)) {
+        candidates.push(simulation.commander);
+    }
+    candidates.extend_from_slice(simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)));
+    for card in candidates {
+        let definition = &simulation.definitions[&card];
+        for choice in choices {
+            let required = definition
+                .mana_cost
+                .iter()
+                .filter(|symbol| game_mana(**symbol) == Some(*choice))
+                .count() as u32;
+            if required > pool.get(choice).copied().unwrap_or_default() {
+                return Some(*choice);
+            }
+        }
+    }
+    choices.first().copied()
+}
+
+fn commander_colors(simulation: &Simulation) -> Vec<Mana> {
+    let mut colors = Vec::new();
+    for symbol in &simulation.definitions[&simulation.commander].mana_cost {
+        let Some(mana) = game_mana(*symbol) else {
+            continue;
+        };
+        if mana != Mana::Colorless && !colors.contains(&mana) {
+            colors.push(mana);
+        }
+    }
+    colors
+}
+
+fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
+    let commander_definition = &simulation.definitions[&simulation.commander];
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER)
+        && is_nonland_permanent(commander_definition)
+    {
+        let cost = simulation.state.casting_cost(
+            simulation.commander,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        if can_pay(&simulation.state, &cost.symbols, cost.additional_generic)? {
+            pay_cost(
+                &mut simulation.state,
+                &cost.symbols,
+                cost.additional_generic,
+            )?;
+            simulation
+                .state
+                .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
+            simulation.state.enter_battlefield(
+                simulation.commander,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )?;
+            simulation.permanents_cast += 1;
+            return Ok(true);
+        }
+    }
+
+    let mut selected = None;
+    for card in simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .to_vec()
+    {
+        let definition = &simulation.definitions[&card];
+        if is_castable_card(definition) {
+            let cost = simulation.state.casting_cost(
+                card,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                &crate::game::CostReductionChoice::Maximum,
+            )?;
+            if can_pay(&simulation.state, &cost.symbols, cost.additional_generic)? {
+                selected = Some((card, cost));
+                break;
+            }
+        }
+    }
+    let Some((card, cost)) = selected else {
+        return Ok(false);
+    };
+    let definition = &simulation.definitions[&card];
+    pay_cost(
+        &mut simulation.state,
+        &cost.symbols,
+        cost.additional_generic,
+    )?;
+    let is_spell = definition.card_types.contains(&CardType::Sorcery);
+    let effects = if is_spell {
+        definition.abilities[0].effects.clone()
+    } else {
+        vec![]
+    };
+    simulation.state.move_card(card, Zone::Stack)?;
+    simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+    if is_spell {
+        resolve_search_spell(simulation, card, GOLDFISH_PLAYER, &effects, false)?;
+        return Ok(true);
+    }
+    simulation.state.enter_battlefield(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        EntryChoice::FirstLegal,
+        false,
+    )?;
+    simulation.permanents_cast += 1;
+    Ok(true)
+}
+
+fn resolve_search_spell(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    controller: PlayerId,
+    effects: &[Effect],
+    countered: bool,
+) -> Result<()> {
+    if !countered {
+        for effect in effects {
+            validate_search_effect(effect, "resolving search spell")?;
+            let choice = choose_search_card(simulation, controller, effect)?;
+            let entry = EntryChoice::ConserveLife;
+            simulation.state.resolve_library_search_with_entry_choice(
+                controller,
+                effect,
+                &simulation.definitions,
+                choice,
+                entry,
+            )?;
+            check_player_defeat(simulation, controller)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                break;
+            }
+        }
+    }
+    if simulation.state.zone_of(source)? == Zone::Stack {
+        let owner = simulation.state.card(source)?.owner;
+        simulation.state.move_card(source, Zone::Graveyard(owner))?;
+    }
+    simulation.state.validate_invariants()?;
+    Ok(())
+}
+
+fn is_castable_card(card: &CardDefinition) -> bool {
+    is_nonland_permanent(card) || card.card_types == vec![CardType::Sorcery]
+}
+
+fn is_nonland_permanent(card: &CardDefinition) -> bool {
+    card.card_types.iter().any(|card_type| {
+        matches!(
+            card_type,
+            CardType::Creature
+                | CardType::Artifact
+                | CardType::Enchantment
+                | CardType::Planeswalker
+                | CardType::Battle
+        )
+    })
+}
+
+fn can_pay(state: &GameState, cost: &[ManaSymbol], commander_tax: u32) -> Result<bool> {
+    mana_pool_can_pay(
+        &state.player(GOLDFISH_PLAYER)?.mana_pool,
+        cost,
+        commander_tax,
+    )
+}
+
+fn mana_pool_can_pay(
+    pool: &BTreeMap<Mana, u32>,
+    cost: &[ManaSymbol],
+    commander_tax: u32,
+) -> Result<bool> {
+    let mut available = pool.clone();
+    let mut generic = commander_tax;
+    for symbol in cost {
+        match symbol {
+            ManaSymbol::Generic(amount) => {
+                generic = generic
+                    .checked_add(u32::from(*amount))
+                    .context("mana cost overflow")?;
+            }
+            _ => {
+                let mana = game_mana(*symbol).context("colored mana symbol was not recognized")?;
+                let Some(amount) = available.get_mut(&mana) else {
+                    return Ok(false);
+                };
+                if *amount == 0 {
+                    return Ok(false);
+                }
+                *amount -= 1;
+            }
+        }
+    }
+    let total = available.values().try_fold(0u32, |total, amount| {
+        total.checked_add(*amount).context("mana pool overflow")
+    })?;
+    Ok(total >= generic)
+}
+
+fn pay_cost(state: &mut GameState, cost: &[ManaSymbol], commander_tax: u32) -> Result<()> {
+    if !can_pay(state, cost, commander_tax)? {
+        bail!("attempted to pay an unaffordable mana cost");
+    }
+    let mut generic = commander_tax;
+    for symbol in cost {
+        match symbol {
+            ManaSymbol::Generic(amount) => {
+                generic += u32::from(*amount);
+            }
+            _ => {
+                let mana = game_mana(*symbol).context("colored mana symbol was not recognized")?;
+                state.player_mut(GOLDFISH_PLAYER)?.spend_mana(mana, 1)?;
+            }
+        }
+    }
+    for mana in [
+        Mana::White,
+        Mana::Blue,
+        Mana::Black,
+        Mana::Red,
+        Mana::Green,
+        Mana::Colorless,
+    ] {
+        if generic == 0 {
+            break;
+        }
+        let available = state
+            .player(GOLDFISH_PLAYER)?
+            .mana_pool
+            .get(&mana)
+            .copied()
+            .unwrap_or_default();
+        let spent = available.min(generic);
+        if spent > 0 {
+            state.player_mut(GOLDFISH_PLAYER)?.spend_mana(mana, spent)?;
+            generic -= spent;
+        }
+    }
+    Ok(())
+}
+
+fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
+    match symbol {
+        ManaSymbol::White => Some(Mana::White),
+        ManaSymbol::Blue => Some(Mana::Blue),
+        ManaSymbol::Black => Some(Mana::Black),
+        ManaSymbol::Red => Some(Mana::Red),
+        ManaSymbol::Green => Some(Mana::Green),
+        ManaSymbol::Colorless => Some(Mana::Colorless),
+        ManaSymbol::Generic(_) => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DynamicCharacteristics {
+    card_types: Vec<CardType>,
+    subtypes: Vec<Subtype>,
+    power: i32,
+    toughness: i32,
+    haste: bool,
+    indestructible: bool,
+    flying: bool,
+    reach: bool,
+    trample: bool,
+    combat_damage_draw: u32,
+}
+
+fn dynamic_characteristics(
+    simulation: &Simulation,
+    card: CardInstanceId,
+) -> Result<DynamicCharacteristics> {
+    let definition = &simulation.definitions[&card];
+    let mut result = DynamicCharacteristics {
+        card_types: definition.card_types.clone(),
+        subtypes: definition.subtypes.clone(),
+        power: definition.power,
+        toughness: definition.toughness,
+        haste: false,
+        indestructible: false,
+        flying: false,
+        reach: false,
+        trample: false,
+        combat_damage_draw: 0,
+    };
+    let target_object = simulation.state.object(card)?;
+
+    for source in simulation.state.cards_in(Zone::Battlefield) {
+        let source_definition = &simulation.definitions[source];
+        let source_object = simulation.state.object(*source)?;
+        if source_object.abilities_removed {
+            continue;
+        }
+        let source_controller = source_object.controller;
+        for ability in &source_definition.abilities {
+            if ability.kind != AbilityKind::Static {
+                continue;
+            }
+            for effect in &ability.effects {
+                if let Effect::StaticSourceKeyword { keyword } = effect {
+                    if *source == card {
+                        match keyword {
+                            Keyword::Flying => result.flying = true,
+                            Keyword::Reach => result.reach = true,
+                            Keyword::Trample => result.trample = true,
+                            Keyword::Indestructible => result.indestructible = true,
+                            Keyword::Haste => result.haste = true,
+                        }
+                    }
+                    continue;
+                }
+                let Effect::AnimatePermanents {
+                    condition,
+                    filter,
+                    power,
+                    toughness,
+                    subtype,
+                    keywords,
+                    combat_damage_draw,
+                } = effect
+                else {
+                    continue;
+                };
+                if *condition == TurnCondition::YourTurn
+                    && simulation.state.turn.active_player != source_controller
+                {
+                    continue;
+                }
+                let controller_matches = match filter.controller {
+                    ControllerPredicate::You => target_object.controller == source_controller,
+                    ControllerPredicate::Opponent => target_object.controller != source_controller,
+                    ControllerPredicate::Any => true,
+                };
+                let type_matches = filter.card_types.is_empty()
+                    || filter
+                        .card_types
+                        .iter()
+                        .any(|card_type| definition.card_types.contains(card_type));
+                let excluded = filter
+                    .excluded_subtypes
+                    .iter()
+                    .any(|subtype| definition.subtypes.contains(subtype));
+                let mana_value = mana_value(&definition.mana_cost)?;
+                if !controller_matches
+                    || filter.token
+                    || (filter.untapped && target_object.tapped)
+                    || !type_matches
+                    || excluded
+                    || filter
+                        .minimum_mana_value
+                        .is_some_and(|minimum| mana_value < u32::from(minimum))
+                {
+                    continue;
+                }
+                if !result.card_types.contains(&CardType::Creature) {
+                    result.card_types.push(CardType::Creature);
+                }
+                if !result.subtypes.contains(subtype) {
+                    result.subtypes.push(subtype.clone());
+                }
+                result.power = *power;
+                result.toughness = *toughness;
+                result.haste |= keywords.contains(&Keyword::Haste);
+                result.indestructible |= keywords.contains(&Keyword::Indestructible);
+                result.flying |= keywords.contains(&Keyword::Flying);
+                result.reach |= keywords.contains(&Keyword::Reach);
+                result.trample |= keywords.contains(&Keyword::Trample);
+                result.combat_damage_draw = result
+                    .combat_damage_draw
+                    .checked_add(u32::from(*combat_damage_draw))
+                    .context("combat-draw count overflow")?;
+            }
+        }
+    }
+
+    let counters = target_object
+        .counters
+        .get("PlusOnePlusOne")
+        .copied()
+        .unwrap_or_default()
+        .checked_add(
+            target_object
+                .counters
+                .get("+1/+1")
+                .copied()
+                .unwrap_or_default(),
+        )
+        .context("counter total overflow")?;
+    let counter_bonus = i32::try_from(counters).context("counter total exceeds i32")?;
+    result.power = result
+        .power
+        .checked_add(counter_bonus)
+        .context("power overflow")?;
+    result.toughness = result
+        .toughness
+        .checked_add(counter_bonus)
+        .context("toughness overflow")?;
+    Ok(result)
+}
+
+fn mana_value(cost: &[ManaSymbol]) -> Result<u32> {
+    cost.iter().try_fold(0u32, |total, symbol| {
+        let value = match symbol {
+            ManaSymbol::Generic(amount) => u32::from(*amount),
+            _ => 1,
+        };
+        total.checked_add(value).context("mana value overflow")
+    })
+}
+
+fn combat_phase(simulation: &mut Simulation) -> Result<()> {
+    transition_to(simulation, Phase::Combat, Step::BeginCombat)?;
+    simulation.state.turn.begin_combat();
+    transition_to(simulation, Phase::Combat, Step::DeclareAttackers)?;
+    let Some(target) = simulation.living_opponents.iter().next().copied() else {
+        return Ok(());
+    };
+    let mut attackers = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let object = simulation.state.object(card)?;
+        let characteristics = dynamic_characteristics(simulation, card)?;
+        if object.controller == GOLDFISH_PLAYER
+            && characteristics.card_types.contains(&CardType::Creature)
+            && !object.tapped
+            && (!object.summoning_sick || characteristics.haste)
+        {
+            tap_permanent(simulation, card)?;
+            attackers.push((card, characteristics));
+        }
+    }
+
+    resolve_pending_abilities(simulation)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(());
+    }
+    transition_to(simulation, Phase::Combat, Step::CombatDamage)?;
+    let mut draw_count = 0u32;
+    for (card, characteristics) in attackers {
+        let damage = characteristics.power.max(0);
+        if damage == 0 {
+            continue;
+        }
+        let life = simulation.state.player(target)?.life;
+        simulation.state.player_mut(target)?.life =
+            life.checked_sub(damage).context("life total underflow")?;
+        if card == simulation.commander {
+            let current = simulation.commander_damage.entry(target).or_default();
+            *current = current
+                .checked_add(damage as u32)
+                .context("commander damage overflow")?;
+        }
+        draw_count = draw_count
+            .checked_add(characteristics.combat_damage_draw)
+            .context("combat draw overflow")?;
+    }
+    let life_lost = simulation.state.player(target)?.life <= 0;
+    let commander_lost = simulation
+        .commander_damage
+        .get(&target)
+        .copied()
+        .unwrap_or_default()
+        >= 21;
+    if life_lost || commander_lost {
+        simulation.living_opponents.remove(&target);
+        simulation.state.player_mut(target)?.eliminated = true;
+    }
+    if simulation.living_opponents.is_empty() {
+        simulation.outcome = GoldfishOutcome::OpponentsDefeated;
+    }
+    if !simulation.living_opponents.is_empty() {
+        for _ in 0..draw_count {
+            if simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .is_empty()
+            {
+                simulation.outcome = GoldfishOutcome::EmptyLibrary;
+                return Ok(());
+            }
+            simulation.state.draw_card(GOLDFISH_PLAYER)?;
+            simulation.cards_drawn += 1;
+        }
+    }
+    while simulation.state.turn.phase == Phase::Combat {
+        simulation.state.turn.finish_combat();
+    }
+    simulation.state.validate_invariants()?;
+    Ok(())
+}
+
+fn expand_deck(deck: &CompiledDeck) -> Result<Vec<CardDefinition>> {
+    let mut definitions = Vec::with_capacity(deck.total_cards);
+    for card in &deck.cards {
+        let definition = card
+            .definition
+            .as_ref()
+            .with_context(|| format!("{} has no compiled definition", card.name))?;
+        for _ in 0..card.quantity {
+            definitions.push(definition.clone());
+        }
+    }
+    Ok(definitions)
+}
+
+fn percentile(values: &[Duration], percentile: usize) -> Duration {
+    if values.is_empty() {
+        return Duration::ZERO;
+    }
+    values[(values.len() - 1) * percentile / 100]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        importer::CompiledDeckCard,
+        ir::{Subtype, Trigger, TriggerEvent},
+    };
+
+    fn ability(kind: AbilityKind, cost: Cost, effects: Vec<Effect>) -> Ability {
+        Ability {
+            kind,
+            trigger: None,
+            activation_condition: None,
+            cost,
+            targets: vec![],
+            effects,
+        }
+    }
+
+    fn commander_named(name: &str, cost: Vec<ManaSymbol>) -> CardDefinition {
+        CardDefinition {
+            name: name.into(),
+            mana_cost: cost,
+            supertypes: vec![Supertype::Legendary],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 2,
+            toughness: 2,
+            abilities: vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }],
+            )],
+        }
+    }
+
+    fn basic_land(name: &str, subtype: Subtype, mana: ManaSymbol) -> CardDefinition {
+        CardDefinition {
+            name: name.into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![subtype],
+            power: 0,
+            toughness: 0,
+            abilities: vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddMana { mana, amount: 1 }],
+            )],
+        }
+    }
+
+    fn mana_rock(name: &str, cost: u8) -> CardDefinition {
+        CardDefinition {
+            name: name.into(),
+            mana_cost: vec![ManaSymbol::Generic(cost)],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }],
+            )],
+        }
+    }
+
+    fn enchantment(name: &str, cost: u8, subtypes: Vec<Subtype>) -> CardDefinition {
+        let mut card = mana_rock(name, cost);
+        card.card_types = vec![CardType::Enchantment];
+        card.subtypes = subtypes;
+        card
+    }
+
+    fn bello() -> CardDefinition {
+        crate::generated::bello_bard_of_the_brambles::definition().clone()
+    }
+
+    fn birds() -> CardDefinition {
+        crate::generated::birds_of_paradise::definition().clone()
+    }
+
+    fn city_of_brass() -> CardDefinition {
+        CardDefinition {
+            name: "City of Brass".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![
+                ability(
+                    AbilityKind::Mana,
+                    Cost::TapSource,
+                    vec![Effect::AddManaAnyColor { amount: 1 }],
+                ),
+                Ability {
+                    kind: AbilityKind::Triggered,
+                    trigger: Some(Trigger {
+                        event: TriggerEvent::PermanentTapped,
+                        condition: None,
+                    }),
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::DealDamage {
+                        player: AffectedPlayer::Controller,
+                        amount: 1,
+                    }],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn painland_planning_uses_each_color_and_avoids_damage_for_generic_costs() {
+        let painland = crate::generated::karplusan_forest::definition();
+        for (cost, index, mana, life) in [
+            (ManaSymbol::Generic(1), 0, Mana::Colorless, 40),
+            (ManaSymbol::Colorless, 0, Mana::Colorless, 40),
+            (ManaSymbol::Red, 1, Mana::Red, 39),
+            (ManaSymbol::Green, 2, Mana::Green, 39),
+        ] {
+            validate_runtime_capabilities(std::slice::from_ref(painland)).unwrap();
+            let mut simulation =
+                prepare_game(&[commander_named("Commander", vec![cost])], 0, 71).unwrap();
+            let source = register_battlefield(&mut simulation, painland.clone());
+            let plan = plan_mana_sources(&simulation, &[cost], 0)
+                .unwrap()
+                .expect("every native painland color must be usable");
+            assert_eq!(plan, vec![(source, painland.abilities[index].clone())]);
+            assert!(activate_available_mana(&mut simulation).unwrap());
+            assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool,
+                BTreeMap::from([(mana, 1)])
+            );
+            assert!(simulation.state.object(source).unwrap().tapped);
+            assert!(simulation.ability_stack.is_empty());
+        }
+    }
+
+    #[test]
+    fn painland_damage_is_not_a_life_payment_cost_and_failed_taps_are_atomic() {
+        let painland = crate::generated::karplusan_forest::definition();
+        for life in [-1, 0, 1, 40] {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Red])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_battlefield(&mut simulation, painland.clone());
+            let player = simulation.state.player_mut(GOLDFISH_PLAYER).unwrap();
+            player.life = life;
+            player.life_payments_prohibited = true;
+            let ability = &painland.abilities[1];
+            let plan = plan_mana_sources(&simulation, &[ManaSymbol::Red], 0)
+                .unwrap()
+                .unwrap();
+            assert_eq!(plan, vec![(source, ability.clone())]);
+            assert!(pay_mana_activation_cost(&mut simulation, source, &ability.cost).unwrap());
+            assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+            execute_mana_ability(&mut simulation, source, ability, None).unwrap();
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                life - 1
+            );
+            assert!(!pay_mana_activation_cost(&mut simulation, source, &ability.cost).unwrap());
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                life - 1
+            );
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool,
+                BTreeMap::from([(Mana::Red, 1)])
+            );
+        }
+    }
+
+    #[test]
+    fn mana_plans_do_not_spend_opponent_sources_or_ignore_prior_damage() {
+        for tapped_trigger in [false, true] {
+            let commander = commander_named("Commander", vec![ManaSymbol::Red, ManaSymbol::Green]);
+            let mut simulation = prepare_game(&[commander], 0, 71).unwrap();
+            simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 1;
+            let damaging = if tapped_trigger {
+                crate::generated::city_of_brass::definition()
+            } else {
+                crate::generated::karplusan_forest::definition()
+            };
+            register_battlefield(&mut simulation, damaging.clone());
+            register_battlefield(
+                &mut simulation,
+                crate::generated::mana_confluence::definition().clone(),
+            );
+            assert!(
+                plan_mana_sources(&simulation, &[ManaSymbol::Red, ManaSymbol::Green], 0)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Red])],
+            0,
+            71,
+        )
+        .unwrap();
+        let source = register_battlefield(
+            &mut simulation,
+            crate::generated::karplusan_forest::definition().clone(),
+        );
+        simulation.state.object_mut(source).unwrap().controller = OPPONENTS[0];
+        assert!(
+            plan_mana_sources(&simulation, &[ManaSymbol::Red], 0)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!pay_mana_activation_cost(&mut simulation, source, &Cost::TapSource).unwrap());
+        assert!(!simulation.state.object(source).unwrap().tapped);
+    }
+
+    #[test]
+    fn grove_mana_gains_life_for_every_active_opponent_and_not_its_controller() {
+        let grove = crate::generated::grove_of_the_burnwillows::definition();
+        validate_runtime_capabilities(std::slice::from_ref(grove)).unwrap();
+        let mut unsupported_loss = grove.clone();
+        unsupported_loss.abilities[1].effects[1] = Effect::ChangeLife {
+            player: AffectedPlayer::EachOpponent,
+            amount: -1,
+        };
+        assert!(
+            validate_runtime_capabilities(&[unsupported_loss])
+                .unwrap_err()
+                .to_string()
+                .contains("opponent life loss is not yet executable")
+        );
+        for eliminated in 0..=3 {
+            for (cost, mana, gain) in [
+                (ManaSymbol::Generic(1), Mana::Colorless, 0),
+                (ManaSymbol::Red, Mana::Red, 1),
+                (ManaSymbol::Green, Mana::Green, 1),
+            ] {
+                let mut simulation =
+                    prepare_game(&[commander_named("Commander", vec![cost])], 0, 71).unwrap();
+                for opponent in &OPPONENTS[..eliminated] {
+                    simulation.state.player_mut(*opponent).unwrap().eliminated = true;
+                }
+                let source = register_battlefield(&mut simulation, grove.clone());
+                assert!(activate_available_mana(&mut simulation).unwrap());
+                assert!(simulation.state.object(source).unwrap().tapped);
+                assert!(simulation.ability_stack.is_empty());
+                assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+                assert_eq!(
+                    simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool,
+                    BTreeMap::from([(mana, 1)])
+                );
+                for (index, opponent) in OPPONENTS.iter().enumerate() {
+                    assert_eq!(
+                        simulation.state.player(*opponent).unwrap().life,
+                        if index < eliminated { 40 } else { 40 + gain }
+                    );
+                }
+            }
+        }
+    }
+
+    fn register_battlefield(
+        simulation: &mut Simulation,
+        definition: CardDefinition,
+    ) -> CardInstanceId {
+        let card = simulation
+            .state
+            .register_card(
+                definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Battlefield,
+                false,
+            )
+            .unwrap();
+        simulation.definitions.insert(card, definition);
+        card
+    }
+
+    fn search_spells() -> Vec<CardDefinition> {
+        vec![
+            crate::generated::natures_lore::definition().clone(),
+            crate::generated::three_visits::definition().clone(),
+            crate::generated::rampant_growth::definition().clone(),
+            crate::generated::farseek::definition().clone(),
+        ]
+    }
+
+    fn register_zone(
+        simulation: &mut Simulation,
+        definition: CardDefinition,
+        owner: PlayerId,
+        zone: Zone,
+    ) -> CardInstanceId {
+        let card = simulation
+            .state
+            .register_card(&definition.name, owner, zone, false)
+            .unwrap();
+        simulation.definitions.insert(card, definition);
+        card
+    }
+
+    #[test]
+    fn native_eight_fetches_pay_stack_and_resolve_with_captured_controller() {
+        for fetch in fetches() {
+            validate_runtime_capabilities(std::slice::from_ref(&fetch)).unwrap();
+            for controller in [GOLDFISH_PLAYER, OPPONENTS[0]] {
+                let mut simulation = prepare_game(
+                    &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                    0,
+                    71,
+                )
+                .unwrap();
+                let source = register_zone(
+                    &mut simulation,
+                    fetch.clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Battlefield,
+                );
+                simulation.state.object_mut(source).unwrap().controller = controller;
+                let land = fetch_test_land(&fetch);
+                let selected =
+                    register_zone(&mut simulation, land, controller, Zone::Library(controller));
+                let old_object = simulation.state.card(source).unwrap().object_id;
+                let mana = simulation
+                    .state
+                    .player(controller)
+                    .unwrap()
+                    .mana_pool
+                    .clone();
+                activate_search(&mut simulation, source, 0, controller).unwrap();
+                assert_eq!(simulation.state.player(controller).unwrap().life, 39);
+                assert_eq!(simulation.state.player(controller).unwrap().mana_pool, mana);
+                assert_eq!(
+                    simulation.state.zone_of(source).unwrap(),
+                    Zone::Graveyard(GOLDFISH_PLAYER)
+                );
+                assert_ne!(simulation.state.card(source).unwrap().object_id, old_object);
+                assert_eq!(
+                    simulation.state.zone_of(selected).unwrap(),
+                    Zone::Library(controller)
+                );
+                assert_eq!(simulation.ability_stack.len(), 1);
+                simulation.state.move_card(source, Zone::Exile).unwrap();
+                simulation.state.object_mut(source).unwrap().controller = OPPONENTS[1];
+                resolve_top_ability(
+                    &mut simulation,
+                    LibrarySearchChoice::Select(vec![selected]),
+                    false,
+                )
+                .unwrap();
+                assert_eq!(
+                    simulation.state.zone_of(selected).unwrap(),
+                    Zone::Battlefield
+                );
+                assert_eq!(
+                    simulation.state.object(selected).unwrap().controller,
+                    controller
+                );
+                assert_eq!(simulation.state.card(selected).unwrap().owner, controller);
+                assert!(!simulation.state.object(selected).unwrap().tapped);
+                assert_eq!(
+                    simulation.state.player(controller).unwrap().land_plays_used,
+                    0
+                );
+                assert_eq!(
+                    simulation
+                        .state
+                        .commander_tax(simulation.commander)
+                        .unwrap(),
+                    0
+                );
+                simulation.state.validate_invariants().unwrap();
+            }
+        }
+    }
+
+    fn fetches() -> Vec<CardDefinition> {
+        vec![
+            crate::generated::arid_mesa::definition().clone(),
+            crate::generated::bloodstained_mire::definition().clone(),
+            crate::generated::misty_rainforest::definition().clone(),
+            crate::generated::scalding_tarn::definition().clone(),
+            crate::generated::verdant_catacombs::definition().clone(),
+            crate::generated::windswept_heath::definition().clone(),
+            crate::generated::wooded_foothills::definition().clone(),
+            crate::generated::prismatic_vista::definition().clone(),
+        ]
+    }
+
+    fn fetch_test_land(fetch: &CardDefinition) -> CardDefinition {
+        let Effect::SearchLibraryPut { filter, .. } = &fetch.abilities[0].effects[0] else {
+            panic!("expected fetch search");
+        };
+        let mut land = crate::generated::forest::definition().clone();
+        land.subtypes = filter.subtypes_any.first().cloned().into_iter().collect();
+        land.name = "Eligible fixture land".into();
+        land
+    }
+
+    #[test]
+    fn native_fetch_counter_zero_find_and_no_match_preserve_costs_and_shuffle_semantics() {
+        for fetch in fetches() {
+            for mode in 0..3 {
+                let mut simulation = prepare_game(
+                    &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                    0,
+                    71,
+                )
+                .unwrap();
+                let source = register_battlefield(&mut simulation, fetch.clone());
+                let land = if mode < 2 {
+                    fetch_test_land(&fetch)
+                } else {
+                    mana_rock("Not eligible", 2)
+                };
+                let selected = register_zone(
+                    &mut simulation,
+                    land,
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                );
+                for index in 0..5 {
+                    register_zone(
+                        &mut simulation,
+                        mana_rock(&format!("Filler {index}"), 2),
+                        GOLDFISH_PLAYER,
+                        Zone::Library(GOLDFISH_PLAYER),
+                    );
+                }
+                activate_search(&mut simulation, source, 0, GOLDFISH_PLAYER).unwrap();
+                let before = simulation.state.rng.state();
+                resolve_top_ability(
+                    &mut simulation,
+                    LibrarySearchChoice::Select(vec![]),
+                    mode == 0,
+                )
+                .unwrap();
+                assert_eq!(simulation.state.rng.state() == before, mode == 0);
+                assert_eq!(
+                    simulation.state.zone_of(selected).unwrap(),
+                    Zone::Library(GOLDFISH_PLAYER)
+                );
+                assert_eq!(
+                    simulation.state.zone_of(source).unwrap(),
+                    Zone::Graveyard(GOLDFISH_PLAYER)
+                );
+                assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+            }
+        }
+    }
+
+    #[test]
+    fn native_fetch_rejections_are_atomic_and_needle_does_not_block_mana() {
+        for fetch in fetches() {
+            for restriction in 0..10 {
+                let mut simulation = prepare_game(
+                    &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                    0,
+                    71,
+                )
+                .unwrap();
+                let source = register_battlefield(&mut simulation, fetch.clone());
+                match restriction {
+                    0 => simulation.state.set_tapped(source, true).unwrap(),
+                    1 => simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 0,
+                    2 => {
+                        simulation
+                            .state
+                            .player_mut(GOLDFISH_PLAYER)
+                            .unwrap()
+                            .eliminated = true
+                    }
+                    3 => simulation.state.object_mut(source).unwrap().controller = OPPONENTS[0],
+                    4 => {
+                        simulation
+                            .state
+                            .object_mut(source)
+                            .unwrap()
+                            .abilities_removed = true
+                    }
+                    5 => {
+                        simulation.state.move_card(source, Zone::Exile).unwrap();
+                    }
+                    6 => {
+                        simulation
+                            .state
+                            .prohibited_activated_names
+                            .insert(fetch.name.clone());
+                    }
+                    7 => {
+                        simulation
+                            .definitions
+                            .get_mut(&source)
+                            .unwrap()
+                            .card_types
+                            .push(CardType::Creature);
+                    }
+                    8 => {
+                        simulation
+                            .state
+                            .player_mut(GOLDFISH_PLAYER)
+                            .unwrap()
+                            .life_payments_prohibited = true
+                    }
+                    9 => {
+                        simulation.state.prohibited_sacrifices.insert(source);
+                    }
+                    _ => unreachable!(),
+                }
+                let before = simulation.state.clone();
+                assert!(activate_search(&mut simulation, source, 0, GOLDFISH_PLAYER).is_err());
+                assert_eq!(simulation.state, before);
+                assert!(simulation.ability_stack.is_empty());
+            }
+        }
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Green])],
+            0,
+            71,
+        )
+        .unwrap();
+        let forest = register_battlefield(
+            &mut simulation,
+            crate::generated::forest::definition().clone(),
+        );
+        simulation
+            .state
+            .prohibited_activated_names
+            .insert("Forest".into());
+        assert!(activate_available_mana(&mut simulation).unwrap());
+        assert!(simulation.state.object(forest).unwrap().tapped);
+    }
+
+    #[test]
+    fn native_exploration_cast_mid_main_enables_a_second_land_without_resetting_usage() {
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Generic(20)])],
+            0,
+            71,
+        )
+        .unwrap();
+        let exploration = register_zone(
+            &mut simulation,
+            crate::generated::exploration::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        for _ in 0..3 {
+            register_zone(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+        }
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(exploration).unwrap(),
+            Zone::Battlefield
+        );
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .land_plays_used,
+            2
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            1
+        );
+        simulation
+            .state
+            .move_card(exploration, Zone::Exile)
+            .unwrap();
+        main_phase(&mut simulation, Phase::PostcombatMain).unwrap();
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .land_plays_used,
+            2
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn native_cost_reducers_lower_real_payments_without_changing_bello_animation_threshold() {
+        for reducer in [
+            crate::generated::foundry_inspector::definition(),
+            crate::generated::stone_calendar::definition(),
+        ] {
+            let mut simulation = prepare_game(
+                &[crate::generated::bello_bard_of_the_brambles::definition().clone()],
+                0,
+                71,
+            )
+            .unwrap();
+            simulation
+                .state
+                .enter_battlefield(
+                    simulation.commander,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    EntryChoice::FirstLegal,
+                    false,
+                )
+                .unwrap();
+            register_battlefield(&mut simulation, reducer.clone());
+            let dynamo = register_zone(
+                &mut simulation,
+                crate::generated::thran_dynamo::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            for _ in 0..3 {
+                register_battlefield(
+                    &mut simulation,
+                    crate::generated::forest::definition().clone(),
+                );
+            }
+            main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+            assert_eq!(simulation.state.zone_of(dynamo).unwrap(), Zone::Battlefield);
+            assert_eq!(simulation.permanents_cast, 1);
+            assert_eq!(
+                mana_value(&simulation.definitions[&dynamo].mana_cost).unwrap(),
+                4
+            );
+            let characteristics = dynamic_characteristics(&simulation, dynamo).unwrap();
+            assert!(characteristics.card_types.contains(&CardType::Creature));
+            assert_eq!((characteristics.power, characteristics.toughness), (4, 4));
+            assert!(characteristics.haste && characteristics.indestructible);
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .values()
+                    .sum::<u32>(),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn native_cost_reduction_pays_reduced_commander_tax_with_exact_colored_symbols() {
+        for reducer in [
+            crate::generated::foundry_inspector::definition(),
+            crate::generated::stone_calendar::definition(),
+        ] {
+            let mut commander = commander_named(
+                "Artifact Commander",
+                vec![ManaSymbol::Green, ManaSymbol::Red],
+            );
+            commander.card_types.push(CardType::Artifact);
+            let mut simulation = prepare_game(&[commander], 0, 71).unwrap();
+            simulation
+                .state
+                .cast_commander(simulation.commander, GOLDFISH_PLAYER)
+                .unwrap();
+            simulation
+                .state
+                .move_card(simulation.commander, Zone::Command(GOLDFISH_PLAYER))
+                .unwrap();
+            register_battlefield(&mut simulation, reducer.clone());
+            register_battlefield(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+            );
+            register_battlefield(
+                &mut simulation,
+                crate::generated::mountain::definition().clone(),
+            );
+            register_battlefield(
+                &mut simulation,
+                crate::generated::sol_ring::definition().clone(),
+            );
+            main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+            assert_eq!(
+                simulation.state.zone_of(simulation.commander).unwrap(),
+                Zone::Battlefield
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .card(simulation.commander)
+                    .unwrap()
+                    .commander_casts,
+                2
+            );
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool,
+                BTreeMap::from([(Mana::Colorless, 1)])
+            );
+            assert_eq!(simulation.permanents_cast, 1);
+        }
+    }
+
+    #[test]
+    fn native_fetch_one_life_payment_is_legal_and_halts_before_resolution() {
+        for fetch in fetches() {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_battlefield(&mut simulation, fetch.clone());
+            let selected = register_zone(
+                &mut simulation,
+                fetch_test_land(&fetch),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 1;
+            activate_search(&mut simulation, source, 0, GOLDFISH_PLAYER).unwrap();
+            assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 0);
+            assert!(simulation.state.player(GOLDFISH_PLAYER).unwrap().eliminated);
+            assert_eq!(simulation.outcome, GoldfishOutcome::DeckPlayerDefeated);
+            assert!(simulation.ability_stack.is_empty());
+            assert_eq!(
+                simulation.state.zone_of(source).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(
+                simulation.state.zone_of(selected).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn native_fetch_policy_improves_mana_without_using_land_plays_or_leaking_mana() {
+        for fetch in fetches() {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Green])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_zone(
+                &mut simulation,
+                fetch.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            let selected = register_zone(
+                &mut simulation,
+                fetch_test_land(&fetch),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+            assert_eq!(
+                simulation.state.zone_of(source).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(
+                simulation.state.zone_of(selected).unwrap(),
+                Zone::Battlefield
+            );
+            assert!(simulation.state.object(selected).unwrap().tapped);
+            assert_eq!(
+                simulation.state.zone_of(simulation.commander).unwrap(),
+                Zone::Battlefield
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .land_plays_used,
+                1
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .card(simulation.commander)
+                    .unwrap()
+                    .commander_casts,
+                1
+            );
+            assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+            assert!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .values()
+                    .all(|amount| *amount == 0)
+            );
+            transition_to(&mut simulation, Phase::Combat, Step::BeginCombat).unwrap();
+            assert!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn native_fetch_choice_prefers_needed_color_and_invalid_resolution_is_atomic() {
+        let fetch = crate::generated::wooded_foothills::definition().clone();
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Green])],
+            0,
+            71,
+        )
+        .unwrap();
+        let source = register_battlefield(&mut simulation, fetch.clone());
+        let mountain = register_zone(
+            &mut simulation,
+            crate::generated::mountain::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        let forest = register_zone(
+            &mut simulation,
+            crate::generated::forest::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        assert_eq!(
+            choose_search_card(&simulation, GOLDFISH_PLAYER, &fetch.abilities[0].effects[0])
+                .unwrap(),
+            LibrarySearchChoice::Select(vec![forest])
+        );
+        activate_search(&mut simulation, source, 0, GOLDFISH_PLAYER).unwrap();
+        let before = simulation.state.clone();
+        assert!(
+            resolve_top_ability(
+                &mut simulation,
+                LibrarySearchChoice::Select(vec![source]),
+                false
+            )
+            .is_err()
+        );
+        assert_eq!(simulation.state, before);
+        assert_eq!(simulation.ability_stack.len(), 1);
+        simulation.state.move_card(forest, Zone::Exile).unwrap();
+        resolve_top_ability(
+            &mut simulation,
+            LibrarySearchChoice::Select(vec![mountain]),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            simulation.state.zone_of(mountain).unwrap(),
+            Zone::Battlefield
+        );
+    }
+
+    #[test]
+    fn native_fetches_and_existing_four_search_spells_share_real_libraries() {
+        for spell in search_spells() {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let fetch = register_battlefield(
+                &mut simulation,
+                crate::generated::wooded_foothills::definition().clone(),
+            );
+            register_battlefield(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+            );
+            let spell_id = register_zone(
+                &mut simulation,
+                spell,
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            for definition in [
+                crate::generated::forest::definition(),
+                crate::generated::forest::definition(),
+                crate::generated::mountain::definition(),
+            ] {
+                register_zone(
+                    &mut simulation,
+                    definition.clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                );
+            }
+            main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+            assert_eq!(
+                simulation.state.zone_of(fetch).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(
+                simulation.state.zone_of(spell_id).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(simulation.state.cards_in(Zone::Battlefield).len(), 3);
+            assert_eq!(
+                simulation
+                    .state
+                    .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                    .len(),
+                1
+            );
+            assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .land_plays_used,
+                0
+            );
+            simulation.state.validate_invariants().unwrap();
+        }
+    }
+
+    #[test]
+    fn native_fetch_entry_replacements_and_creature_sickness_use_shared_resolution() {
+        for opponents in 1..=3 {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            for opponent in OPPONENTS.into_iter().take(3 - opponents) {
+                simulation.state.player_mut(opponent).unwrap().eliminated = true;
+            }
+            let fetch = register_battlefield(
+                &mut simulation,
+                crate::generated::wooded_foothills::definition().clone(),
+            );
+            let mut spire_entry_fixture = crate::generated::spire_garden::definition().clone();
+            // A subtype-bearing fixture exercises entry replacement after subtype search.
+            spire_entry_fixture.subtypes.push(Subtype::Forest);
+            let land = register_zone(
+                &mut simulation,
+                spire_entry_fixture,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            activate_search(&mut simulation, fetch, 0, GOLDFISH_PLAYER).unwrap();
+            resolve_top_ability(
+                &mut simulation,
+                LibrarySearchChoice::Select(vec![land]),
+                false,
+            )
+            .unwrap();
+            assert_eq!(simulation.state.object(land).unwrap().tapped, opponents < 2);
+        }
+        for discard in [false, true] {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let fetch = register_battlefield(
+                &mut simulation,
+                crate::generated::wooded_foothills::definition().clone(),
+            );
+            let mut mox_entry_fixture = crate::generated::mox_diamond::definition().clone();
+            mox_entry_fixture.subtypes.push(Subtype::Forest);
+            let mox = register_zone(
+                &mut simulation,
+                mox_entry_fixture,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            let discarded = discard.then(|| {
+                register_zone(
+                    &mut simulation,
+                    crate::generated::forest::definition().clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Hand(GOLDFISH_PLAYER),
+                )
+            });
+            activate_search(&mut simulation, fetch, 0, GOLDFISH_PLAYER).unwrap();
+            resolve_top_ability(
+                &mut simulation,
+                LibrarySearchChoice::Select(vec![mox]),
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                simulation.state.zone_of(mox).unwrap(),
+                if discard {
+                    Zone::Battlefield
+                } else {
+                    Zone::Graveyard(GOLDFISH_PLAYER)
+                }
+            );
+            if let Some(discarded) = discarded {
+                assert_eq!(
+                    simulation.state.zone_of(discarded).unwrap(),
+                    Zone::Graveyard(GOLDFISH_PLAYER)
+                );
+            }
+        }
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Green])],
+            0,
+            71,
+        )
+        .unwrap();
+        register_battlefield(&mut simulation, bello());
+        let fetch = register_battlefield(
+            &mut simulation,
+            crate::generated::wooded_foothills::definition().clone(),
+        );
+        assert!(
+            !dynamic_characteristics(&simulation, fetch)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        let mut creature_land = crate::generated::forest::definition().clone();
+        creature_land.card_types.push(CardType::Creature);
+        creature_land.power = 1;
+        creature_land.toughness = 1;
+        let found = register_zone(
+            &mut simulation,
+            creature_land,
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        activate_search(&mut simulation, fetch, 0, GOLDFISH_PLAYER).unwrap();
+        resolve_top_ability(
+            &mut simulation,
+            LibrarySearchChoice::Select(vec![found]),
+            false,
+        )
+        .unwrap();
+        assert!(!activate_available_mana(&mut simulation).unwrap());
+        simulation.state.object_mut(found).unwrap().summoning_sick = false;
+        assert!(activate_available_mana(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn native_fetch_animation_observes_tap_sickness_haste_and_exact_card_exclusions() {
+        for haste in [false, true] {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let mut animation = bello();
+            let Effect::AnimatePermanents {
+                filter, keywords, ..
+            } = &mut animation.abilities[0].effects[0]
+            else {
+                panic!("expected animation");
+            };
+            filter.card_types = vec![CardType::Land];
+            filter.minimum_mana_value = None;
+            keywords.retain(|keyword| *keyword != Keyword::Haste);
+            if haste {
+                keywords.push(Keyword::Haste);
+            }
+            register_battlefield(&mut simulation, animation);
+            let fetch = register_battlefield(
+                &mut simulation,
+                crate::generated::wooded_foothills::definition().clone(),
+            );
+            assert_eq!(
+                can_activate_search(&simulation, fetch, 0, GOLDFISH_PLAYER).unwrap(),
+                haste
+            );
+        }
+        for fetch in fetches() {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_battlefield(&mut simulation, fetch);
+            let spire = register_zone(
+                &mut simulation,
+                crate::generated::spire_garden::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            let mox = register_zone(
+                &mut simulation,
+                crate::generated::mox_diamond::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            activate_search(&mut simulation, source, 0, GOLDFISH_PLAYER).unwrap();
+            resolve_top_ability(&mut simulation, LibrarySearchChoice::FirstLegal, false).unwrap();
+            assert_eq!(
+                simulation.state.zone_of(spire).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+            assert_eq!(
+                simulation.state.zone_of(mox).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn native_shock_land_and_search_choices_avoid_suicide_and_useless_life_payments() {
+        let shock = crate::generated::stomping_ground::definition().clone();
+        validate_runtime_capabilities(std::slice::from_ref(&shock)).unwrap();
+        for life in [1, 2, 3, 40] {
+            for prohibited in [false, true] {
+                let mut simulation = prepare_game(
+                    &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                    0,
+                    71,
+                )
+                .unwrap();
+                simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = life;
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .life_payments_prohibited = prohibited;
+                let source = register_zone(
+                    &mut simulation,
+                    shock.clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Hand(GOLDFISH_PLAYER),
+                );
+                transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+                play_available_lands(&mut simulation).unwrap();
+                let paid = life > 2 && !prohibited;
+                assert_eq!(
+                    simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                    life - if paid { 2 } else { 0 }
+                );
+                assert_eq!(simulation.state.object(source).unwrap().tapped, !paid);
+                assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+                assert_eq!(
+                    simulation
+                        .state
+                        .player(GOLDFISH_PLAYER)
+                        .unwrap()
+                        .land_plays_used,
+                    1
+                );
+
+                for (spell, forced_tapped) in [
+                    (crate::generated::natures_lore::definition(), false),
+                    (crate::generated::farseek::definition(), true),
+                ] {
+                    let mut simulation = prepare_game(
+                        &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                        0,
+                        71,
+                    )
+                    .unwrap();
+                    simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = life;
+                    simulation
+                        .state
+                        .player_mut(GOLDFISH_PLAYER)
+                        .unwrap()
+                        .life_payments_prohibited = prohibited;
+                    let source = register_zone(
+                        &mut simulation,
+                        shock.clone(),
+                        GOLDFISH_PLAYER,
+                        Zone::Library(GOLDFISH_PLAYER),
+                    );
+                    let spell_id =
+                        register_zone(&mut simulation, spell.clone(), GOLDFISH_PLAYER, Zone::Stack);
+                    resolve_search_spell(
+                        &mut simulation,
+                        spell_id,
+                        GOLDFISH_PLAYER,
+                        &spell.abilities[0].effects,
+                        false,
+                    )
+                    .unwrap();
+                    let paid = life > 2 && !prohibited && !forced_tapped;
+                    assert_eq!(
+                        simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                        life - if paid { 2 } else { 0 }
+                    );
+                    assert_eq!(
+                        simulation.state.object(source).unwrap().tapped,
+                        forced_tapped || !paid
+                    );
+                    assert_eq!(simulation.state.zone_of(source).unwrap(), Zone::Battlefield);
+                    assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+                }
+            }
+        }
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+            0,
+            71,
+        )
+        .unwrap();
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 3;
+        let fetch = register_battlefield(
+            &mut simulation,
+            crate::generated::wooded_foothills::definition().clone(),
+        );
+        let source = register_zone(
+            &mut simulation,
+            shock,
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        activate_search(&mut simulation, fetch, 0, GOLDFISH_PLAYER).unwrap();
+        resolve_top_ability(&mut simulation, LibrarySearchChoice::FirstLegal, false).unwrap();
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 2);
+        assert!(simulation.state.object(source).unwrap().tapped);
+        assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+    }
+
+    #[test]
+    fn native_spire_land_play_and_reentry_observe_eliminations() {
+        let spire = crate::generated::spire_garden::definition().clone();
+        validate_runtime_capabilities(std::slice::from_ref(&spire)).unwrap();
+        for remaining in 1..=3 {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_zone(
+                &mut simulation,
+                spire.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            for opponent in OPPONENTS.into_iter().take(3 - remaining) {
+                simulation.living_opponents.remove(&opponent);
+                simulation.state.player_mut(opponent).unwrap().eliminated = true;
+            }
+            transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+            play_available_lands(&mut simulation).unwrap();
+            assert_eq!(simulation.state.zone_of(source).unwrap(), Zone::Battlefield);
+            assert_eq!(
+                simulation.state.object(source).unwrap().tapped,
+                remaining < 2
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .land_plays_used,
+                1
+            );
+            if remaining >= 2 {
+                assert!(
+                    pay_mana_activation_cost(&mut simulation, source, &spire.abilities[1].cost)
+                        .unwrap()
+                );
+                execute_mana_ability(&mut simulation, source, &spire.abilities[1], None).unwrap();
+                assert_eq!(
+                    simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool[&Mana::Red],
+                    1
+                );
+            }
+            let old_object = simulation.state.card(source).unwrap().object_id;
+            simulation.state.move_card(source, Zone::Exile).unwrap();
+            for opponent in OPPONENTS {
+                simulation.state.player_mut(opponent).unwrap().eliminated = true;
+            }
+            simulation
+                .state
+                .enter_battlefield(
+                    source,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    EntryChoice::FirstLegal,
+                    false,
+                )
+                .unwrap();
+            assert_ne!(simulation.state.card(source).unwrap().object_id, old_object);
+            assert!(simulation.state.object(source).unwrap().tapped);
+        }
+    }
+
+    #[test]
+    fn native_mox_zero_cost_cast_resolves_replacement_and_taps_for_all_colors() {
+        let mox = crate::generated::mox_diamond::definition().clone();
+        validate_runtime_capabilities(std::slice::from_ref(&mox)).unwrap();
+        for (symbol, mana) in [
+            (ManaSymbol::White, Mana::White),
+            (ManaSymbol::Blue, Mana::Blue),
+            (ManaSymbol::Black, Mana::Black),
+            (ManaSymbol::Red, Mana::Red),
+            (ManaSymbol::Green, Mana::Green),
+        ] {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_zone(
+                &mut simulation,
+                mox.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            let land = register_zone(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            assert!(cast_next_permanent(&mut simulation).unwrap());
+            assert_eq!(simulation.state.zone_of(source).unwrap(), Zone::Battlefield);
+            assert_eq!(
+                simulation.state.zone_of(land).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(simulation.permanents_cast, 1);
+            assert!(simulation.state.cards_in(Zone::Stack).is_empty());
+            assert!(simulation.ability_stack.is_empty());
+            let characteristics = dynamic_characteristics(&simulation, source).unwrap();
+            assert!(!characteristics.card_types.contains(&CardType::Creature));
+            let demand = register_zone(
+                &mut simulation,
+                commander_named("Demand", vec![symbol]),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            assert!(activate_available_mana(&mut simulation).unwrap());
+            assert!(simulation.state.object(source).unwrap().tapped);
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool,
+                BTreeMap::from([(mana, 1)])
+            );
+            assert_eq!(
+                simulation.state.zone_of(demand).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn native_unpayable_mox_cast_is_not_an_additional_cost_or_successful_entry() {
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+            0,
+            71,
+        )
+        .unwrap();
+        let source = register_zone(
+            &mut simulation,
+            crate::generated::mox_diamond::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        assert!(activate_available_mana(&mut simulation).unwrap());
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(source).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(simulation.permanents_cast, 1);
+        assert!(simulation.state.cards_in(Zone::Stack).is_empty());
+        assert!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .is_empty()
+        );
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn bello_excludes_zero_mana_value_mox_and_source_entry_remains_typed() {
+        let mut simulation = prepare_game(&[bello()], 0, 71).unwrap();
+        simulation
+            .state
+            .move_card(simulation.commander, Zone::Battlefield)
+            .unwrap();
+        let mox = register_zone(
+            &mut simulation,
+            crate::generated::mox_diamond::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Exile,
+        );
+        register_zone(
+            &mut simulation,
+            crate::generated::forest::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        simulation
+            .state
+            .enter_battlefield(
+                mox,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        assert!(
+            !dynamic_characteristics(&simulation, mox)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        let mut malformed = crate::generated::mox_diamond::definition().clone();
+        malformed.abilities[0].kind = AbilityKind::Static;
+        assert!(validate_runtime_capabilities(&[malformed]).is_err());
+    }
+
+    #[test]
+    fn modeled_animation_makes_new_mox_obey_tap_symbol_sickness_and_haste() {
+        for haste in [false, true] {
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let mut animator = bello();
+            let Effect::AnimatePermanents {
+                filter, keywords, ..
+            } = &mut animator.abilities[0].effects[0]
+            else {
+                panic!("animation fixture")
+            };
+            filter.minimum_mana_value = None;
+            if !haste {
+                keywords.retain(|keyword| *keyword != Keyword::Haste);
+            }
+            validate_runtime_capabilities(std::slice::from_ref(&animator)).unwrap();
+            register_battlefield(&mut simulation, animator);
+            let mox = register_zone(
+                &mut simulation,
+                crate::generated::mox_diamond::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Exile,
+            );
+            register_zone(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            simulation
+                .state
+                .enter_battlefield(
+                    mox,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    EntryChoice::FirstLegal,
+                    false,
+                )
+                .unwrap();
+            register_zone(
+                &mut simulation,
+                commander_named("Demand", vec![ManaSymbol::Red]),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            assert!(
+                dynamic_characteristics(&simulation, mox)
+                    .unwrap()
+                    .card_types
+                    .contains(&CardType::Creature)
+            );
+            assert!(simulation.state.object(mox).unwrap().summoning_sick);
+            assert_eq!(activate_available_mana(&mut simulation).unwrap(), haste);
+            assert_eq!(simulation.state.object(mox).unwrap().tapped, haste);
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .values()
+                    .sum::<u32>(),
+                u32::from(haste)
+            );
+        }
+    }
+
+    #[test]
+    fn four_search_spells_pay_cast_resolve_and_preserve_land_allowance() {
+        for spell in search_spells() {
+            validate_runtime_capabilities(std::slice::from_ref(&spell)).unwrap();
+            let mut simulation = prepare_game(
+                &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                0,
+                71,
+            )
+            .unwrap();
+            let source = register_zone(
+                &mut simulation,
+                spell.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            let original = simulation.state.card(source).unwrap().object_id;
+            let mut land = basic_land("Dual Forest Mountain", Subtype::Forest, ManaSymbol::Green);
+            land.subtypes.push(Subtype::Mountain);
+            land.supertypes.push(Supertype::Basic);
+            let found = register_zone(
+                &mut simulation,
+                land,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            let land_object = simulation.state.card(found).unwrap().object_id;
+            simulation
+                .state
+                .player_mut(GOLDFISH_PLAYER)
+                .unwrap()
+                .land_plays_used = 1;
+            let producer = register_battlefield(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+            );
+            let second = register_battlefield(
+                &mut simulation,
+                crate::generated::mountain::definition().clone(),
+            );
+            assert!(
+                activate_available_mana(&mut simulation).unwrap(),
+                "{}",
+                spell.name
+            );
+            assert!(cast_next_permanent(&mut simulation).unwrap());
+            assert!(simulation.state.object(producer).unwrap().tapped);
+            assert!(simulation.state.object(second).unwrap().tapped);
+            assert!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .is_empty()
+            );
+            assert_eq!(
+                simulation.state.zone_of(source).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_ne!(simulation.state.card(source).unwrap().object_id, original);
+            assert_eq!(simulation.state.zone_of(found).unwrap(), Zone::Battlefield);
+            assert_ne!(simulation.state.card(found).unwrap().object_id, land_object);
+            assert_eq!(
+                simulation.state.object(found).unwrap().tapped,
+                matches!(spell.name.as_str(), "Rampant Growth" | "Farseek")
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .available_land_plays(),
+                0
+            );
+            assert_eq!(simulation.permanents_cast, 0);
+            assert!(simulation.state.cards_in(Zone::Stack).is_empty());
+            simulation.state.validate_invariants().unwrap();
+        }
+    }
+
+    #[test]
+    fn search_spell_counter_no_match_and_controller_context_use_shared_zones() {
+        for spell in search_spells() {
+            for (countered, source_departed, has_match) in [
+                (true, false, true),
+                (false, false, false),
+                (false, true, true),
+            ] {
+                let mut simulation = prepare_game(
+                    &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+                    0,
+                    5,
+                )
+                .unwrap();
+                let source =
+                    register_zone(&mut simulation, spell.clone(), GOLDFISH_PLAYER, Zone::Stack);
+                let mut land = basic_land("Eligible", Subtype::Forest, ManaSymbol::Green);
+                land.subtypes.push(Subtype::Mountain);
+                land.supertypes.push(Supertype::Basic);
+                let foreign = register_zone(
+                    &mut simulation,
+                    land.clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                );
+                let found = if has_match {
+                    Some(register_zone(
+                        &mut simulation,
+                        land,
+                        OPPONENTS[0],
+                        Zone::Library(OPPONENTS[0]),
+                    ))
+                } else {
+                    None
+                };
+                if source_departed {
+                    simulation.state.move_card(source, Zone::Exile).unwrap();
+                }
+                let rng = simulation.state.rng.clone();
+                resolve_search_spell(
+                    &mut simulation,
+                    source,
+                    OPPONENTS[0],
+                    &spell.abilities[0].effects,
+                    countered,
+                )
+                .unwrap();
+                assert_eq!(
+                    simulation.state.zone_of(foreign).unwrap(),
+                    Zone::Library(GOLDFISH_PLAYER)
+                );
+                if let Some(found) = found {
+                    assert_eq!(
+                        simulation.state.zone_of(found).unwrap(),
+                        if countered {
+                            Zone::Library(OPPONENTS[0])
+                        } else {
+                            Zone::Battlefield
+                        }
+                    );
+                    assert_eq!(
+                        simulation.state.object(found).unwrap().controller,
+                        OPPONENTS[0]
+                    );
+                }
+                assert_eq!(
+                    simulation.state.zone_of(source).unwrap(),
+                    if source_departed {
+                        Zone::Exile
+                    } else {
+                        Zone::Graveyard(GOLDFISH_PLAYER)
+                    }
+                );
+                if countered {
+                    assert_eq!(simulation.state.rng, rng);
+                }
+                simulation.state.validate_invariants().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn exact_four_search_cards_pass_generated_scenarios_and_behavioral_mutations() {
+        for spell in search_spells() {
+            let scenarios = crate::scenario::generate_scenarios(&spell);
+            assert!(scenarios.len() >= 47);
+            assert!(crate::verifier::verify_scenarios(&spell, &scenarios).is_empty());
+            let behavioral: Vec<_> = scenarios
+                .into_iter()
+                .filter(|scenario| scenario.expected.definition_json.is_none())
+                .collect();
+            let mutations = crate::mutation::library_search_mutations(&spell);
+            assert!(!mutations.is_empty());
+            for mutation in mutations {
+                assert!(mutation.requires_behavioral_kill);
+                assert!(
+                    !crate::verifier::verify_scenarios(&mutation.card, &behavioral).is_empty(),
+                    "{} survived {}: {:?}",
+                    spell.name,
+                    mutation.description,
+                    mutation.card.abilities
+                );
+            }
+        }
+    }
+
+    fn deterministic_deck() -> Vec<CardDefinition> {
+        let mut deck = vec![commander_named(
+            "Test Commander",
+            vec![ManaSymbol::Generic(2), ManaSymbol::Green],
+        )];
+        for index in 0..24 {
+            deck.push(basic_land(
+                &format!("Forest {index}"),
+                Subtype::Forest,
+                ManaSymbol::Green,
+            ));
+        }
+        for index in 0..35 {
+            deck.push(mana_rock(&format!("Rock {index}"), 2));
+        }
+        deck
+    }
+
+    fn compiled_deck(definitions: &[CardDefinition]) -> CompiledDeck {
+        CompiledDeck {
+            xmage_commit: "test-commit".into(),
+            total_cards: definitions.len(),
+            supported_cards: definitions.len(),
+            unsupported_cards: 0,
+            cards: definitions
+                .iter()
+                .map(|definition| CompiledDeckCard {
+                    name: definition.name.clone(),
+                    quantity: 1,
+                    status: AuditStatus::Supported,
+                    detail: None,
+                    definition: Some(definition.clone()),
+                })
+                .collect(),
+        }
+    }
+
+    fn hand_names(simulation: &Simulation) -> Vec<String> {
+        simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .iter()
+            .map(|card| simulation.definitions[card].name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn london_mulligan_is_deterministic_and_keeps_a_reasonable_land_count() {
+        let deck = deterministic_deck();
+        let first = prepare_game(&deck, 0, 42).unwrap();
+        let second = prepare_game(&deck, 0, 42).unwrap();
+
+        assert_eq!(hand_names(&first), hand_names(&second));
+        assert!((2..=5).contains(&count_lands_in_hand(&first.state, &first.definitions)));
+        assert_eq!(
+            first.state.cards_in(Zone::Command(GOLDFISH_PLAYER)),
+            &[first.commander]
+        );
+    }
+
+    #[test]
+    fn first_commander_mulligan_is_free_and_later_mulligans_bottom_cards() {
+        let deck = deterministic_deck();
+        let (seed, first) = (1..10_000)
+            .find_map(|seed| {
+                let simulation = prepare_game(&deck, 0, seed).unwrap();
+                (simulation.mulligans_taken == 1).then_some((seed, simulation))
+            })
+            .expect("test deck should produce a one-mulligan seed");
+        let repeated = prepare_game(&deck, 0, seed).unwrap();
+
+        assert_eq!(first.mulligans_taken, 1);
+        assert_eq!(
+            first.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            OPENING_HAND_SIZE
+        );
+        assert_eq!(hand_names(&first), hand_names(&repeated));
+
+        let paid = (1..10_000)
+            .find_map(|seed| {
+                let simulation = prepare_game(&deck, 0, seed).unwrap();
+                (simulation.mulligans_taken >= 2).then_some(simulation)
+            })
+            .expect("test deck should produce a paid-mulligan seed");
+        assert_eq!(
+            paid.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            OPENING_HAND_SIZE - (paid.mulligans_taken - 1)
+        );
+    }
+
+    #[test]
+    fn commander_casting_uses_command_zone_and_increases_tax() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 9).unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 1)
+            .unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Colorless, 2)
+            .unwrap();
+
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(simulation.commander),
+            Ok(Zone::Battlefield)
+        );
+        assert_eq!(simulation.state.commander_tax(simulation.commander), Ok(2));
+
+        simulation
+            .state
+            .move_card_with(
+                simulation.commander,
+                Zone::Graveyard(GOLDFISH_PLAYER),
+                MoveOptions {
+                    commander_replacement: true,
+                    ..MoveOptions::default()
+                },
+            )
+            .unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 1)
+            .unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Colorless, 4)
+            .unwrap();
+
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.commander_tax(simulation.commander), Ok(4));
+    }
+
+    #[test]
+    fn bello_casts_and_animation_preserves_types_exclusions_and_counter_layering() {
+        let mut deck = deterministic_deck();
+        deck[0] = bello();
+        validate_runtime_capabilities(&deck).unwrap();
+        let mut simulation = prepare_game(&deck, 0, 41).unwrap();
+        for mana in [Mana::Red, Mana::Green, Mana::Colorless] {
+            simulation
+                .state
+                .player_mut(GOLDFISH_PLAYER)
+                .unwrap()
+                .add_mana(mana, 1)
+                .unwrap();
+        }
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(simulation.commander).unwrap(),
+            Zone::Battlefield
+        );
+
+        let artifact = register_battlefield(&mut simulation, mana_rock("Big artifact", 4));
+        let small_artifact = register_battlefield(&mut simulation, mana_rock("Small artifact", 3));
+        let enchantment_id =
+            register_battlefield(&mut simulation, enchantment("Big enchantment", 5, vec![]));
+        let equipment = {
+            let mut card = mana_rock("Equipment", 4);
+            card.subtypes = vec![Subtype::Equipment];
+            register_battlefield(&mut simulation, card)
+        };
+        let aura =
+            register_battlefield(&mut simulation, enchantment("Aura", 4, vec![Subtype::Aura]));
+        simulation
+            .state
+            .add_counter(artifact, "PlusOnePlusOne", 2)
+            .unwrap();
+
+        let animated = dynamic_characteristics(&simulation, artifact).unwrap();
+        assert!(animated.card_types.contains(&CardType::Artifact));
+        assert!(animated.card_types.contains(&CardType::Creature));
+        assert!(animated.subtypes.contains(&Subtype::Elemental));
+        assert_eq!((animated.power, animated.toughness), (6, 6));
+        assert!(animated.haste);
+        assert!(animated.indestructible);
+        assert_eq!(animated.combat_damage_draw, 1);
+        assert!(
+            dynamic_characteristics(&simulation, enchantment_id)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        assert!(
+            !dynamic_characteristics(&simulation, small_artifact)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        assert!(
+            !dynamic_characteristics(&simulation, equipment)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        assert!(
+            !dynamic_characteristics(&simulation, aura)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+
+        simulation.state.turn.active_player = OPPONENTS[0];
+        assert!(
+            !dynamic_characteristics(&simulation, artifact)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        simulation.state.turn.active_player = GOLDFISH_PLAYER;
+        simulation
+            .state
+            .move_card(simulation.commander, Zone::Command(GOLDFISH_PLAYER))
+            .unwrap();
+        assert!(
+            !dynamic_characteristics(&simulation, artifact)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+    }
+
+    #[test]
+    fn generated_birds_casts_for_green_and_derives_printed_characteristics() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 103).unwrap();
+        let bird_definition = birds();
+        validate_runtime_capabilities(std::slice::from_ref(&bird_definition)).unwrap();
+        for card in simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let bird = simulation
+            .state
+            .register_card(
+                bird_definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+                false,
+            )
+            .unwrap();
+        simulation.definitions.insert(bird, bird_definition);
+        let forest = register_battlefield(
+            &mut simulation,
+            basic_land("Casting Forest", Subtype::Forest, ManaSymbol::Green),
+        );
+
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+
+        assert_eq!(simulation.state.zone_of(bird).unwrap(), Zone::Battlefield);
+        assert!(simulation.state.object(forest).unwrap().tapped);
+        let characteristics = dynamic_characteristics(&simulation, bird).unwrap();
+        assert_eq!((characteristics.power, characteristics.toughness), (0, 1));
+        assert!(characteristics.flying);
+        assert!(!characteristics.reach);
+        assert!(!characteristics.trample);
+    }
+
+    #[test]
+    fn birds_any_color_planning_produces_each_colored_mana_choice() {
+        for (index, (symbol, mana)) in [
+            (ManaSymbol::White, Mana::White),
+            (ManaSymbol::Blue, Mana::Blue),
+            (ManaSymbol::Black, Mana::Black),
+            (ManaSymbol::Red, Mana::Red),
+            (ManaSymbol::Green, Mana::Green),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut simulation =
+                prepare_game(&deterministic_deck(), 0, 107 + index as u64).unwrap();
+            let bird = register_battlefield(&mut simulation, birds());
+            simulation.state.object_mut(bird).unwrap().summoning_sick = false;
+            let plan = plan_mana_sources(&simulation, &[symbol], 0)
+                .unwrap()
+                .unwrap();
+            assert_eq!(plan.len(), 1);
+            let (source, ability) = &plan[0];
+            assert_eq!(*source, bird);
+            pay_mana_activation_cost(&mut simulation, *source, &ability.cost).unwrap();
+            execute_mana_ability(&mut simulation, *source, ability, Some(&[symbol])).unwrap();
+            assert_eq!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .get(&mana),
+                Some(&1)
+            );
+        }
+    }
+
+    #[test]
+    fn birds_tap_mana_obeys_sickness_haste_removal_and_zone_changes() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 113).unwrap();
+        let bird = register_battlefield(&mut simulation, birds());
+        assert!(
+            plan_mana_sources(&simulation, &[ManaSymbol::Green], 0)
+                .unwrap()
+                .is_none()
+        );
+
+        let mut hasty_bird = birds();
+        hasty_bird.abilities.insert(
+            1,
+            ability(
+                AbilityKind::Static,
+                Cost::None,
+                vec![Effect::StaticSourceKeyword {
+                    keyword: Keyword::Haste,
+                }],
+            ),
+        );
+        let hasty = register_battlefield(&mut simulation, hasty_bird);
+        assert!(
+            plan_mana_sources(&simulation, &[ManaSymbol::Green], 0)
+                .unwrap()
+                .is_some()
+        );
+
+        simulation.state.set_abilities_removed(hasty, true).unwrap();
+        let removed = dynamic_characteristics(&simulation, hasty).unwrap();
+        assert!(!removed.haste);
+        assert!(!removed.flying);
+        assert!(
+            plan_mana_sources(&simulation, &[ManaSymbol::Green], 0)
+                .unwrap()
+                .is_none()
+        );
+        simulation
+            .state
+            .move_card(bird, Zone::Graveyard(GOLDFISH_PLAYER))
+            .unwrap();
+        assert_eq!(
+            simulation.state.zone_of(bird).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        simulation.state.move_card(bird, Zone::Battlefield).unwrap();
+        assert!(dynamic_characteristics(&simulation, bird).unwrap().flying);
+    }
+
+    #[test]
+    fn bello_does_not_animate_mana_value_one_bird() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 127).unwrap();
+        register_battlefield(&mut simulation, bello());
+        let bird = register_battlefield(&mut simulation, birds());
+
+        let characteristics = dynamic_characteristics(&simulation, bird).unwrap();
+
+        assert_eq!((characteristics.power, characteristics.toughness), (0, 1));
+        assert!(characteristics.flying);
+        assert!(!characteristics.subtypes.contains(&Subtype::Elemental));
+        assert_eq!(characteristics.combat_damage_draw, 0);
+    }
+
+    #[test]
+    fn bello_haste_combat_draws_and_tapped_creatures_do_not_attack() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        register_battlefield(&mut simulation, bello());
+        let attacker = register_battlefield(&mut simulation, mana_rock("Fresh artifact", 4));
+        let tapped = register_battlefield(&mut simulation, mana_rock("Tapped artifact", 4));
+        simulation.state.set_tapped(tapped, true).unwrap();
+        let before_draws = simulation.cards_drawn;
+        let before_library = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .len();
+
+        combat_phase(&mut simulation).unwrap();
+
+        assert!(simulation.state.object(attacker).unwrap().tapped);
+        assert!(simulation.state.object(tapped).unwrap().tapped);
+        assert_eq!(simulation.state.player(OPPONENTS[0]).unwrap().life, 36);
+        assert_eq!(simulation.cards_drawn, before_draws + 1);
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .len(),
+            before_library - 1
+        );
+    }
+
+    #[test]
+    fn combat_drawn_card_casts_in_postcombat_main() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 71).unwrap();
+        register_battlefield(&mut simulation, bello());
+        register_battlefield(&mut simulation, mana_rock("Animated attacker", 4));
+        let drawn_definition = mana_rock("Postcombat play", 0);
+        let drawn = simulation
+            .state
+            .register_card(
+                drawn_definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+                false,
+            )
+            .unwrap();
+        simulation.definitions.insert(drawn, drawn_definition);
+
+        combat_phase(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(drawn).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        main_phase(&mut simulation, Phase::PostcombatMain).unwrap();
+
+        assert_eq!(simulation.state.zone_of(drawn).unwrap(), Zone::Battlefield);
+    }
+
+    #[test]
+    fn cleanup_discards_deterministically_and_preserves_zone_identity() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 73).unwrap();
+        for card in simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .iter()
+            .take(4)
+            .copied()
+            .collect::<Vec<_>>()
+        {
+            simulation
+                .state
+                .move_card(card, Zone::Hand(GOLDFISH_PLAYER))
+                .unwrap();
+        }
+        simulation
+            .state
+            .move_card_with(
+                simulation.commander,
+                Zone::Hand(GOLDFISH_PLAYER),
+                MoveOptions {
+                    position: ZonePosition::Bottom,
+                    commander_replacement: false,
+                },
+            )
+            .unwrap();
+        let first = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[1];
+
+        cleanup_hand(&mut simulation).unwrap();
+
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            7
+        );
+        assert_eq!(
+            simulation.state.zone_of(simulation.commander).unwrap(),
+            Zone::Command(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(first).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn mana_drains_at_combat_and_postcombat_boundaries() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 79).unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 3)
+            .unwrap();
+
+        combat_phase(&mut simulation).unwrap();
+        assert!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .is_empty()
+        );
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 2)
+            .unwrap();
+        main_phase(&mut simulation, Phase::PostcombatMain).unwrap();
+        assert!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn animated_mana_artifact_does_not_tap_without_a_payable_candidate() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 83).unwrap();
+        register_battlefield(&mut simulation, bello());
+        let dynamo = register_battlefield(&mut simulation, {
+            let mut card = mana_rock("Thran Dynamo", 4);
+            card.abilities[0].effects = vec![Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 3,
+            }];
+            card
+        });
+        simulation
+            .state
+            .move_card(simulation.commander, Zone::Battlefield)
+            .unwrap();
+        for card in simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            if !simulation.definitions[&card]
+                .card_types
+                .contains(&CardType::Land)
+            {
+                simulation.state.move_card(card, Zone::Exile).unwrap();
+            }
+        }
+
+        assert!(!activate_available_mana(&mut simulation).unwrap());
+        assert!(!simulation.state.object(dynamo).unwrap().tapped);
+    }
+
+    #[test]
+    fn mana_effect_draws_partially_before_empty_library_loss_and_stops_casting() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 89).unwrap();
+        simulation
+            .state
+            .move_card(simulation.commander, Zone::Battlefield)
+            .unwrap();
+        for card in simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        for card in simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let final_draw_definition = basic_land("Final draw", Subtype::Forest, ManaSymbol::Green);
+        let final_draw = simulation
+            .state
+            .register_card(
+                final_draw_definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+                false,
+            )
+            .unwrap();
+        simulation
+            .definitions
+            .insert(final_draw, final_draw_definition);
+        let candidate_definition = mana_rock("One mana candidate", 1);
+        let candidate = simulation
+            .state
+            .register_card(
+                candidate_definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+                false,
+            )
+            .unwrap();
+        simulation
+            .definitions
+            .insert(candidate, candidate_definition);
+        let mut source_definition = basic_land("Draw land", Subtype::Forest, ManaSymbol::Green);
+        source_definition.abilities[0]
+            .effects
+            .push(Effect::DrawCards { amount: 2 });
+        register_battlefield(&mut simulation, source_definition);
+
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+
+        assert_eq!(simulation.outcome, GoldfishOutcome::EmptyLibrary);
+        assert_eq!(
+            simulation.state.zone_of(final_draw).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(candidate).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn summoning_sickness_clears_only_when_controller_next_turn_begins() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+        let creature = register_battlefield(
+            &mut simulation,
+            commander_named("Ordinary creature", vec![]),
+        );
+        assert!(simulation.state.object(creature).unwrap().summoning_sick);
+
+        finish_active_turn(&mut simulation).unwrap();
+        assert!(simulation.state.object(creature).unwrap().summoning_sick);
+        for _ in 0..3 {
+            finish_active_turn(&mut simulation).unwrap();
+        }
+        assert!(!simulation.state.object(creature).unwrap().summoning_sick);
+    }
+
+    #[test]
+    fn clock_runs_during_real_surviving_opponent_untap_steps() {
+        for with_clock in [false, true] {
+            let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+            let ring = register_battlefield(
+                &mut simulation,
+                crate::generated::sol_ring::definition().clone(),
+            );
+            if with_clock {
+                register_battlefield(
+                    &mut simulation,
+                    crate::generated::unwinding_clock::definition().clone(),
+                );
+            }
+            simulation
+                .state
+                .player_mut(OPPONENTS[0])
+                .unwrap()
+                .eliminated = true;
+            simulation.living_opponents.remove(&OPPONENTS[0]);
+            play_turns(&mut simulation, 1).unwrap();
+            assert_eq!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+            assert_eq!(simulation.state.turn.number, 4);
+            assert_eq!(simulation.state.object(ring).unwrap().tapped, !with_clock);
+            assert!(simulation.ability_stack.is_empty());
+            assert!(simulation.state.cards_in(Zone::Stack).is_empty());
+            assert!(
+                simulation
+                    .state
+                    .player(GOLDFISH_PLAYER)
+                    .unwrap()
+                    .mana_pool
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn every_surviving_opponent_untap_consumes_exactly_one_stun_counter() {
+        for eliminated in 0..=2 {
+            let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+            let ring = register_battlefield(
+                &mut simulation,
+                crate::generated::sol_ring::definition().clone(),
+            );
+            register_battlefield(
+                &mut simulation,
+                crate::generated::unwinding_clock::definition().clone(),
+            );
+            simulation.state.set_tapped(ring, true).unwrap();
+            simulation.state.add_counter(ring, "stun", 4).unwrap();
+            for opponent in OPPONENTS.iter().take(eliminated) {
+                simulation.state.player_mut(*opponent).unwrap().eliminated = true;
+                simulation.living_opponents.remove(opponent);
+            }
+            play_turns(&mut simulation, 1).unwrap();
+            assert_eq!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+            assert_eq!(simulation.state.turn.number, 5 - eliminated as u64);
+            let object = simulation.state.object(ring).unwrap();
+            assert!(object.tapped);
+            assert_eq!(
+                object.counters.get("stun").copied().unwrap_or(0),
+                eliminated as u32
+            );
+        }
+    }
+
+    #[test]
+    fn commander_damage_and_zero_life_eliminate_opponents() {
+        let mut commander_simulation = prepare_game(&deterministic_deck(), 0, 53).unwrap();
+        commander_simulation
+            .state
+            .move_card(commander_simulation.commander, Zone::Battlefield)
+            .unwrap();
+        commander_simulation
+            .definitions
+            .get_mut(&commander_simulation.commander)
+            .unwrap()
+            .power = 21;
+        commander_simulation
+            .state
+            .object_mut(commander_simulation.commander)
+            .unwrap()
+            .summoning_sick = false;
+        combat_phase(&mut commander_simulation).unwrap();
+        assert!(
+            !commander_simulation
+                .living_opponents
+                .contains(&OPPONENTS[0])
+        );
+        assert_eq!(commander_simulation.commander_damage[&OPPONENTS[0]], 21);
+        for opponent in &OPPONENTS[1..] {
+            commander_simulation
+                .state
+                .set_tapped(commander_simulation.commander, false)
+                .unwrap();
+            combat_phase(&mut commander_simulation).unwrap();
+            assert!(!commander_simulation.living_opponents.contains(opponent));
+        }
+        assert_eq!(
+            commander_simulation.outcome,
+            GoldfishOutcome::OpponentsDefeated
+        );
+
+        let mut life_simulation = prepare_game(&deterministic_deck(), 0, 59).unwrap();
+        let mut attacker_definition = commander_named("Forty power", vec![]);
+        attacker_definition.supertypes.clear();
+        attacker_definition.power = 40;
+        let attacker = register_battlefield(&mut life_simulation, attacker_definition);
+        life_simulation
+            .state
+            .object_mut(attacker)
+            .unwrap()
+            .summoning_sick = false;
+        combat_phase(&mut life_simulation).unwrap();
+        assert_eq!(life_simulation.state.player(OPPONENTS[0]).unwrap().life, 0);
+        assert!(!life_simulation.living_opponents.contains(&OPPONENTS[0]));
+    }
+
+    #[test]
+    fn empty_library_is_a_terminal_game_outcome() {
+        let deck = vec![
+            commander_named("Tiny Commander", vec![]),
+            basic_land("Only land", Subtype::Forest, ManaSymbol::Green),
+        ];
+        let result = simulate(&deck, 0, 61, 10).unwrap();
+
+        assert_eq!(result.outcome, GoldfishOutcome::EmptyLibrary);
+        assert_eq!(result.turns, 1);
+    }
+
+    #[test]
+    fn zone_invariants_hold_through_a_complete_game() {
+        let deck = deterministic_deck();
+        let mut simulation = prepare_game(&deck, 0, 17).unwrap();
+
+        play_turns(&mut simulation, 8).unwrap();
+
+        simulation.state.validate_invariants().unwrap();
+        let zone_count = [
+            Zone::Library(GOLDFISH_PLAYER),
+            Zone::Hand(GOLDFISH_PLAYER),
+            Zone::Battlefield,
+            Zone::Graveyard(GOLDFISH_PLAYER),
+            Zone::Exile,
+            Zone::Stack,
+            Zone::Command(GOLDFISH_PLAYER),
+        ]
+        .iter()
+        .map(|zone| simulation.state.cards_in(*zone).len())
+        .sum::<usize>();
+        assert_eq!(zone_count, deck.len());
+        assert!(simulation.state.cards_in(Zone::Stack).is_empty());
+    }
+
+    #[test]
+    fn previous_result_determinism_is_preserved() {
+        let deck = deterministic_deck();
+        let first = simulate(&deck, 0, 23, 10).unwrap();
+        let second = simulate(&deck, 0, 23, 10).unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(first.turns, 10);
+        assert_eq!(first.cards_drawn, 17);
+    }
+
+    #[test]
+    fn explicit_commander_allows_other_legendary_creatures() {
+        let mut deck = deterministic_deck();
+        deck.push(commander_named(
+            "Other Legend",
+            vec![ManaSymbol::Generic(1)],
+        ));
+        let compiled = compiled_deck(&deck);
+
+        assert_eq!(
+            resolve_commander_index(&compiled, "Test Commander").unwrap(),
+            0
+        );
+        assert!(
+            resolve_commander_index(&compiled, "Missing Commander")
+                .unwrap_err()
+                .to_string()
+                .contains("found 0")
+        );
+
+        let mut repeated_commander = compiled_deck(&deck);
+        repeated_commander.cards[0].quantity = 2;
+        assert!(
+            resolve_commander_index(&repeated_commander, "Test Commander")
+                .unwrap_err()
+                .to_string()
+                .contains("quantity 1")
+        );
+    }
+
+    #[test]
+    fn unsupported_static_spell_and_trigger_nodes_fail_preflight_with_paths() {
+        let mut static_card = mana_rock("Static card", 0);
+        static_card.abilities = vec![ability(
+            AbilityKind::Static,
+            Cost::None,
+            vec![Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 1,
+            }],
+        )];
+        let static_error = validate_runtime_capabilities(&[static_card])
+            .unwrap_err()
+            .to_string();
+        assert!(static_error.contains("cards[0] 'Static card'.abilities[0].effects[0]"));
+
+        let mut spell_card = mana_rock("Spell card", 0);
+        spell_card.abilities = vec![ability(
+            AbilityKind::Spell,
+            Cost::None,
+            vec![Effect::DrawCards { amount: 1 }],
+        )];
+        let spell_error = validate_runtime_capabilities(&[spell_card])
+            .unwrap_err()
+            .to_string();
+        assert!(spell_error.contains("cards[0] 'Spell card'.abilities[0].effects[0]"));
+
+        let mut triggered_card = mana_rock("Triggered card", 0);
+        triggered_card.abilities = vec![Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::DrawCards { amount: 1 }],
+        }];
+        let trigger_error = validate_runtime_capabilities(&[triggered_card])
+            .unwrap_err()
+            .to_string();
+        assert!(trigger_error.contains("cards[0] 'Triggered card'.abilities[0].trigger"));
+    }
+
+    #[test]
+    fn permanent_tapped_trigger_is_queued_once_and_survives_source_departure() {
+        let city_definition = city_of_brass();
+        validate_runtime_capabilities(std::slice::from_ref(&city_definition)).unwrap();
+        let mut wrong_event = city_definition.clone();
+        wrong_event.abilities[1].trigger.as_mut().unwrap().event =
+            TriggerEvent::PermanentTappedForMana;
+        assert!(
+            validate_runtime_capabilities(&[wrong_event])
+                .unwrap_err()
+                .to_string()
+                .contains("only unconditional self PermanentTapped")
+        );
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 97).unwrap();
+        let city = register_battlefield(&mut simulation, city_definition);
+
+        assert!(tap_permanent(&mut simulation, city).unwrap());
+        assert_eq!(simulation.ability_stack.len(), 1);
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+        assert!(!tap_permanent(&mut simulation, city).unwrap());
+        assert_eq!(simulation.ability_stack.len(), 1);
+        simulation.state.set_controller(city, OPPONENTS[0]).unwrap();
+        simulation
+            .state
+            .move_card(city, Zone::Graveyard(GOLDFISH_PLAYER))
+            .unwrap();
+
+        resolve_pending_abilities(&mut simulation).unwrap();
+
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+        assert_eq!(simulation.state.player(OPPONENTS[0]).unwrap().life, 40);
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    #[test]
+    fn simultaneous_self_tap_triggers_resolve_lifo_in_definition_placement_order() {
+        let trigger = |effect| Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::PermanentTapped,
+                condition: None,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![effect],
+        };
+        let definition = CardDefinition {
+            name: "Ordered tap triggers".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![
+                trigger(Effect::DealDamage {
+                    player: AffectedPlayer::Controller,
+                    amount: 1,
+                }),
+                trigger(Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 1,
+                }),
+            ],
+        };
+        validate_runtime_capabilities(std::slice::from_ref(&definition)).unwrap();
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 99).unwrap();
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 1;
+        let source = register_battlefield(&mut simulation, definition);
+
+        tap_permanent(&mut simulation, source).unwrap();
+        assert_eq!(simulation.ability_stack.len(), 2);
+        simulation
+            .state
+            .move_card(source, Zone::Graveyard(GOLDFISH_PLAYER))
+            .unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 1);
+        assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    #[test]
+    fn city_mana_resolves_before_separate_tap_damage_and_lethal_stops_casting() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 101).unwrap();
+        simulation
+            .state
+            .move_card(simulation.commander, Zone::Battlefield)
+            .unwrap();
+        for card in simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let city_definition = city_of_brass();
+        let city = register_battlefield(&mut simulation, city_definition.clone());
+        let mana_ability = city_definition.abilities[0].clone();
+        pay_mana_activation_cost(&mut simulation, city, &mana_ability.cost).unwrap();
+        assert_eq!(simulation.ability_stack.len(), 1);
+        execute_mana_ability(
+            &mut simulation,
+            city,
+            &mana_ability,
+            Some(&[ManaSymbol::Green]),
+        )
+        .unwrap();
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .values()
+                .sum::<u32>(),
+            1
+        );
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+
+        simulation.state.set_tapped(city, false).unwrap();
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 1;
+        let candidate_definition = mana_rock("Must not cast", 1);
+        let candidate = simulation
+            .state
+            .register_card(
+                candidate_definition.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+                false,
+            )
+            .unwrap();
+        simulation
+            .definitions
+            .insert(candidate, candidate_definition);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+
+        assert_eq!(simulation.outcome, GoldfishOutcome::DeckPlayerDefeated);
+        assert_eq!(
+            simulation.state.zone_of(candidate).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn benchmark_aggregation_is_deterministic_and_rejects_censored_large_runs() {
+        let results = vec![
+            GoldfishResult {
+                seed: 1,
+                turns: 3,
+                outcome: GoldfishOutcome::OpponentsDefeated,
+                cards_drawn: 10,
+                permanents_cast: 2,
+                cards_remaining: 80,
+            },
+            GoldfishResult {
+                seed: 2,
+                turns: 5,
+                outcome: GoldfishOutcome::EmptyLibrary,
+                cards_drawn: 99,
+                permanents_cast: 4,
+                cards_remaining: 0,
+            },
+            GoldfishResult {
+                seed: 3,
+                turns: 10,
+                outcome: GoldfishOutcome::TurnLimit,
+                cards_drawn: 17,
+                permanents_cast: 1,
+                cards_remaining: 70,
+            },
+            GoldfishResult {
+                seed: 4,
+                turns: 2,
+                outcome: GoldfishOutcome::DeckPlayerDefeated,
+                cards_drawn: 8,
+                permanents_cast: 0,
+                cards_remaining: 90,
+            },
+        ];
+        let first = aggregate_results(&results).unwrap();
+        let second = aggregate_results(&results).unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(first.completed_games, 3);
+        assert_eq!(first.outcome_counts.turn_limit, 1);
+        assert_eq!(
+            first.turn_histogram,
+            BTreeMap::from([(2, 1), (3, 1), (5, 1), (10, 1)])
+        );
+        assert_eq!(first.median_own_turns, 3);
+        assert_eq!(first.p95_own_turns, 3);
+        assert!(validate_completion_gate(9_999, &first.outcome_counts).is_ok());
+        assert!(
+            validate_completion_gate(10_000, &first.outcome_counts)
+                .unwrap_err()
+                .to_string()
+                .contains("turn-limit censored")
+        );
+        let complete = GoldfishOutcomeCounts {
+            turn_limit: 0,
+            ..first.outcome_counts
+        };
+        assert!(validate_completion_gate(10_000, &complete).is_ok());
+    }
+
+    #[test]
+    fn modeled_creature_decks_pass_preflight_with_combat_enabled() {
+        let deck = deterministic_deck();
+        validate_runtime_capabilities(&deck).unwrap();
+    }
+
+    #[test]
+    fn mechanical_mana_conditions_and_commander_identity_are_executed() {
+        let deck = deterministic_deck();
+        let mut simulation = prepare_game(&deck, 0, 31).unwrap();
+        let conditional = CardDefinition {
+            name: "Conditional land".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind: AbilityKind::Mana,
+                trigger: None,
+                activation_condition: Some(Condition::OpponentPresent),
+                cost: Cost::TapSource,
+                targets: vec![],
+                effects: vec![Effect::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }],
+            }],
+        };
+        let command_tower = CardDefinition {
+            name: "Command Tower".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddManaCommanderIdentity { amount: 1 }],
+            )],
+        };
+        validate_runtime_capabilities(&[conditional.clone(), command_tower.clone()]).unwrap();
+        let conditional_id = simulation
+            .state
+            .register_card(
+                conditional.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Battlefield,
+                false,
+            )
+            .unwrap();
+        let tower_id = simulation
+            .state
+            .register_card(
+                command_tower.name.clone(),
+                GOLDFISH_PLAYER,
+                Zone::Battlefield,
+                false,
+            )
+            .unwrap();
+        simulation.definitions.insert(conditional_id, conditional);
+        simulation.definitions.insert(tower_id, command_tower);
+
+        activate_available_mana(&mut simulation).unwrap();
+
+        assert!(simulation.state.object(conditional_id).unwrap().tapped);
+        assert!(simulation.state.object(tower_id).unwrap().tapped);
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .get(&Mana::Green),
+            Some(&2)
+        );
+    }
+
+    #[test]
+    fn compound_mana_costs_are_exact_atomic_and_malformed_shapes_are_rejected() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 67).unwrap();
+        let mut life_land = basic_land("Pain land", Subtype::Forest, ManaSymbol::Green);
+        life_land.abilities[0].cost = Cost::Composite(vec![Cost::TapSource, Cost::PayLife(2)]);
+        let life_id = register_battlefield(&mut simulation, life_land.clone());
+
+        let mut sacrifice_land =
+            basic_land("Sacrifice land", Subtype::Forest, ManaSymbol::Colorless);
+        sacrifice_land.abilities[0].cost =
+            Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]);
+        let sacrifice_id = register_battlefield(&mut simulation, sacrifice_land.clone());
+        validate_runtime_capabilities(&[life_land, sacrifice_land]).unwrap();
+
+        activate_available_mana(&mut simulation).unwrap();
+
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 38);
+        assert!(simulation.state.object(life_id).unwrap().tapped);
+        assert_eq!(
+            simulation.state.zone_of(sacrifice_id).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .values()
+                .sum::<u32>(),
+            2
+        );
+
+        let mut malformed = basic_land("Malformed", Subtype::Forest, ManaSymbol::Green);
+        malformed.abilities[0].cost = Cost::Composite(vec![
+            Cost::TapSource,
+            Cost::PayLife(1),
+            Cost::SacrificeSource,
+        ]);
+        assert!(
+            validate_runtime_capabilities(&[malformed])
+                .unwrap_err()
+                .to_string()
+                .contains(".cost")
+        );
+    }
+
+    #[test]
+    fn malformed_metadata_and_empty_runs_are_rejected() {
+        assert!(
+            validate_benchmark_request(0, 10)
+                .unwrap_err()
+                .to_string()
+                .contains("at least one game")
+        );
+        assert!(
+            validate_benchmark_request(10, 0)
+                .unwrap_err()
+                .to_string()
+                .contains("at least one turn")
+        );
+
+        let deck = deterministic_deck();
+        let mut malformed = compiled_deck(&deck);
+        malformed.total_cards += 1;
+        assert!(
+            validate_compiled_deck_metadata(&malformed)
+                .unwrap_err()
+                .to_string()
+                .contains("quantities sum")
+        );
+    }
+}

@@ -1,0 +1,46 @@
+{
+  "card": "Baylen, the Haymaker",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "mana-valid",
+      "method": "manaAbilityTapsTwoTokensAndAddsChosenMana",
+      "semantics": ["mana ability", "tap two", "token", "controlled", "untapped", "no stack"]
+    },
+    {
+      "id": "draw-valid",
+      "method": "drawAbilityTapsThreeTokensAndDraws",
+      "semantics": ["activated ability", "tap three", "draw one", "stack"]
+    },
+    {
+      "id": "pump-valid",
+      "method": "pumpAbilityAddsThreeCountersAndTemporaryTrample",
+      "semantics": ["tap four", "three +1/+1 counters", "trample"]
+    },
+    {
+      "id": "duration-cleanup",
+      "method": "trampleExpiresAtCleanupButCountersRemain",
+      "semantics": ["end of turn", "temporary ability", "persistent counters"]
+    },
+    {
+      "id": "invalid-filter",
+      "method": "costRejectsTappedNontokenAndOpponentPermanents",
+      "semantics": ["untapped filter", "token filter", "controller filter", "insufficient payment"]
+    },
+    {
+      "id": "non-targeting",
+      "method": "tapCostCanSelectSummoningSickShroudedTokens",
+      "semantics": ["non-targeting selection", "summoning sickness", "shroud"]
+    },
+    {
+      "id": "countered",
+      "method": "counteredDrawAbilityKeepsPaidTokensTapped",
+      "semantics": ["counter activated ability", "paid costs remain", "no draw"]
+    },
+    {
+      "id": "source-left",
+      "method": "drawAbilityResolvesAfterBaylenLeaves",
+      "semantics": ["independent stack object", "source leaves", "draw resolves"]
+    }
+  ]
+}

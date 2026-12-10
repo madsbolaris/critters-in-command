@@ -1,0 +1,207 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "172ad9b074e6e04fb53d2762ce61eee62defd78df93ead55d680b96fb17497d4",
+  "adapter_source_sha256": "be543d45b49c3783eda9a5fd8c55cf6af696bb5ccc06f84551a7ccdc0295f553",
+  "prompt_sha256": "3708a9bd8d7405b8cd1495912e007304ec87765d0b7de6c570b472653676e368",
+  "scenarios": {
+    "colorless": {
+      "method": "colorlessManaDoesNotGainAnyLife",
+      "status": "passed",
+      "semantics": [
+        "one colorless mana",
+        "tap source",
+        "all four life totals unchanged"
+      ]
+    },
+    "red": {
+      "method": "redManaGainsOneLifeForEachOfThreeOpponents",
+      "status": "passed",
+      "semantics": [
+        "one red mana",
+        "all opponents gain one",
+        "controller does not gain life"
+      ]
+    },
+    "green": {
+      "method": "greenManaGainsOneLifeForEachOfThreeOpponents",
+      "status": "passed",
+      "semantics": [
+        "one green mana",
+        "all opponents gain one",
+        "controller does not gain life"
+      ]
+    },
+    "nonmana-tap": {
+      "method": "twiddleTapProducesNoManaOrLifeGain",
+      "status": "passed",
+      "semantics": [
+        "not a tap trigger",
+        "no mana from nonmana tapping",
+        "no life changes"
+      ]
+    },
+    "tapped": {
+      "method": "tappedSourceCannotActivateAnyMode",
+      "status": "passed",
+      "semantics": [
+        "all three unavailable tap costs",
+        "no additional mana or life gain"
+      ]
+    },
+    "immediate": {
+      "method": "manaAndLifeGainResolveImmediatelyWithoutStack",
+      "status": "passed",
+      "semantics": [
+        "mana ability",
+        "life gain during same resolution",
+        "empty stack absent observers"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopAnyManaMode",
+      "status": "passed",
+      "semantics": [
+        "all three mana abilities exempt",
+        "two colored activations",
+        "every opponent gains two"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourGrove",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "no mana or life changes"
+      ]
+    },
+    "borrowed": {
+      "method": "borrowedSourceUsesCurrentControllerOpponents",
+      "status": "passed",
+      "semantics": [
+        "owner A controller C",
+        "mana to C",
+        "A B D gain life",
+        "C does not gain"
+      ]
+    },
+    "departure": {
+      "method": "manaAndLifeGainRemainAfterSourceDeparts",
+      "status": "passed",
+      "semantics": [
+        "resolved mana retained",
+        "resolved life gain retained",
+        "absent source unavailable"
+      ]
+    },
+    "untap": {
+      "method": "redAndGreenAfterRealUntapGainTwoLifeEach",
+      "status": "passed",
+      "semantics": [
+        "two paid tap costs",
+        "red and green mana",
+        "all opponents gain twice"
+      ]
+    },
+    "two-opponents": {
+      "method": "eliminatedOpponentIsExcluded",
+      "status": "passed",
+      "semantics": [
+        "B concedes before activation",
+        "only C D gain life",
+        "current active opponents"
+      ]
+    },
+    "one-opponent": {
+      "method": "onlyRemainingOpponentGainsLife",
+      "status": "passed",
+      "semantics": [
+        "B C concede",
+        "only D gains one",
+        "no two-opponent threshold"
+      ]
+    },
+    "changed-opponents": {
+      "method": "secondActivationReevaluatesOpponentDepartures",
+      "status": "passed",
+      "semantics": [
+        "first activation affects B C D",
+        "B leaves between phases",
+        "second affects only C D"
+      ]
+    },
+    "life-trigger": {
+      "method": "lifeGainProducesRealOpponentTriggeredAbility",
+      "status": "passed",
+      "semantics": [
+        "Ajani's Pridemate gets one counter",
+        "real gain-life event",
+        "mana remains immediate"
+      ]
+    },
+    "replacement": {
+      "method": "taintedRemedyReplacesEachOpponentLifeGain",
+      "status": "passed",
+      "semantics": [
+        "gain-life replacement not damage",
+        "opponents lose one instead",
+        "mana unaffected"
+      ]
+    },
+    "zero-life": {
+      "method": "livingZeroLifeOpponentStillGainsLife",
+      "status": "passed",
+      "semantics": [
+        "Platinum Angel keeps B active at zero",
+        "real Mana Confluence payment establishes zero",
+        "B gains to one"
+      ]
+    },
+    "prohibition": {
+      "method": "lifeGainProhibitionIsAppliedPerRecipient",
+      "status": "passed",
+      "semantics": [
+        "B controls Erebos",
+        "B gains one",
+        "C D cannot gain",
+        "controller A unchanged"
+      ]
+    },
+    "animated-sickness": {
+      "method": "newlyPlayedAnimatedSourceCannotPayTapCosts",
+      "status": "passed",
+      "semantics": [
+        "Creature Land",
+        "summoning sickness",
+        "all three modes unavailable"
+      ]
+    },
+    "haste": {
+      "method": "hasteEnablesNewlyPlayedAnimatedSource",
+      "status": "passed",
+      "semantics": [
+        "Fervor haste",
+        "green mana",
+        "each opponent gains one"
+      ]
+    },
+    "removed": {
+      "method": "removedAbilitiesPreventManaAndLifeGain",
+      "status": "passed",
+      "semantics": [
+        "Humble on animated Grove",
+        "all modes unavailable",
+        "life unchanged"
+      ]
+    },
+    "reentry": {
+      "method": "zoneReentryRestoresManaAndLifeGain",
+      "status": "passed",
+      "semantics": [
+        "Humble effect does not follow new object",
+        "Fervor grants haste after Blink",
+        "printed red mana and life rider restored"
+      ]
+    }
+  }
+}

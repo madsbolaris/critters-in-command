@@ -1,0 +1,278 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f7d5ece9f9ad636ac9292309570e6c78cb8baca20aefde32db2da5c396cea446",
+  "adapter_source_sha256": "ccea85ff0e9e3b4eab7117ca7a54b99d5b18a3aad3c0f36abb8007d4fe514763",
+  "prompt_sha256": "5e486442afde1a991d87eccfa97834269f6dd699fe951491b4d4623747540715",
+  "scenarios": {
+    "maximum": {
+      "method": "ChoosingOneReducesArtifactGenericCost",
+      "status": "passed",
+      "semantics": [
+        "real Thran Dynamo cast",
+        "real optional choice one",
+        "three paid",
+        "printed four mana value"
+      ]
+    },
+    "decline": {
+      "method": "ChoosingZeroKeepsOriginalArtifactCost",
+      "status": "passed",
+      "semantics": [
+        "real optional choice zero",
+        "real Thran Dynamo cast for four",
+        "no mandatory discount"
+      ]
+    },
+    "free": {
+      "method": "ChoosingOneMakesSolRingFree",
+      "status": "passed",
+      "semantics": [
+        "one generic reduced to zero",
+        "no funding mana",
+        "real artifact cast",
+        "no mana produced"
+      ]
+    },
+    "zero-cost": {
+      "method": "AlreadyFreeSpellNeedsNoReductionChoice",
+      "status": "passed",
+      "semantics": [
+        "real Lotus Petal cast",
+        "generic zero",
+        "no unnecessary choice",
+        "zero floor"
+      ]
+    },
+    "colored-only": {
+      "method": "ColoredOnlySpellNeedsNoReductionChoice",
+      "status": "passed",
+      "semantics": [
+        "real Exploration cast",
+        "green requirement retained",
+        "no generic discount prompt"
+      ]
+    },
+    "colored-artifact": {
+      "method": "ReductionPreservesColoredArtifactRequirement",
+      "status": "passed",
+      "semantics": [
+        "real Etherium Sculptor",
+        "generic one removed",
+        "one blue actually paid"
+      ]
+    },
+    "colorless": {
+      "method": "ReductionPreservesExactColorlessRequirement",
+      "status": "passed",
+      "semantics": [
+        "real Reality Smasher cast",
+        "explicit colorless not generic",
+        "three generic plus one colorless paid"
+      ]
+    },
+    "wrong-color": {
+      "method": "GenericReductionCannotPayBlueOrColorless",
+      "status": "passed",
+      "semantics": [
+        "actual playability with positive controls",
+        "green pool cannot pay required blue or colorless",
+        "no illegal casts"
+      ]
+    },
+    "creature": {
+      "method": "CreatureSpellCanReceiveReduction",
+      "status": "passed",
+      "semantics": [
+        "real Grizzly Bears",
+        "choice one",
+        "one green paid",
+        "all spell types eligible"
+      ]
+    },
+    "enchantment": {
+      "method": "EnchantmentSpellCanReceiveReduction",
+      "status": "passed",
+      "semantics": [
+        "real Fervor",
+        "choice one",
+        "one generic plus red paid"
+      ]
+    },
+    "instant": {
+      "method": "InstantSpellCanReceiveReductionOnOpponentTurn",
+      "status": "passed",
+      "semantics": [
+        "real Naturalize cast on B turn",
+        "actual target",
+        "choice one",
+        "one green paid",
+        "not own-turn-only"
+      ]
+    },
+    "sorcery": {
+      "method": "SorcerySpellCanReceiveReduction",
+      "status": "passed",
+      "semantics": [
+        "real Natures Lore",
+        "choice one",
+        "one green paid",
+        "actual library Forest selection"
+      ]
+    },
+    "two-max": {
+      "method": "TwoCalendarsEachReduceOne",
+      "status": "passed",
+      "semantics": [
+        "two copies",
+        "two real one choices",
+        "Thran Dynamo cast for two"
+      ]
+    },
+    "two-partial": {
+      "method": "TwoCalendarsAllowIndependentZeroAndOneChoices",
+      "status": "passed",
+      "semantics": [
+        "separate optional decisions",
+        "one declined one used",
+        "Thran Dynamo cast for three"
+      ]
+    },
+    "floor": {
+      "method": "ReductionStopsPromptingAtZeroGeneric",
+      "status": "passed",
+      "semantics": [
+        "multiple sources",
+        "Sol Ring becomes free",
+        "no reduction past zero",
+        "no unused extra choices"
+      ]
+    },
+    "mixed": {
+      "method": "CalendarAndInspectorAddMandatoryAndOptionalReductions",
+      "status": "passed",
+      "semantics": [
+        "real Foundry Inspector",
+        "real optional Calendar choice",
+        "artifact total reduced by two",
+        "two mana paid"
+      ]
+    },
+    "opponent": {
+      "method": "OpponentCalendarDoesNotReduceYourCosts",
+      "status": "passed",
+      "semantics": [
+        "B controls source",
+        "A Sol Ring cannot be cast without mana",
+        "B can choose free own cast"
+      ]
+    },
+    "control": {
+      "method": "ConfiscateTransfersOptionalReductionNotOwnership",
+      "status": "passed",
+      "semantics": [
+        "real funded Confiscate",
+        "source owned A controlled B",
+        "B chooses discount",
+        "A loses it",
+        "owner/controller evidence"
+      ]
+    },
+    "tapped": {
+      "method": "TappedCalendarStillOffersDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Twiddle tap on artifact",
+        "static ability remains",
+        "real optional choice and free Sol Ring"
+      ]
+    },
+    "removed": {
+      "method": "AbilityRemovalStopsOptionalDiscount",
+      "status": "passed",
+      "semantics": [
+        "real artifact animation and Humble",
+        "source remains but no static ability",
+        "one-mana Sol Ring no longer free",
+        "positive control"
+      ]
+    },
+    "departure": {
+      "method": "BouncedCalendarNoLongerOffersDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Boomerang",
+        "source in hand",
+        "no reduction choice",
+        "Sol Ring requires one"
+      ]
+    },
+    "destroyed": {
+      "method": "DestroyedCalendarNoLongerOffersDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Naturalize",
+        "source graveyard",
+        "one generic cost retained"
+      ]
+    },
+    "reentry": {
+      "method": "FlickerRestoresExactlyOneOptionalDiscount",
+      "status": "passed",
+      "semantics": [
+        "real funded Flicker",
+        "fresh incarnation",
+        "one optional choice",
+        "Thran Dynamo costs three not two"
+      ]
+    },
+    "own-cast": {
+      "method": "CalendarDoesNotDiscountItselfBeforeResolution",
+      "status": "passed",
+      "semantics": [
+        "real source cast for five with no prior reducer",
+        "not active in hand or on stack",
+        "subsequent free Sol Ring choice"
+      ]
+    },
+    "second-source": {
+      "method": "ResolvedCalendarCanDiscountSecondCalendar",
+      "status": "passed",
+      "semantics": [
+        "first source resolved",
+        "second source cast for four with choice one",
+        "both battlefield"
+      ]
+    },
+    "countered": {
+      "method": "CounteredCalendarNeverOffersDiscount",
+      "status": "passed",
+      "semantics": [
+        "real source spell and Counterspell",
+        "source graveyard",
+        "Sol Ring still needs one"
+      ]
+    },
+    "commander-tax": {
+      "method": "OptionalReductionAppliesAfterCommanderTax",
+      "status": "passed",
+      "semantics": [
+        "real artifact commander",
+        "real command-zone return after first cast",
+        "second total includes tax",
+        "choice one discounts total by one",
+        "exact two paid"
+      ]
+    },
+    "printed": {
+      "method": "CalendarPrintedCostAndStaticAbilityAreExact",
+      "status": "passed",
+      "semantics": [
+        "artifact not creature without animation",
+        "printed five mana value",
+        "optional up-to-one generic reduction",
+        "not activated or mana ability"
+      ]
+    }
+  }
+}

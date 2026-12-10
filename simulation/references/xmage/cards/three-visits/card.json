@@ -1,0 +1,11 @@
+{
+  "name": "Three Visits",
+  "slug": "three-visits",
+  "xmage_class": "ThreeVisits",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "82aaa1fee9ce63c30f08f716dd6558e7820fed93a313b861029564d89753a03d",
+  "generated_module": "three_visits",
+  "adapter_class": "CicGeneratedThreeVisitsTest"
+}

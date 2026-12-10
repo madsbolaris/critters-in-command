@@ -1,0 +1,12 @@
+{
+  "name": "Mox Diamond",
+  "slug": "mox-diamond",
+  "xmage_class": "MoxDiamond",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b939d1c8e96974377b326432bb18c1c3b194c4bd5f4dd44a8ff8e8267e8f8335",
+  "generated_module": "mox_diamond",
+  "adapter_class": "CicGeneratedMoxDiamondTest"
+}

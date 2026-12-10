@@ -1,0 +1,12 @@
+{
+  "card": "Thran Dynamo",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "mana", "method": "tapProducesExactlyThreeColorless", "semantics": ["tap source", "three colorless mana", "no colored mana"]},
+    {"id": "tapped", "method": "tappedDynamoCannotActivateAgain", "semantics": ["tap cost", "cannot pay twice", "no extra mana"]},
+    {"id": "untap", "method": "untapAllowsSecondManaActivation", "semantics": ["untap through real spell", "pay tap cost again", "six colorless mana total"]},
+    {"id": "control", "method": "opponentCannotActivateYourDynamo", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopMana", "semantics": ["named prohibition excludes mana abilities", "three colorless mana"]},
+    {"id": "new-artifact", "method": "newlyCastDynamoCanProduceMana", "semantics": ["four generic casting cost", "artifact is not a creature", "same-turn tap ability"]}
+  ]
+}

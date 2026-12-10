@@ -1,0 +1,94 @@
+1 Atraxa, Praetors' Voice
+1 Arcane Signet
+1 Astral Cornucopia
+1 Chromatic Lantern
+1 Everflowing Chalice
+1 Fellwar Stone
+1 Ichormoon Gauntlet
+1 Rings of Brighthearth
+1 Sol Ring
+1 The Chain Veil
+1 Breeding Pool
+1 Command Tower
+1 Exotic Orchard
+1 Flooded Strand
+3 Forest
+1 Godless Shrine
+1 Hallowed Fountain
+1 Indatha Triome
+1 Interplanar Beacon
+3 Island
+1 Karn's Bastion
+1 Mana Confluence
+1 Marsh Flats
+1 Misty Rainforest
+1 Overgrown Tomb
+2 Plains
+1 Polluted Delta
+1 Raffine's Tower
+1 Reflecting Pool
+1 Rejuvenating Springs
+1 Reliquary Tower
+1 Sea of Clouds
+1 Spara's Headquarters
+2 Swamp
+1 Temple Garden
+1 Verdant Catacombs
+1 Watery Grave
+1 Windswept Heath
+1 Zagoth Triome
+1 Birds of Paradise
+1 Carth the Lion
+1 Deepglow Skate
+1 Dreamtide Whale
+1 Evolution Sage
+1 Ezuri, Stalker of Spheres
+1 Flux Channeler
+1 Lae'zel, Vlaakith's Champion
+1 Djeru, With Eyes Open
+1 Shalai, Voice of Plenty
+1 Spark Double
+1 Tekuthal, Inquiry Dominus
+1 Thrummingbird
+1 Vorinclex, Monstrous Raider
+1 Brokers Ascendancy
+1 Doubling Season
+1 Inexorable Tide
+1 Oath of Nissa
+1 Oath of Teferi
+1 Rhystic Study
+1 Smothering Tithe
+1 Assassin's Trophy
+1 Counterspell
+1 Cyclonic Rift
+1 Loyal Tutor
+1 Path to Exile
+1 Ripples of Potential
+1 Swords to Plowshares
+1 Teferi's Protection
+1 Ashiok, Dream Render
+1 Elspeth, Sun's Champion
+1 Kaya the Inexorable
+1 Liliana, Dreadhorde General
+1 Narset Transcendent
+1 Narset, Parter of Veils
+1 Oko, Thief of Crowns
+1 Tamiyo, Field Researcher
+1 Tamiyo, the Moon Sage
+1 Teferi, Hero of Dominaria
+1 Teferi, Master of Time
+1 Teferi, Temporal Archmage
+1 Teferi, Time Raveler
+1 Teferi, Who Slows the Sunset
+1 The Eternal Wanderer
+1 Ugin, the Spirit Dragon
+1 Vraska, Betrayal's Sting
+1 Wrenn and Realmbreaker
+1 Cultivate
+1 Demonic Tutor
+1 Farewell
+1 Farseek
+1 Nature's Lore
+1 Supreme Verdict
+1 Tezzeret's Gambit
+1 Three Visits

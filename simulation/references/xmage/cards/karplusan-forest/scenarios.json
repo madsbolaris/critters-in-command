@@ -1,0 +1,28 @@
+{
+  "card": "Karplusan Forest",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "colorless", "method": "colorlessManaWithoutDamage", "semantics": ["tap source", "exactly one colorless mana", "no damage"]},
+    {"id": "red", "method": "redManaWithImmediateDamage", "semantics": ["tap source", "exactly one red mana", "one damage to controller"]},
+    {"id": "green", "method": "greenManaWithImmediateDamage", "semantics": ["tap source", "exactly one green mana", "one damage to controller"]},
+    {"id": "tapped", "method": "tappedSourceCannotActivateAnyMode", "semantics": ["all three tap costs unavailable", "no further mana or damage"]},
+    {"id": "nonmana-tap", "method": "twiddleTapProducesNoManaOrDamage", "semantics": ["damage is not a tap trigger", "no mana from nonmana tapping"]},
+    {"id": "immediate", "method": "coloredManaAndDamageDoNotUseStack", "semantics": ["mana ability resolves immediately", "damage part of same resolution", "empty stack"]},
+    {"id": "control", "method": "opponentCannotActivateYourSource", "semantics": ["controller restriction", "no costs paid", "no opponent mana or damage"]},
+    {"id": "needle", "method": "pithingNeedleExemptsAllThreeManaAbilities", "semantics": ["named mana abilities not prohibited", "all three modes", "two colored damage events"]},
+    {"id": "not-life-payment", "method": "lifePaymentProhibitionDoesNotProhibitDamageMode", "semantics": ["damage is an effect not a cost", "Angel of Jubilation does not prohibit activation"]},
+    {"id": "prevent-red", "method": "redDamageCanBePreventedWithoutPreventingMana", "semantics": ["Urza's Armor prevents damage", "red mana still produced"]},
+    {"id": "prevent-green", "method": "greenDamageCanBePreventedWithoutPreventingMana", "semantics": ["Urza's Armor prevents damage", "green mana still produced"]},
+    {"id": "one-life", "method": "oneLifeCanActivateColoredManaWithPlatinumAngel", "semantics": ["one life not an activation restriction", "damage reduces life to zero", "mana produced"]},
+    {"id": "zero-life-red", "method": "zeroLifeCanActivateRedManaWithPlatinumAngel", "semantics": ["damage does not require payable life", "negative life allowed with Platinum Angel", "red mana produced"]},
+    {"id": "zero-life-colorless", "method": "zeroLifeCanActivateColorlessWithoutDamage", "semantics": ["no life requirement for tap cost", "colorless mana", "life unchanged at zero"]},
+    {"id": "negative-life", "method": "negativeLifeCanActivateColorlessWithoutDamage", "semantics": ["negative life not a tap-cost restriction", "colorless mode no damage", "prior mana retained"]},
+    {"id": "animated-sickness", "method": "newlyPlayedAnimatedLandCannotPayTapSymbolCosts", "semantics": ["animated creature land", "summoning sickness", "all three modes unavailable"]},
+    {"id": "haste", "method": "hasteAllowsNewlyPlayedAnimatedLandMana", "semantics": ["Nature's Revolt animation", "Fervor haste", "tap mana and damage"]},
+    {"id": "removed", "method": "removedAbilitiesPreventAllThreeManaModes", "semantics": ["Humble removes abilities from animated land", "all three modes unavailable", "no mana or damage"]},
+    {"id": "reentry", "method": "zoneReentryRestoresPrintedManaAbilities", "semantics": ["new zone object restores abilities", "Fervor enables immediate tap", "red mode and damage restored"]},
+    {"id": "departure", "method": "manaAndDamageRemainAfterSourceDeparts", "semantics": ["Stone Rain removes source", "resolved mana retained", "damage not undone", "departed source unavailable"]},
+    {"id": "ownership", "method": "opponentOwnedSourceDamagesItsCurrentController", "semantics": ["Annex changes controller not owner", "mana to activating controller", "damage to activating controller not owner"]},
+    {"id": "untap", "method": "realUntapAllowsSecondColoredActivation", "semantics": ["two tap payments", "red and green mana", "two immediate damage events"]}
+  ]
+}

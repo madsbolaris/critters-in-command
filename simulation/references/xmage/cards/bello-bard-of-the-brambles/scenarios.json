@@ -1,0 +1,46 @@
+{
+  "card": "Bello, Bard of the Brambles",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "qualifying-types",
+      "method": "qualifyingArtifactAndEnchantmentBecomeElementals",
+      "semantics": ["artifact or enchantment", "mana value four or greater", "type addition", "4/4", "indestructible", "haste"]
+    },
+    {
+      "id": "low-mana-value",
+      "method": "lowManaValuePermanentsAreNotAnimated",
+      "semantics": ["minimum mana value four", "negative filter"]
+    },
+    {
+      "id": "aura-equipment",
+      "method": "aurasAndEquipmentAreExcluded",
+      "semantics": ["exclude Aura", "exclude Equipment"]
+    },
+    {
+      "id": "controller-filter",
+      "method": "opponentPermanentsAreNotAnimated",
+      "semantics": ["controller filter", "opponent permanent"]
+    },
+    {
+      "id": "turn-window",
+      "method": "animationAppliesOnlyDuringControllersTurn",
+      "semantics": ["during your turn", "continuous effect", "reverts off turn"]
+    },
+    {
+      "id": "source-left",
+      "method": "animationEndsWhenBelloLeaves",
+      "semantics": ["while source remains", "continuous effect removal", "revert characteristics"]
+    },
+    {
+      "id": "combat-trigger",
+      "method": "animatedPermanentDrawsOnCombatDamage",
+      "semantics": ["granted trigger", "combat damage to player", "draw one"]
+    },
+    {
+      "id": "preserve-types",
+      "method": "animationPreservesOriginalPermanentTypes",
+      "semantics": ["in addition to other types", "artifact remains artifact", "enchantment remains enchantment"]
+    }
+  ]
+}

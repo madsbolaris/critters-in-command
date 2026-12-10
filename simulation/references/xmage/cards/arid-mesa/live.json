@@ -1,0 +1,357 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f09910311874f7014b3b8cfc548ac7dc10bc592b5d34e004e078d01a82b0bf8b",
+  "adapter_source_sha256": "42bb2e8255b57a978bb284ae3d724a7fc754dde78d8725b8a466a0c33491eaa2",
+  "prompt_sha256": "46678d1e3a1e6e5a3dc6d213faf42bae502b6c8a92b87b27dee9f4d983accb2b",
+  "scenarios": {
+    "first-basic": {
+      "method": "FirstSubtypeBasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Mountain subtype alone qualifies",
+        "OR not AND",
+        "ordinary untapped entry"
+      ]
+    },
+    "second-basic": {
+      "method": "SecondSubtypeBasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Plains subtype alone qualifies",
+        "OR not AND",
+        "ordinary untapped entry"
+      ]
+    },
+    "first-snow": {
+      "method": "FirstSubtypeSnowBasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Snow-Covered Mountain accepted",
+        "no snow exclusion",
+        "untapped entry"
+      ]
+    },
+    "second-snow": {
+      "method": "SecondSubtypeSnowBasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Snow-Covered Plains accepted",
+        "no snow exclusion",
+        "untapped entry"
+      ]
+    },
+    "first-nonbasic": {
+      "method": "FirstSubtypeNonbasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Taiga qualifies by Mountain",
+        "no Basic requirement",
+        "other subtype irrelevant",
+        "untapped entry"
+      ]
+    },
+    "second-nonbasic": {
+      "method": "SecondSubtypeNonbasicQualifies",
+      "status": "passed",
+      "semantics": [
+        "Savannah qualifies by Plains",
+        "no Basic requirement",
+        "other subtype irrelevant",
+        "untapped entry"
+      ]
+    },
+    "both-subtypes": {
+      "method": "DualWithBothMatchingSubtypesMovesOnlyOnce",
+      "status": "passed",
+      "semantics": [
+        "Plateau matches both accepted subtypes",
+        "OR not two separate searches",
+        "same UUID moves once"
+      ]
+    },
+    "unrelated-subtypes": {
+      "method": "UnrelatedSubtypeCardsAreRejected",
+      "status": "passed",
+      "semantics": [
+        "Island and Tropical Island remain",
+        "no accepted subtype",
+        "zero find still pays costs and shuffles"
+      ]
+    },
+    "untyped": {
+      "method": "WastesAndCommandTowerAreRejected",
+      "status": "passed",
+      "semantics": [
+        "basic status or Land type alone insufficient",
+        "both have no accepted subtype",
+        "zero find still shuffles"
+      ]
+    },
+    "nonland-subtype": {
+      "method": "MatchingSubtypeNonlandCardQualifies",
+      "status": "passed",
+      "semantics": [
+        "Ornithopter synthetic Mountain subtype",
+        "FilterCard NOT FilterLandCard",
+        "nonland matching card found",
+        "identity preserved"
+      ]
+    },
+    "exactly-one": {
+      "method": "OnlyOneOfSeveralEligibleCardsMoves",
+      "status": "passed",
+      "semantics": [
+        "maximum one",
+        "single search not one search per OR branch",
+        "select one eligible basic; another eligible card remains",
+        "eligible fixtures: Mountain and Plains"
+      ]
+    },
+    "fail-present": {
+      "method": "MayFailToFindWithEligibleCardPresent",
+      "status": "passed",
+      "semantics": [
+        "mandatory search",
+        "hidden quality permits deliberate zero selection",
+        "eligible card remains",
+        "tap life sacrifice costs still paid",
+        "one shuffle",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    "empty": {
+      "method": "EmptyLibraryStillResolves",
+      "status": "passed",
+      "semantics": [
+        "no legal match is not an activation prohibition",
+        "tap life sacrifice costs paid",
+        "no phantom card",
+        "mandatory shuffle",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    "controller-library": {
+      "method": "OnlyActivatingControllersLibraryAndBattlefieldAreUsed",
+      "status": "passed",
+      "semantics": [
+        "controller library only",
+        "no opponent library movement",
+        "controller receives found card",
+        "opponent resources unchanged",
+        "eligible fixtures: Mountain and Plains"
+      ]
+    },
+    "wrong-controller": {
+      "method": "OpponentCannotActivateSourceTheyDoNotControl",
+      "status": "passed",
+      "semantics": [
+        "source control prerequisite",
+        "opponent cannot activate",
+        "no costs no search no shuffle"
+      ]
+    },
+    "source-owner": {
+      "method": "OpponentOwnedSourceIsSacrificedToItsOwnersGraveyard",
+      "status": "passed",
+      "semantics": [
+        "Annex gives activating controller an opponent-owned source",
+        "controller pays life and searches own library",
+        "source to owner graveyard",
+        "recipient controller not source owner",
+        "opponent library unchanged"
+      ]
+    },
+    "costs-before-resolution": {
+      "method": "AllThreeCostsArePaidBeforeAbilityResolves",
+      "status": "passed",
+      "semantics": [
+        "tap source last-known battlefield object",
+        "pay exactly one life",
+        "sacrifice source before resolution",
+        "ability on stack",
+        "library unchanged until resolution"
+      ]
+    },
+    "tapped-source": {
+      "method": "TappedSourceCannotActivateAndNoCostsArePaid",
+      "status": "passed",
+      "semantics": [
+        "source tap cost requires untapped source",
+        "atomic failure: no life payment or sacrifice",
+        "library untouched",
+        "no shuffle"
+      ]
+    },
+    "missing-source": {
+      "method": "AbsentSourceCannotActivate",
+      "status": "passed",
+      "semantics": [
+        "source battlefield prerequisite",
+        "no life payment",
+        "no search",
+        "no shuffle"
+      ]
+    },
+    "life-zero": {
+      "method": "ZeroLifeCannotPayEvenWithPlatinumAngel",
+      "status": "passed",
+      "semantics": [
+        "Platinum Angel prevents game loss at zero",
+        "positive life cost requires at least one life",
+        "activation unavailable",
+        "no tap sacrifice search shuffle"
+      ]
+    },
+    "life-one": {
+      "method": "ExactlyOneLifeCanBePaidWithPlatinumAngel",
+      "status": "passed",
+      "semantics": [
+        "pay life uses greater-than-or-equal not strict greater-than",
+        "one life can be paid to zero",
+        "Platinum Angel retains active player",
+        "normal sacrifice search shuffle"
+      ]
+    },
+    "life-restriction": {
+      "method": "LifePaymentRestrictionPreventsActivation",
+      "status": "passed",
+      "semantics": [
+        "Angel of Jubilation prohibits paying life",
+        "adequate life total insufficient if payment prohibited",
+        "no costs or search",
+        "no shuffle"
+      ]
+    },
+    "not-damage": {
+      "method": "LifePaymentIsNotPreventableDamage",
+      "status": "passed",
+      "semantics": [
+        "Urzas Armor prevents damage not life payment",
+        "exactly one life paid",
+        "not damage",
+        "normal find"
+      ]
+    },
+    "countered": {
+      "method": "StifleCountersAbilityButDoesNotRefundCosts",
+      "status": "passed",
+      "semantics": [
+        "nonmana activated ability uses stack",
+        "Stifle targets stacked ability",
+        "tap life sacrifice costs remain paid",
+        "no search or shuffle",
+        "eligible card remains"
+      ]
+    },
+    "shuffle-found": {
+      "method": "SuccessfulSearchShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "skipInitShuffling suppresses only setup shuffles",
+        "opponent Cosis Trickster receives one counter",
+        "selected card moved once",
+        "library multiset otherwise preserved"
+      ]
+    },
+    "shuffle-zero": {
+      "method": "IntentionalZeroFindShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "narrow adapter-local cancellation with legal card present",
+        "no card movement",
+        "costs paid",
+        "one opponent Cosis Trickster counter",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    "shuffle-empty": {
+      "method": "EmptyLibrarySearchShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "no match",
+        "costs paid",
+        "zero fetched cards",
+        "one opponent Cosis Trickster counter even with empty library",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    "immediate-mana": {
+      "method": "FetchedOrdinaryBasicCanTapForManaImmediately",
+      "status": "passed",
+      "semantics": [
+        "default untapped battlefield entry",
+        "new noncreature land ignores creature summoning sickness",
+        "real mana ability usable same turn",
+        "same-phase mana pool assertion"
+      ]
+    },
+    "land-budget": {
+      "method": "FetchingDoesNotConsumeLandPlayAllowance",
+      "status": "passed",
+      "semantics": [
+        "search puts onto battlefield not plays land",
+        "distinct land from hand can be played afterward",
+        "hand and battlefield exact deltas"
+      ]
+    },
+    "entry-tapped": {
+      "method": "FetchedCardStillObeysTappedEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "Root Maze entry replacement forces fetched basic tapped",
+        "tapped=false default does not override replacements",
+        "cannot tap fetched card immediately"
+      ]
+    },
+    "entry-life": {
+      "method": "FetchedCardStillObeysItsApplicableEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "eligible shockland uses own optional pay-two-life replacement, not search choice",
+        "if accepted untapped entry and life 17 after fetch cost",
+        "Vista uses basic land plus Root Maze because shocklands are ineligible"
+      ]
+    },
+    "sickness": {
+      "method": "NewlyPlayedAnimatedFetchSourceCannotPayTapCost",
+      "status": "passed",
+      "semantics": [
+        "Nature's Revolt animates newly played source as Creature Land",
+        "summoning sickness bars source tap cost",
+        "no payment sacrifice find or shuffle"
+      ]
+    },
+    "needle": {
+      "method": "PithingNeedleProhibitsNonmanaFetchActivation",
+      "status": "passed",
+      "semantics": [
+        "cast Pithing Needle and name the fetchland",
+        "not a mana ability",
+        "activation prohibited with resources unchanged",
+        "no shuffle"
+      ]
+    },
+    "commander": {
+      "method": "FetchLeavesCommanderIdentityZoneAndCastCountsUnchanged",
+      "status": "passed",
+      "semantics": [
+        "real commander ID and command-zone fixture unchanged",
+        "actual CommanderPlaysCountWatcher per-card and per-player values unchanged",
+        "no commander spell cast or tax increase",
+        "no commander color identity restriction on eligible search"
+      ]
+    },
+    "source-reentry": {
+      "method": "OriginalAbilityResolvesAfterSourceReentersWithNewZoneIdentity",
+      "status": "passed",
+      "semantics": [
+        "activation controller captured by stacked ability",
+        "source sacrificed and life paid exactly once",
+        "source returns with increased zone-change counter before resolution",
+        "returned source not resacrificed",
+        "original controller library and recipient retained even if source returns under owner control"
+      ]
+    }
+  }
+}

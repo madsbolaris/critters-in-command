@@ -1,0 +1,20 @@
+Critters in Command simulator reference material
+================================================
+
+The pinned XMage source snapshot at
+references/xmage/cards/baylen-the-haymaker/source.java is from magefree/mage commit
+9baa6fdd2c78aa525b21b42a637c418c272999c2 and is used under XMage's MIT
+License. Its upstream SHA-256 is:
+
+0178a954b417293b822fc6c35c324dd89923953a4dbf2057ccc01a2b5f06222d
+
+The Bello snapshot at
+references/xmage/cards/bello-bard-of-the-brambles/source.java is from the same
+commit. Its upstream SHA-256 is:
+
+3b7c289d5f660dad4c35f163b07bc3246e6beb37a5516097660d55240971af0e
+
+The generated test adapter under xmage-adapter/ runs against the same pinned
+external XMage checkout. Each card's live result is recorded alongside its
+source and scenario manifest. The Rust gate verifies the source, combined
+shared/card-specific prompt, adapter, commit, and complete scenario coverage.

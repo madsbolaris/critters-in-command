@@ -1,0 +1,12 @@
+{
+  "name": "Verdant Catacombs",
+  "slug": "verdant-catacombs",
+  "xmage_class": "VerdantCatacombs",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "44afa154e9d85c3a39e679f2353b7c2c6c48b173acd567c6dfacb86b0f0378f3",
+  "generated_module": "verdant_catacombs",
+  "adapter_class": "CicGeneratedVerdantCatacombsTest"
+}

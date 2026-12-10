@@ -1,0 +1,12 @@
+{
+  "card": "Forest",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "mana", "method": "tapProducesExactlyOneGreen", "semantics": ["tap source", "one green mana", "no other colors"]},
+    {"id": "tapped", "method": "tappedForestCannotActivateAgain", "semantics": ["tap cost", "cannot pay twice", "no extra mana"]},
+    {"id": "untap", "method": "untapAllowsSecondManaActivation", "semantics": ["untap through real spell", "pay tap cost again", "two green mana total"]},
+    {"id": "control", "method": "opponentCannotActivateYourForest", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopMana", "semantics": ["named prohibition excludes mana abilities", "one green mana"]},
+    {"id": "land-play", "method": "newlyPlayedForestCanProduceMana", "semantics": ["land play", "noncreature tap cost not summoning sickness", "one green mana"]}
+  ]
+}

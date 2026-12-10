@@ -1,0 +1,12 @@
+{
+  "name": "Command Tower",
+  "slug": "command-tower",
+  "xmage_class": "CommandTower",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b5f0d8c2e26396c8fa3c7e412e537e5fe0384c1e9b4f7d519b2a37db15971561",
+  "generated_module": "command_tower",
+  "adapter_class": "CicGeneratedCommandTowerTest"
+}

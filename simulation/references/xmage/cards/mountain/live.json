@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "be959d0f5a3db621a31d32104ae445a033cd10907a237a4f8630b3457df13a73",
+  "adapter_source_sha256": "81033ef266b4cb006f85a777f1b4fe423e80e065c716c229da266fea70019a58",
+  "prompt_sha256": "a4ef7402770e375a1a3a75a7f782b3ddb0d1aa7c47637ae72b45253be5a11707",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "one red mana",
+        "no other colors"
+      ]
+    },
+    "tapped": {
+      "method": "tappedMountainCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two red mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourMountain",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one red mana"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedMountainCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one red mana"
+      ]
+    }
+  }
+}

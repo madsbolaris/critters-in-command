@@ -1,0 +1,89 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b5f0d8c2e26396c8fa3c7e412e537e5fe0384c1e9b4f7d519b2a37db15971561",
+  "adapter_source_sha256": "11bfb2a1dcec920583c9bdcbe63c888071b585a9431fc3b9f5505afebd227ca6",
+  "prompt_sha256": "494d5079bba3d4cbcf73d51b61048bf6753114ee6583c4bf8c79b0aca8328c26",
+  "scenarios": {
+    "white": {
+      "method": "whiteCommanderProducesWhite",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one white mana",
+        "tap source"
+      ]
+    },
+    "blue": {
+      "method": "blueCommanderProducesBlue",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one blue mana",
+        "tap source"
+      ]
+    },
+    "black": {
+      "method": "blackCommanderProducesBlack",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one black mana",
+        "tap source"
+      ]
+    },
+    "red": {
+      "method": "redCommanderProducesRed",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one red mana",
+        "tap source"
+      ]
+    },
+    "green": {
+      "method": "greenCommanderProducesGreen",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one green mana",
+        "tap source"
+      ]
+    },
+    "multicolor": {
+      "method": "multicolorCommanderAllowsBothIdentityColors",
+      "status": "passed",
+      "semantics": [
+        "union of commander identity colors",
+        "choose red then green",
+        "no off-identity mana"
+      ]
+    },
+    "commander-zone": {
+      "method": "identityRemainsAfterCommanderLeavesCommandZone",
+      "status": "passed",
+      "semantics": [
+        "identity independent of commander current zone",
+        "commander on battlefield",
+        "one allowed mana"
+      ]
+    },
+    "colorless": {
+      "method": "colorlessCommanderDoesNotProduceColoredMana",
+      "status": "passed",
+      "semantics": [
+        "empty colored identity",
+        "no colored mana",
+        "no colorless mana"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopTower",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "commander identity mana"
+      ]
+    }
+  }
+}

@@ -1,0 +1,2199 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PlayerId(u32);
+
+impl PlayerId {
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct CardInstanceId(u64);
+
+impl CardInstanceId {
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ObjectId(u64);
+
+impl ObjectId {
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Mana {
+    White,
+    Blue,
+    Black,
+    Red,
+    Green,
+    Colorless,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Zone {
+    Library(PlayerId),
+    Hand(PlayerId),
+    Battlefield,
+    Graveyard(PlayerId),
+    Exile,
+    Stack,
+    Command(PlayerId),
+}
+
+impl Zone {
+    fn owner(self) -> Option<PlayerId> {
+        match self {
+            Self::Library(player)
+            | Self::Hand(player)
+            | Self::Graveyard(player)
+            | Self::Command(player) => Some(player),
+            Self::Battlefield | Self::Exile | Self::Stack => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ZonePosition {
+    Bottom,
+    #[default]
+    Top,
+    Index(usize),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MoveOptions {
+    pub position: ZonePosition,
+    pub commander_replacement: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardInstance {
+    pub id: CardInstanceId,
+    pub name: String,
+    pub owner: PlayerId,
+    pub commander: bool,
+    pub commander_casts: u32,
+    pub object_id: ObjectId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObjectState {
+    pub controller: PlayerId,
+    pub tapped: bool,
+    pub counters: BTreeMap<String, u32>,
+    pub marked_damage: u32,
+    pub summoning_sick: bool,
+    pub abilities_removed: bool,
+    pub entered_battlefield_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub untap_restrictions: BTreeSet<UntapRestriction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_types_override: Option<Vec<crate::ir::CardType>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum UntapRestriction {
+    DuringControllerUntapStep,
+    DuringAnyUntapStep,
+    Never,
+}
+
+impl ObjectState {
+    fn new(owner: PlayerId, zone: Zone, turn: u64) -> Self {
+        let on_battlefield = zone == Zone::Battlefield;
+        Self {
+            controller: owner,
+            tapped: false,
+            counters: BTreeMap::new(),
+            marked_damage: 0,
+            summoning_sick: on_battlefield,
+            abilities_removed: false,
+            entered_battlefield_turn: on_battlefield.then_some(turn),
+            untap_restrictions: BTreeSet::new(),
+            card_types_override: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerState {
+    #[serde(default)]
+    pub eliminated: bool,
+    pub life: i32,
+    #[serde(default)]
+    pub life_payments_prohibited: bool,
+    pub poison: u32,
+    pub mana_pool: BTreeMap<Mana, u32>,
+    pub land_plays_used: u32,
+    pub land_plays_allowed: u32,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            eliminated: false,
+            life: 40,
+            life_payments_prohibited: false,
+            poison: 0,
+            mana_pool: BTreeMap::new(),
+            land_plays_used: 0,
+            land_plays_allowed: 1,
+        }
+    }
+}
+
+impl PlayerState {
+    pub fn available_land_plays(&self) -> u32 {
+        self.land_plays_allowed.saturating_sub(self.land_plays_used)
+    }
+
+    pub fn play_land(&mut self) -> Result<(), GameError> {
+        if self.land_plays_used >= self.land_plays_allowed {
+            return Err(GameError::NoLandPlaysRemaining);
+        }
+        self.land_plays_used += 1;
+        Ok(())
+    }
+
+    pub fn add_mana(&mut self, mana: Mana, amount: u32) -> Result<(), GameError> {
+        let current = self.mana_pool.entry(mana).or_default();
+        *current = current
+            .checked_add(amount)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    pub fn spend_mana(&mut self, mana: Mana, amount: u32) -> Result<(), GameError> {
+        let available = self.mana_pool.get(&mana).copied().unwrap_or_default();
+        if available < amount {
+            return Err(GameError::InsufficientMana {
+                mana,
+                available,
+                requested: amount,
+            });
+        }
+        if available == amount {
+            self.mana_pool.remove(&mana);
+        } else {
+            self.mana_pool.insert(mana, available - amount);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Phase {
+    Beginning,
+    PrecombatMain,
+    Combat,
+    PostcombatMain,
+    Ending,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Step {
+    Untap,
+    Upkeep,
+    Draw,
+    Main,
+    BeginCombat,
+    DeclareAttackers,
+    DeclareBlockers,
+    CombatDamage,
+    EndCombat,
+    End,
+    Cleanup,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnState {
+    pub number: u64,
+    pub active_player: PlayerId,
+    pub phase: Phase,
+    pub step: Step,
+    pub combat_number: u32,
+    pub additional_combats_remaining: u32,
+}
+
+impl TurnState {
+    fn new(active_player: PlayerId) -> Self {
+        Self {
+            number: 1,
+            active_player,
+            phase: Phase::Beginning,
+            step: Step::Untap,
+            combat_number: 0,
+            additional_combats_remaining: 0,
+        }
+    }
+
+    pub fn add_combat(&mut self) -> Result<(), GameError> {
+        self.additional_combats_remaining = self
+            .additional_combats_remaining
+            .checked_add(1)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    pub fn begin_combat(&mut self) {
+        self.phase = Phase::Combat;
+        self.step = Step::BeginCombat;
+        self.combat_number += 1;
+    }
+
+    pub fn finish_combat(&mut self) {
+        self.step = Step::EndCombat;
+        if self.additional_combats_remaining > 0 {
+            self.additional_combats_remaining -= 1;
+            self.begin_combat();
+        } else {
+            self.phase = Phase::PostcombatMain;
+            self.step = Step::Main;
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeterministicRng {
+    state: u64,
+}
+
+impl DeterministicRng {
+    const NONZERO_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+
+    pub fn new(seed: u64) -> Self {
+        Self {
+            state: if seed == 0 { Self::NONZERO_SEED } else { seed },
+        }
+    }
+
+    pub const fn state(&self) -> u64 {
+        self.state
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        let mut value = self.state;
+        value ^= value >> 12;
+        value ^= value << 25;
+        value ^= value >> 27;
+        self.state = value;
+        value.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    pub fn choose_index(&mut self, upper_exclusive: usize) -> Result<usize, GameError> {
+        if upper_exclusive == 0 {
+            return Err(GameError::EmptyChoice);
+        }
+        let bound = u64::try_from(upper_exclusive).map_err(|_| GameError::ChoiceBoundTooLarge)?;
+        let rejection_threshold = bound.wrapping_neg() % bound;
+        loop {
+            let value = self.next_u64();
+            if value >= rejection_threshold {
+                return Ok((value % bound) as usize);
+            }
+        }
+    }
+
+    pub fn shuffle<T>(&mut self, values: &mut [T]) -> Result<(), GameError> {
+        for index in (1..values.len()).rev() {
+            let selected = self.choose_index(index + 1)?;
+            values.swap(index, selected);
+        }
+        Ok(())
+    }
+}
+
+impl Default for DeterministicRng {
+    fn default() -> Self {
+        Self::new(Self::NONZERO_SEED)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameState {
+    players: BTreeMap<PlayerId, PlayerState>,
+    cards: BTreeMap<CardInstanceId, CardInstance>,
+    objects: BTreeMap<ObjectId, ObjectState>,
+    locations: BTreeMap<CardInstanceId, Zone>,
+    zones: BTreeMap<Zone, Vec<CardInstanceId>>,
+    next_card_id: u64,
+    next_object_id: u64,
+    pub turn: TurnState,
+    pub rng: DeterministicRng,
+    #[serde(default)]
+    pub prohibited_activated_names: BTreeSet<String>,
+    #[serde(default)]
+    pub prohibited_sacrifices: BTreeSet<CardInstanceId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_untap_step: Option<(u64, PlayerId)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibrarySearchChoice {
+    FirstLegal,
+    Decline,
+    Select(Vec<CardInstanceId>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibrarySearchResult {
+    pub selected: Vec<CardInstanceId>,
+    pub revealed: Vec<CardInstanceId>,
+    pub shuffled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryChoice {
+    FirstLegal,
+    ConserveLife,
+    Decline,
+    Discard(CardInstanceId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryResult {
+    pub object: ObjectId,
+    pub entered: bool,
+    pub discarded: Option<CardInstanceId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CastingCost {
+    pub symbols: Vec<crate::ir::ManaSymbol>,
+    pub additional_generic: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CostReductionSource {
+    pub card: CardInstanceId,
+    pub ability: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CostReductionChoice {
+    Maximum,
+    Decline,
+    Select(BTreeMap<CostReductionSource, u8>),
+}
+
+impl crate::ir::SearchLibraryFilter {
+    pub fn matches(&self, card: &crate::ir::CardDefinition) -> bool {
+        (self.card_types.is_empty()
+            || self
+                .card_types
+                .iter()
+                .any(|kind| card.card_types.contains(kind)))
+            && (self.subtypes_any.is_empty()
+                || self
+                    .subtypes_any
+                    .iter()
+                    .any(|subtype| card.subtypes.contains(subtype)))
+            && self
+                .basic
+                .is_none_or(|basic| basic == card.supertypes.contains(&crate::ir::Supertype::Basic))
+    }
+}
+
+impl GameState {
+    pub fn start_untap_step(&mut self) -> Result<(), GameError> {
+        if self.player(self.turn.active_player)?.eliminated
+            || !self.cards_in(Zone::Stack).is_empty()
+        {
+            return Err(GameError::InvariantViolation(
+                "cannot start an untap step".into(),
+            ));
+        }
+        if self.turn.phase == Phase::Beginning
+            && self.turn.step == Step::Untap
+            && self.last_untap_step == Some((self.turn.number, self.turn.active_player))
+        {
+            return Err(GameError::InvariantViolation(
+                "untap step is already processed".into(),
+            ));
+        }
+        for player in self.players.values_mut() {
+            player.mana_pool.clear();
+        }
+        self.turn.phase = Phase::Beginning;
+        self.turn.step = Step::Untap;
+        self.last_untap_step = None;
+        Ok(())
+    }
+
+    pub fn perform_untap_step(
+        &mut self,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        use crate::ir::{AbilityKind, ControllerPredicate, Cost, Effect, TurnCondition};
+        let active = self.turn.active_player;
+        if self.turn.phase != Phase::Beginning
+            || self.turn.step != Step::Untap
+            || self.player(active)?.eliminated
+            || !self.cards_in(Zone::Stack).is_empty()
+        {
+            return Err(GameError::InvariantViolation(
+                "illegal untap-step state".into(),
+            ));
+        }
+        let stamp = (self.turn.number, active);
+        if self.last_untap_step == Some(stamp) {
+            return Ok(vec![]);
+        }
+        let mut grants = vec![];
+        for source in self.cards_in(Zone::Battlefield) {
+            let object = self.object(*source)?;
+            if object.abilities_removed || self.player(object.controller)?.eliminated {
+                continue;
+            }
+            let definition = definitions.get(source).ok_or_else(|| {
+                GameError::InvariantViolation("untap-step source has no definition".into())
+            })?;
+            for ability in &definition.abilities {
+                for effect in &ability.effects {
+                    let Effect::UntapDuringUntapStep {
+                        condition,
+                        card_types,
+                        controller,
+                    } = effect
+                    else {
+                        continue;
+                    };
+                    if ability.kind != AbilityKind::Static
+                        || ability.cost != Cost::None
+                        || ability.trigger.is_some()
+                        || ability.activation_condition.is_some()
+                        || !ability.targets.is_empty()
+                        || ability.effects.len() != 1
+                    {
+                        return Err(GameError::InvariantViolation(
+                            "malformed untap-step source".into(),
+                        ));
+                    }
+                    let applies = match condition {
+                        TurnCondition::YourTurn => active == object.controller,
+                        TurnCondition::OtherPlayersTurn => active != object.controller,
+                    };
+                    if applies {
+                        grants.push((object.controller, *controller, card_types));
+                    }
+                }
+            }
+        }
+        let mut selected = vec![];
+        for card in self.cards_in(Zone::Battlefield) {
+            let object = self.object(*card)?;
+            if !object.tapped
+                || self.player(object.controller)?.eliminated
+                || object.untap_restrictions.contains(&UntapRestriction::Never)
+                || object
+                    .untap_restrictions
+                    .contains(&UntapRestriction::DuringAnyUntapStep)
+                || (object.controller == active
+                    && object
+                        .untap_restrictions
+                        .contains(&UntapRestriction::DuringControllerUntapStep))
+            {
+                continue;
+            }
+            let definition = definitions.get(card).ok_or_else(|| {
+                GameError::InvariantViolation("untap candidate has no definition".into())
+            })?;
+            let types = object
+                .card_types_override
+                .as_ref()
+                .unwrap_or(&definition.card_types);
+            let extra = grants
+                .iter()
+                .any(|(source_controller, predicate, required_types)| {
+                    let controlled = match predicate {
+                        ControllerPredicate::You => object.controller == *source_controller,
+                        ControllerPredicate::Opponent => object.controller != *source_controller,
+                        ControllerPredicate::Any => true,
+                    };
+                    controlled
+                        && (required_types.is_empty()
+                            || required_types.iter().any(|kind| types.contains(kind)))
+                });
+            if object.controller == active || extra {
+                selected.push(*card);
+            }
+        }
+        let mut untapped = vec![];
+        for card in selected {
+            if self.untap(card)? {
+                untapped.push(card);
+            }
+        }
+        self.last_untap_step = Some(stamp);
+        Ok(untapped)
+    }
+
+    pub fn untap(&mut self, card: CardInstanceId) -> Result<bool, GameError> {
+        self.require_battlefield(card)?;
+        if !self.object(card)?.tapped
+            || self
+                .object(card)?
+                .untap_restrictions
+                .contains(&UntapRestriction::Never)
+        {
+            return Ok(false);
+        }
+        let object = self.object_mut(card)?;
+        if let Some(stun) = object.counters.get_mut("stun").filter(|count| **count > 0) {
+            *stun -= 1;
+            if *stun == 0 {
+                object.counters.remove("stun");
+            }
+            return Ok(false);
+        }
+        self.set_tapped(card, false)?;
+        Ok(true)
+    }
+
+    pub fn casting_cost(
+        &self,
+        card: CardInstanceId,
+        caster: PlayerId,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: &CostReductionChoice,
+    ) -> Result<CastingCost, GameError> {
+        use crate::ir::{AbilityKind, CardType, Cost, Effect, ManaSymbol};
+        self.require_player(caster)?;
+        let definition = definitions
+            .get(&card)
+            .ok_or_else(|| GameError::InvariantViolation("spell has no definition".into()))?;
+        if definition.card_types.contains(&CardType::Land) {
+            return Err(GameError::InvariantViolation(
+                "land cannot be cast as a spell".into(),
+            ));
+        }
+        let mut result = CastingCost {
+            symbols: definition.mana_cost.clone(),
+            additional_generic: if self.card(card)?.commander
+                && self.zone_of(card)? == Zone::Command(caster)
+            {
+                self.commander_tax(card)?
+            } else {
+                0
+            },
+        };
+        let mut used_choices = BTreeSet::new();
+        for source in self.cards_in(Zone::Battlefield) {
+            let object = self.object(*source)?;
+            if object.controller != caster || object.abilities_removed {
+                continue;
+            }
+            let source_definition = definitions.get(source).ok_or_else(|| {
+                GameError::InvariantViolation("cost-modifying source has no definition".into())
+            })?;
+            for (index, ability) in source_definition.abilities.iter().enumerate() {
+                for effect in &ability.effects {
+                    let Effect::ReduceSpellGenericCost {
+                        amount,
+                        card_types,
+                        optional,
+                    } = effect
+                    else {
+                        continue;
+                    };
+                    if ability.kind != AbilityKind::Static
+                        || ability.cost != Cost::None
+                        || ability.trigger.is_some()
+                        || ability.activation_condition.is_some()
+                        || !ability.targets.is_empty()
+                        || ability.effects.len() != 1
+                    {
+                        return Err(GameError::InvariantViolation(
+                            "malformed spell-cost reduction source".into(),
+                        ));
+                    }
+                    if !card_types.is_empty()
+                        && !card_types
+                            .iter()
+                            .any(|kind| definition.card_types.contains(kind))
+                    {
+                        continue;
+                    }
+                    let generic = result.symbols.iter().try_fold(
+                        u64::from(result.additional_generic),
+                        |total, symbol| {
+                            if let ManaSymbol::Generic(amount) = symbol {
+                                total
+                                    .checked_add(u64::from(*amount))
+                                    .ok_or(GameError::ArithmeticOverflow)
+                            } else {
+                                Ok(total)
+                            }
+                        },
+                    )?;
+                    let maximum = u32::try_from(u64::from(*amount).min(generic))
+                        .map_err(|_| GameError::ArithmeticOverflow)?;
+                    let mut reduction = if *optional && maximum > 0 {
+                        match choice {
+                            CostReductionChoice::Maximum => maximum,
+                            CostReductionChoice::Decline => 0,
+                            CostReductionChoice::Select(choices) => {
+                                let key = CostReductionSource {
+                                    card: *source,
+                                    ability: index,
+                                };
+                                let value = choices.get(&key).ok_or_else(|| {
+                                    GameError::InvariantViolation(
+                                        "missing optional cost-reduction choice".into(),
+                                    )
+                                })?;
+                                if u32::from(*value) > maximum {
+                                    return Err(GameError::InvariantViolation("optional cost-reduction choice exceeds remaining generic cost".into()));
+                                }
+                                used_choices.insert(key);
+                                u32::from(*value)
+                            }
+                        }
+                    } else {
+                        maximum
+                    };
+                    for symbol in &mut result.symbols {
+                        if let ManaSymbol::Generic(amount) = symbol {
+                            let deducted = reduction.min(u32::from(*amount));
+                            *amount -= u8::try_from(deducted)
+                                .map_err(|_| GameError::ArithmeticOverflow)?;
+                            reduction -= deducted;
+                        }
+                    }
+                    result.additional_generic = result.additional_generic.saturating_sub(reduction);
+                }
+            }
+        }
+        if let CostReductionChoice::Select(choices) = choice
+            && (choices.len() != used_choices.len()
+                || choices.keys().any(|key| !used_choices.contains(key)))
+        {
+            return Err(GameError::InvariantViolation(
+                "unused optional cost-reduction choice".into(),
+            ));
+        }
+        Ok(result)
+    }
+
+    pub fn land_play_limit(
+        &self,
+        player: PlayerId,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+    ) -> Result<u32, GameError> {
+        let mut limit = self.player(player)?.land_plays_allowed;
+        for source in self.cards_in(Zone::Battlefield) {
+            let object = self.object(*source)?;
+            if object.controller != player || object.abilities_removed {
+                continue;
+            }
+            let definition = definitions.get(source).ok_or_else(|| {
+                GameError::InvariantViolation("battlefield source has no definition".into())
+            })?;
+            for ability in &definition.abilities {
+                if ability.kind != crate::ir::AbilityKind::Static {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    if let crate::ir::Effect::AdditionalLandPlays { amount } = effect {
+                        if ability.cost != crate::ir::Cost::None
+                            || ability.trigger.is_some()
+                            || ability.activation_condition.is_some()
+                            || !ability.targets.is_empty()
+                            || ability.effects.len() != 1
+                        {
+                            return Err(GameError::InvariantViolation(
+                                "malformed additional land-play source".into(),
+                            ));
+                        }
+                        limit = limit
+                            .checked_add(u32::from(*amount))
+                            .ok_or(GameError::ArithmeticOverflow)?;
+                    }
+                }
+            }
+        }
+        Ok(limit)
+    }
+
+    // Noncard stack objects live in the caller's interpreter.
+    pub fn play_land(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: EntryChoice,
+        ability_stack_empty: bool,
+    ) -> Result<EntryResult, GameError> {
+        let definition = definitions
+            .get(&card)
+            .ok_or_else(|| GameError::InvariantViolation("played land has no definition".into()))?;
+        if self.turn.active_player != controller
+            || !matches!(
+                self.turn.phase,
+                Phase::PrecombatMain | Phase::PostcombatMain
+            )
+            || self.player(controller)?.eliminated
+            || !ability_stack_empty
+            || !self.cards_in(Zone::Stack).is_empty()
+            || self.zone_of(card)? != Zone::Hand(controller)
+            || !definition.card_types.contains(&crate::ir::CardType::Land)
+        {
+            return Err(GameError::InvariantViolation(
+                "illegal land play timing, controller, zone, or card type".into(),
+            ));
+        }
+        if self.player(controller)?.land_plays_used
+            >= self.land_play_limit(controller, definitions)?
+        {
+            return Err(GameError::NoLandPlaysRemaining);
+        }
+        let mut transaction = self.clone();
+        let player = transaction.player_mut(controller)?;
+        player.land_plays_used = player
+            .land_plays_used
+            .checked_add(1)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        let result = transaction.enter_battlefield(card, controller, definitions, choice, false)?;
+        *self = transaction;
+        Ok(result)
+    }
+
+    pub fn active_opponents(&self, controller: PlayerId) -> Result<usize, GameError> {
+        Ok(self.active_opponent_ids(controller)?.len())
+    }
+
+    pub fn active_opponent_ids(&self, controller: PlayerId) -> Result<Vec<PlayerId>, GameError> {
+        self.require_player(controller)?;
+        Ok(self
+            .players
+            .iter()
+            .filter(|(player, state)| **player != controller && !state.eliminated)
+            .map(|(player, _)| *player)
+            .collect())
+    }
+
+    pub fn entry_condition_matches(
+        &self,
+        controller: PlayerId,
+        condition: &crate::ir::Condition,
+    ) -> Result<bool, GameError> {
+        use crate::ir::Condition;
+        match condition {
+            Condition::ActiveOpponentsAtLeast(count) => {
+                Ok(self.active_opponents(controller)? >= *count)
+            }
+            Condition::OpponentPresent => Ok(self.active_opponents(controller)? > 0),
+            Condition::YourTurn => Ok(self.turn.active_player == controller),
+            Condition::Not(inner) => Ok(!self.entry_condition_matches(controller, inner)?),
+            _ => Err(GameError::InvariantViolation(format!(
+                "unsupported entry condition: {condition:?}"
+            ))),
+        }
+    }
+
+    /// Resolve gameplay entry replacements before moving any card or paying a discard.
+    /// Low-level zone movement remains available for fixture setup and non-entry moves.
+    pub fn enter_battlefield(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: EntryChoice,
+        tapped: bool,
+    ) -> Result<EntryResult, GameError> {
+        use crate::ir::{AbilityKind, Effect, EntryFailureDestination, EntryReplacement};
+        self.require_player(controller)?;
+        let definition = definitions.get(&card).ok_or_else(|| {
+            GameError::InvariantViolation("entering card has no definition".into())
+        })?;
+        if self.zone_of(card)? == Zone::Battlefield {
+            return Err(GameError::SameZone(Zone::Battlefield));
+        }
+        let conserve_payment = if choice == EntryChoice::ConserveLife {
+            let total = definition
+                .abilities
+                .iter()
+                .flat_map(|ability| &ability.effects)
+                .try_fold(0_i32, |total, effect| {
+                    if let Effect::SelfEntry {
+                        replacement: EntryReplacement::TappedUnlessPaysLife { amount },
+                    } = effect
+                    {
+                        total
+                            .checked_add(i32::from(*amount))
+                            .ok_or(GameError::ArithmeticOverflow)
+                    } else {
+                        Ok(total)
+                    }
+                })?;
+            !tapped && self.player(controller)?.life > total
+        } else {
+            false
+        };
+        let mut entry_tapped = tapped;
+        let mut life_payment: i32 = 0;
+        let mut discard = None;
+        let mut discard_replacement_seen = false;
+        let mut destination = Zone::Battlefield;
+        for ability in &definition.abilities {
+            if ability.kind == AbilityKind::Replacement
+                && (ability.effects.is_empty()
+                    || !ability
+                        .effects
+                        .iter()
+                        .all(|effect| matches!(effect, Effect::SelfEntry { .. })))
+            {
+                return Err(GameError::InvariantViolation(
+                    "unmapped self-entry replacement effect".into(),
+                ));
+            }
+            for effect in &ability.effects {
+                let Effect::SelfEntry { replacement } = effect else {
+                    continue;
+                };
+                if ability.kind != AbilityKind::Replacement
+                    || ability.cost != crate::ir::Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1
+                {
+                    return Err(GameError::InvariantViolation(
+                        "malformed self-entry replacement ability".into(),
+                    ));
+                }
+                match replacement {
+                    EntryReplacement::TappedUnlessPaysLife { amount } => {
+                        if matches!(choice, EntryChoice::Discard(_)) {
+                            return Err(GameError::InvariantViolation(
+                                "life-payment entry replacement cannot accept a discard".into(),
+                            ));
+                        }
+                        let player = self.player(controller)?;
+                        let payment =
+                            life_payment
+                                .checked_add(i32::from(*amount))
+                                .ok_or_else(|| {
+                                    GameError::InvariantViolation(
+                                        "entry life payment overflow".into(),
+                                    )
+                                })?;
+                        if (choice == EntryChoice::FirstLegal || conserve_payment)
+                            && !player.life_payments_prohibited
+                            && player.life >= payment
+                        {
+                            life_payment = payment;
+                        } else {
+                            entry_tapped = true;
+                        }
+                    }
+                    EntryReplacement::TappedUnless { condition } => {
+                        entry_tapped |= !self.entry_condition_matches(controller, condition)?;
+                    }
+                    EntryReplacement::OptionalDiscard { filter, otherwise } => {
+                        if discard_replacement_seen {
+                            return Err(GameError::InvariantViolation(
+                                "multiple discard replacements require separate choices".into(),
+                            ));
+                        }
+                        discard_replacement_seen = true;
+                        let mut legal = Vec::new();
+                        for candidate in self.cards_in(Zone::Hand(controller)) {
+                            let candidate_definition =
+                                definitions.get(candidate).ok_or_else(|| {
+                                    GameError::InvariantViolation(
+                                        "hand card has no definition".into(),
+                                    )
+                                })?;
+                            if filter.matches(candidate_definition) {
+                                legal.push(*candidate);
+                            }
+                        }
+                        discard = match choice {
+                            EntryChoice::FirstLegal | EntryChoice::ConserveLife => {
+                                legal.first().copied()
+                            }
+                            EntryChoice::Decline => None,
+                            EntryChoice::Discard(selected) if legal.contains(&selected) => {
+                                Some(selected)
+                            }
+                            EntryChoice::Discard(_) => {
+                                return Err(GameError::InvariantViolation(
+                                    "illegal entry discard selection".into(),
+                                ));
+                            }
+                        };
+                        if discard.is_none() {
+                            destination = Zone::Graveyard(match otherwise {
+                                EntryFailureDestination::OwnerGraveyard => self.card(card)?.owner,
+                                EntryFailureDestination::ControllerGraveyard => controller,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        // Validate both moves before payment; failures leave the original state intact.
+        let mut transaction = self.clone();
+        transaction.player_mut(controller)?.life -= life_payment;
+        if let Some(discarded) = discard {
+            transaction.move_card(
+                discarded,
+                Zone::Graveyard(transaction.card(discarded)?.owner),
+            )?;
+        }
+        let object = transaction.move_card_event(
+            card,
+            destination,
+            MoveOptions::default(),
+            !matches!(destination, Zone::Battlefield),
+        )?;
+        let entered = destination == Zone::Battlefield;
+        if entered {
+            let state = transaction.object_mut(card)?;
+            state.controller = controller;
+            state.tapped = entry_tapped;
+        }
+        transaction.validate_invariants()?;
+        *self = transaction;
+        Ok(EntryResult {
+            object,
+            entered,
+            discarded: discard,
+        })
+    }
+
+    pub fn new<I>(players: I, seed: u64) -> Result<Self, GameError>
+    where
+        I: IntoIterator<Item = PlayerId>,
+    {
+        let mut player_states = BTreeMap::new();
+        for player in players {
+            if player_states
+                .insert(player, PlayerState::default())
+                .is_some()
+            {
+                return Err(GameError::DuplicatePlayer(player));
+            }
+        }
+        let active_player = player_states
+            .keys()
+            .next()
+            .copied()
+            .ok_or(GameError::NoPlayers)?;
+        Ok(Self {
+            players: player_states,
+            cards: BTreeMap::new(),
+            objects: BTreeMap::new(),
+            locations: BTreeMap::new(),
+            zones: BTreeMap::new(),
+            next_card_id: 1,
+            next_object_id: 1,
+            turn: TurnState::new(active_player),
+            rng: DeterministicRng::new(seed),
+            prohibited_activated_names: BTreeSet::new(),
+            prohibited_sacrifices: BTreeSet::new(),
+            last_untap_step: None,
+        })
+    }
+
+    pub fn player(&self, player: PlayerId) -> Result<&PlayerState, GameError> {
+        self.players
+            .get(&player)
+            .ok_or(GameError::UnknownPlayer(player))
+    }
+
+    pub fn player_mut(&mut self, player: PlayerId) -> Result<&mut PlayerState, GameError> {
+        self.players
+            .get_mut(&player)
+            .ok_or(GameError::UnknownPlayer(player))
+    }
+
+    pub fn card(&self, card: CardInstanceId) -> Result<&CardInstance, GameError> {
+        self.cards.get(&card).ok_or(GameError::UnknownCard(card))
+    }
+
+    pub fn object(&self, card: CardInstanceId) -> Result<&ObjectState, GameError> {
+        let object = self.card(card)?.object_id;
+        self.objects
+            .get(&object)
+            .ok_or(GameError::InvariantViolation(format!(
+                "card {} references missing object {}",
+                card.get(),
+                object.get()
+            )))
+    }
+
+    pub fn object_mut(&mut self, card: CardInstanceId) -> Result<&mut ObjectState, GameError> {
+        let object = self.card(card)?.object_id;
+        self.objects
+            .get_mut(&object)
+            .ok_or(GameError::InvariantViolation(format!(
+                "card {} references missing object {}",
+                card.get(),
+                object.get()
+            )))
+    }
+
+    pub fn zone_of(&self, card: CardInstanceId) -> Result<Zone, GameError> {
+        self.locations
+            .get(&card)
+            .copied()
+            .ok_or(GameError::UnknownCard(card))
+    }
+
+    pub fn cards_in(&self, zone: Zone) -> &[CardInstanceId] {
+        self.zones.get(&zone).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn register_card(
+        &mut self,
+        name: impl Into<String>,
+        owner: PlayerId,
+        zone: Zone,
+        commander: bool,
+    ) -> Result<CardInstanceId, GameError> {
+        self.require_player(owner)?;
+        self.validate_owned_zone(owner, zone)?;
+        let card_id = CardInstanceId(self.allocate_card_id()?);
+        let object_id = ObjectId(self.allocate_object_id()?);
+        let card = CardInstance {
+            id: card_id,
+            name: name.into(),
+            owner,
+            commander,
+            commander_casts: 0,
+            object_id,
+        };
+        self.cards.insert(card_id, card);
+        self.objects
+            .insert(object_id, ObjectState::new(owner, zone, self.turn.number));
+        self.locations.insert(card_id, zone);
+        self.zones.entry(zone).or_default().push(card_id);
+        self.validate_invariants()?;
+        Ok(card_id)
+    }
+
+    pub fn move_card(
+        &mut self,
+        card: CardInstanceId,
+        destination: Zone,
+    ) -> Result<ObjectId, GameError> {
+        self.move_card_with(card, destination, MoveOptions::default())
+    }
+
+    pub fn move_card_with(
+        &mut self,
+        card: CardInstanceId,
+        destination: Zone,
+        options: MoveOptions,
+    ) -> Result<ObjectId, GameError> {
+        self.move_card_event(card, destination, options, false)
+    }
+
+    fn move_card_event(
+        &mut self,
+        card: CardInstanceId,
+        mut destination: Zone,
+        options: MoveOptions,
+        redirected_entry: bool,
+    ) -> Result<ObjectId, GameError> {
+        let card_data = self.card(card)?.clone();
+        if options.commander_replacement {
+            if !card_data.commander {
+                return Err(GameError::NotCommander(card));
+            }
+            destination = Zone::Command(card_data.owner);
+        }
+        self.validate_owned_zone(card_data.owner, destination)?;
+        let source = self.zone_of(card)?;
+        if source == destination && !redirected_entry {
+            return Err(GameError::SameZone(source));
+        }
+        if let ZonePosition::Index(index) = options.position {
+            let destination_len = self.cards_in(destination).len();
+            if index > destination_len {
+                return Err(GameError::InvalidZoneIndex {
+                    zone: destination,
+                    index,
+                    len: destination_len,
+                });
+            }
+        }
+
+        let source_cards = self
+            .zones
+            .get_mut(&source)
+            .ok_or_else(|| GameError::InvariantViolation("source zone is absent".into()))?;
+        let source_index = source_cards
+            .iter()
+            .position(|candidate| *candidate == card)
+            .ok_or_else(|| {
+                GameError::InvariantViolation(format!(
+                    "card {} is absent from its recorded source zone",
+                    card.get()
+                ))
+            })?;
+        source_cards.remove(source_index);
+
+        let destination_cards = self.zones.entry(destination).or_default();
+        match options.position {
+            ZonePosition::Bottom => destination_cards.insert(0, card),
+            ZonePosition::Top => destination_cards.push(card),
+            ZonePosition::Index(index) => destination_cards.insert(index, card),
+        }
+
+        let old_object = card_data.object_id;
+        let new_object = ObjectId(self.allocate_object_id()?);
+        self.objects.remove(&old_object);
+        self.objects.insert(
+            new_object,
+            ObjectState::new(card_data.owner, destination, self.turn.number),
+        );
+        self.cards
+            .get_mut(&card)
+            .expect("card existence was validated")
+            .object_id = new_object;
+        self.locations.insert(card, destination);
+        self.validate_invariants()?;
+        Ok(new_object)
+    }
+
+    pub fn draw_card(&mut self, player: PlayerId) -> Result<CardInstanceId, GameError> {
+        self.require_player(player)?;
+        let card = self
+            .cards_in(Zone::Library(player))
+            .last()
+            .copied()
+            .ok_or(GameError::EmptyLibrary(player))?;
+        self.move_card(card, Zone::Hand(player))?;
+        Ok(card)
+    }
+
+    pub fn draw_cards(
+        &mut self,
+        player: PlayerId,
+        count: usize,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        self.require_library_count(player, count)?;
+        let mut drawn = Vec::with_capacity(count);
+        for _ in 0..count {
+            drawn.push(self.draw_card(player)?);
+        }
+        Ok(drawn)
+    }
+
+    pub fn mill_cards(
+        &mut self,
+        player: PlayerId,
+        count: usize,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        self.require_library_count(player, count)?;
+        let mut milled = Vec::with_capacity(count);
+        for _ in 0..count {
+            let card = self
+                .cards_in(Zone::Library(player))
+                .last()
+                .copied()
+                .ok_or(GameError::EmptyLibrary(player))?;
+            self.move_card(card, Zone::Graveyard(player))?;
+            milled.push(card);
+        }
+        Ok(milled)
+    }
+
+    pub fn search_library<F>(
+        &mut self,
+        player: PlayerId,
+        destination: Zone,
+        shuffle_after: bool,
+        predicate: F,
+    ) -> Result<CardInstanceId, GameError>
+    where
+        F: Fn(&CardInstance) -> bool,
+    {
+        self.require_player(player)?;
+        let selected = self
+            .cards_in(Zone::Library(player))
+            .iter()
+            .rev()
+            .copied()
+            .find(|card| self.cards.get(card).is_some_and(&predicate))
+            .ok_or(GameError::NoMatchingCard)?;
+        self.move_card(selected, destination)?;
+        if shuffle_after {
+            self.shuffle_library(player)?;
+        }
+        Ok(selected)
+    }
+
+    pub fn resolve_library_search(
+        &mut self,
+        controller: PlayerId,
+        effect: &crate::ir::Effect,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: LibrarySearchChoice,
+    ) -> Result<LibrarySearchResult, GameError> {
+        self.resolve_library_search_with_entry_choice(
+            controller,
+            effect,
+            definitions,
+            choice,
+            EntryChoice::FirstLegal,
+        )
+    }
+
+    pub fn resolve_library_search_with_entry_choice(
+        &mut self,
+        controller: PlayerId,
+        effect: &crate::ir::Effect,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: LibrarySearchChoice,
+        entry_choice: EntryChoice,
+    ) -> Result<LibrarySearchResult, GameError> {
+        use crate::ir::{AffectedPlayer, Effect, Zone as DefinitionZone};
+        self.require_player(controller)?;
+        let Effect::SearchLibraryPut {
+            filter,
+            minimum,
+            maximum,
+            optional,
+            fail_to_find,
+            tapped,
+            reveal,
+            shuffle,
+            library_owner,
+            destination,
+            destination_controller,
+        } = effect
+        else {
+            return Err(GameError::InvalidLibrarySearch(
+                "not a library-search effect".into(),
+            ));
+        };
+        if *maximum == 0
+            || minimum > maximum
+            || *library_owner != AffectedPlayer::Controller
+            || *destination != DefinitionZone::Battlefield
+            || *destination_controller != AffectedPlayer::Controller
+        {
+            return Err(GameError::InvalidLibrarySearch(
+                "unsupported search bounds or context".into(),
+            ));
+        }
+        if choice == LibrarySearchChoice::Decline {
+            if !optional {
+                return Err(GameError::InvalidLibrarySearch(
+                    "mandatory search cannot be declined".into(),
+                ));
+            }
+            return Ok(LibrarySearchResult {
+                selected: vec![],
+                revealed: vec![],
+                shuffled: false,
+            });
+        }
+        let library = self.cards_in(Zone::Library(controller));
+        let mut legal = Vec::new();
+        for card in library {
+            let definition = definitions.get(card).ok_or_else(|| {
+                GameError::InvalidLibrarySearch(format!(
+                    "missing definition for card {}",
+                    card.get()
+                ))
+            })?;
+            if filter.matches(definition) {
+                legal.push(*card);
+            }
+        }
+        let required_minimum = (*minimum).min(legal.len());
+        // A stable, deterministic choice, independent of names and printed mana abilities.
+        let selected = match choice {
+            LibrarySearchChoice::FirstLegal => legal.into_iter().take(*maximum).collect(),
+            LibrarySearchChoice::Select(selected) => selected,
+            LibrarySearchChoice::Decline => unreachable!("decline was handled before searching"),
+        };
+        if selected.len() > *maximum
+            || (!fail_to_find && selected.len() < required_minimum)
+            || selected.iter().collect::<BTreeSet<_>>().len() != selected.len()
+        {
+            return Err(GameError::InvalidLibrarySearch(
+                "illegal selection count or duplicate".into(),
+            ));
+        }
+        for card in &selected {
+            if !library.contains(card)
+                || !filter.matches(definitions.get(card).ok_or_else(|| {
+                    GameError::InvalidLibrarySearch("selected card has no definition".into())
+                })?)
+            {
+                return Err(GameError::InvalidLibrarySearch(
+                    "selected card is not eligible in controller library".into(),
+                ));
+            }
+        }
+        let mut transaction = self.clone();
+        for card in &selected {
+            transaction.enter_battlefield(
+                *card,
+                controller,
+                definitions,
+                entry_choice.clone(),
+                *tapped,
+            )?;
+        }
+        if *shuffle {
+            transaction.shuffle_library(controller)?;
+        }
+        transaction.validate_invariants()?;
+        *self = transaction;
+        Ok(LibrarySearchResult {
+            revealed: if *reveal { selected.clone() } else { vec![] },
+            selected,
+            shuffled: *shuffle,
+        })
+    }
+
+    pub fn shuffle_library(&mut self, player: PlayerId) -> Result<(), GameError> {
+        self.require_player(player)?;
+        let library = self.zones.entry(Zone::Library(player)).or_default();
+        self.rng.shuffle(library)
+    }
+
+    pub fn cast_commander(
+        &mut self,
+        card: CardInstanceId,
+        player: PlayerId,
+    ) -> Result<ObjectId, GameError> {
+        self.require_player(player)?;
+        let card_data = self.card(card)?;
+        if !card_data.commander {
+            return Err(GameError::NotCommander(card));
+        }
+        if card_data.owner != player {
+            return Err(GameError::NotCardOwner {
+                card,
+                player,
+                owner: card_data.owner,
+            });
+        }
+        let expected_zone = Zone::Command(card_data.owner);
+        let actual_zone = self.zone_of(card)?;
+        if actual_zone != expected_zone {
+            return Err(GameError::WrongZone {
+                card,
+                expected: expected_zone,
+                actual: actual_zone,
+            });
+        }
+        let casts = self
+            .cards
+            .get(&card)
+            .expect("card existence was validated")
+            .commander_casts;
+        let next_casts = casts.checked_add(1).ok_or(GameError::ArithmeticOverflow)?;
+        let object = self.move_card(card, Zone::Stack)?;
+        self.cards
+            .get_mut(&card)
+            .expect("card existence was validated")
+            .commander_casts = next_casts;
+        self.object_mut(card)?.controller = player;
+        Ok(object)
+    }
+
+    pub fn commander_tax(&self, card: CardInstanceId) -> Result<u32, GameError> {
+        let card_data = self.card(card)?;
+        if !card_data.commander {
+            return Err(GameError::NotCommander(card));
+        }
+        card_data
+            .commander_casts
+            .checked_mul(2)
+            .ok_or(GameError::ArithmeticOverflow)
+    }
+
+    pub fn set_controller(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), GameError> {
+        self.require_player(controller)?;
+        self.require_battlefield(card)?;
+        self.object_mut(card)?.controller = controller;
+        Ok(())
+    }
+
+    pub fn set_tapped(&mut self, card: CardInstanceId, tapped: bool) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        self.object_mut(card)?.tapped = tapped;
+        Ok(())
+    }
+
+    pub fn tap(&mut self, card: CardInstanceId) -> Result<bool, GameError> {
+        self.require_battlefield(card)?;
+        let object = self.object_mut(card)?;
+        if object.tapped {
+            return Ok(false);
+        }
+        object.tapped = true;
+        Ok(true)
+    }
+
+    pub fn set_abilities_removed(
+        &mut self,
+        card: CardInstanceId,
+        removed: bool,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        self.object_mut(card)?.abilities_removed = removed;
+        Ok(())
+    }
+
+    pub fn add_counter(
+        &mut self,
+        card: CardInstanceId,
+        counter: impl Into<String>,
+        amount: u32,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        let counter = counter.into();
+        if counter.is_empty() {
+            return Err(GameError::EmptyCounterName);
+        }
+        let current = self.object_mut(card)?.counters.entry(counter).or_default();
+        *current = current
+            .checked_add(amount)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    pub fn mark_damage(&mut self, card: CardInstanceId, amount: u32) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        let object = self.object_mut(card)?;
+        object.marked_damage = object
+            .marked_damage
+            .checked_add(amount)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    pub fn finish_turn(&mut self) -> Result<(), GameError> {
+        self.validate_invariants()?;
+        let player_ids: Vec<_> = self.players.keys().copied().collect();
+        let active_index = player_ids
+            .iter()
+            .position(|player| *player == self.turn.active_player)
+            .ok_or_else(|| {
+                GameError::InvariantViolation("active player is not in the game".into())
+            })?;
+        let next_player = (1..=player_ids.len())
+            .map(|offset| player_ids[(active_index + offset) % player_ids.len()])
+            .find(|player| !self.players[player].eliminated)
+            .ok_or_else(|| GameError::InvariantViolation("no active player remains".into()))?;
+        let next_number = self
+            .turn
+            .number
+            .checked_add(1)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        self.turn.phase = Phase::Ending;
+        self.turn.step = Step::Cleanup;
+        for player in self.players.values_mut() {
+            player.mana_pool.clear();
+        }
+        for card in self.cards_in(Zone::Battlefield).to_vec() {
+            self.object_mut(card)?.marked_damage = 0;
+        }
+
+        self.turn = TurnState {
+            number: next_number,
+            active_player: next_player,
+            phase: Phase::Beginning,
+            step: Step::Untap,
+            combat_number: 0,
+            additional_combats_remaining: 0,
+        };
+        let next = self.player_mut(next_player)?;
+        next.land_plays_used = 0;
+
+        for card in self.cards_in(Zone::Battlefield).to_vec() {
+            let object = self.object_mut(card)?;
+            if object.controller == next_player {
+                object.summoning_sick = false;
+            }
+        }
+        self.validate_invariants()
+    }
+
+    pub fn validate_invariants(&self) -> Result<(), GameError> {
+        if self.players.is_empty() {
+            return Err(GameError::InvariantViolation(
+                "a game must contain at least one player".into(),
+            ));
+        }
+        if !self.players.contains_key(&self.turn.active_player) {
+            return Err(GameError::InvariantViolation(
+                "active player is not in the game".into(),
+            ));
+        }
+        if self.cards.len() != self.locations.len() || self.cards.len() != self.objects.len() {
+            return Err(GameError::InvariantViolation(
+                "card, location, and object counts differ".into(),
+            ));
+        }
+
+        let mut seen_cards = BTreeSet::new();
+        for (zone, cards) in &self.zones {
+            for card in cards {
+                if !seen_cards.insert(*card) {
+                    return Err(GameError::InvariantViolation(format!(
+                        "card {} exists in multiple zone entries",
+                        card.get()
+                    )));
+                }
+                if self.locations.get(card) != Some(zone) {
+                    return Err(GameError::InvariantViolation(format!(
+                        "card {} zone entry disagrees with its location",
+                        card.get()
+                    )));
+                }
+            }
+        }
+
+        let mut seen_objects = BTreeSet::new();
+        for (card_id, card) in &self.cards {
+            if !seen_cards.contains(card_id) {
+                return Err(GameError::InvariantViolation(format!(
+                    "card {} has no zone entry",
+                    card_id.get()
+                )));
+            }
+            if !seen_objects.insert(card.object_id) {
+                return Err(GameError::InvariantViolation(format!(
+                    "object {} is shared by multiple cards",
+                    card.object_id.get()
+                )));
+            }
+            if !self.objects.contains_key(&card.object_id) {
+                return Err(GameError::InvariantViolation(format!(
+                    "card {} references missing object {}",
+                    card_id.get(),
+                    card.object_id.get()
+                )));
+            }
+            self.validate_owned_zone(card.owner, self.locations[card_id])?;
+        }
+        if seen_objects.len() != self.objects.len() {
+            return Err(GameError::InvariantViolation(
+                "an object is not referenced by a card".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn allocate_card_id(&mut self) -> Result<u64, GameError> {
+        let id = self.next_card_id;
+        self.next_card_id = self
+            .next_card_id
+            .checked_add(1)
+            .ok_or(GameError::IdentifierExhausted)?;
+        Ok(id)
+    }
+
+    fn allocate_object_id(&mut self) -> Result<u64, GameError> {
+        let id = self.next_object_id;
+        self.next_object_id = self
+            .next_object_id
+            .checked_add(1)
+            .ok_or(GameError::IdentifierExhausted)?;
+        Ok(id)
+    }
+
+    fn require_player(&self, player: PlayerId) -> Result<(), GameError> {
+        if self.players.contains_key(&player) {
+            Ok(())
+        } else {
+            Err(GameError::UnknownPlayer(player))
+        }
+    }
+
+    fn validate_owned_zone(&self, owner: PlayerId, zone: Zone) -> Result<(), GameError> {
+        if let Some(zone_owner) = zone.owner() {
+            self.require_player(zone_owner)?;
+            if zone_owner != owner {
+                return Err(GameError::InvalidOwnedZone { owner, zone });
+            }
+        }
+        Ok(())
+    }
+
+    fn require_library_count(&self, player: PlayerId, count: usize) -> Result<(), GameError> {
+        self.require_player(player)?;
+        let available = self.cards_in(Zone::Library(player)).len();
+        if available < count {
+            Err(GameError::InsufficientLibrary {
+                player,
+                available,
+                requested: count,
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn require_battlefield(&self, card: CardInstanceId) -> Result<(), GameError> {
+        let actual = self.zone_of(card)?;
+        if actual == Zone::Battlefield {
+            Ok(())
+        } else {
+            Err(GameError::WrongZone {
+                card,
+                expected: Zone::Battlefield,
+                actual,
+            })
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameError {
+    InvalidLibrarySearch(String),
+    NoPlayers,
+    DuplicatePlayer(PlayerId),
+    UnknownPlayer(PlayerId),
+    UnknownCard(CardInstanceId),
+    InvalidOwnedZone {
+        owner: PlayerId,
+        zone: Zone,
+    },
+    SameZone(Zone),
+    InvalidZoneIndex {
+        zone: Zone,
+        index: usize,
+        len: usize,
+    },
+    WrongZone {
+        card: CardInstanceId,
+        expected: Zone,
+        actual: Zone,
+    },
+    EmptyLibrary(PlayerId),
+    InsufficientLibrary {
+        player: PlayerId,
+        available: usize,
+        requested: usize,
+    },
+    NoMatchingCard,
+    EmptyChoice,
+    ChoiceBoundTooLarge,
+    NotCommander(CardInstanceId),
+    NotCardOwner {
+        card: CardInstanceId,
+        player: PlayerId,
+        owner: PlayerId,
+    },
+    NoLandPlaysRemaining,
+    InsufficientMana {
+        mana: Mana,
+        available: u32,
+        requested: u32,
+    },
+    EmptyCounterName,
+    ArithmeticOverflow,
+    IdentifierExhausted,
+    InvariantViolation(String),
+}
+
+impl fmt::Display for GameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidLibrarySearch(reason) => {
+                write!(formatter, "invalid library search: {reason}")
+            }
+            Self::NoPlayers => write!(formatter, "a game requires at least one player"),
+            Self::DuplicatePlayer(player) => {
+                write!(
+                    formatter,
+                    "player {} was added more than once",
+                    player.get()
+                )
+            }
+            Self::UnknownPlayer(player) => write!(formatter, "unknown player {}", player.get()),
+            Self::UnknownCard(card) => write!(formatter, "unknown card {}", card.get()),
+            Self::InvalidOwnedZone { owner, zone } => write!(
+                formatter,
+                "zone {zone:?} does not belong to card owner {}",
+                owner.get()
+            ),
+            Self::SameZone(zone) => write!(formatter, "card is already in zone {zone:?}"),
+            Self::InvalidZoneIndex { zone, index, len } => write!(
+                formatter,
+                "index {index} is invalid for zone {zone:?} of length {len}"
+            ),
+            Self::WrongZone {
+                card,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "card {} is in {actual:?}, expected {expected:?}",
+                card.get()
+            ),
+            Self::EmptyLibrary(player) => {
+                write!(formatter, "player {} has an empty library", player.get())
+            }
+            Self::InsufficientLibrary {
+                player,
+                available,
+                requested,
+            } => write!(
+                formatter,
+                "player {} has {available} cards in library but {requested} were requested",
+                player.get()
+            ),
+            Self::NoMatchingCard => write!(formatter, "no matching card was found"),
+            Self::EmptyChoice => write!(formatter, "cannot choose from an empty range"),
+            Self::ChoiceBoundTooLarge => write!(formatter, "choice bound does not fit in u64"),
+            Self::NotCommander(card) => write!(formatter, "card {} is not a commander", card.get()),
+            Self::NotCardOwner {
+                card,
+                player,
+                owner,
+            } => write!(
+                formatter,
+                "player {} cannot cast card {} owned by player {} as commander",
+                player.get(),
+                card.get(),
+                owner.get()
+            ),
+            Self::NoLandPlaysRemaining => write!(formatter, "no land plays remain this turn"),
+            Self::InsufficientMana {
+                mana,
+                available,
+                requested,
+            } => write!(
+                formatter,
+                "only {available} {mana:?} mana is available; {requested} was requested"
+            ),
+            Self::EmptyCounterName => write!(formatter, "counter name cannot be empty"),
+            Self::ArithmeticOverflow => write!(formatter, "game-state arithmetic overflowed"),
+            Self::IdentifierExhausted => write!(formatter, "game-state identifiers are exhausted"),
+            Self::InvariantViolation(message) => {
+                write!(formatter, "game-state invariant violation: {message}")
+            }
+        }
+    }
+}
+
+impl Error for GameError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALICE: PlayerId = PlayerId::new(1);
+    const BOB: PlayerId = PlayerId::new(2);
+
+    fn game(seed: u64) -> GameState {
+        GameState::new([ALICE, BOB], seed).unwrap()
+    }
+
+    #[test]
+    fn card_instance_occupies_exactly_one_zone_and_gets_new_object_on_move() {
+        let mut game = game(1);
+        let card = game
+            .register_card("Persistent identity", ALICE, Zone::Library(ALICE), false)
+            .unwrap();
+        let library_object = game.card(card).unwrap().object_id;
+
+        let hand_object = game.move_card(card, Zone::Hand(ALICE)).unwrap();
+
+        assert_eq!(game.zone_of(card), Ok(Zone::Hand(ALICE)));
+        assert!(game.cards_in(Zone::Library(ALICE)).is_empty());
+        assert_eq!(game.cards_in(Zone::Hand(ALICE)), &[card]);
+        assert_ne!(library_object, hand_object);
+        assert_eq!(game.card(card).unwrap().id, card);
+        assert!(game.validate_invariants().is_ok());
+        assert_eq!(
+            game.move_card(card, Zone::Hand(ALICE)),
+            Err(GameError::SameZone(Zone::Hand(ALICE)))
+        );
+    }
+
+    #[test]
+    fn shuffle_and_bounded_choices_are_deterministic() {
+        let mut first = game(42);
+        let mut second = game(42);
+        for index in 0..12 {
+            first
+                .register_card(format!("Card {index}"), ALICE, Zone::Library(ALICE), false)
+                .unwrap();
+            second
+                .register_card(format!("Card {index}"), ALICE, Zone::Library(ALICE), false)
+                .unwrap();
+        }
+
+        first.shuffle_library(ALICE).unwrap();
+        second.shuffle_library(ALICE).unwrap();
+
+        assert_eq!(
+            first.cards_in(Zone::Library(ALICE)),
+            second.cards_in(Zone::Library(ALICE))
+        );
+        assert_eq!(first.rng.choose_index(17), second.rng.choose_index(17));
+        assert_eq!(first.rng.choose_index(0), Err(GameError::EmptyChoice));
+    }
+
+    #[test]
+    fn draw_and_mill_use_library_top_and_fail_atomically() {
+        let mut game = game(7);
+        let bottom = game
+            .register_card("Bottom", ALICE, Zone::Library(ALICE), false)
+            .unwrap();
+        let middle = game
+            .register_card("Middle", ALICE, Zone::Library(ALICE), false)
+            .unwrap();
+        let top = game
+            .register_card("Top", ALICE, Zone::Library(ALICE), false)
+            .unwrap();
+
+        assert_eq!(game.draw_card(ALICE), Ok(top));
+        assert_eq!(game.mill_cards(ALICE, 1), Ok(vec![middle]));
+        assert_eq!(game.cards_in(Zone::Library(ALICE)), &[bottom]);
+        assert_eq!(game.cards_in(Zone::Hand(ALICE)), &[top]);
+        assert_eq!(game.cards_in(Zone::Graveyard(ALICE)), &[middle]);
+
+        let before = game.cards_in(Zone::Library(ALICE)).to_vec();
+        assert_eq!(
+            game.draw_cards(ALICE, 2),
+            Err(GameError::InsufficientLibrary {
+                player: ALICE,
+                available: 1,
+                requested: 2,
+            })
+        );
+        assert_eq!(game.cards_in(Zone::Library(ALICE)), before);
+    }
+
+    #[test]
+    fn commander_replacement_and_cast_count_drive_tax() {
+        let mut game = game(9);
+        let commander = game
+            .register_card("Commander", ALICE, Zone::Command(ALICE), true)
+            .unwrap();
+
+        assert_eq!(game.commander_tax(commander), Ok(0));
+        game.cast_commander(commander, ALICE).unwrap();
+        assert_eq!(game.commander_tax(commander), Ok(2));
+        game.move_card(commander, Zone::Battlefield).unwrap();
+        game.move_card_with(
+            commander,
+            Zone::Graveyard(ALICE),
+            MoveOptions {
+                commander_replacement: true,
+                ..MoveOptions::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(game.zone_of(commander), Ok(Zone::Command(ALICE)));
+        game.cast_commander(commander, ALICE).unwrap();
+        assert_eq!(game.commander_tax(commander), Ok(4));
+        assert_eq!(game.card(commander).unwrap().commander_casts, 2);
+    }
+
+    #[test]
+    fn discount_calculation_handles_wide_intermediate_costs_and_rejects_tax_overflow() {
+        let mut game = game(10);
+        let reducer = game
+            .register_card("Foundry Inspector", ALICE, Zone::Battlefield, false)
+            .unwrap();
+        let commander = game
+            .register_card("Artifact Commander", ALICE, Zone::Command(ALICE), true)
+            .unwrap();
+        let mut definition = crate::generated::foundry_inspector::definition().clone();
+        definition.name = "Artifact Commander".into();
+        definition.mana_cost = vec![crate::ir::ManaSymbol::Generic(2)];
+        definition.abilities.clear();
+        let definitions = BTreeMap::from([
+            (
+                reducer,
+                crate::generated::foundry_inspector::definition().clone(),
+            ),
+            (commander, definition),
+        ]);
+        game.cards.get_mut(&commander).unwrap().commander_casts = u32::MAX / 2;
+        let before = game.clone();
+        let cost = game
+            .casting_cost(
+                commander,
+                ALICE,
+                &definitions,
+                &CostReductionChoice::Maximum,
+            )
+            .unwrap();
+        assert_eq!(cost.symbols, [crate::ir::ManaSymbol::Generic(1)]);
+        assert_eq!(cost.additional_generic, u32::MAX - 1);
+        assert_eq!(game, before);
+        game.cards.get_mut(&commander).unwrap().commander_casts = u32::MAX;
+        assert_eq!(
+            game.casting_cost(
+                commander,
+                ALICE,
+                &definitions,
+                &CostReductionChoice::Maximum
+            ),
+            Err(GameError::ArithmeticOverflow)
+        );
+    }
+
+    #[test]
+    fn controller_can_change_without_changing_owner() {
+        let mut game = game(11);
+        let permanent = game
+            .register_card("Borrowed permanent", ALICE, Zone::Battlefield, false)
+            .unwrap();
+
+        game.set_controller(permanent, BOB).unwrap();
+
+        assert_eq!(game.card(permanent).unwrap().owner, ALICE);
+        assert_eq!(game.object(permanent).unwrap().controller, BOB);
+        game.move_card(permanent, Zone::Graveyard(ALICE)).unwrap();
+        assert_eq!(game.object(permanent).unwrap().controller, ALICE);
+        assert_eq!(
+            game.move_card(permanent, Zone::Hand(BOB)),
+            Err(GameError::InvalidOwnedZone {
+                owner: ALICE,
+                zone: Zone::Hand(BOB),
+            })
+        );
+    }
+
+    #[test]
+    fn additional_combats_are_distinct_combat_phases() {
+        let mut game = game(13);
+        game.turn.begin_combat();
+        game.turn.add_combat().unwrap();
+        game.turn.add_combat().unwrap();
+
+        assert_eq!(game.turn.combat_number, 1);
+        game.turn.finish_combat();
+        assert_eq!(game.turn.phase, Phase::Combat);
+        assert_eq!(game.turn.combat_number, 2);
+        assert_eq!(game.turn.additional_combats_remaining, 1);
+        game.turn.finish_combat();
+        assert_eq!(game.turn.combat_number, 3);
+        game.turn.finish_combat();
+        assert_eq!(game.turn.phase, Phase::PostcombatMain);
+        assert_eq!(game.turn.step, Step::Main);
+    }
+
+    #[test]
+    fn end_turn_cleanup_clears_damage_and_mana_and_starts_next_turn() {
+        let mut game = game(15);
+        let alice_permanent = game
+            .register_card("Alice permanent", ALICE, Zone::Battlefield, false)
+            .unwrap();
+        let bob_permanent = game
+            .register_card("Bob permanent", BOB, Zone::Battlefield, false)
+            .unwrap();
+        game.add_counter(alice_permanent, "+1/+1", 2).unwrap();
+        game.mark_damage(alice_permanent, 3).unwrap();
+        game.mark_damage(bob_permanent, 4).unwrap();
+        game.player_mut(ALICE)
+            .unwrap()
+            .add_mana(Mana::Green, 3)
+            .unwrap();
+        game.player_mut(BOB)
+            .unwrap()
+            .add_mana(Mana::Blue, 2)
+            .unwrap();
+        game.player_mut(BOB).unwrap().play_land().unwrap();
+
+        game.finish_turn().unwrap();
+
+        assert_eq!(game.turn.number, 2);
+        assert_eq!(game.turn.active_player, BOB);
+        assert_eq!(game.turn.phase, Phase::Beginning);
+        assert_eq!(game.turn.step, Step::Untap);
+        assert!(game.player(ALICE).unwrap().mana_pool.is_empty());
+        assert!(game.player(BOB).unwrap().mana_pool.is_empty());
+        assert_eq!(game.player(BOB).unwrap().land_plays_used, 0);
+        assert_eq!(game.object(alice_permanent).unwrap().marked_damage, 0);
+        assert_eq!(game.object(bob_permanent).unwrap().marked_damage, 0);
+        assert_eq!(game.object(alice_permanent).unwrap().counters["+1/+1"], 2);
+        assert!(game.object(alice_permanent).unwrap().summoning_sick);
+        assert!(!game.object(bob_permanent).unwrap().summoning_sick);
+    }
+
+    #[test]
+    fn battlefield_state_resets_when_an_object_changes_zones() {
+        let mut game = game(17);
+        let permanent = game
+            .register_card("Reset me", ALICE, Zone::Battlefield, false)
+            .unwrap();
+        game.set_tapped(permanent, true).unwrap();
+        game.add_counter(permanent, "charge", 3).unwrap();
+        game.mark_damage(permanent, 2).unwrap();
+        game.set_controller(permanent, BOB).unwrap();
+        let old_object = game.card(permanent).unwrap().object_id;
+
+        game.move_card(permanent, Zone::Exile).unwrap();
+        let new_object = game.move_card(permanent, Zone::Battlefield).unwrap();
+        let state = game.object(permanent).unwrap();
+
+        assert_ne!(old_object, new_object);
+        assert_eq!(state.controller, ALICE);
+        assert!(!state.tapped);
+        assert!(state.counters.is_empty());
+        assert_eq!(state.marked_damage, 0);
+        assert!(state.summoning_sick);
+    }
+
+    #[test]
+    fn search_preserves_identity_and_can_shuffle_remaining_library() {
+        let mut first = game(21);
+        let mut second = game(21);
+        for name in ["Forest", "Sol Ring", "Mountain", "Island"] {
+            first
+                .register_card(name, ALICE, Zone::Library(ALICE), false)
+                .unwrap();
+            second
+                .register_card(name, ALICE, Zone::Library(ALICE), false)
+                .unwrap();
+        }
+
+        let found_first = first
+            .search_library(ALICE, Zone::Hand(ALICE), true, |card| {
+                card.name == "Sol Ring"
+            })
+            .unwrap();
+        let found_second = second
+            .search_library(ALICE, Zone::Hand(ALICE), true, |card| {
+                card.name == "Sol Ring"
+            })
+            .unwrap();
+
+        assert_eq!(found_first, found_second);
+        assert_eq!(first.card(found_first).unwrap().name, "Sol Ring");
+        assert_eq!(
+            first.cards_in(Zone::Library(ALICE)),
+            second.cards_in(Zone::Library(ALICE))
+        );
+        assert!(first.validate_invariants().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod library_search_tests {
+    use super::*;
+    use crate::ir::Effect;
+
+    #[test]
+    fn required_search_resolves_partially_or_empty_and_always_shuffles() {
+        for available in 0..=2 {
+            let player = PlayerId::new(0);
+            let mut state = GameState::new([player], 12).unwrap();
+            let mut definitions = BTreeMap::new();
+            for _ in 0..available {
+                let definition = crate::generated::forest::definition().clone();
+                let card = state
+                    .register_card(&definition.name, player, Zone::Library(player), false)
+                    .unwrap();
+                definitions.insert(card, definition);
+            }
+            let mut effect =
+                crate::generated::rampant_growth::definition().abilities[0].effects[0].clone();
+            if let Effect::SearchLibraryPut {
+                minimum,
+                maximum,
+                fail_to_find,
+                ..
+            } = &mut effect
+            {
+                *minimum = 2;
+                *maximum = 2;
+                *fail_to_find = false;
+            }
+            let result = state
+                .resolve_library_search(
+                    player,
+                    &effect,
+                    &definitions,
+                    LibrarySearchChoice::FirstLegal,
+                )
+                .unwrap();
+            assert_eq!(result.selected.len(), available);
+            assert!(result.shuffled);
+            assert!(result.revealed.is_empty());
+            assert_eq!(state.player(player).unwrap().land_plays_used, 0);
+            state.validate_invariants().unwrap();
+        }
+    }
+
+    #[test]
+    fn search_keeps_commander_identity_and_requires_complete_library_definitions() {
+        let player = PlayerId::new(0);
+        let mut state = GameState::new([player], 12).unwrap();
+        let definition = crate::generated::forest::definition().clone();
+        let card = state
+            .register_card(&definition.name, player, Zone::Library(player), true)
+            .unwrap();
+        let before = state.clone();
+        let effect = &crate::generated::rampant_growth::definition().abilities[0].effects[0];
+        assert!(
+            state
+                .resolve_library_search(
+                    player,
+                    effect,
+                    &BTreeMap::new(),
+                    LibrarySearchChoice::FirstLegal
+                )
+                .is_err()
+        );
+        assert_eq!(state, before);
+        let definitions = BTreeMap::from([(card, definition)]);
+        let old_object = state.card(card).unwrap().object_id;
+        state
+            .resolve_library_search(
+                player,
+                effect,
+                &definitions,
+                LibrarySearchChoice::FirstLegal,
+            )
+            .unwrap();
+        assert!(state.card(card).unwrap().commander);
+        assert_eq!(state.card(card).unwrap().commander_casts, 0);
+        assert_ne!(state.card(card).unwrap().object_id, old_object);
+        assert_eq!(state.card(card).unwrap().owner, player);
+        state
+            .move_card_with(
+                card,
+                Zone::Graveyard(player),
+                MoveOptions {
+                    commander_replacement: true,
+                    ..MoveOptions::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(state.zone_of(card).unwrap(), Zone::Command(player));
+        state.validate_invariants().unwrap();
+    }
+}

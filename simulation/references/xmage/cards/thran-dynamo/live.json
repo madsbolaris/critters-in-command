@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0d3d4aff1cc88d6b7f861194f2b11d3bc93f7436f55f28cbf836272ca6fa0c40",
+  "adapter_source_sha256": "cd8cab63867d86780237f89ab2d079b99a4dd2240b24ab065c1d566aeb51a242",
+  "prompt_sha256": "6db9ea3bc1cb36eaf9514a611f7b9002290873f5d90f1505b1c0808d31ec03cf",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyThreeColorless",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "three colorless mana",
+        "no colored mana"
+      ]
+    },
+    "tapped": {
+      "method": "tappedDynamoCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "six colorless mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourDynamo",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "three colorless mana"
+      ]
+    },
+    "new-artifact": {
+      "method": "newlyCastDynamoCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "four generic casting cost",
+        "artifact is not a creature",
+        "same-turn tap ability"
+      ]
+    }
+  }
+}

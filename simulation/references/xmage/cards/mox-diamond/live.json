@@ -1,0 +1,219 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b939d1c8e96974377b326432bb18c1c3b194c4bd5f4dd44a8ff8e8267e8f8335",
+  "adapter_source_sha256": "6f0a180193b769cec2a024bddc9a149de0a3ed55da06743c3aeb479b718cef70",
+  "prompt_sha256": "947ad5ca0146515179d2414ea12b373e45273d2c627088a35a8828d520d2e560",
+  "scenarios": {
+    "paid-basic": {
+      "method": "DiscardBasicLandPermitsUntappedEntry",
+      "status": "passed",
+      "semantics": [
+        "zero casting cost",
+        "optional replacement paid with real hand land",
+        "land to controller graveyard",
+        "Mox on battlefield untapped"
+      ]
+    },
+    "paid-nonbasic": {
+      "method": "DiscardNonbasicLandPermitsEntry",
+      "status": "passed",
+      "semantics": [
+        "land type not basic supertype",
+        "Taiga valid",
+        "only selected land discarded"
+      ]
+    },
+    "artifact-land": {
+      "method": "ArtifactLandIsLegalDiscard",
+      "status": "passed",
+      "semantics": [
+        "Tree of Tales has land type",
+        "artifact land qualifies",
+        "real zone movement"
+      ]
+    },
+    "decline": {
+      "method": "MayDeclineEvenWithLandInHand",
+      "status": "passed",
+      "semantics": [
+        "optional not mandatory casting cost",
+        "Mox to owner graveyard",
+        "land stays in hand",
+        "no ETB trigger"
+      ]
+    },
+    "empty-hand": {
+      "method": "CastWithoutLandGoesToGraveyard",
+      "status": "passed",
+      "semantics": [
+        "cast legal without discard payment",
+        "unpayable replacement prevents entry",
+        "Mox owner graveyard"
+      ]
+    },
+    "nonland": {
+      "method": "NonlandCannotPayReplacement",
+      "status": "passed",
+      "semantics": [
+        "creature in own hand not eligible",
+        "nonland remains in hand",
+        "Mox graveyard"
+      ]
+    },
+    "foreign-land": {
+      "method": "OpponentLandCannotPayReplacement",
+      "status": "passed",
+      "semantics": [
+        "opponent land remains in opponent hand",
+        "no own land means unpayable",
+        "Mox owner graveyard"
+      ]
+    },
+    "countered": {
+      "method": "CounteredMoxNeverDiscardsLand",
+      "status": "passed",
+      "semantics": [
+        "normal spell uses stack",
+        "Counterspell counters zero-cost Mox",
+        "land stays in hand",
+        "replacement never runs"
+      ]
+    },
+    "white": {
+      "method": "EntryTurnProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "mana ability resolves immediately without stack",
+        "noncreature ignores summoning sickness",
+        "one white zero off-colors"
+      ]
+    },
+    "blue": {
+      "method": "EntryTurnProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "one blue zero off-colors",
+        "tap cost paid"
+      ]
+    },
+    "black": {
+      "method": "EntryTurnProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "one black zero off-colors",
+        "tap cost paid"
+      ]
+    },
+    "red": {
+      "method": "EntryTurnProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "one red zero off-colors",
+        "tap cost paid"
+      ]
+    },
+    "green": {
+      "method": "EntryTurnProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "one green zero off-colors",
+        "tap cost paid"
+      ]
+    },
+    "tap-once": {
+      "method": "TappedMoxCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap symbol cannot be paid twice",
+        "exactly one mana",
+        "not an activated ability on stack"
+      ]
+    },
+    "flicker-paid": {
+      "method": "FlickerRequiresAnotherLandDiscard",
+      "status": "passed",
+      "semantics": [
+        "replacement runs every entry",
+        "second selected land discarded",
+        "returned Mox untapped",
+        "fresh object clears counters"
+      ]
+    },
+    "flicker-refused": {
+      "method": "DecliningFlickerEntryMovesMoxToGraveyard",
+      "status": "passed",
+      "semantics": [
+        "not restricted to cast",
+        "second entry refused despite payable land",
+        "owner graveyard",
+        "second land retained"
+      ]
+    },
+    "flicker-unpayable": {
+      "method": "FlickerWithoutAnotherLandPreventsReturn",
+      "status": "passed",
+      "semantics": [
+        "first land already discarded",
+        "second entry payment impossible",
+        "Mox graveyard",
+        "no successful return"
+      ]
+    },
+    "borrowed-paid": {
+      "method": "AcquireUsesControllerHandAndPreservesOwner",
+      "status": "passed",
+      "semantics": [
+        "Mox fetched from opponent library under caster control",
+        "controller discards own land",
+        "opponent land not discarded",
+        "ownership preserved"
+      ]
+    },
+    "borrowed-refused": {
+      "method": "DeclinedAcquireMovesMoxToOriginalOwnerGraveyard",
+      "status": "passed",
+      "semantics": [
+        "owner differs from entering controller",
+        "no controller land payment",
+        "original owner graveyard not controller graveyard"
+      ]
+    },
+    "needle": {
+      "method": "PithingNeedleDoesNotProhibitMoxMana",
+      "status": "passed",
+      "semantics": [
+        "real Pithing Needle names Mox Diamond",
+        "mana ability exempt",
+        "green produced"
+      ]
+    },
+    "animated-sick": {
+      "method": "AnimatedNewMoxCannotTapWithoutHaste",
+      "status": "passed",
+      "semantics": [
+        "Karns Touch makes entered Mox creature",
+        "tap-symbol summoning sickness now applies",
+        "zero mana after attempted availability check"
+      ]
+    },
+    "not-stifleable": {
+      "method": "EntryDiscardIsNotAnETBTrigger",
+      "status": "passed",
+      "semantics": [
+        "replacement completed before priority",
+        "no discard trigger to Stifle",
+        "Stifle cannot target entry replacement"
+      ]
+    },
+    "zero-cost-not-bello": {
+      "method": "BelloDoesNotAnimateZeroManaValueMox",
+      "status": "passed",
+      "semantics": [
+        "Mox mana value zero",
+        "Bello minimum mana value four excludes Mox",
+        "Mox remains noncreature and taps immediately"
+      ]
+    }
+  }
+}

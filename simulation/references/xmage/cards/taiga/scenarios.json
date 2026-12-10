@@ -1,0 +1,14 @@
+{
+  "card": "Taiga",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "green", "method": "tapProducesExactlyOneGreen", "semantics": ["green mana ability", "tap source", "one green mana"]},
+    {"id": "red", "method": "tapProducesExactlyOneRed", "semantics": ["red mana ability", "tap source", "one red mana"]},
+    {"id": "shared-tap", "method": "oneActivationPreventsOtherUntilUntapped", "semantics": ["two abilities share source tap state", "no second mana while tapped"]},
+    {"id": "untap", "method": "untapAllowsSwitchingManaColor", "semantics": ["real untap spell", "green then red", "one of each mana"]},
+    {"id": "control", "method": "opponentCannotActivateYourTaiga", "semantics": ["controller restriction", "neither mana ability playable by opponent"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopEitherManaAbility", "semantics": ["named prohibition excludes both mana abilities", "green and red after untap"]},
+    {"id": "land-play", "method": "newlyPlayedTaigaEntersUntapped", "semantics": ["no enters-tapped effect", "same-turn mana", "land play"]},
+    {"id": "types", "method": "taigaHasBothLandTypesAndIsNotBasic", "semantics": ["Forest subtype", "Mountain subtype", "no Basic supertype", "noncreature land"]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Wooded Foothills",
+  "slug": "wooded-foothills",
+  "xmage_class": "WoodedFoothills",
+  "xmage_package": "mage.cards.w",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "481a537e0861c1747c2659faaeefbd7a26a1d893e136501413e4ce13eb5131ac",
+  "generated_module": "wooded_foothills",
+  "adapter_class": "CicGeneratedWoodedFoothillsTest"
+}

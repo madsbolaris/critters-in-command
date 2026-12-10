@@ -1,0 +1,28 @@
+name: Simulation
+
+on:
+  push:
+    paths:
+      - "simulation/**"
+      - ".github/workflows/simulation.yml"
+  pull_request:
+    paths:
+      - "simulation/**"
+      - ".github/workflows/simulation.yml"
+
+jobs:
+  phase-one:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: clippy,rustfmt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo fmt --manifest-path simulation/Cargo.toml --check
+      - run: cargo clippy --manifest-path simulation/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path simulation/Cargo.toml
+      - run: python3 -m unittest discover -s simulation/xmage-adapter -p 'test_*.py'
+      - run: cargo run --release --manifest-path simulation/Cargo.toml -- verify-phase1

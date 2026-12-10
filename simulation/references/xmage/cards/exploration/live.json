@@ -1,0 +1,299 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "444ed13a16979039aa3beaa0e3f171a5d1c2fe47fd606ff0010abee838cdb123",
+  "adapter_source_sha256": "35797b6defc7ed4d8c996c67f7062d4e2e1876c29a0e1c7b4434b47beb1bf241",
+  "prompt_sha256": "afa6bb74701b2aa0165614013e16dbe95976ddf8604f7d7125f1fa9e8df03273",
+  "scenarios": {
+    "ordinary": {
+      "method": "OneExplorationAllowsExactlyTwoLands",
+      "status": "passed",
+      "semantics": [
+        "real two land plays",
+        "third land not playable",
+        "source not tapped or activated",
+        "lands and source on battlefield"
+      ]
+    },
+    "baseline": {
+      "method": "WithoutExplorationOnlyOneLandIsPlayable",
+      "status": "passed",
+      "semantics": [
+        "real first land play",
+        "second land not playable",
+        "base allowance one"
+      ]
+    },
+    "cast-before": {
+      "method": "CastingExplorationDoesNotConsumeLandPlay",
+      "status": "passed",
+      "semantics": [
+        "real funded green enchantment spell",
+        "resolves to battlefield",
+        "two subsequent land plays",
+        "third unavailable"
+      ]
+    },
+    "cast-after": {
+      "method": "CastingExplorationAfterFirstLandEnablesSecond",
+      "status": "passed",
+      "semantics": [
+        "real first Forest play",
+        "Forest funds Exploration",
+        "second land now legal",
+        "third unavailable",
+        "usage not reset"
+      ]
+    },
+    "two-copies": {
+      "method": "TwoExplorationsAllowExactlyThreeLands",
+      "status": "passed",
+      "semantics": [
+        "two nonlegendary copies",
+        "three actual land plays",
+        "fourth unavailable",
+        "additive static grants"
+      ]
+    },
+    "three-copies": {
+      "method": "ThreeExplorationsAllowExactlyFourLands",
+      "status": "passed",
+      "semantics": [
+        "three copies",
+        "four actual land plays",
+        "fifth unavailable"
+      ]
+    },
+    "phase-sharing": {
+      "method": "PrecombatAndPostcombatShareOneAllowance",
+      "status": "passed",
+      "semantics": [
+        "one land precombat",
+        "one land postcombat",
+        "no phase reset",
+        "third unavailable"
+      ]
+    },
+    "turn-reset": {
+      "method": "RetainedExplorationAllowsTwoAgainNextOwnTurn",
+      "status": "passed",
+      "semantics": [
+        "two lands on first own turn",
+        "two on next own turn",
+        "per-turn usage reset",
+        "third unavailable each turn"
+      ]
+    },
+    "opponent-baseline": {
+      "method": "ExplorationDoesNotGrantOpponentsExtraLands",
+      "status": "passed",
+      "semantics": [
+        "source controlled by A",
+        "B plays one land",
+        "B cannot play second",
+        "controller-specific grant"
+      ]
+    },
+    "opponent-controller": {
+      "method": "OpponentControlledExplorationGrantsTwoOnTheirTurn",
+      "status": "passed",
+      "semantics": [
+        "source actually controlled by B",
+        "two real B land plays",
+        "third unavailable",
+        "A gets no extra grant"
+      ]
+    },
+    "off-turn": {
+      "method": "ExtraAllowanceDoesNotPermitOpponentTurnLandPlay",
+      "status": "passed",
+      "semantics": [
+        "real playability checks",
+        "own turn requirement",
+        "no off-turn land action",
+        "hand unchanged"
+      ]
+    },
+    "non-main": {
+      "method": "ExtraAllowanceDoesNotPermitCombatOrUpkeepLandPlay",
+      "status": "passed",
+      "semantics": [
+        "real phase-specific playability",
+        "upkeep unavailable",
+        "combat unavailable",
+        "main phase available"
+      ]
+    },
+    "spell-stack": {
+      "method": "LandPlayWaitsForSpellStackToEmpty",
+      "status": "passed",
+      "semantics": [
+        "real instant spell on stack",
+        "read-only callback while pending",
+        "land unavailable with spell pending",
+        "available after resolution"
+      ]
+    },
+    "ability-stack": {
+      "method": "LandPlayWaitsForActivatedAbilityStackToEmpty",
+      "status": "passed",
+      "semantics": [
+        "real nonmana activated ability on stack",
+        "read-only callback while pending",
+        "land unavailable with ability pending",
+        "available after resolution"
+      ]
+    },
+    "not-land": {
+      "method": "ExplorationIsEnchantmentNotLandOrManaAbility",
+      "status": "passed",
+      "semantics": [
+        "source card types",
+        "mana value one",
+        "green mana cost",
+        "no land subtype",
+        "no static ability activation",
+        "no unsolicited mana"
+      ]
+    },
+    "hand-only": {
+      "method": "ExtraAllowanceDoesNotPermitLandFromOtherZones",
+      "status": "passed",
+      "semantics": [
+        "real graveyard and library land fixtures",
+        "no other play-from-zone permission",
+        "no land plays from those zones"
+      ]
+    },
+    "bounce-after-one": {
+      "method": "BounceAfterOneLandRemovesRemainingExtraPlay",
+      "status": "passed",
+      "semantics": [
+        "first real land play",
+        "real funded Boomerang",
+        "Exploration in hand",
+        "second land unavailable",
+        "usage preserved"
+      ]
+    },
+    "bounce-after-two": {
+      "method": "BounceAfterTwoLandsDoesNotRefundEitherPlay",
+      "status": "passed",
+      "semantics": [
+        "two real land plays",
+        "real funded Boomerang",
+        "third unavailable",
+        "used count not negative or reset"
+      ]
+    },
+    "destroy-after-one": {
+      "method": "DestroyAfterOneLandRemovesRemainingExtraPlay",
+      "status": "passed",
+      "semantics": [
+        "first real land play",
+        "real funded Naturalize",
+        "source in graveyard",
+        "second unavailable"
+      ]
+    },
+    "destroy-after-two": {
+      "method": "DestroyAfterTwoLandsDoesNotRefundPlays",
+      "status": "passed",
+      "semantics": [
+        "two real land plays",
+        "real funded Naturalize",
+        "third unavailable",
+        "source absent"
+      ]
+    },
+    "reentry": {
+      "method": "FlickerAfterTwoLandsDoesNotGrantThird",
+      "status": "passed",
+      "semantics": [
+        "two real land plays",
+        "real funded Flicker on Exploration",
+        "source returns same turn",
+        "fresh object",
+        "third unavailable"
+      ]
+    },
+    "recast": {
+      "method": "RecastingBouncedExplorationRestoresOnlyUnusedAllowance",
+      "status": "passed",
+      "semantics": [
+        "first real land play",
+        "real funded bounce",
+        "second unavailable while absent",
+        "real recast",
+        "second becomes available",
+        "third unavailable"
+      ]
+    },
+    "remove-after-one": {
+      "method": "HumbleOnAnimatedExplorationRemovesExtraAllowance",
+      "status": "passed",
+      "semantics": [
+        "real Opalescence animation",
+        "first land played",
+        "real funded Humble",
+        "source loses abilities",
+        "second unavailable"
+      ]
+    },
+    "remove-after-two": {
+      "method": "AbilityLossAfterTwoLandsDoesNotRefundUsage",
+      "status": "passed",
+      "semantics": [
+        "real Opalescence",
+        "two land plays",
+        "real Humble",
+        "third unavailable",
+        "source remains battlefield"
+      ]
+    },
+    "control-transfer": {
+      "method": "ConfiscateTransfersAllowanceToControllerNotOwner",
+      "status": "passed",
+      "semantics": [
+        "A owns and initially controls source",
+        "A plays first land",
+        "real funded Confiscate by B",
+        "A cannot play second",
+        "B plays two on own turn",
+        "A remains owner"
+      ]
+    },
+    "control-return": {
+      "method": "DestroyingConfiscateDoesNotResetOriginalControllersUsage",
+      "status": "passed",
+      "semantics": [
+        "A already played two",
+        "real Confiscate transfers source",
+        "real Naturalize destroys aura",
+        "A regains source",
+        "third unavailable"
+      ]
+    },
+    "search": {
+      "method": "SearchedLandDoesNotConsumeEitherAllowedPlay",
+      "status": "passed",
+      "semantics": [
+        "real funded Natures Lore",
+        "actual filtered library search and shuffle",
+        "searched land on battlefield",
+        "two subsequent land plays",
+        "third unavailable"
+      ]
+    },
+    "countered": {
+      "method": "CounteredExplorationNeverGrantsAdditionalPlay",
+      "status": "passed",
+      "semantics": [
+        "first Forest funds real Exploration cast",
+        "real Counterspell by B",
+        "source in graveyard",
+        "second land unavailable"
+      ]
+    }
+  }
+}

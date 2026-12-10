@@ -1,0 +1,160 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "076a03948d6fc5d84f695fe231afbf22f0cd57d9e4d7f7ae897d7eb1ca61f146",
+  "adapter_source_sha256": "3ea90a99f756101fa34ee1b7879804faaf0f4fbf44760a45193a49e9801a1ea4",
+  "prompt_sha256": "62af3277c27196012b2c5ce4fa46d0092ffc6c1742be20f7c162476e2ab5b178",
+  "scenarios": {
+    "forest": {
+      "method": "BasicForestEntersTapped",
+      "status": "passed",
+      "semantics": [
+        "cost {1}{G}",
+        "non-targeting mandatory search",
+        "basic AND land",
+        "one card to controller battlefield tapped"
+      ]
+    },
+    "plains": {
+      "method": "BasicPlainsQualifies",
+      "status": "passed",
+      "semantics": [
+        "no color or subtype restriction",
+        "Plains accepted",
+        "forced tapped entry"
+      ]
+    },
+    "island": {
+      "method": "BasicIslandQualifies",
+      "status": "passed",
+      "semantics": [
+        "Island accepted",
+        "forced tapped entry"
+      ]
+    },
+    "swamp": {
+      "method": "BasicSwampQualifies",
+      "status": "passed",
+      "semantics": [
+        "Swamp accepted",
+        "forced tapped entry"
+      ]
+    },
+    "mountain": {
+      "method": "BasicMountainQualifies",
+      "status": "passed",
+      "semantics": [
+        "Mountain accepted",
+        "forced tapped entry"
+      ]
+    },
+    "snow-basic": {
+      "method": "SnowCoveredForestQualifies",
+      "status": "passed",
+      "semantics": [
+        "Basic supertype is sufficient alongside Snow",
+        "snow basic accepted",
+        "forced tapped entry"
+      ]
+    },
+    "wastes": {
+      "method": "BasicWastesWithoutLandSubtypeQualifies",
+      "status": "passed",
+      "semantics": [
+        "basic land without five land subtypes accepted",
+        "colorless not excluded",
+        "forced tapped entry"
+      ]
+    },
+    "nonbasic": {
+      "method": "NonbasicTaigaAndCommandTowerAreRejected",
+      "status": "passed",
+      "semantics": [
+        "basic restriction not land subtype",
+        "Taiga rejected despite Forest",
+        "untyped nonbasic land rejected",
+        "cards remain in library"
+      ]
+    },
+    "not-land": {
+      "method": "NonlandCardCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "land type is required",
+        "creature remains in library"
+      ]
+    },
+    "exactly-one": {
+      "method": "OnlyOneBasicLandMoves",
+      "status": "passed",
+      "semantics": [
+        "maximum one",
+        "unselected basic land remains in library"
+      ]
+    },
+    "fail-present": {
+      "method": "MayFailToFindWithBasicLandPresent",
+      "status": "passed",
+      "semantics": [
+        "mandatory search but legal zero find",
+        "eligible card remains",
+        "spell resolves"
+      ]
+    },
+    "empty": {
+      "method": "EmptyLibraryStillResolvesAndShuffles",
+      "status": "passed",
+      "semantics": [
+        "no matches is legal",
+        "no permanent",
+        "spell to graveyard",
+        "shuffle empty library"
+      ]
+    },
+    "controller": {
+      "method": "SearchAndDestinationUseControllerNotOpponent",
+      "status": "passed",
+      "semantics": [
+        "only own library",
+        "only own battlefield receives card",
+        "opponent zones unchanged"
+      ]
+    },
+    "same-turn": {
+      "method": "FetchedLandCannotTapForManaUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "forced tapped entry",
+        "no same-phase mana ability",
+        "no land-play allowance consumed"
+      ]
+    },
+    "shuffle-found": {
+      "method": "SuccessfulSearchShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "mandatory shuffle after moving card",
+        "one opponent Cosi's Trickster trigger"
+      ]
+    },
+    "shuffle-failed": {
+      "method": "FailedFindShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "shuffle despite zero find",
+        "one opponent Cosi's Trickster trigger",
+        "library multiset unchanged"
+      ]
+    },
+    "countered": {
+      "method": "CounteredGrowthDoesNotSearchOrShuffle",
+      "status": "passed",
+      "semantics": [
+        "ordinary spell uses stack",
+        "no effect when countered",
+        "library unchanged",
+        "no shuffle trigger"
+      ]
+    }
+  }
+}

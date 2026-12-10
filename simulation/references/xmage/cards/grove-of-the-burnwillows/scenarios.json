@@ -1,0 +1,28 @@
+{
+  "card": "Grove of the Burnwillows",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "colorless", "method": "colorlessManaDoesNotGainAnyLife", "semantics": ["one colorless mana", "tap source", "all four life totals unchanged"]},
+    {"id": "red", "method": "redManaGainsOneLifeForEachOfThreeOpponents", "semantics": ["one red mana", "all opponents gain one", "controller does not gain life"]},
+    {"id": "green", "method": "greenManaGainsOneLifeForEachOfThreeOpponents", "semantics": ["one green mana", "all opponents gain one", "controller does not gain life"]},
+    {"id": "nonmana-tap", "method": "twiddleTapProducesNoManaOrLifeGain", "semantics": ["not a tap trigger", "no mana from nonmana tapping", "no life changes"]},
+    {"id": "tapped", "method": "tappedSourceCannotActivateAnyMode", "semantics": ["all three unavailable tap costs", "no additional mana or life gain"]},
+    {"id": "immediate", "method": "manaAndLifeGainResolveImmediatelyWithoutStack", "semantics": ["mana ability", "life gain during same resolution", "empty stack absent observers"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopAnyManaMode", "semantics": ["all three mana abilities exempt", "two colored activations", "every opponent gains two"]},
+    {"id": "control", "method": "opponentCannotActivateYourGrove", "semantics": ["controller restriction", "no mana or life changes"]},
+    {"id": "borrowed", "method": "borrowedSourceUsesCurrentControllerOpponents", "semantics": ["owner A controller C", "mana to C", "A B D gain life", "C does not gain"]},
+    {"id": "departure", "method": "manaAndLifeGainRemainAfterSourceDeparts", "semantics": ["resolved mana retained", "resolved life gain retained", "absent source unavailable"]},
+    {"id": "untap", "method": "redAndGreenAfterRealUntapGainTwoLifeEach", "semantics": ["two paid tap costs", "red and green mana", "all opponents gain twice"]},
+    {"id": "two-opponents", "method": "eliminatedOpponentIsExcluded", "semantics": ["B concedes before activation", "only C D gain life", "current active opponents"]},
+    {"id": "one-opponent", "method": "onlyRemainingOpponentGainsLife", "semantics": ["B C concede", "only D gains one", "no two-opponent threshold"]},
+    {"id": "changed-opponents", "method": "secondActivationReevaluatesOpponentDepartures", "semantics": ["first activation affects B C D", "B leaves between phases", "second affects only C D"]},
+    {"id": "life-trigger", "method": "lifeGainProducesRealOpponentTriggeredAbility", "semantics": ["Ajani's Pridemate gets one counter", "real gain-life event", "mana remains immediate"]},
+    {"id": "replacement", "method": "taintedRemedyReplacesEachOpponentLifeGain", "semantics": ["gain-life replacement not damage", "opponents lose one instead", "mana unaffected"]},
+    {"id": "zero-life", "method": "livingZeroLifeOpponentStillGainsLife", "semantics": ["Platinum Angel keeps B active at zero", "real Mana Confluence payment establishes zero", "B gains to one"]},
+    {"id": "prohibition", "method": "lifeGainProhibitionIsAppliedPerRecipient", "semantics": ["B controls Erebos", "B gains one", "C D cannot gain", "controller A unchanged"]},
+    {"id": "animated-sickness", "method": "newlyPlayedAnimatedSourceCannotPayTapCosts", "semantics": ["Creature Land", "summoning sickness", "all three modes unavailable"]},
+    {"id": "haste", "method": "hasteEnablesNewlyPlayedAnimatedSource", "semantics": ["Fervor haste", "green mana", "each opponent gains one"]},
+    {"id": "removed", "method": "removedAbilitiesPreventManaAndLifeGain", "semantics": ["Humble on animated Grove", "all modes unavailable", "life unchanged"]},
+    {"id": "reentry", "method": "zoneReentryRestoresManaAndLifeGain", "semantics": ["Humble effect does not follow new object", "Fervor grants haste after Blink", "printed red mana and life rider restored"]}
+  ]
+}

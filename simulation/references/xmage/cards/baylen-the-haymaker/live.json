@@ -1,0 +1,86 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0178a954b417293b822fc6c35c324dd89923953a4dbf2057ccc01a2b5f06222d",
+  "adapter_source_sha256": "87cf001b7ff2224ed30631bfd81eacd3c5387005da43b6173a0420467ae5ec2b",
+  "prompt_sha256": "9cf29c5721388deb96d6c77673a3fc3cc58f6d9336ba05a364456724e5c8dc9f",
+  "scenarios": {
+    "mana-valid": {
+      "method": "manaAbilityTapsTwoTokensAndAddsChosenMana",
+      "status": "passed",
+      "semantics": [
+        "mana ability",
+        "tap two",
+        "token",
+        "controlled",
+        "untapped",
+        "no stack"
+      ]
+    },
+    "draw-valid": {
+      "method": "drawAbilityTapsThreeTokensAndDraws",
+      "status": "passed",
+      "semantics": [
+        "activated ability",
+        "tap three",
+        "draw one",
+        "stack"
+      ]
+    },
+    "pump-valid": {
+      "method": "pumpAbilityAddsThreeCountersAndTemporaryTrample",
+      "status": "passed",
+      "semantics": [
+        "tap four",
+        "three +1/+1 counters",
+        "trample"
+      ]
+    },
+    "duration-cleanup": {
+      "method": "trampleExpiresAtCleanupButCountersRemain",
+      "status": "passed",
+      "semantics": [
+        "end of turn",
+        "temporary ability",
+        "persistent counters"
+      ]
+    },
+    "invalid-filter": {
+      "method": "costRejectsTappedNontokenAndOpponentPermanents",
+      "status": "passed",
+      "semantics": [
+        "untapped filter",
+        "token filter",
+        "controller filter",
+        "insufficient payment"
+      ]
+    },
+    "non-targeting": {
+      "method": "tapCostCanSelectSummoningSickShroudedTokens",
+      "status": "passed",
+      "semantics": [
+        "non-targeting selection",
+        "summoning sickness",
+        "shroud"
+      ]
+    },
+    "countered": {
+      "method": "counteredDrawAbilityKeepsPaidTokensTapped",
+      "status": "passed",
+      "semantics": [
+        "counter activated ability",
+        "paid costs remain",
+        "no draw"
+      ]
+    },
+    "source-left": {
+      "method": "drawAbilityResolvesAfterBaylenLeaves",
+      "status": "passed",
+      "semantics": [
+        "independent stack object",
+        "source leaves",
+        "draw resolves"
+      ]
+    }
+  }
+}

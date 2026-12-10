@@ -1,0 +1,12 @@
+{
+  "name": "Windswept Heath",
+  "slug": "windswept-heath",
+  "xmage_class": "WindsweptHeath",
+  "xmage_package": "mage.cards.w",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4b1e52e55dc9b88b8aa70605cde948e5f20e8b81d99391f84f31ffa5c7abd31a",
+  "generated_module": "windswept_heath",
+  "adapter_class": "CicGeneratedWindsweptHeathTest"
+}

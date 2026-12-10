@@ -1,0 +1,239 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "7a37e83a276159a47188991346065ce5ea60ad1b97e47aec0cb34e81fe981119",
+  "adapter_source_sha256": "bf1be962a193dd9eeb2cb206149e21b46547120ca0c6904fa55d815342937518",
+  "prompt_sha256": "2c7c32b1d3992da34fada9048ad919380504a826fa99c82ef384c95d6540fdb2",
+  "scenarios": {
+    "generic": {
+      "method": "ThranDynamoCostsThreeWithOneInspector",
+      "status": "passed",
+      "semantics": [
+        "real artifact cast",
+        "exact three generic payment",
+        "four mana value unchanged"
+      ]
+    },
+    "free": {
+      "method": "SolRingCostsZeroWithoutProducingMana",
+      "status": "passed",
+      "semantics": [
+        "one generic reduced to zero",
+        "no funding mana",
+        "artifact actually cast",
+        "no unsolicited mana"
+      ]
+    },
+    "already-free": {
+      "method": "ZeroCostArtifactRemainsFree",
+      "status": "passed",
+      "semantics": [
+        "real Lotus Petal cast",
+        "floor at zero",
+        "no added mana"
+      ]
+    },
+    "two-copies": {
+      "method": "TwoInspectorsReduceTwoGenericMana",
+      "status": "passed",
+      "semantics": [
+        "two nonlegendary copies",
+        "real Thran Dynamo cast with two mana",
+        "additive reduction"
+      ]
+    },
+    "floor": {
+      "method": "ExcessInspectorsCannotReduceBelowZero",
+      "status": "passed",
+      "semantics": [
+        "three copies",
+        "Sol Ring actually cast free",
+        "no negative cost or mana grant"
+      ]
+    },
+    "colored": {
+      "method": "ColoredArtifactKeepsItsBlueRequirement",
+      "status": "passed",
+      "semantics": [
+        "real Etherium Sculptor cast",
+        "generic one removed",
+        "exact one blue paid"
+      ]
+    },
+    "colored-unavailable": {
+      "method": "GenericReductionCannotSubstituteForBlue",
+      "status": "passed",
+      "semantics": [
+        "real playability checks",
+        "correct artifact prefix positive control",
+        "green mana cannot pay blue",
+        "no illegal cast"
+      ]
+    },
+    "nonartifact-creature": {
+      "method": "NonartifactCreatureGetsNoDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Grizzly Bears",
+        "full one generic plus green required",
+        "cannot cast with one green",
+        "positive playability control"
+      ]
+    },
+    "nonartifact-enchantment": {
+      "method": "NonartifactEnchantmentGetsNoDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Fervor cast",
+        "full two generic plus red paid",
+        "artifact filter excludes enchantment"
+      ]
+    },
+    "nonartifact-instant": {
+      "method": "NonartifactInstantGetsNoDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Boomerang cast",
+        "two blue retained",
+        "no optional discount choice"
+      ]
+    },
+    "nonartifact-sorcery": {
+      "method": "NonartifactSorceryGetsNoDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Natures Lore cast",
+        "full generic plus green",
+        "actual selected Forest enters"
+      ]
+    },
+    "artifact-creature": {
+      "method": "ArtifactCreatureStillGetsDiscount",
+      "status": "passed",
+      "semantics": [
+        "real Myr Retriever",
+        "artifact and creature types",
+        "one generic paid"
+      ]
+    },
+    "opponent": {
+      "method": "OpponentInspectorDoesNotDiscountYourSpells",
+      "status": "passed",
+      "semantics": [
+        "B controls source",
+        "A cannot cast Sol Ring without mana",
+        "B casts own Sol Ring free on own turn"
+      ]
+    },
+    "control": {
+      "method": "ControlMagicTransfersDiscountButNotOwnership",
+      "status": "passed",
+      "semantics": [
+        "real funded Control Magic",
+        "A-owned source controlled by B",
+        "B receives discount",
+        "A loses discount",
+        "read-only owner/controller assertions"
+      ]
+    },
+    "tapped": {
+      "method": "TappedInspectorStillReducesCosts",
+      "status": "passed",
+      "semantics": [
+        "real Twiddle tap",
+        "static permission not tap activation",
+        "Sol Ring cast free while source tapped"
+      ]
+    },
+    "removed": {
+      "method": "HumbleRemovesCostReduction",
+      "status": "passed",
+      "semantics": [
+        "real funded Humble",
+        "source zero one without printed static",
+        "Sol Ring requires one mana",
+        "positive before-loss control"
+      ]
+    },
+    "departure": {
+      "method": "BouncingInspectorRemovesCostReduction",
+      "status": "passed",
+      "semantics": [
+        "real funded Boomerang",
+        "source in hand",
+        "Sol Ring no longer free",
+        "no other discount source"
+      ]
+    },
+    "destruction": {
+      "method": "DestroyedInspectorNoLongerReducesCosts",
+      "status": "passed",
+      "semantics": [
+        "real funded Naturalize",
+        "source graveyard",
+        "Sol Ring requires one",
+        "positive control"
+      ]
+    },
+    "reentry": {
+      "method": "FlickerRestoresExactlyOneDiscount",
+      "status": "passed",
+      "semantics": [
+        "real funded Flicker",
+        "fresh incarnation",
+        "one source not accumulated grants",
+        "Thran Dynamo still costs three"
+      ]
+    },
+    "own-cast": {
+      "method": "InspectorCannotReduceItsOwnCastWithoutAnotherSource",
+      "status": "passed",
+      "semantics": [
+        "source actually cast for three",
+        "no self-discount while in hand or stack",
+        "then Sol Ring free"
+      ]
+    },
+    "second-source": {
+      "method": "FirstInspectorDiscountsCastingSecondInspector",
+      "status": "passed",
+      "semantics": [
+        "one source battlefield",
+        "second real Inspector cast for two",
+        "both present afterward"
+      ]
+    },
+    "countered": {
+      "method": "CounteredInspectorNeverGrantsDiscount",
+      "status": "passed",
+      "semantics": [
+        "real cast and Counterspell",
+        "source graveyard",
+        "Sol Ring not free",
+        "no source battlefield"
+      ]
+    },
+    "commander-tax": {
+      "method": "InspectorReducesGenericCommanderTax",
+      "status": "passed",
+      "semantics": [
+        "real artifact commander registration",
+        "actual first cast and command-zone return",
+        "second cast includes two tax",
+        "one generic reduction from total",
+        "exact payment"
+      ]
+    },
+    "printed": {
+      "method": "InspectorPrintedCharacteristicsAndAbilityAreExact",
+      "status": "passed",
+      "semantics": [
+        "artifact creature Construct",
+        "printed three generic cost",
+        "three two statistics",
+        "one battlefield static reduction",
+        "not activated or mana ability"
+      ]
+    }
+  }
+}

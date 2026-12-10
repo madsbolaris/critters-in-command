@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8fa737f74d7f64969b0469a07164519d4aad13e5d49b5c8a87939e5e44cae786",
+  "adapter_source_sha256": "7447a810ed167c47257dde671a8d9758d8fcaf64d03cf95cf009ab867388edcc",
+  "prompt_sha256": "8714e5c0b8ef8aa0537a78a71ee9a9a6a51dc0ec7e5c4f5752f81a65f409bd46",
+  "scenarios": {
+    "green": {
+      "method": "tapProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "green mana ability",
+        "tap source",
+        "one green mana"
+      ]
+    },
+    "red": {
+      "method": "tapProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "red mana ability",
+        "tap source",
+        "one red mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "green then red",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourTaiga",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "green and red after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedTaigaEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "taigaHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Forest subtype",
+        "Mountain subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

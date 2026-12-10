@@ -1,0 +1,26 @@
+{
+  "card": "Farseek",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "plains", "method": "PlainsQualifiesAndEntersTapped", "semantics": ["cost {1}{G}", "non-targeting mandatory controller library search", "Plains OR Island OR Swamp OR Mountain", "one card to controller battlefield tapped"]},
+    {"id": "island", "method": "IslandAloneQualifies", "semantics": ["OR not AND", "Island alone accepted", "forced tapped entry"]},
+    {"id": "swamp", "method": "SwampAloneQualifies", "semantics": ["Swamp alone accepted", "forced tapped entry"]},
+    {"id": "mountain", "method": "MountainAloneQualifies", "semantics": ["Mountain alone accepted", "forced tapped entry"]},
+    {"id": "snow", "method": "SnowCoveredIslandQualifies", "semantics": ["no basic or snow exclusion", "matching subtype accepted"]},
+    {"id": "nonbasic-mountain", "method": "TaigaQualifiesBecauseItIsMountain", "semantics": ["no basic restriction", "Forest plus Mountain legal", "extra Forest subtype does not disqualify", "forced tapped entry"]},
+    {"id": "nonbasic-island", "method": "TropicalIslandQualifiesBecauseItIsIsland", "semantics": ["nonbasic Forest Island accepted", "OR permits a single matching subtype"]},
+    {"id": "nonbasic-plains", "method": "SavannahQualifiesBecauseItIsPlains", "semantics": ["nonbasic Forest Plains accepted", "forced tapped entry"]},
+    {"id": "nonbasic-swamp", "method": "BayouQualifiesBecauseItIsSwamp", "semantics": ["nonbasic Forest Swamp accepted", "forced tapped entry"]},
+    {"id": "multiple-subtypes", "method": "BadlandsMatchingTwoSubtypesMovesOnlyOnce", "semantics": ["OR filter", "Swamp Mountain selected once", "no card duplication"]},
+    {"id": "forest-only", "method": "ForestOnlyCardsAreRejected", "semantics": ["Forest not in accepted OR", "Forest and Snow-Covered Forest remain in library"]},
+    {"id": "untyped", "method": "WastesAndCommandTowerAreRejected", "semantics": ["basic status alone insufficient", "land type alone insufficient", "no qualifying subtype"]},
+    {"id": "exactly-one", "method": "OnlyOneOfSeveralMatchingCardsMoves", "semantics": ["maximum one", "others remain", "all four OR terms not separate searches"]},
+    {"id": "fail-present", "method": "MayFailToFindEvenWithMatchingMountainPresent", "semantics": ["mandatory search", "hidden quality permits zero selection", "eligible card remains"]},
+    {"id": "empty", "method": "EmptyLibraryStillResolvesAndShuffles", "semantics": ["no matches is legal", "spell to graveyard", "no phantom permanent", "shuffle empty library"]},
+    {"id": "controller", "method": "OnlyControllerLibraryAndBattlefieldAreUsed", "semantics": ["cannot take opponent eligible card", "own fetched card under own control", "opponent zones unchanged"]},
+    {"id": "same-turn", "method": "FetchedTaigaCannotTapUntilUntapped", "semantics": ["forced tapped entry", "no immediate mana", "no land-play allowance consumed"]},
+    {"id": "shuffle-found", "method": "SuccessfulSearchShufflesExactlyOnce", "semantics": ["mandatory shuffle after card movement", "one opponent Cosi's Trickster trigger"]},
+    {"id": "shuffle-failed", "method": "FailedFindShufflesExactlyOnce", "semantics": ["mandatory shuffle after zero selection", "one opponent Cosi's Trickster trigger", "unchanged library multiset"]},
+    {"id": "countered", "method": "CounteredFarseekDoesNotSearchOrShuffle", "semantics": ["normal stack spell", "countered spell has no effect", "no shuffle trigger"]}
+  ]
+}

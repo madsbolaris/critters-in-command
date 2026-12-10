@@ -1,0 +1,15 @@
+{
+  "card": "Command Tower",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "white", "method": "whiteCommanderProducesWhite", "semantics": ["actual commander identity", "one white mana", "tap source"]},
+    {"id": "blue", "method": "blueCommanderProducesBlue", "semantics": ["actual commander identity", "one blue mana", "tap source"]},
+    {"id": "black", "method": "blackCommanderProducesBlack", "semantics": ["actual commander identity", "one black mana", "tap source"]},
+    {"id": "red", "method": "redCommanderProducesRed", "semantics": ["actual commander identity", "one red mana", "tap source"]},
+    {"id": "green", "method": "greenCommanderProducesGreen", "semantics": ["actual commander identity", "one green mana", "tap source"]},
+    {"id": "multicolor", "method": "multicolorCommanderAllowsBothIdentityColors", "semantics": ["union of commander identity colors", "choose red then green", "no off-identity mana"]},
+    {"id": "commander-zone", "method": "identityRemainsAfterCommanderLeavesCommandZone", "semantics": ["identity independent of commander current zone", "commander on battlefield", "one allowed mana"]},
+    {"id": "colorless", "method": "colorlessCommanderDoesNotProduceColoredMana", "semantics": ["empty colored identity", "no colored mana", "no colorless mana"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopTower", "semantics": ["named prohibition excludes mana abilities", "commander identity mana"]}
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "82aaa1fee9ce63c30f08f716dd6558e7820fed93a313b861029564d89753a03d",
+  "adapter_source_sha256": "adc78d44573e356142e824e8adf76021ec54798624965cb50005c37f32496f50",
+  "prompt_sha256": "99027402b1c29d3f39fcdf981c508e15b59767cfd8e37c78fd5786efe769577a",
+  "scenarios": {
+    "basic-forest": {
+      "method": "BasicForestEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "cost {1}{G}",
+        "non-targeting mandatory controller library search",
+        "land AND Forest subtype",
+        "one card to controller battlefield untapped"
+      ]
+    },
+    "nonbasic-forest": {
+      "method": "NonbasicTaigaQualifies",
+      "status": "passed",
+      "semantics": [
+        "no basic supertype restriction",
+        "dual land with Forest subtype accepted",
+        "untapped entry"
+      ]
+    },
+    "same-turn-mana": {
+      "method": "FetchedTaigaProducesManaImmediately",
+      "status": "passed",
+      "semantics": [
+        "untapped fetch permits same-phase mana",
+        "land-play allowance not consumed"
+      ]
+    },
+    "entry-replacement": {
+      "method": "TempleGardenCanStillEnterTappedByItsOwnReplacement",
+      "status": "passed",
+      "semantics": [
+        "no forced tapped entry",
+        "decline life payment",
+        "Temple Garden's own replacement applies"
+      ]
+    },
+    "wrong-subtype": {
+      "method": "MountainOnlyLandCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "land without Forest subtype rejected",
+        "zero selection legal"
+      ]
+    },
+    "untyped-land": {
+      "method": "CommandTowerCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "land alone does not meet Forest restriction",
+        "card remains in library"
+      ]
+    },
+    "exactly-one": {
+      "method": "OnlyOneOfSeveralForestLandsMoves",
+      "status": "passed",
+      "semantics": [
+        "maximum one",
+        "other matches remain",
+        "no duplication"
+      ]
+    },
+    "fail-present": {
+      "method": "MayFailToFindWithEligibleForestPresent",
+      "status": "passed",
+      "semantics": [
+        "mandatory search",
+        "quality-restricted hidden-zone zero find legal",
+        "spell resolves"
+      ]
+    },
+    "empty": {
+      "method": "EmptyLibraryStillResolvesAndShuffles",
+      "status": "passed",
+      "semantics": [
+        "no matches is legal",
+        "no phantom permanent",
+        "spell to graveyard",
+        "empty library still shuffled"
+      ]
+    },
+    "controller": {
+      "method": "OnlyControllerLibraryIsSearched",
+      "status": "passed",
+      "semantics": [
+        "opponent library not searched",
+        "fetched card under controller control",
+        "opponent zones unchanged"
+      ]
+    },
+    "shuffle-found": {
+      "method": "SuccessfulSearchShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "mandatory shuffle after selection",
+        "one opponent Cosi's Trickster trigger"
+      ]
+    },
+    "shuffle-failed": {
+      "method": "FailedFindShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "shuffle despite zero find",
+        "unchanged library multiset",
+        "one opponent Cosi's Trickster trigger"
+      ]
+    },
+    "countered": {
+      "method": "CounteredVisitsDoesNotSearchOrShuffle",
+      "status": "passed",
+      "semantics": [
+        "ordinary stack spell",
+        "no effect when countered",
+        "library unchanged",
+        "no shuffle"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "card": "City of Brass",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "white-mana", "method": "producesWhiteAndTakesOneDamage", "semantics": ["choose White", "one white mana", "tap source", "one damage to controller"]},
+    {"id": "blue-mana", "method": "producesBlueAndTakesOneDamage", "semantics": ["choose Blue", "one blue mana", "tap source", "one damage to controller"]},
+    {"id": "black-mana", "method": "producesBlackAndTakesOneDamage", "semantics": ["choose Black", "one black mana", "tap source", "one damage to controller"]},
+    {"id": "red-mana", "method": "producesRedAndTakesOneDamage", "semantics": ["choose Red", "one red mana", "tap source", "one damage to controller"]},
+    {"id": "green-mana", "method": "producesGreenAndTakesOneDamage", "semantics": ["choose Green", "one green mana", "tap source", "one damage to controller"]},
+    {"id": "external-tap", "method": "externalTapTriggersDamageWithoutMana", "semantics": ["tap by another effect", "one damage to controller", "no mana produced"]},
+    {"id": "already-tapped", "method": "tappingAlreadyTappedCityDoesNotRetrigger", "semantics": ["untapped to tapped transition", "no duplicate trigger", "one damage total"]},
+    {"id": "counter-trigger", "method": "damageTriggerCanBeCounteredButManaRemains", "semantics": ["mana ability resolves immediately", "damage uses stack", "trigger can be countered", "paid tap remains"]},
+    {"id": "source-left", "method": "damageTriggerResolvesAfterCityLeaves", "semantics": ["independent triggered ability", "source leaves battlefield", "one damage still dealt"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopManaAbility", "semantics": ["mana ability exclusion", "named prohibition", "mana and damage still happen"]},
+    {"id": "untap-retap", "method": "untappingThenRetappingTriggersAgain", "semantics": ["untap does not damage", "each new tap triggers", "two damage total"]}
+  ]
+}

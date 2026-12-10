@@ -1,0 +1,203 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "825bb686ed52593792bb7c58ff44b08aa8992cb7401766291ca7437745b0b985",
+  "adapter_source_sha256": "0bff9a9100a7957ca860e034b0bf7684ea5ad3df4863c3f3b24bed3b22df8f91",
+  "prompt_sha256": "85c243315abd277ba1d8ead5a7727367e850a4df3a7b6911ece660854842aac8",
+  "scenarios": {
+    "colorless": {
+      "method": "colorlessManaWithoutDamage",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "exactly one colorless mana",
+        "no damage"
+      ]
+    },
+    "red": {
+      "method": "redManaWithImmediateDamage",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "exactly one red mana",
+        "one damage to controller"
+      ]
+    },
+    "green": {
+      "method": "greenManaWithImmediateDamage",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "exactly one green mana",
+        "one damage to controller"
+      ]
+    },
+    "tapped": {
+      "method": "tappedSourceCannotActivateAnyMode",
+      "status": "passed",
+      "semantics": [
+        "all three tap costs unavailable",
+        "no further mana or damage"
+      ]
+    },
+    "nonmana-tap": {
+      "method": "twiddleTapProducesNoManaOrDamage",
+      "status": "passed",
+      "semantics": [
+        "damage is not a tap trigger",
+        "no mana from nonmana tapping"
+      ]
+    },
+    "immediate": {
+      "method": "coloredManaAndDamageDoNotUseStack",
+      "status": "passed",
+      "semantics": [
+        "mana ability resolves immediately",
+        "damage part of same resolution",
+        "empty stack"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourSource",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "no costs paid",
+        "no opponent mana or damage"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleExemptsAllThreeManaAbilities",
+      "status": "passed",
+      "semantics": [
+        "named mana abilities not prohibited",
+        "all three modes",
+        "two colored damage events"
+      ]
+    },
+    "not-life-payment": {
+      "method": "lifePaymentProhibitionDoesNotProhibitDamageMode",
+      "status": "passed",
+      "semantics": [
+        "damage is an effect not a cost",
+        "Angel of Jubilation does not prohibit activation"
+      ]
+    },
+    "prevent-red": {
+      "method": "redDamageCanBePreventedWithoutPreventingMana",
+      "status": "passed",
+      "semantics": [
+        "Urza's Armor prevents damage",
+        "red mana still produced"
+      ]
+    },
+    "prevent-green": {
+      "method": "greenDamageCanBePreventedWithoutPreventingMana",
+      "status": "passed",
+      "semantics": [
+        "Urza's Armor prevents damage",
+        "green mana still produced"
+      ]
+    },
+    "one-life": {
+      "method": "oneLifeCanActivateColoredManaWithPlatinumAngel",
+      "status": "passed",
+      "semantics": [
+        "one life not an activation restriction",
+        "damage reduces life to zero",
+        "mana produced"
+      ]
+    },
+    "zero-life-red": {
+      "method": "zeroLifeCanActivateRedManaWithPlatinumAngel",
+      "status": "passed",
+      "semantics": [
+        "damage does not require payable life",
+        "negative life allowed with Platinum Angel",
+        "red mana produced"
+      ]
+    },
+    "zero-life-colorless": {
+      "method": "zeroLifeCanActivateColorlessWithoutDamage",
+      "status": "passed",
+      "semantics": [
+        "no life requirement for tap cost",
+        "colorless mana",
+        "life unchanged at zero"
+      ]
+    },
+    "negative-life": {
+      "method": "negativeLifeCanActivateColorlessWithoutDamage",
+      "status": "passed",
+      "semantics": [
+        "negative life not a tap-cost restriction",
+        "colorless mode no damage",
+        "prior mana retained"
+      ]
+    },
+    "animated-sickness": {
+      "method": "newlyPlayedAnimatedLandCannotPayTapSymbolCosts",
+      "status": "passed",
+      "semantics": [
+        "animated creature land",
+        "summoning sickness",
+        "all three modes unavailable"
+      ]
+    },
+    "haste": {
+      "method": "hasteAllowsNewlyPlayedAnimatedLandMana",
+      "status": "passed",
+      "semantics": [
+        "Nature's Revolt animation",
+        "Fervor haste",
+        "tap mana and damage"
+      ]
+    },
+    "removed": {
+      "method": "removedAbilitiesPreventAllThreeManaModes",
+      "status": "passed",
+      "semantics": [
+        "Humble removes abilities from animated land",
+        "all three modes unavailable",
+        "no mana or damage"
+      ]
+    },
+    "reentry": {
+      "method": "zoneReentryRestoresPrintedManaAbilities",
+      "status": "passed",
+      "semantics": [
+        "new zone object restores abilities",
+        "Fervor enables immediate tap",
+        "red mode and damage restored"
+      ]
+    },
+    "departure": {
+      "method": "manaAndDamageRemainAfterSourceDeparts",
+      "status": "passed",
+      "semantics": [
+        "Stone Rain removes source",
+        "resolved mana retained",
+        "damage not undone",
+        "departed source unavailable"
+      ]
+    },
+    "ownership": {
+      "method": "opponentOwnedSourceDamagesItsCurrentController",
+      "status": "passed",
+      "semantics": [
+        "Annex changes controller not owner",
+        "mana to activating controller",
+        "damage to activating controller not owner"
+      ]
+    },
+    "untap": {
+      "method": "realUntapAllowsSecondColoredActivation",
+      "status": "passed",
+      "semantics": [
+        "two tap payments",
+        "red and green mana",
+        "two immediate damage events"
+      ]
+    }
+  }
+}

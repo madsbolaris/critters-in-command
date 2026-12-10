@@ -1,0 +1,11 @@
+{
+  "name": "City of Brass",
+  "slug": "city-of-brass",
+  "xmage_class": "CityOfBrass",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5f69fe4c0453a70fda128b3ba2d3f31b6a02f8bbccbed22086cc41cb718d8d74",
+  "generated_module": "city_of_brass",
+  "adapter_class": "CicGeneratedCityOfBrassTest"
+}

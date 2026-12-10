@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ada7abf1345d215211023819a09f3c7ffa6e36a23b7415cb487b7921e70c0b19",
+  "adapter_source_sha256": "543b9298093951cbc9f83e8590d742d10b1bcb132ea1ebf981db22e68c0cafb7",
+  "prompt_sha256": "f26ee297235311042cc7a7218b2a1328641f6f121b8d09bc2d98332be3b69a94",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyTwoColorless",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "two colorless mana",
+        "no colored mana"
+      ]
+    },
+    "tapped": {
+      "method": "tappedRingCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "four colorless mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourRing",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "two colorless mana"
+      ]
+    },
+    "new-artifact": {
+      "method": "newlyCastRingCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "one generic casting cost",
+        "artifact is not a creature",
+        "same-turn tap ability"
+      ]
+    }
+  }
+}

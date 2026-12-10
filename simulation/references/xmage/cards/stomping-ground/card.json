@@ -1,0 +1,12 @@
+{
+  "name": "Stomping Ground",
+  "slug": "stomping-ground",
+  "xmage_class": "StompingGround",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ca22dab2e8d3e6ce9dc4f5785124bc40f051875bd0333203dffbc02ffd46eb99",
+  "generated_module": "stomping_ground",
+  "adapter_class": "CicGeneratedStompingGroundTest"
+}

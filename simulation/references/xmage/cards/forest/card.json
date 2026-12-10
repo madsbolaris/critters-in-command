@@ -1,0 +1,12 @@
+{
+  "name": "Forest",
+  "slug": "forest",
+  "xmage_class": "Forest",
+  "xmage_package": "mage.cards.basiclands",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "77b52732425a0d2b9a8f53d2fff7014dab7897b56b23b69792872d8c95955716",
+  "generated_module": "forest",
+  "adapter_class": "CicGeneratedForestTest"
+}

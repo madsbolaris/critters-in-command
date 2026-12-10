@@ -1,0 +1,12 @@
+{
+  "name": "Taiga",
+  "slug": "taiga",
+  "xmage_class": "Taiga",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8fa737f74d7f64969b0469a07164519d4aad13e5d49b5c8a87939e5e44cae786",
+  "generated_module": "taiga",
+  "adapter_class": "CicGeneratedTaigaTest"
+}

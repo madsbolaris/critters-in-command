@@ -1,0 +1,12 @@
+{
+  "card": "Sol Ring",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "mana", "method": "tapProducesExactlyTwoColorless", "semantics": ["tap source", "two colorless mana", "no colored mana"]},
+    {"id": "tapped", "method": "tappedRingCannotActivateAgain", "semantics": ["tap cost", "cannot pay twice", "no extra mana"]},
+    {"id": "untap", "method": "untapAllowsSecondManaActivation", "semantics": ["untap through real spell", "pay tap cost again", "four colorless mana total"]},
+    {"id": "control", "method": "opponentCannotActivateYourRing", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopMana", "semantics": ["named prohibition excludes mana abilities", "two colorless mana"]},
+    {"id": "new-artifact", "method": "newlyCastRingCanProduceMana", "semantics": ["one generic casting cost", "artifact is not a creature", "same-turn tap ability"]}
+  ]
+}

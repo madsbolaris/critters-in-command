@@ -1,0 +1,95 @@
+{
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "dependencies": [
+    {
+      "path": "Mage/src/main/java/mage/abilities/common/SimpleActivatedAbility.java",
+      "sha256": "db94fb83e343cb87799b0b9f07f487e017d17a8d0b4252abadf57d4cbefbff89",
+      "semantics": "default Zone.BATTLEFIELD for Vista"
+    },
+    {
+      "path": "Mage/src/main/java/mage/filter/FilterCard.java",
+      "sha256": "84b94ddf1a688a21cc9967d198dcd0745547bc91c072dd75c604d8d744e382d2",
+      "semantics": "no implicit Land predicate; card quality search not required"
+    },
+    {
+      "path": "Mage/src/main/java/mage/filter/common/FilterLandCard.java",
+      "sha256": "e9e31535856250c875e2036b551236be506dd0b4229c3e7a4f3f4f639ac257df",
+      "semantics": "adds CardType.LAND"
+    },
+    {
+      "path": "Mage/src/main/java/mage/filter/StaticFilters.java",
+      "sha256": "c37c0bf0ea99fe000c8262cedbb3375bd188ca48267e45eafd0eee2a34d3b105",
+      "semantics": "FILTER_CARD_BASIC_LAND adds SuperType.BASIC to FilterLandCard"
+    },
+    {
+      "path": "Mage/src/main/java/mage/filter/FilterImpl.java",
+      "sha256": "c37b5da53536d79bca322d9142ad1c3fae0f99cd046c9a7dab6927625a1768cc",
+      "semantics": "all added predicates must match"
+    },
+    {
+      "path": "Mage/src/main/java/mage/filter/predicate/Predicates.java",
+      "sha256": "c5c8eea6d0ee1fb4d563abdf5045dce2dc779f9170cb8a476e07e0abdd9b8f98",
+      "semantics": "OR anyMatch; AND allMatch"
+    },
+    {
+      "path": "Mage/src/main/java/mage/constants/SubType.java",
+      "sha256": "8f42f51d63e2205ca7a8a6fc1d9f93723db1cc96fc963f10db280ff09dd6b60d",
+      "semantics": "subtype predicate hasSubtype"
+    },
+    {
+      "path": "Mage/src/main/java/mage/constants/SuperType.java",
+      "sha256": "4ec4cf97e8c73dee7d1d0e4be9f4b90eb980dcdcd26698fcb610aed30da9e6cc",
+      "semantics": "supertype predicate contains BASIC"
+    },
+    {
+      "path": "Mage/src/main/java/mage/constants/CardType.java",
+      "sha256": "91ac0d97c24ca1d348db19c44402567797a1929d2075dfe9fb837d62be2e1f45",
+      "semantics": "type predicate contains LAND"
+    },
+    {
+      "path": "Mage/src/main/java/mage/target/common/TargetCardInLibrary.java",
+      "sha256": "aa232149829b5411c2a88ce033c7317b0043920accd12409aea42a1e3d5d71c4",
+      "semantics": "default min=max=1; notTarget; quality filter required=false; controller library"
+    },
+    {
+      "path": "Mage/src/main/java/mage/abilities/effects/common/search/SearchLibraryPutInPlayEffect.java",
+      "sha256": "0bb9a67ad4f01956cd50eb190b2086d6d070c993cccbecece569b37726129394",
+      "semantics": "default untapped mandatory; no explicit reveal; controller move; shuffle on both outcomes"
+    },
+    {
+      "path": "Mage/src/main/java/mage/abilities/effects/SearchEffect.java",
+      "sha256": "3bd01fb726f6f76df078d7bf1f7a84fe484cc02fa0b1ca8dff89a3a2f562be96",
+      "semantics": "internal selection target, no activation targets"
+    },
+    {
+      "path": "Mage/src/main/java/mage/abilities/costs/common/TapSourceCost.java",
+      "sha256": "41b33f6e584b5116680537101b6fb839541ff884bab7d029e570f076ba77d93b",
+      "semantics": "requires untapped source; creature tap eligibility; taps source"
+    },
+    {
+      "path": "Mage/src/main/java/mage/abilities/costs/common/PayLifeCost.java",
+      "sha256": "c8f22864cdcf8fec2928294b6d19e9cc92ca303cdeee82d00f422c9ebe8350c4",
+      "semantics": "life >=1 and canPayLifeCost; real life payment, not damage"
+    },
+    {
+      "path": "Mage/src/main/java/mage/abilities/costs/common/SacrificeSourceCost.java",
+      "sha256": "effd2c0ad148ea22cda788052b2ca818482712dcc76837fe5f204ceec591cae8",
+      "semantics": "source sacrifice via permanent; prerequisite respects restrictions"
+    },
+    {
+      "path": "Mage/src/main/java/mage/players/PlayerImpl.java",
+      "sha256": "cf703a3906b14381001e910e7213046262224d76fd6c3f1289537f77f1a49ff3",
+      "semantics": "controller search; hidden-quality no find permitted; owner/source costs"
+    },
+    {
+      "path": "Mage/src/main/java/mage/util/CardUtil.java",
+      "sha256": "631fe0d1b7ee4e225e09296f0ef6fbca0df5d74fb51cc9fe39db7eb5bcfca388",
+      "semantics": "tryPayLife pays amount by loseLife not damage"
+    },
+    {
+      "path": "Mage/src/main/java/mage/game/permanent/PermanentImpl.java",
+      "sha256": "5b72e235e1fe716b7337ffe76539d7fd79a5a9de1c54e6f343426126aeec6fe1",
+      "semantics": "canTap bars sick creatures only; sacrifice owner routing"
+    }
+  ]
+}

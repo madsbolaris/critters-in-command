@@ -1,0 +1,364 @@
+{
+  "card": "Prismatic Vista",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "basic-plains",
+      "method": "PlainsBasicLandQualifies",
+      "semantics": [
+        "Plains is Basic Land",
+        "no subtype requirement",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "basic-island",
+      "method": "IslandBasicLandQualifies",
+      "semantics": [
+        "Island is Basic Land",
+        "no subtype requirement",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "basic-swamp",
+      "method": "SwampBasicLandQualifies",
+      "semantics": [
+        "Swamp is Basic Land",
+        "no subtype requirement",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "basic-mountain",
+      "method": "MountainBasicLandQualifies",
+      "semantics": [
+        "Mountain is Basic Land",
+        "no subtype requirement",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "basic-forest",
+      "method": "ForestBasicLandQualifies",
+      "semantics": [
+        "Forest is Basic Land",
+        "no subtype requirement",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "wastes",
+      "method": "ColorlessBasicWastesQualifies",
+      "semantics": [
+        "Wastes has Basic and Land but no basic land subtype",
+        "accepted",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "snow",
+      "method": "SnowCoveredBasicLandQualifies",
+      "semantics": [
+        "Snow-Covered Forest accepted",
+        "Basic Land filter does not exclude Snow",
+        "untapped entry"
+      ]
+    },
+    {
+      "id": "nonbasic-dual",
+      "method": "NonbasicDualLandsAreRejected",
+      "semantics": [
+        "Taiga and Tropical Island rejected",
+        "matching land subtypes not enough",
+        "Basic required",
+        "zero find shuffles"
+      ]
+    },
+    {
+      "id": "untyped-nonbasic",
+      "method": "NonbasicCommandTowerIsRejected",
+      "semantics": [
+        "Land alone insufficient",
+        "Basic required",
+        "Command Tower remains",
+        "zero find shuffles"
+      ]
+    },
+    {
+      "id": "basic-nonland",
+      "method": "BasicNonlandCardIsRejected",
+      "semantics": [
+        "Ornithopter synthetic Basic supertype",
+        "Basic alone insufficient",
+        "Land also required",
+        "card remains"
+      ]
+    },
+    {
+      "id": "nonbasic-creature-land",
+      "method": "NonbasicDryadArborIsRejected",
+      "semantics": [
+        "Dryad Arbor is Land Creature Forest but nonbasic",
+        "Basic required",
+        "no selected card"
+      ]
+    },
+    {
+      "id": "exactly-one",
+      "method": "OnlyOneOfSeveralEligibleCardsMoves",
+      "semantics": [
+        "maximum one",
+        "single search not one search per OR branch",
+        "select one eligible basic; another eligible card remains",
+        "eligible fixtures: Forest and Island"
+      ]
+    },
+    {
+      "id": "fail-present",
+      "method": "MayFailToFindWithEligibleCardPresent",
+      "semantics": [
+        "mandatory search",
+        "hidden quality permits deliberate zero selection",
+        "eligible card remains",
+        "tap life sacrifice costs still paid",
+        "one shuffle",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    {
+      "id": "empty",
+      "method": "EmptyLibraryStillResolves",
+      "semantics": [
+        "no legal match is not an activation prohibition",
+        "tap life sacrifice costs paid",
+        "no phantom card",
+        "mandatory shuffle",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    {
+      "id": "controller-library",
+      "method": "OnlyActivatingControllersLibraryAndBattlefieldAreUsed",
+      "semantics": [
+        "controller library only",
+        "no opponent library movement",
+        "controller receives found card",
+        "opponent resources unchanged",
+        "eligible fixtures: Forest and Island"
+      ]
+    },
+    {
+      "id": "wrong-controller",
+      "method": "OpponentCannotActivateSourceTheyDoNotControl",
+      "semantics": [
+        "source control prerequisite",
+        "opponent cannot activate",
+        "no costs no search no shuffle"
+      ]
+    },
+    {
+      "id": "source-owner",
+      "method": "OpponentOwnedSourceIsSacrificedToItsOwnersGraveyard",
+      "semantics": [
+        "Annex gives activating controller an opponent-owned source",
+        "controller pays life and searches own library",
+        "source to owner graveyard",
+        "recipient controller not source owner",
+        "opponent library unchanged"
+      ]
+    },
+    {
+      "id": "costs-before-resolution",
+      "method": "AllThreeCostsArePaidBeforeAbilityResolves",
+      "semantics": [
+        "tap source last-known battlefield object",
+        "pay exactly one life",
+        "sacrifice source before resolution",
+        "ability on stack",
+        "library unchanged until resolution"
+      ]
+    },
+    {
+      "id": "tapped-source",
+      "method": "TappedSourceCannotActivateAndNoCostsArePaid",
+      "semantics": [
+        "source tap cost requires untapped source",
+        "atomic failure: no life payment or sacrifice",
+        "library untouched",
+        "no shuffle"
+      ]
+    },
+    {
+      "id": "missing-source",
+      "method": "AbsentSourceCannotActivate",
+      "semantics": [
+        "source battlefield prerequisite",
+        "no life payment",
+        "no search",
+        "no shuffle"
+      ]
+    },
+    {
+      "id": "life-zero",
+      "method": "ZeroLifeCannotPayEvenWithPlatinumAngel",
+      "semantics": [
+        "Platinum Angel prevents game loss at zero",
+        "positive life cost requires at least one life",
+        "activation unavailable",
+        "no tap sacrifice search shuffle"
+      ]
+    },
+    {
+      "id": "life-one",
+      "method": "ExactlyOneLifeCanBePaidWithPlatinumAngel",
+      "semantics": [
+        "pay life uses greater-than-or-equal not strict greater-than",
+        "one life can be paid to zero",
+        "Platinum Angel retains active player",
+        "normal sacrifice search shuffle"
+      ]
+    },
+    {
+      "id": "life-restriction",
+      "method": "LifePaymentRestrictionPreventsActivation",
+      "semantics": [
+        "Angel of Jubilation prohibits paying life",
+        "adequate life total insufficient if payment prohibited",
+        "no costs or search",
+        "no shuffle"
+      ]
+    },
+    {
+      "id": "not-damage",
+      "method": "LifePaymentIsNotPreventableDamage",
+      "semantics": [
+        "Urzas Armor prevents damage not life payment",
+        "exactly one life paid",
+        "not damage",
+        "normal find"
+      ]
+    },
+    {
+      "id": "countered",
+      "method": "StifleCountersAbilityButDoesNotRefundCosts",
+      "semantics": [
+        "nonmana activated ability uses stack",
+        "Stifle targets stacked ability",
+        "tap life sacrifice costs remain paid",
+        "no search or shuffle",
+        "eligible card remains"
+      ]
+    },
+    {
+      "id": "shuffle-found",
+      "method": "SuccessfulSearchShufflesExactlyOnce",
+      "semantics": [
+        "skipInitShuffling suppresses only setup shuffles",
+        "opponent Cosis Trickster receives one counter",
+        "selected card moved once",
+        "library multiset otherwise preserved"
+      ]
+    },
+    {
+      "id": "shuffle-zero",
+      "method": "IntentionalZeroFindShufflesExactlyOnce",
+      "semantics": [
+        "narrow adapter-local cancellation with legal card present",
+        "no card movement",
+        "costs paid",
+        "one opponent Cosis Trickster counter",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    {
+      "id": "shuffle-empty",
+      "method": "EmptyLibrarySearchShufflesExactlyOnce",
+      "semantics": [
+        "no match",
+        "costs paid",
+        "zero fetched cards",
+        "one opponent Cosis Trickster counter even with empty library",
+        "use adapter-local chooseTarget=false only for notTarget&&!isRequired; preserve strict mode"
+      ]
+    },
+    {
+      "id": "immediate-mana",
+      "method": "FetchedOrdinaryBasicCanTapForManaImmediately",
+      "semantics": [
+        "default untapped battlefield entry",
+        "new noncreature land ignores creature summoning sickness",
+        "real mana ability usable same turn",
+        "same-phase mana pool assertion"
+      ]
+    },
+    {
+      "id": "land-budget",
+      "method": "FetchingDoesNotConsumeLandPlayAllowance",
+      "semantics": [
+        "search puts onto battlefield not plays land",
+        "distinct land from hand can be played afterward",
+        "hand and battlefield exact deltas"
+      ]
+    },
+    {
+      "id": "entry-tapped",
+      "method": "FetchedCardStillObeysTappedEntryReplacement",
+      "semantics": [
+        "Root Maze entry replacement forces fetched basic tapped",
+        "tapped=false default does not override replacements",
+        "cannot tap fetched card immediately"
+      ]
+    },
+    {
+      "id": "entry-life",
+      "method": "FetchedCardStillObeysItsApplicableEntryReplacement",
+      "semantics": [
+        "Basic Forest remains eligible",
+        "Root Maze replacement forces tapped entry",
+        "shocklands never legal for Vista",
+        "life 19; no optional-entry life choice"
+      ]
+    },
+    {
+      "id": "sickness",
+      "method": "NewlyPlayedAnimatedFetchSourceCannotPayTapCost",
+      "semantics": [
+        "Nature's Revolt animates newly played source as Creature Land",
+        "summoning sickness bars source tap cost",
+        "no payment sacrifice find or shuffle"
+      ]
+    },
+    {
+      "id": "needle",
+      "method": "PithingNeedleProhibitsNonmanaFetchActivation",
+      "semantics": [
+        "cast Pithing Needle and name the fetchland",
+        "not a mana ability",
+        "activation prohibited with resources unchanged",
+        "no shuffle"
+      ]
+    },
+    {
+      "id": "commander",
+      "method": "FetchLeavesCommanderIdentityZoneAndCastCountsUnchanged",
+      "semantics": [
+        "real commander ID and command-zone fixture unchanged",
+        "actual CommanderPlaysCountWatcher per-card and per-player values unchanged",
+        "no commander spell cast or tax increase",
+        "no commander color identity restriction on eligible search"
+      ]
+    },
+    {
+      "id": "source-reentry",
+      "method": "OriginalAbilityResolvesAfterSourceReentersWithNewZoneIdentity",
+      "semantics": [
+        "activation controller captured by stacked ability",
+        "source sacrificed and life paid exactly once",
+        "source returns with increased zone-change counter before resolution",
+        "returned source not resacrificed",
+        "original controller library and recipient retained even if source returns under owner control"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "77b52732425a0d2b9a8f53d2fff7014dab7897b56b23b69792872d8c95955716",
+  "adapter_source_sha256": "98360d2a8471b03ca88ed0cfd0c76975cf0f3125ac0555529d05a633b0cc1988",
+  "prompt_sha256": "41eff4fe26a64f6a12693fe6c9b984b1f8a89bd1cdd3968ba4bdc509b7662db6",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "one green mana",
+        "no other colors"
+      ]
+    },
+    "tapped": {
+      "method": "tappedForestCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two green mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourForest",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one green mana"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedForestCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one green mana"
+      ]
+    }
+  }
+}

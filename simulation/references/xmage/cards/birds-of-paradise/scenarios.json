@@ -1,0 +1,28 @@
+{
+  "card": "Birds of Paradise",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "white", "method": "readyBirdProducesWhite", "semantics": ["one white mana", "tap source", "no other mana colors"]},
+    {"id": "blue", "method": "readyBirdProducesBlue", "semantics": ["one blue mana", "tap source", "no other mana colors"]},
+    {"id": "black", "method": "readyBirdProducesBlack", "semantics": ["one black mana", "tap source", "no other mana colors"]},
+    {"id": "red", "method": "readyBirdProducesRed", "semantics": ["one red mana", "tap source", "no other mana colors"]},
+    {"id": "green", "method": "readyBirdProducesGreen", "semantics": ["one green mana", "tap source", "no other mana colors"]},
+    {"id": "summoning-sick", "method": "freshlyCastBirdCannotPayTapSymbol", "semantics": ["newly cast creature has summoning sickness", "tap-symbol activation unavailable", "no mana produced", "source remains untapped"]},
+    {"id": "next-turn", "method": "birdCanProduceManaOnNextControllerTurn", "semantics": ["continuous control since beginning of turn", "tap-symbol activation available", "one green mana"]},
+    {"id": "haste", "method": "hasteAllowsFreshBirdToProduceMana", "semantics": ["freshly cast creature gains haste", "tap-symbol cost paid despite summoning sickness", "one blue mana"]},
+    {"id": "haste-removed", "method": "humbleRemovesHasteAndManaAbility", "semantics": ["all source abilities removed", "haste and mana ability unavailable", "no mana produced"]},
+    {"id": "tapped", "method": "tappedBirdCannotActivateAgain", "semantics": ["source must be untapped", "one activation only", "one red mana"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopBirdMana", "semantics": ["named prohibition excludes mana abilities", "one green mana", "tap source"]},
+    {"id": "abilities-removed", "method": "humbleRemovesBirdManaAndFlying", "semantics": ["all source abilities removed", "mana ability unavailable", "ordinary creature can block source"]},
+    {"id": "ordinary-blocker", "method": "ordinaryCreatureCannotBlockFlyingBird", "semantics": ["intrinsic flying restricts blocking", "ordinary blocker illegal", "pumped bird deals combat damage"]},
+    {"id": "flying-blocker", "method": "flyingCreatureCanBlockBird", "semantics": ["flying blocker legal", "bird combat damage blocked", "blocker takes combat damage"]},
+    {"id": "reach-blocker", "method": "reachCreatureCanBlockBird", "semantics": ["reach blocker legal against flying", "bird combat damage blocked", "reach is not flying"]},
+    {"id": "bird-blocks-flyer", "method": "summoningSickBirdCanBlockFlyingCreature", "semantics": ["source flying permits blocking another flyer", "summoning sickness does not prevent blocking", "flying attacker blocked"]},
+    {"id": "bird-blocks-ground", "method": "summoningSickBirdCanBlockOrdinaryCreature", "semantics": ["flying does not prohibit blocking ground creatures", "summoning sickness does not prevent blocking", "ordinary attacker blocked"]},
+    {"id": "removed-bird-blocker", "method": "humbleBirdCannotBlockFlyingCreature", "semantics": ["removed intrinsic flying no longer permits blocking flyers", "flying attacker unblocked", "combat damage to defending player"]},
+    {"id": "removed-blocker-reach", "method": "humbleSpiderCannotBlockFlyingBird", "semantics": ["removed reach no longer permits blocking flyers", "source retains flying", "pumped bird deals combat damage"]},
+    {"id": "tapped-bird-blocker", "method": "manaTappedBirdCannotBlockFlyingCreature", "semantics": ["mana activation taps source", "tapped flying creature cannot block", "flying attacker unblocked"]},
+    {"id": "source-departure", "method": "removingBirdLeavesManaButNoCreatureToBlock", "semantics": ["mana resolves immediately", "source leaves battlefield", "previously produced mana remains", "departed bird cannot block"]},
+    {"id": "returned-source", "method": "returnedBirdHasFlyingButIsSummoningSick", "semantics": ["zone return creates new object", "intrinsic flying restored", "tap-symbol activation unavailable on return", "returned bird can block flyer"]}
+  ]
+}

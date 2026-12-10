@@ -1,0 +1,20 @@
+{
+  "card": "Spire Garden",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id":"three-opponents","method":"ThreeActiveOpponentsEnterUntapped","semantics":["actual four-player game","played land enters untapped","replacement not a trigger"]},
+    {"id":"two-opponents","method":"ExactlyTwoActiveOpponentsEnterUntapped","semantics":["one player concedes before entry","exact threshold two","untapped"]},
+    {"id":"one-opponent","method":"OneActiveOpponentEntersTapped","semantics":["two players concede before entry","eliminated opponents excluded immediately","tapped"]},
+    {"id":"same-phase-elimination","method":"SamePhaseEliminationIsObservedAtEntry","semantics":["two opponents leave during same main phase before land play","no cached turn-start opponent count","tapped"]},
+    {"id":"red","method":"UntappedSpireProducesExactlyOneRedImmediately","semantics":["played land can tap on entry turn","separate red ability","one red and zero other mana"]},
+    {"id":"green","method":"UntappedSpireProducesExactlyOneGreenImmediately","semantics":["separate green ability","one green and zero other mana"]},
+    {"id":"tapped-no-mana","method":"TappedEntryCannotActivateEitherManaAbility","semantics":["one opponent entry tapped","both tap costs unpayable","zero mana"]},
+    {"id":"other-controller","method":"PlayerCEntryUsesPlayerCOpponents","semantics":["player C plays land on own turn","count excludes controller","two active opponents permits untapped entry"]},
+    {"id":"other-controller-one","method":"PlayerCWithOneOpponentEntersTapped","semantics":["arbitrary controller","two eliminated opponents excluded","tapped entry on C turn"]},
+    {"id":"reentry","method":"FlickerReevaluatesAfterOpponentElimination","semantics":["initial untapped entry with three opponents","later two opponents concede","Ghostly Flicker returns land tapped","no stale tapped or opponent state"]},
+    {"id":"search-entry","method":"CropRotationAppliesOwnEntryReplacement","semantics":["library to battlefield not land play","one active opponent","Spire own replacement makes it tapped","land-play allowance not consumed by search"]},
+    {"id":"needle","method":"PithingNeedleDoesNotProhibitSpireMana","semantics":["real Pithing Needle names Spire Garden","mana abilities exempt","red mana produced"]},
+    {"id":"forced-tapped","method":"RootMazeStillForcesTappedWithThreeOpponents","semantics":["Spire does not actively untap","another entry replacement can force tapped","three opponents do not override Root Maze"]},
+    {"id":"borrowed-controller","method":"BorrowedSpireReentryCountsControllerNotOwner","semantics":["Confiscate transfers control","Ghostly Flicker returns under its caster control","ownership remains original","replacement evaluates entering controller"]}
+  ]
+}

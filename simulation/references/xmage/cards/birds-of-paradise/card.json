@@ -1,0 +1,12 @@
+{
+  "name": "Birds of Paradise",
+  "slug": "birds-of-paradise",
+  "xmage_class": "BirdsOfParadise",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "69cb8cfc98ba1268a0990288a7765b95f267efebab9638debf6a599b8b77d87a",
+  "generated_module": "birds_of_paradise",
+  "adapter_class": "CicGeneratedBirdsOfParadiseTest"
+}

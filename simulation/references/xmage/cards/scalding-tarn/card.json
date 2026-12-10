@@ -1,0 +1,12 @@
+{
+  "name": "Scalding Tarn",
+  "slug": "scalding-tarn",
+  "xmage_class": "ScaldingTarn",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "088ec8f0920bb0db447127d3ec526f2e2beafb0b82e43b56be1aafbeab690e34",
+  "generated_module": "scalding_tarn",
+  "adapter_class": "CicGeneratedScaldingTarnTest"
+}

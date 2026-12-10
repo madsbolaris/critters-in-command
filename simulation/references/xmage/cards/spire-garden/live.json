@@ -1,0 +1,137 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b60ac1078d8681ede9f1abcf0b8337c5f66c5fd5a517f501db8addf43895ff22",
+  "adapter_source_sha256": "cc7b8cb7b947f006241d2c4e501fa1252d0f3dbe9d9d19b128d945fe74833bde",
+  "prompt_sha256": "aa8e50d407bd44887e23ab687cf8816d945d20da35dad8a12d695bb9cf828180",
+  "scenarios": {
+    "three-opponents": {
+      "method": "ThreeActiveOpponentsEnterUntapped",
+      "status": "passed",
+      "semantics": [
+        "actual four-player game",
+        "played land enters untapped",
+        "replacement not a trigger"
+      ]
+    },
+    "two-opponents": {
+      "method": "ExactlyTwoActiveOpponentsEnterUntapped",
+      "status": "passed",
+      "semantics": [
+        "one player concedes before entry",
+        "exact threshold two",
+        "untapped"
+      ]
+    },
+    "one-opponent": {
+      "method": "OneActiveOpponentEntersTapped",
+      "status": "passed",
+      "semantics": [
+        "two players concede before entry",
+        "eliminated opponents excluded immediately",
+        "tapped"
+      ]
+    },
+    "same-phase-elimination": {
+      "method": "SamePhaseEliminationIsObservedAtEntry",
+      "status": "passed",
+      "semantics": [
+        "two opponents leave during same main phase before land play",
+        "no cached turn-start opponent count",
+        "tapped"
+      ]
+    },
+    "red": {
+      "method": "UntappedSpireProducesExactlyOneRedImmediately",
+      "status": "passed",
+      "semantics": [
+        "played land can tap on entry turn",
+        "separate red ability",
+        "one red and zero other mana"
+      ]
+    },
+    "green": {
+      "method": "UntappedSpireProducesExactlyOneGreenImmediately",
+      "status": "passed",
+      "semantics": [
+        "separate green ability",
+        "one green and zero other mana"
+      ]
+    },
+    "tapped-no-mana": {
+      "method": "TappedEntryCannotActivateEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "one opponent entry tapped",
+        "both tap costs unpayable",
+        "zero mana"
+      ]
+    },
+    "other-controller": {
+      "method": "PlayerCEntryUsesPlayerCOpponents",
+      "status": "passed",
+      "semantics": [
+        "player C plays land on own turn",
+        "count excludes controller",
+        "two active opponents permits untapped entry"
+      ]
+    },
+    "other-controller-one": {
+      "method": "PlayerCWithOneOpponentEntersTapped",
+      "status": "passed",
+      "semantics": [
+        "arbitrary controller",
+        "two eliminated opponents excluded",
+        "tapped entry on C turn"
+      ]
+    },
+    "reentry": {
+      "method": "FlickerReevaluatesAfterOpponentElimination",
+      "status": "passed",
+      "semantics": [
+        "initial untapped entry with three opponents",
+        "later two opponents concede",
+        "Ghostly Flicker returns land tapped",
+        "no stale tapped or opponent state"
+      ]
+    },
+    "search-entry": {
+      "method": "CropRotationAppliesOwnEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "library to battlefield not land play",
+        "one active opponent",
+        "Spire own replacement makes it tapped",
+        "land-play allowance not consumed by search"
+      ]
+    },
+    "needle": {
+      "method": "PithingNeedleDoesNotProhibitSpireMana",
+      "status": "passed",
+      "semantics": [
+        "real Pithing Needle names Spire Garden",
+        "mana abilities exempt",
+        "red mana produced"
+      ]
+    },
+    "forced-tapped": {
+      "method": "RootMazeStillForcesTappedWithThreeOpponents",
+      "status": "passed",
+      "semantics": [
+        "Spire does not actively untap",
+        "another entry replacement can force tapped",
+        "three opponents do not override Root Maze"
+      ]
+    },
+    "borrowed-controller": {
+      "method": "BorrowedSpireReentryCountsControllerNotOwner",
+      "status": "passed",
+      "semantics": [
+        "Confiscate transfers control",
+        "Ghostly Flicker returns under its caster control",
+        "ownership remains original",
+        "replacement evaluates entering controller"
+      ]
+    }
+  }
+}

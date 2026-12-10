@@ -1,0 +1,107 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "68a633d5b38f73b4d0143b89b02fb28019928dfaaf7782cc67a1890681d0f862",
+  "adapter_source_sha256": "0db8b437a9d4ef9f911ee16c6178015bf83a135033605e3f1736a314f2446afb",
+  "prompt_sha256": "1230f14254b826b56ba2364d2f232d526a99fd39b21bef80d880707750de38b5",
+  "scenarios": {
+    "white": {
+      "method": "payLifeProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one white mana"
+      ]
+    },
+    "blue": {
+      "method": "payLifeProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one blue mana"
+      ]
+    },
+    "black": {
+      "method": "payLifeProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one black mana"
+      ]
+    },
+    "red": {
+      "method": "payLifeProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one red mana"
+      ]
+    },
+    "green": {
+      "method": "payLifeProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one green mana"
+      ]
+    },
+    "tapped": {
+      "method": "alreadyTappedSourceCannotPayCosts",
+      "status": "passed",
+      "semantics": [
+        "failed tap cost",
+        "no life payment on failure",
+        "no mana on failure"
+      ]
+    },
+    "non-mana-tap": {
+      "method": "nonManaTapDoesNotLoseLife",
+      "status": "passed",
+      "semantics": [
+        "life is an activation cost not a tap trigger",
+        "no damage",
+        "no mana"
+      ]
+    },
+    "exact-life": {
+      "method": "canPayExactlyRemainingLife",
+      "status": "passed",
+      "semantics": [
+        "one life can pay one life cost",
+        "life becomes zero",
+        "one mana"
+      ]
+    },
+    "zero-life": {
+      "method": "zeroLifeCannotPayActivationCost",
+      "status": "passed",
+      "semantics": [
+        "cannot pay life not available",
+        "source remains untapped",
+        "no additional mana after failed activation"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourConfluence",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "no opponent life payment"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "mana ability exemption",
+        "tap and life costs",
+        "one allowed mana"
+      ]
+    }
+  }
+}

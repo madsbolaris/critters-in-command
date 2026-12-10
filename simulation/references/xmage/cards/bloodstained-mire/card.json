@@ -1,0 +1,12 @@
+{
+  "name": "Bloodstained Mire",
+  "slug": "bloodstained-mire",
+  "xmage_class": "BloodstainedMire",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ad7b75c9e75559f73faa1cc900cf37d2c8469abdb53952ca03d462e19973c98b",
+  "generated_module": "bloodstained_mire",
+  "adapter_class": "CicGeneratedBloodstainedMireTest"
+}

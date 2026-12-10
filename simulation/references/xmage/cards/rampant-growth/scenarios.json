@@ -1,0 +1,23 @@
+{
+  "card": "Rampant Growth",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "forest", "method": "BasicForestEntersTapped", "semantics": ["cost {1}{G}", "non-targeting mandatory search", "basic AND land", "one card to controller battlefield tapped"]},
+    {"id": "plains", "method": "BasicPlainsQualifies", "semantics": ["no color or subtype restriction", "Plains accepted", "forced tapped entry"]},
+    {"id": "island", "method": "BasicIslandQualifies", "semantics": ["Island accepted", "forced tapped entry"]},
+    {"id": "swamp", "method": "BasicSwampQualifies", "semantics": ["Swamp accepted", "forced tapped entry"]},
+    {"id": "mountain", "method": "BasicMountainQualifies", "semantics": ["Mountain accepted", "forced tapped entry"]},
+    {"id": "snow-basic", "method": "SnowCoveredForestQualifies", "semantics": ["Basic supertype is sufficient alongside Snow", "snow basic accepted", "forced tapped entry"]},
+    {"id": "wastes", "method": "BasicWastesWithoutLandSubtypeQualifies", "semantics": ["basic land without five land subtypes accepted", "colorless not excluded", "forced tapped entry"]},
+    {"id": "nonbasic", "method": "NonbasicTaigaAndCommandTowerAreRejected", "semantics": ["basic restriction not land subtype", "Taiga rejected despite Forest", "untyped nonbasic land rejected", "cards remain in library"]},
+    {"id": "not-land", "method": "NonlandCardCannotBeFound", "semantics": ["land type is required", "creature remains in library"]},
+    {"id": "exactly-one", "method": "OnlyOneBasicLandMoves", "semantics": ["maximum one", "unselected basic land remains in library"]},
+    {"id": "fail-present", "method": "MayFailToFindWithBasicLandPresent", "semantics": ["mandatory search but legal zero find", "eligible card remains", "spell resolves"]},
+    {"id": "empty", "method": "EmptyLibraryStillResolvesAndShuffles", "semantics": ["no matches is legal", "no permanent", "spell to graveyard", "shuffle empty library"]},
+    {"id": "controller", "method": "SearchAndDestinationUseControllerNotOpponent", "semantics": ["only own library", "only own battlefield receives card", "opponent zones unchanged"]},
+    {"id": "same-turn", "method": "FetchedLandCannotTapForManaUntilUntapped", "semantics": ["forced tapped entry", "no same-phase mana ability", "no land-play allowance consumed"]},
+    {"id": "shuffle-found", "method": "SuccessfulSearchShufflesExactlyOnce", "semantics": ["mandatory shuffle after moving card", "one opponent Cosi's Trickster trigger"]},
+    {"id": "shuffle-failed", "method": "FailedFindShufflesExactlyOnce", "semantics": ["shuffle despite zero find", "one opponent Cosi's Trickster trigger", "library multiset unchanged"]},
+    {"id": "countered", "method": "CounteredGrowthDoesNotSearchOrShuffle", "semantics": ["ordinary spell uses stack", "no effect when countered", "library unchanged", "no shuffle trigger"]}
+  ]
+}

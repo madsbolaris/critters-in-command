@@ -1,0 +1,11 @@
+{
+  "name": "Farseek",
+  "slug": "farseek",
+  "xmage_class": "Farseek",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "16c3ff07c3e9f75556b44d4c1f3068ca24ca4f13719bb146eb6b3bbf12310aeb",
+  "generated_module": "farseek",
+  "adapter_class": "CicGeneratedFarseekTest"
+}

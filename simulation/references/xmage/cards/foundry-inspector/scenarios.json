@@ -1,0 +1,30 @@
+{
+  "card": "Foundry Inspector",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id":"generic","method":"ThranDynamoCostsThreeWithOneInspector","semantics":["real artifact cast","exact three generic payment","four mana value unchanged"]},
+    {"id":"free","method":"SolRingCostsZeroWithoutProducingMana","semantics":["one generic reduced to zero","no funding mana","artifact actually cast","no unsolicited mana"]},
+    {"id":"already-free","method":"ZeroCostArtifactRemainsFree","semantics":["real Lotus Petal cast","floor at zero","no added mana"]},
+    {"id":"two-copies","method":"TwoInspectorsReduceTwoGenericMana","semantics":["two nonlegendary copies","real Thran Dynamo cast with two mana","additive reduction"]},
+    {"id":"floor","method":"ExcessInspectorsCannotReduceBelowZero","semantics":["three copies","Sol Ring actually cast free","no negative cost or mana grant"]},
+    {"id":"colored","method":"ColoredArtifactKeepsItsBlueRequirement","semantics":["real Etherium Sculptor cast","generic one removed","exact one blue paid"]},
+    {"id":"colored-unavailable","method":"GenericReductionCannotSubstituteForBlue","semantics":["real playability checks","correct artifact prefix positive control","green mana cannot pay blue","no illegal cast"]},
+    {"id":"nonartifact-creature","method":"NonartifactCreatureGetsNoDiscount","semantics":["real Grizzly Bears","full one generic plus green required","cannot cast with one green","positive playability control"]},
+    {"id":"nonartifact-enchantment","method":"NonartifactEnchantmentGetsNoDiscount","semantics":["real Fervor cast","full two generic plus red paid","artifact filter excludes enchantment"]},
+    {"id":"nonartifact-instant","method":"NonartifactInstantGetsNoDiscount","semantics":["real Boomerang cast","two blue retained","no optional discount choice"]},
+    {"id":"nonartifact-sorcery","method":"NonartifactSorceryGetsNoDiscount","semantics":["real Natures Lore cast","full generic plus green","actual selected Forest enters"]},
+    {"id":"artifact-creature","method":"ArtifactCreatureStillGetsDiscount","semantics":["real Myr Retriever","artifact and creature types","one generic paid"]},
+    {"id":"opponent","method":"OpponentInspectorDoesNotDiscountYourSpells","semantics":["B controls source","A cannot cast Sol Ring without mana","B casts own Sol Ring free on own turn"]},
+    {"id":"control","method":"ControlMagicTransfersDiscountButNotOwnership","semantics":["real funded Control Magic","A-owned source controlled by B","B receives discount","A loses discount","read-only owner/controller assertions"]},
+    {"id":"tapped","method":"TappedInspectorStillReducesCosts","semantics":["real Twiddle tap","static permission not tap activation","Sol Ring cast free while source tapped"]},
+    {"id":"removed","method":"HumbleRemovesCostReduction","semantics":["real funded Humble","source zero one without printed static","Sol Ring requires one mana","positive before-loss control"]},
+    {"id":"departure","method":"BouncingInspectorRemovesCostReduction","semantics":["real funded Boomerang","source in hand","Sol Ring no longer free","no other discount source"]},
+    {"id":"destruction","method":"DestroyedInspectorNoLongerReducesCosts","semantics":["real funded Naturalize","source graveyard","Sol Ring requires one","positive control"]},
+    {"id":"reentry","method":"FlickerRestoresExactlyOneDiscount","semantics":["real funded Flicker","fresh incarnation","one source not accumulated grants","Thran Dynamo still costs three"]},
+    {"id":"own-cast","method":"InspectorCannotReduceItsOwnCastWithoutAnotherSource","semantics":["source actually cast for three","no self-discount while in hand or stack","then Sol Ring free"]},
+    {"id":"second-source","method":"FirstInspectorDiscountsCastingSecondInspector","semantics":["one source battlefield","second real Inspector cast for two","both present afterward"]},
+    {"id":"countered","method":"CounteredInspectorNeverGrantsDiscount","semantics":["real cast and Counterspell","source graveyard","Sol Ring not free","no source battlefield"]},
+    {"id":"commander-tax","method":"InspectorReducesGenericCommanderTax","semantics":["real artifact commander registration","actual first cast and command-zone return","second cast includes two tax","one generic reduction from total","exact payment"]},
+    {"id":"printed","method":"InspectorPrintedCharacteristicsAndAbilityAreExact","semantics":["artifact creature Construct","printed three generic cost","three two statistics","one battlefield static reduction","not activated or mana ability"]}
+  ]
+}

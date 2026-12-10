@@ -1,0 +1,19 @@
+{
+  "card": "Nature's Lore",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "basic-forest", "method": "basicForestEntersUntapped", "semantics": ["cost {1}{G}", "non-targeting mandatory search of controller library", "one Forest to controller battlefield", "untapped", "spell to graveyard"]},
+    {"id": "nonbasic-forest", "method": "nonbasicTaigaIsLegalAndUntapped", "semantics": ["Forest subtype not basic supertype", "Taiga qualifies", "no basic restriction", "one selected card leaves library"]},
+    {"id": "same-turn-mana", "method": "FetchedTaigaProducesManaImmediately", "semantics": ["no forced tapped entry", "fetched land can tap for red in same main phase", "no land-play allowance consumed"]},
+    {"id": "entry-replacement", "method": "FetchedTempleGardenRetainsItsOwnEntryReplacement", "semantics": ["search does not force tapped entry", "declining Temple Garden life payment still causes tapped entry", "no life lost"]},
+    {"id": "wrong-subtype", "method": "MountainOnlyCardCannotBeFound", "semantics": ["Mountain without Forest rejected", "card remains in library", "legal zero find"]},
+    {"id": "untyped-land", "method": "CommandTowerCannotBeFound", "semantics": ["land type alone insufficient", "Command Tower remains in library"]},
+    {"id": "exactly-one", "method": "SearchMovesOnlyOneOfMultipleForests", "semantics": ["maximum one", "unselected qualifying card stays in library", "not all matches"]},
+    {"id": "fail-present", "method": "MayFailToFindEvenWhenForestIsPresent", "semantics": ["mandatory search is not mandatory find", "hidden quality permits zero selection", "eligible Forest remains in library", "spell resolves"]},
+    {"id": "empty", "method": "EmptyLibraryStillResolvesAndShuffles", "semantics": ["zero cards is legal", "no permanent created", "spell to graveyard", "shuffle happens even with empty library"]},
+    {"id": "controller", "method": "SearchUsesOnlyControllerLibraryAndBattlefield", "semantics": ["cannot take opponent Forest", "own eligible card goes under own control", "opponent library and battlefield unchanged"]},
+    {"id": "shuffle-found", "method": "SuccessfulSearchShufflesExactlyOnce", "semantics": ["mandatory shuffle after moving selected card", "one opponent Cosi's Trickster trigger", "library multiset loses only selection"]},
+    {"id": "shuffle-failed", "method": "FailedFindStillShufflesExactlyOnce", "semantics": ["mandatory shuffle after intentional zero find", "one opponent Cosi's Trickster trigger", "library multiset unchanged"]},
+    {"id": "countered", "method": "CounteredLoreDoesNotSearchOrShuffle", "semantics": ["ordinary spell uses stack", "countered spell to graveyard", "no library movement", "no shuffle trigger"]}
+  ]
+}

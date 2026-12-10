@@ -1,0 +1,12 @@
+{
+  "name": "Misty Rainforest",
+  "slug": "misty-rainforest",
+  "xmage_class": "MistyRainforest",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "44b93c3f5f7cc10db8408a9495ac943c2198f526557e59b3bbdc9ae3c7d1c9b0",
+  "generated_module": "misty_rainforest",
+  "adapter_class": "CicGeneratedMistyRainforestTest"
+}

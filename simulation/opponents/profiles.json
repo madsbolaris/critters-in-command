@@ -1,0 +1,48 @@
+{
+  "mode": "passive",
+  "initial_life": 40,
+  "normal_turns_and_draws": true,
+  "legal_land_plays_per_turn": 1,
+  "cast_spells": false,
+  "attack": false,
+  "block": false,
+  "snapshot_date": "2026-10-07",
+  "profiles": [
+    {
+      "id": "ur-dragon",
+      "commander": "The Ur-Dragon",
+      "archetype": "Dragons",
+      "decklist": "ur-dragon.txt",
+      "source_url": "https://json.edhrec.com/pages/average-decks/the-ur-dragon.json",
+      "source_sha256": "a8c79836f449c2d402b4a29484ee75e124dfa62b1866a9ed4b0b2ef724074aca",
+      "decklist_sha256": "555a58c7a8bbb075b917653ab3e9fd6136f9594e00e008f6ebdac844ffc8fffc"
+    },
+    {
+      "id": "yuriko",
+      "commander": "Yuriko, the Tiger's Shadow",
+      "archetype": "Ninjas",
+      "decklist": "yuriko.txt",
+      "source_url": "https://json.edhrec.com/pages/average-decks/yuriko-the-tigers-shadow.json",
+      "source_sha256": "af12f22fce40433860c6eada0f057e7d93651c853bacbec6e17832e431bda84c",
+      "decklist_sha256": "3b79554e54c22389439e750d2fbd3be3edf6e238efc39186f365847c5cbce12d"
+    },
+    {
+      "id": "atraxa",
+      "commander": "Atraxa, Praetors' Voice",
+      "archetype": "Superfriends",
+      "decklist": "atraxa.txt",
+      "source_url": "https://json.edhrec.com/pages/average-decks/atraxa-praetors-voice/planeswalkers.json",
+      "source_sha256": "1b45d4f121eaa1e7c1e1393c62d4d9a6bcf6aae6586ead11c4c68a397925e226",
+      "original_decklist_sha256": "90664c3b1cef29877654e4f41210b7b2c04acfdf7671d888272a736cb10c330c",
+      "decklist_sha256": "a8e1f00b4d2854f3b540c6158884e424a4939b786ce44002c032f3595b9a7e2f",
+      "substitutions": [
+        {
+          "removed": "Sanctum Lurker",
+          "added": "Djeru, With Eyes Open",
+          "reason": "User-approved Superfriends replacement: Sanctum Lurker is absent from the pinned XMage source; Djeru is present, Commander-legal, and has white color identity.",
+          "scryfall_url": "https://scryfall.com/card/hou/10/djeru-with-eyes-open"
+        }
+      ]
+    }
+  ]
+}

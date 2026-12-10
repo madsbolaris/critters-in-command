@@ -1,0 +1,12 @@
+{
+  "name": "Unwinding Clock",
+  "slug": "unwinding-clock",
+  "xmage_class": "UnwindingClock",
+  "xmage_package": "mage.cards.u",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "af9b6cc0060db8c06838a826f304972f6a08ac53e5817c5b0a7c06759018eca3",
+  "generated_module": "unwinding_clock",
+  "adapter_class": "CicGeneratedUnwindingClockTest"
+}

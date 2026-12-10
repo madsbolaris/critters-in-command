@@ -1,0 +1,19 @@
+{
+  "card": "Three Visits",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "basic-forest", "method": "BasicForestEntersUntapped", "semantics": ["cost {1}{G}", "non-targeting mandatory controller library search", "land AND Forest subtype", "one card to controller battlefield untapped"]},
+    {"id": "nonbasic-forest", "method": "NonbasicTaigaQualifies", "semantics": ["no basic supertype restriction", "dual land with Forest subtype accepted", "untapped entry"]},
+    {"id": "same-turn-mana", "method": "FetchedTaigaProducesManaImmediately", "semantics": ["untapped fetch permits same-phase mana", "land-play allowance not consumed"]},
+    {"id": "entry-replacement", "method": "TempleGardenCanStillEnterTappedByItsOwnReplacement", "semantics": ["no forced tapped entry", "decline life payment", "Temple Garden's own replacement applies"]},
+    {"id": "wrong-subtype", "method": "MountainOnlyLandCannotBeFound", "semantics": ["land without Forest subtype rejected", "zero selection legal"]},
+    {"id": "untyped-land", "method": "CommandTowerCannotBeFound", "semantics": ["land alone does not meet Forest restriction", "card remains in library"]},
+    {"id": "exactly-one", "method": "OnlyOneOfSeveralForestLandsMoves", "semantics": ["maximum one", "other matches remain", "no duplication"]},
+    {"id": "fail-present", "method": "MayFailToFindWithEligibleForestPresent", "semantics": ["mandatory search", "quality-restricted hidden-zone zero find legal", "spell resolves"]},
+    {"id": "empty", "method": "EmptyLibraryStillResolvesAndShuffles", "semantics": ["no matches is legal", "no phantom permanent", "spell to graveyard", "empty library still shuffled"]},
+    {"id": "controller", "method": "OnlyControllerLibraryIsSearched", "semantics": ["opponent library not searched", "fetched card under controller control", "opponent zones unchanged"]},
+    {"id": "shuffle-found", "method": "SuccessfulSearchShufflesExactlyOnce", "semantics": ["mandatory shuffle after selection", "one opponent Cosi's Trickster trigger"]},
+    {"id": "shuffle-failed", "method": "FailedFindShufflesExactlyOnce", "semantics": ["shuffle despite zero find", "unchanged library multiset", "one opponent Cosi's Trickster trigger"]},
+    {"id": "countered", "method": "CounteredVisitsDoesNotSearchOrShuffle", "semantics": ["ordinary stack spell", "no effect when countered", "library unchanged", "no shuffle"]}
+  ]
+}

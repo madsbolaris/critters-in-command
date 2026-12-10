@@ -1,0 +1,11 @@
+{
+  "name": "Baylen, the Haymaker",
+  "slug": "baylen-the-haymaker",
+  "xmage_class": "BaylenTheHaymaker",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.single.m3c",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0178a954b417293b822fc6c35c324dd89923953a4dbf2057ccc01a2b5f06222d",
+  "generated_module": "baylen_the_haymaker",
+  "adapter_class": "CicGeneratedBaylenTest"
+}

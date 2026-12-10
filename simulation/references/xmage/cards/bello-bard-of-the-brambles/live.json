@@ -1,0 +1,81 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3b7c289d5f660dad4c35f163b07bc3246e6beb37a5516097660d55240971af0e",
+  "adapter_source_sha256": "bc2c7710ed8667059fcac79841a8c6c39a5f994591aee917e1df7c1b0d4e89ad",
+  "prompt_sha256": "39384466dc8332cd9ced13b3fc4e7a48bf0ba7c62ff5dfc031a66c0b156508e1",
+  "scenarios": {
+    "qualifying-types": {
+      "method": "qualifyingArtifactAndEnchantmentBecomeElementals",
+      "status": "passed",
+      "semantics": [
+        "artifact or enchantment",
+        "mana value four or greater",
+        "type addition",
+        "4/4",
+        "indestructible",
+        "haste"
+      ]
+    },
+    "low-mana-value": {
+      "method": "lowManaValuePermanentsAreNotAnimated",
+      "status": "passed",
+      "semantics": [
+        "minimum mana value four",
+        "negative filter"
+      ]
+    },
+    "aura-equipment": {
+      "method": "aurasAndEquipmentAreExcluded",
+      "status": "passed",
+      "semantics": [
+        "exclude Aura",
+        "exclude Equipment"
+      ]
+    },
+    "controller-filter": {
+      "method": "opponentPermanentsAreNotAnimated",
+      "status": "passed",
+      "semantics": [
+        "controller filter",
+        "opponent permanent"
+      ]
+    },
+    "turn-window": {
+      "method": "animationAppliesOnlyDuringControllersTurn",
+      "status": "passed",
+      "semantics": [
+        "during your turn",
+        "continuous effect",
+        "reverts off turn"
+      ]
+    },
+    "source-left": {
+      "method": "animationEndsWhenBelloLeaves",
+      "status": "passed",
+      "semantics": [
+        "while source remains",
+        "continuous effect removal",
+        "revert characteristics"
+      ]
+    },
+    "combat-trigger": {
+      "method": "animatedPermanentDrawsOnCombatDamage",
+      "status": "passed",
+      "semantics": [
+        "granted trigger",
+        "combat damage to player",
+        "draw one"
+      ]
+    },
+    "preserve-types": {
+      "method": "animationPreservesOriginalPermanentTypes",
+      "status": "passed",
+      "semantics": [
+        "in addition to other types",
+        "artifact remains artifact",
+        "enchantment remains enchantment"
+      ]
+    }
+  }
+}

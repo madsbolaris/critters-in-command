@@ -1,0 +1,17 @@
+{
+  "card": "Mana Confluence",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "white", "method": "payLifeProducesExactlyOneWhite", "semantics": ["tap source", "pay one life as cost", "one white mana"]},
+    {"id": "blue", "method": "payLifeProducesExactlyOneBlue", "semantics": ["tap source", "pay one life as cost", "one blue mana"]},
+    {"id": "black", "method": "payLifeProducesExactlyOneBlack", "semantics": ["tap source", "pay one life as cost", "one black mana"]},
+    {"id": "red", "method": "payLifeProducesExactlyOneRed", "semantics": ["tap source", "pay one life as cost", "one red mana"]},
+    {"id": "green", "method": "payLifeProducesExactlyOneGreen", "semantics": ["tap source", "pay one life as cost", "one green mana"]},
+    {"id": "tapped", "method": "alreadyTappedSourceCannotPayCosts", "semantics": ["failed tap cost", "no life payment on failure", "no mana on failure"]},
+    {"id": "non-mana-tap", "method": "nonManaTapDoesNotLoseLife", "semantics": ["life is an activation cost not a tap trigger", "no damage", "no mana"]},
+    {"id": "exact-life", "method": "canPayExactlyRemainingLife", "semantics": ["one life can pay one life cost", "life becomes zero", "one mana"]},
+    {"id": "zero-life", "method": "zeroLifeCannotPayActivationCost", "semantics": ["cannot pay life not available", "source remains untapped", "no additional mana after failed activation"]},
+    {"id": "control", "method": "opponentCannotActivateYourConfluence", "semantics": ["controller restriction", "no opponent life payment"]},
+    {"id": "needle", "method": "pithingNeedleDoesNotStopMana", "semantics": ["mana ability exemption", "tap and life costs", "one allowed mana"]}
+  ]
+}

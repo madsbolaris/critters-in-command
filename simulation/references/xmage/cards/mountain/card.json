@@ -1,0 +1,12 @@
+{
+  "name": "Mountain",
+  "slug": "mountain",
+  "xmage_class": "Mountain",
+  "xmage_package": "mage.cards.basiclands",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "be959d0f5a3db621a31d32104ae445a033cd10907a237a4f8630b3457df13a73",
+  "generated_module": "mountain",
+  "adapter_class": "CicGeneratedMountainTest"
+}

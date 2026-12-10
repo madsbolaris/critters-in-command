@@ -1,0 +1,12 @@
+{
+  "name": "Thran Dynamo",
+  "slug": "thran-dynamo",
+  "xmage_class": "ThranDynamo",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0d3d4aff1cc88d6b7f861194f2b11d3bc93f7436f55f28cbf836272ca6fa0c40",
+  "generated_module": "thran_dynamo",
+  "adapter_class": "CicGeneratedThranDynamoTest"
+}

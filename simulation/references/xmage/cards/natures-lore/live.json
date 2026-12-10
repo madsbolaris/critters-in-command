@@ -1,0 +1,131 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2b5bd10dccb43b29e3e86ec89f39fee951408adc0067ef303afde2757ec8ca8d",
+  "adapter_source_sha256": "94faa1b395245163c6a10c04c278dc40dec5176a2e96b2eb3946273b76ccf25d",
+  "prompt_sha256": "e77e333c1647f549e00f1a7d9714d26eb70a6c4131cf69076fad1275f1692a10",
+  "scenarios": {
+    "basic-forest": {
+      "method": "basicForestEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "cost {1}{G}",
+        "non-targeting mandatory search of controller library",
+        "one Forest to controller battlefield",
+        "untapped",
+        "spell to graveyard"
+      ]
+    },
+    "nonbasic-forest": {
+      "method": "nonbasicTaigaIsLegalAndUntapped",
+      "status": "passed",
+      "semantics": [
+        "Forest subtype not basic supertype",
+        "Taiga qualifies",
+        "no basic restriction",
+        "one selected card leaves library"
+      ]
+    },
+    "same-turn-mana": {
+      "method": "FetchedTaigaProducesManaImmediately",
+      "status": "passed",
+      "semantics": [
+        "no forced tapped entry",
+        "fetched land can tap for red in same main phase",
+        "no land-play allowance consumed"
+      ]
+    },
+    "entry-replacement": {
+      "method": "FetchedTempleGardenRetainsItsOwnEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "search does not force tapped entry",
+        "declining Temple Garden life payment still causes tapped entry",
+        "no life lost"
+      ]
+    },
+    "wrong-subtype": {
+      "method": "MountainOnlyCardCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "Mountain without Forest rejected",
+        "card remains in library",
+        "legal zero find"
+      ]
+    },
+    "untyped-land": {
+      "method": "CommandTowerCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "land type alone insufficient",
+        "Command Tower remains in library"
+      ]
+    },
+    "exactly-one": {
+      "method": "SearchMovesOnlyOneOfMultipleForests",
+      "status": "passed",
+      "semantics": [
+        "maximum one",
+        "unselected qualifying card stays in library",
+        "not all matches"
+      ]
+    },
+    "fail-present": {
+      "method": "MayFailToFindEvenWhenForestIsPresent",
+      "status": "passed",
+      "semantics": [
+        "mandatory search is not mandatory find",
+        "hidden quality permits zero selection",
+        "eligible Forest remains in library",
+        "spell resolves"
+      ]
+    },
+    "empty": {
+      "method": "EmptyLibraryStillResolvesAndShuffles",
+      "status": "passed",
+      "semantics": [
+        "zero cards is legal",
+        "no permanent created",
+        "spell to graveyard",
+        "shuffle happens even with empty library"
+      ]
+    },
+    "controller": {
+      "method": "SearchUsesOnlyControllerLibraryAndBattlefield",
+      "status": "passed",
+      "semantics": [
+        "cannot take opponent Forest",
+        "own eligible card goes under own control",
+        "opponent library and battlefield unchanged"
+      ]
+    },
+    "shuffle-found": {
+      "method": "SuccessfulSearchShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "mandatory shuffle after moving selected card",
+        "one opponent Cosi's Trickster trigger",
+        "library multiset loses only selection"
+      ]
+    },
+    "shuffle-failed": {
+      "method": "FailedFindStillShufflesExactlyOnce",
+      "status": "passed",
+      "semantics": [
+        "mandatory shuffle after intentional zero find",
+        "one opponent Cosi's Trickster trigger",
+        "library multiset unchanged"
+      ]
+    },
+    "countered": {
+      "method": "CounteredLoreDoesNotSearchOrShuffle",
+      "status": "passed",
+      "semantics": [
+        "ordinary spell uses stack",
+        "countered spell to graveyard",
+        "no library movement",
+        "no shuffle trigger"
+      ]
+    }
+  }
+}

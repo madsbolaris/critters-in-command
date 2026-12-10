@@ -1,0 +1,12 @@
+{
+  "name": "Spire Garden",
+  "slug": "spire-garden",
+  "xmage_class": "SpireGarden",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestMultiPlayerBaseWithRangeAll",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b60ac1078d8681ede9f1abcf0b8337c5f66c5fd5a517f501db8addf43895ff22",
+  "generated_module": "spire_garden",
+  "adapter_class": "CicGeneratedSpireGardenTest"
+}
