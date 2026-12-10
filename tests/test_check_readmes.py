@@ -363,7 +363,7 @@ class CheckCommanderIsBoldTests(unittest.TestCase):
 class LoadMosaicOrderTests(unittest.TestCase):
     def test_bumbleflower_featured_cards_are_configured(self):
         mosaic_order = check_readmes.load_mosaic_order()
-        deck_dir = check_readmes.DECKS_DIR / "Somebunny Is Having a Party" / "Ms. Bumbleflower – Somebunny Said I Do"
+        deck_dir = check_readmes.DECKS_DIR / "Somebunny Is Having a Party" / "Somebunny Said I Do"
         self.assertEqual(
             mosaic_order.get(deck_dir),
             ["Wedding Ring", "Savor the Moment", "Smothering Tithe"],
@@ -545,7 +545,8 @@ class CheckReadmeTests(unittest.TestCase):
     def setUp(self):
         self._tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmpdir.cleanup)
-        self.deck_dir = Path(self._tmpdir.name)
+        self.deck_dir = Path(self._tmpdir.name) / "Test Deck"
+        self.deck_dir.mkdir()
         write_dck(self.deck_dir)
         self.cards = check_readmes.parse_decklist(self.deck_dir / "decklist.dck")
 
@@ -596,21 +597,21 @@ class CheckReadmeTests(unittest.TestCase):
 
 
 class DeckFlavorNameTests(unittest.TestCase):
-    def test_splits_on_en_dash(self):
+    def test_returns_the_folder_name(self):
         self.assertEqual(
-            check_readmes.deck_flavor_name(Path("Ms. Bumbleflower \u2013 Somebunny Said I Do")),
+            check_readmes.deck_flavor_name(Path("Somebunny Said I Do")),
             "Somebunny Said I Do",
         )
 
-    def test_returns_none_without_a_dash(self):
-        self.assertIsNone(check_readmes.deck_flavor_name(Path("NoDashHere")))
+    def test_returns_none_for_empty_name(self):
+        self.assertIsNone(check_readmes.deck_flavor_name(Path("")))
 
 
 class CheckReadmeLayoutTests(unittest.TestCase):
     def setUp(self):
         self._tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmpdir.cleanup)
-        self.deck_dir = Path(self._tmpdir.name) / "Test Commander \u2013 Test Deck"
+        self.deck_dir = Path(self._tmpdir.name) / "Test Deck"
         self.deck_dir.mkdir()
         write_dck(self.deck_dir)
         self.cards = check_readmes.parse_decklist(self.deck_dir / "decklist.dck")

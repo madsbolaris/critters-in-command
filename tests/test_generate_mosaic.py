@@ -43,6 +43,15 @@ class MosaicSortTests(unittest.TestCase):
         )
         self.assertIn("/lci/324/ja?", generate_mosaic.image_url_for(card, languages))
 
+    def test_reverse_face_override_uses_distinct_cache_file(self):
+        card = {"set": "sld", "collector_number": "381"}
+        faces = {"sld/381": "back"}
+        self.assertEqual(
+            generate_mosaic.image_cache_path(card, {}, faces).name,
+            "sld_381_back.jpg",
+        )
+        self.assertIn("face=back", generate_mosaic.image_url_for(card, {}, faces))
+
     def test_transform_card_uses_front_face_colors(self):
         card = {
             "name": "Etali, Primal Conqueror // Etali, Primal Sickness",

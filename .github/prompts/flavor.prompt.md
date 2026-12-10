@@ -1,7 +1,7 @@
 ---
 description: "Write a flavor-narrative README/theme_analysis.md for a deck, weaving every decklist card into a story by name (like the Somebunny Is Having a Party decks)."
 agent: "agent"
-argument-hint: "Deck folder path or slug (e.g. decks/Sky High Costs/Zoraline – Sky High Premiums)"
+argument-hint: "Deck folder path or slug (e.g. decks/Sky High Costs/Sky High Premiums)"
 ---
 Build a flavor-narrative README for the deck at: ${input:deck:Deck folder path or slug}
 

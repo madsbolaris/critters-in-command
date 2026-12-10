@@ -3,16 +3,20 @@
 # and its public deck URL.
 
 [paths]
-baylen = "Somebunny Is Having a Party/Baylen – Somebunny Brought the Whole Warren"
-bumbleflower = "Somebunny Is Having a Party/Ms. Bumbleflower – Somebunny Said I Do"
-camellia = "Nuts About Capatalism/Camellia – Nuts About Consumption"
-chatterfang = "Nuts About Capatalism/Chatterfang – Nuts About AI"
-clement = "Cold-Blooded Monsters/Clement – Cold-Blooded Calculations"
-dumpster-dig = "Dumpster Diving/Bello – Dumpster Dig"
-finneas = "Somebunny Is Having a Party/Finneas – Somebunny’s On the Menu"
-hazel = "Nuts About Capatalism/Hazel – Nuts About Replication"
-muerra = "Dumpster Diving/Muerra – Dumpster Fire"
-zoraline = "Sky High Costs/Zoraline – Sky High Premiums"
+baylen = "Somebunny Is Having a Party/Somebunny Brought the Whole Warren"
+bumbleflower = "Somebunny Is Having a Party/Somebunny Said I Do"
+camellia = "Nuts About Capatalism/Nuts About Consumption"
+chatterfang = "Nuts About Capatalism/Nuts About AI"
+clement = "Cold-Blooded Monsters/Cold-Blooded Calculations"
+dumpster-dig = "Dumpster Diving/Dumpster Dig"
+finneas = "Somebunny Is Having a Party/Somebunny’s On the Menu"
+gev = "Cold-Blooded Monsters/Cold-blooded Killers"
+hazel = "Nuts About Capatalism/Nuts About Replication"
+kastral = "Sky High Costs/Sky High Fairs"
+lumra = "Unbearably Alone"
+muerra = "Dumpster Diving/Dumpster Fire"
+zinnia-military = "Sky High Costs/Sky High Military Spending"
+zoraline = "Sky High Costs/Sky High Premiums"
 
 [mosaic_order]
 baylen = ["The Great Henge", "Halo Fountain", "Craterhoof Behemoth"]
@@ -23,7 +27,10 @@ clement = ["Wan Shi Tong, Librarian", "Zimone, Infinite Analyst", "Tanazir Quand
 dumpster-dig = ["Foundry Inspector", "Subterranean Tremors", "Trumpeting Carnosaur"]
 finneas = ["Gilded Goose", "Archangel of Thune", "Mycoloth"]
 hazel = ["Bioengineered Future", "Mimic Vat", "March of the World Ooze"]
+kastral = ["Sea of Clouds", "Skycoach Conductor", "Dawnsire, Sunstar Dreadnought"]
+lumra = ["Realms Uncharted", "Expedition Map", "Mossborn Hydra", "Talon Gates of Madara"]
 muerra = ["Junktown", "Rose, Cutthroat Raider", "Fiery Emancipation"]
+zinnia-military = ["Brimaz, King of Oreskos", "Propaganda", "Claim the Firstborn"]
 zoraline = ["Leyline of Hope", "Diabolic Intent", "Exsanguinate"]
 
 [folders]
@@ -34,6 +41,13 @@ chatterfang = "https://deckcheck.co/app/decklist/5QgPv0WQRlHB"
 clement = "https://deckcheck.co/app/decklist/u7iOLJokuevU"
 dumpster-dig = "https://deckcheck.co/app/decklist/bmPG1cjgMSMb"
 finneas = "https://deckcheck.co/app/decklist/0pEAn8qoBe4L"
+gev = "https://deckcheck.co/app/decklist/2QWU6Q_Yeh7p"
 hazel = "https://deckcheck.co/app/decklist/Fn4gM0eab0Gf"
+kastral = "https://deckcheck.co/app/decklist/pPb-Juj-m7Wi"
+lumra = "https://deckcheck.co/app/decklist/K7t_BKo6dRY7"
 muerra = "https://deckcheck.co/app/decklist/i2SCpdyynAPz"
+zinnia-military = "https://deckcheck.co/app/decklist/-uC1gzxsWFf_"
 zoraline = "https://deckcheck.co/app/decklist/jW3PHgxbvn3x"
+
+[image_face]
+"sld/381" = "back"

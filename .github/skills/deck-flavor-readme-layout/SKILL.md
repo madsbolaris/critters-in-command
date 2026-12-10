@@ -29,13 +29,13 @@ running the checker, not by eyeballing it against a reference file.
    | **Struggles against** | <short phrase> |
    ```
 3. `## <Deck Name>` — the narrative section header. **This must be exactly
-   the deck's own flavor name**, i.e. the part of the deck's folder name
-   after the " – " separator (e.g. "Somebunny Said I Do" for the folder
-   "Ms. Bumbleflower – Somebunny Said I Do"). Do not invent a different pun
-   or title for this header — this was gotten wrong twice in one session
-   before the rule was made explicit. `scripts/check_readmes.py`'s
-   `deck_flavor_name()` derives the required value from the folder name;
-   when in doubt, check what it computes rather than guessing.
+   the deck's own flavor name**, i.e. the deck's folder name itself (e.g.
+   "Somebunny Said I Do" for the folder "Somebunny Said I Do"). Do not
+   invent a different pun or title for this header — this was gotten wrong
+   twice in one session before the rule was made explicit.
+   `scripts/check_readmes.py`'s `deck_flavor_name()` derives the required
+   value from the folder name; when in doubt, check what it computes
+   rather than guessing.
 4. The narrative prose.
 5. `## The Deck` followed by the mosaic preview image
    (`![Deck mosaic](deck_mosaic_preview.jpg)`). This image must appear here

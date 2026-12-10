@@ -70,9 +70,8 @@ the same folder):
     order: **Commander**, **Colors**, **Archetype**, **Good against**,
     **Struggles against**.
   - A ``## <Deck Name>`` narrative section header whose text matches the
-    deck's flavor name — the part of the deck's folder name after the
-    " – " separator (e.g. "Somebunny Said I Do" for
-    "Ms. Bumbleflower – Somebunny Said I Do").
+    deck's flavor name — the deck's folder name itself (e.g. "Somebunny
+    Said I Do" for the folder "Somebunny Said I Do").
   - A ``## The Deck`` section containing the mosaic preview image, which
     must come before a final ``## Deck Resources`` section. The mosaic
     preview image must not appear anywhere else in the file.
@@ -500,13 +499,12 @@ IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
 
 
 def deck_flavor_name(deck_dir: Path) -> str | None:
-    """The deck's flavor title: the part of its folder name after the
-    " – " separating it from the commander's name (e.g. "Somebunny Said I Do"
-    from "Ms. Bumbleflower – Somebunny Said I Do"). ``None`` if the folder
-    name doesn't follow that convention.
+    """The deck's flavor title: its folder name (e.g. "Somebunny Said I Do"
+    for the folder "Somebunny Said I Do"). ``None`` if the folder has no name
+    (shouldn't happen in practice).
     """
-    parts = deck_dir.name.split(" \u2013 ", 1)
-    return parts[1].strip() if len(parts) == 2 else None
+    name = deck_dir.name.strip()
+    return name or None
 
 
 def load_foil_cards(deck_dirs: list[Path]) -> tuple[dict[Path, dict[str, tuple]], list[str]]:

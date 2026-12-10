@@ -10,35 +10,41 @@ Choose your host carefully. Each deck has its own README, decklists, and generat
 
 ### Somebunny Is Having a Party
 
-* [Baylen, the Haymaker — *Somebunny Brought the Whole Warren*](decks/Somebunny%20Is%20Having%20a%20Party/Baylen%20%E2%80%93%20Somebunny%20Brought%20the%20Whole%20Warren/README.md)
-* [Finneas, Ace Archer — *Somebunny’s On the Menu*](decks/Somebunny%20Is%20Having%20a%20Party/Finneas%20%E2%80%93%20Somebunny%E2%80%99s%20On%20the%20Menu/README.md)
-* [Ms. Bumbleflower — *Somebunny Said I Do*](decks/Somebunny%20Is%20Having%20a%20Party/Ms.%20Bumbleflower%20%E2%80%93%20Somebunny%20Said%20I%20Do/README.md)
+* [Baylen, the Haymaker — *Somebunny Brought the Whole Warren*](decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%20Brought%20the%20Whole%20Warren/README.md)
+* [Finneas, Ace Archer — *Somebunny’s On the Menu*](decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%E2%80%99s%20On%20the%20Menu/README.md)
+* [Ms. Bumbleflower — *Somebunny Said I Do*](decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%20Said%20I%20Do/README.md)
 
 ### Nuts About Capatalism
 
-* [Camellia, the Seedmiser — *Nuts About Consumption*](decks/Nuts%20About%20Capatalism/Camellia%20%E2%80%93%20Nuts%20About%20Consumption/README.md)
-* [Chatterfang, Squirrel General — *Nuts About AI*](decks/Nuts%20About%20Capatalism/Chatterfang%20%E2%80%93%20Nuts%20About%20AI/README.md)
-* [Hazel of the Rootbloom — *Nuts About Replication*](decks/Nuts%20About%20Capatalism/Hazel%20%E2%80%93%20Nuts%20About%20Replication/README.md)
+* [Camellia, the Seedmiser — *Nuts About Consumption*](decks/Nuts%20About%20Capatalism/Nuts%20About%20Consumption/README.md)
+* [Chatterfang, Squirrel General — *Nuts About AI*](decks/Nuts%20About%20Capatalism/Nuts%20About%20AI/README.md)
+* [Hazel of the Rootbloom — *Nuts About Replication*](decks/Nuts%20About%20Capatalism/Nuts%20About%20Replication/README.md)
 
 ### Dumpster Diving
 
-* [Bello, Bard of the Brambles — *Dumpster Dig*](decks/Dumpster%20Diving/Bello%20%E2%80%93%20Dumpster%20Dig/README.md)
-* [Muerra, Trash Tactician — *Dumpster Fire*](decks/Dumpster%20Diving/Muerra%20%E2%80%93%20Dumpster%20Fire/README.md)
+* [Bello, Bard of the Brambles — *Dumpster Dig*](decks/Dumpster%20Diving/Dumpster%20Dig/README.md)
+* [Muerra, Trash Tactician — *Dumpster Fire*](decks/Dumpster%20Diving/Dumpster%20Fire/README.md)
 
 ### Cold-Blooded Monsters
 
-* [Clement, the Worrywort — *Cold-Blooded Calculations*](decks/Cold-Blooded%20Monsters/Clement%20%E2%80%93%20Cold-Blooded%20Calculations/README.md)
+* [Clement, the Worrywort — *Cold-Blooded Calculations*](decks/Cold-Blooded%20Monsters/Cold-Blooded%20Calculations/README.md)
+* [Gev, Scaled Scorch — *Cold-blooded Killers*](decks/Cold-Blooded%20Monsters/Cold-blooded%20Killers/README.md)
 
 ### Sky High Costs
 
-* [Zoraline, Cosmos Caller — *Sky High Premiums*](decks/Sky%20High%20Costs/Zoraline%20%E2%80%93%20Sky%20High%20Premiums/README.md)
+* [Kastral, the Windcrested — *Sky High Fairs*](decks/Sky%20High%20Costs/Sky%20High%20Fairs/README.md)
+* [Zoraline, Cosmos Caller — *Sky High Premiums*](decks/Sky%20High%20Costs/Sky%20High%20Premiums/README.md)
+
+### Unbearably Alone
+
+* [Lumra, Bellow of the Woods — *Unbearably Alone*](decks/Unbearably%20Alone/README.md)
 
 ## Repository Layout
 
 ```
 decks/
   <group>/
-    <commander> – <title>/
+    <title>/
       README.md              # deck overview and local resources
       decklist.dck           # authoritative Forge decklist
       decklist.txt / decklist_moxfield.txt  # generated plain-text exports
@@ -46,6 +52,8 @@ decks/
       party.toml             # optional mosaic and theme metadata
       theme_analysis.md      # optional per-card theme evaluation
       power_analysis.md      # optional strategy and power analysis
+  <title>/                   # ungrouped decks sit directly under decks/
+    ...
 ```
 
 | Path | Description |
@@ -54,8 +62,9 @@ decks/
 | [decks/Somebunny Is Having a Party/](decks/Somebunny%20Is%20Having%20a%20Party/) | Baylen, Ms. Bumbleflower, and Finneas |
 | [decks/Nuts About Capatalism/](decks/Nuts%20About%20Capatalism/) | Camellia, Hazel, and Chatterfang |
 | [decks/Dumpster Diving/](decks/Dumpster%20Diving/) | Muerra and Bello |
-| [decks/Cold-Blooded Monsters/](decks/Cold-Blooded%20Monsters/) | Clement |
-| [decks/Sky High Costs/](decks/Sky%20High%20Costs/) | Zoraline |
+| [decks/Cold-Blooded Monsters/](decks/Cold-Blooded%20Monsters/) | Clement and Gev |
+| [decks/Sky High Costs/](decks/Sky%20High%20Costs/) | Zoraline and Kastral |
+| [decks/Unbearably Alone/](decks/Unbearably%20Alone/) | Lumra (ungrouped) |
 | [scripts/generate_mosaic.py](scripts/generate_mosaic.py) | Generates mosaics for every deck (`python scripts/generate_mosaic.py [slug]`) |
 | [scripts/dck_to_text.py](scripts/dck_to_text.py) | Exports decklists to plain text |
 | [scripts/dck_to_moxfield.py](scripts/dck_to_moxfield.py) | Exports decklists to Moxfield/Archidekt set-code format |
@@ -70,7 +79,8 @@ stable slug to its grouped directory under `[paths]` and its public URL under
 
 ```toml
 [paths]
-baylen = "Somebunny Is Having a Party/Baylen – Somebunny Brought the Whole Warren"
+baylen = "Somebunny Is Having a Party/Somebunny Brought the Whole Warren"
+lumra = "Unbearably Alone"
 
 [folders]
 baylen = "https://deckcheck.co/app/decklist/PUBLIC_ID"

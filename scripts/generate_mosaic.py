@@ -317,21 +317,41 @@ def image_language(card, languages: dict[str, str]) -> str | None:
     return languages.get(key)
 
 
-def image_cache_path(card, languages: dict[str, str]) -> Path:
+def image_face(card, faces: dict[str, str]) -> str | None:
+    key = f"{card['set']}/{card['collector_number']}".casefold()
+    return faces.get(key)
+
+
+def image_cache_path(
+    card, languages: dict[str, str], faces: dict[str, str] | None = None
+) -> Path:
+    faces = faces or {}
     language = image_language(card, languages)
+    face = image_face(card, faces)
     suffix = f"_{language}" if language else ""
+    suffix += f"_{face}" if face else ""
     return CACHE_DIR / f"{card['set']}_{card['collector_number']}{suffix}.jpg"
 
 
-def image_url_for(card, languages: dict[str, str] | None = None) -> str:
+def image_url_for(
+    card,
+    languages: dict[str, str] | None = None,
+    faces: dict[str, str] | None = None,
+) -> str:
     languages = languages or {}
+    faces = faces or {}
     s = urllib.parse.quote(str(card["set"]), safe="")
     c = urllib.parse.quote(str(card["collector_number"]), safe="")
     language = image_language(card, languages)
+    face = image_face(card, faces)
+    query = {"format": "image", "version": "normal"}
+    if face:
+        query["face"] = face
     if language:
         lang = urllib.parse.quote(language, safe="")
-        return f"{SCRYFALL_API}/cards/{s}/{c}/{lang}?format=image&version=large"
-    return f"{SCRYFALL_API}/cards/{s}/{c}?format=image&version=normal"
+        query["version"] = "large"
+        return f"{SCRYFALL_API}/cards/{s}/{c}/{lang}?{urllib.parse.urlencode(query)}"
+    return f"{SCRYFALL_API}/cards/{s}/{c}?{urllib.parse.urlencode(query)}"
 
 
 def download_image(url: str, cache_path: Path) -> Path:
@@ -602,6 +622,7 @@ def generate_variant(host: dict, sync_dck: bool = False):
     end_of_color = mosaic_cfg.get("end_of_color", [])
     pinned = mosaic_cfg.get("pinned", [])
     image_languages = host["config"].get("image_language", {})
+    image_faces = host["config"].get("image_face", {})
 
     output_file = host_dir / "deck_mosaic.png"
     preview_file = host_dir / "deck_mosaic_preview.jpg"
@@ -633,13 +654,13 @@ def generate_variant(host: dict, sync_dck: bool = False):
     image_paths: list[Path] = []
     for i, e in enumerate(entries):
         card = e["card"]
-        cache_path = image_cache_path(card, image_languages)
+        cache_path = image_cache_path(card, image_languages, image_faces)
         status = "cached" if cache_path.exists() else "downloading"
         bunny_marker = " 🐰" if e["has_bunny"] else ""
         copies = f" ×{e['count']}" if e["count"] > 1 else ""
         print(f"  [{i+1}/{len(entries)}] {e['name']}{copies} ({status}){bunny_marker}")
         try:
-            download_image(image_url_for(card, image_languages), cache_path)
+            download_image(image_url_for(card, image_languages, image_faces), cache_path)
         except Exception as exc:
             print(f"    ERROR: {exc}")
             continue
@@ -663,6 +684,7 @@ def load_hosts() -> dict:
         deckcheck = tomllib.load(config_file)
     mosaic_order = deckcheck.get("mosaic_order", {})
     image_languages = deckcheck.get("image_language", {})
+    image_faces = deckcheck.get("image_face", {})
     for slug, relative_path in sorted(deckcheck.get("paths", {}).items()):
         host_dir = DECKS_DIR / relative_path
         manifest = host_dir / "party.toml"
@@ -673,6 +695,7 @@ def load_hosts() -> dict:
             config = {}
         config.setdefault("mosaic", {})["pinned"] = list(mosaic_order.get(slug, []))
         config["image_language"] = image_languages
+        config["image_face"] = image_faces
         hosts[slug] = {"slug": slug, "dir": host_dir, "config": config}
     return hosts
 

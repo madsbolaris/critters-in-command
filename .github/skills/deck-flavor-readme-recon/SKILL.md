@@ -11,9 +11,9 @@ Do this before drafting or editing any flavor-narrative deck README/
 ## Read the reference decks
 
 Read all three "Somebunny Is Having a Party" READMEs in full:
-- [Baylen](../../../decks/Somebunny%20Is%20Having%20a%20Party/Baylen%20–%20Somebunny%20Brought%20the%20Whole%20Warren/README.md)
-- [Finneas](../../../decks/Somebunny%20Is%20Having%20a%20Party/Finneas%20–%20Somebunny’s%20On%20the%20Menu/README.md)
-- [Ms. Bumbleflower](../../../decks/Somebunny%20Is%20Having%20a%20Party/Ms.%20Bumbleflower%20–%20Somebunny%20Said%20I%20Do/README.md)
+- [Baylen](../../../decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%20Brought%20the%20Whole%20Warren/README.md)
+- [Finneas](../../../decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%E2%80%99s%20On%20the%20Menu/README.md)
+- [Ms. Bumbleflower](../../../decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%20Said%20I%20Do/README.md)
 
 Also skim a "bare" README from a deck without a story (e.g. anything under
 `decks/Cold-Blooded Monsters/`) for contrast — this shows what a README looks
