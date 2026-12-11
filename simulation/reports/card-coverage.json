@@ -4015,7 +4015,7 @@
       "status": "unsupported",
       "xmage_class": "CovetedJewel",
       "source": "Mage.Sets/src/mage/cards/c/CovetedJewel.java",
-      "detail": "failed to parse SimpleManaAbility: unmapped arguments for SimpleManaAbility: \n                Zone.BATTLEFIELD,\n                new AddManaOfAnyColorEffect(3),\n                new TapSourceCost()\n        ",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"CovetedJewelTriggeredAbility\"]",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "CovetedJewel",
@@ -7977,7 +7977,7 @@
       "status": "unsupported",
       "xmage_class": "LotusField",
       "source": "Mage.Sets/src/mage/cards/l/LotusField.java",
-      "detail": "failed to parse SimpleManaAbility: unmapped arguments for SimpleManaAbility: \n                Zone.BATTLEFIELD, new AddManaOfAnyColorEffect(3), new TapSourceCost()\n        ",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"HexproofAbility\", \"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "EntersBattlefieldTappedAbility",

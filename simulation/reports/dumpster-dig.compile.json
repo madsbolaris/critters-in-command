@@ -443,7 +443,7 @@
       "name": "Coveted Jewel",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleManaAbility: unmapped arguments for SimpleManaAbility: \n                Zone.BATTLEFIELD,\n                new AddManaOfAnyColorEffect(3),\n                new TapSourceCost()\n        ",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"CovetedJewelTriggeredAbility\"]",
       "definition": null
     },
     {

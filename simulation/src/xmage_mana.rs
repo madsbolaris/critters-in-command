@@ -276,17 +276,27 @@ fn build_mana_ability(constructor: &str, arguments: &str) -> Result<PendingAbili
         "ColorlessManaAbility" => (fixed_mana(ManaSymbol::Colorless, 1), Cost::TapSource),
         "AnyColorManaAbility" => (Effect::AddManaAnyColor { amount: 1 }, Cost::TapSource),
         "SimpleManaAbility" => {
-            if !Regex::new(
+            let fixed = Regex::new(
                 r"^\s*Zone\.BATTLEFIELD\s*,\s*Mana\.(?:White|Blue|Black|Red|Green|Colorless)Mana\s*\(\s*\d+\s*\)\s*,\s*new\s+[A-Za-z][A-Za-z0-9_]*Cost\s*\([^()]*\)\s*$",
             )?
-            .is_match(arguments)
-            {
+            .is_match(arguments);
+            let any_color = Regex::new(
+                r"^\s*Zone\.BATTLEFIELD\s*,\s*new\s+AddManaOfAnyColorEffect\s*\(\s*(\d+)\s*\)\s*,\s*new\s+[A-Za-z][A-Za-z0-9_]*Cost\s*\([^()]*\)\s*$",
+            )?
+            .captures(arguments);
+            if fixed {
+                let (mana, amount) = parse_mana_factory(arguments)?;
+                let cost = parse_embedded_cost(arguments)?
+                    .context("SimpleManaAbility is missing a mapped activation cost")?;
+                (fixed_mana(mana, amount), cost)
+            } else if let Some(captures) = any_color {
+                let amount: u8 = captures[1].parse()?;
+                let cost = parse_embedded_cost(arguments)?
+                    .context("SimpleManaAbility is missing a mapped activation cost")?;
+                (Effect::AddManaAnyColor { amount }, cost)
+            } else {
                 bail!("unmapped arguments for SimpleManaAbility: {arguments}");
             }
-            let (mana, amount) = parse_mana_factory(arguments)?;
-            let cost = parse_embedded_cost(arguments)?
-                .context("SimpleManaAbility is missing a mapped activation cost")?;
-            (fixed_mana(mana, amount), cost)
         }
         "CommanderColorIdentityManaAbility" => (
             Effect::AddManaCommanderIdentity { amount: 1 },
@@ -340,7 +350,11 @@ fn record_mapped_argument_constructors(
     for (constructor, _) in constructor_calls(arguments)? {
         if matches!(
             constructor.as_str(),
-            "TapSourceCost" | "SacrificeSourceCost" | "PayLifeCost" | "OpponentPresentCondition"
+            "TapSourceCost"
+                | "SacrificeSourceCost"
+                | "PayLifeCost"
+                | "OpponentPresentCondition"
+                | "AddManaOfAnyColorEffect"
         ) {
             mapped.insert(constructor);
         }
@@ -1115,6 +1129,61 @@ mod tests {
             extract_mana_permanent(source, &characteristics("Vanilla")).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn simple_mana_ability_accepts_any_color_effect() {
+        let source = r#"
+            public final class CovetedJewel extends CardImpl {
+                public CovetedJewel(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{6}");
+                    this.addAbility(new SimpleManaAbility(
+                            Zone.BATTLEFIELD,
+                            new AddManaOfAnyColorEffect(3),
+                            new TapSourceCost()
+                    ));
+                }
+            }
+        "#;
+        let result = extract(source, "Coveted Jewel");
+        assert_eq!(
+            result.card.abilities[0].effects,
+            vec![Effect::AddManaAnyColor { amount: 3 }]
+        );
+        assert_eq!(result.card.abilities[0].cost, Cost::TapSource);
+        assert!(result.diagnostics.is_empty());
+        assert!(
+            result
+                .mapped_constructors
+                .contains("AddManaOfAnyColorEffect")
+        );
+        // The any-color form still requires the battlefield zone, a literal
+        // amount, and exactly one mapped activation cost.
+        for changed in [
+            source.replace("Zone.BATTLEFIELD", "Zone.HAND"),
+            source.replace("AddManaOfAnyColorEffect(3)", "AddManaOfAnyColorEffect()"),
+            source.replace(
+                "AddManaOfAnyColorEffect(3)",
+                "AddManaOfAnyColorEffect(3, true)",
+            ),
+            source.replace(
+                "AddManaOfAnyColorEffect(3)",
+                "AddManaOfAnyColorEffect(\"3\")",
+            ),
+            source.replace(
+                "new TapSourceCost()",
+                "new TapSourceCost(), new SacrificeSourceCost()",
+            ),
+            source.replace(
+                "AddManaOfAnyColorEffect(3)",
+                "AddManaOfAnyColorEffect(3), new DamageControllerEffect(1)",
+            ),
+        ] {
+            let error = extract_mana_permanent(&changed, &characteristics("Coveted Jewel"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("SimpleManaAbility"), "{error}");
+        }
     }
 
     #[test]
