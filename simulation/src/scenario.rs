@@ -912,6 +912,8 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
             Some(selected)
         }
         Cost::None | Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => None,
+        // TODO(step 3): Cost::SacrificeTarget selection count for scenarios.
+        Cost::SacrificeTarget { .. } => None,
     }
 }
 

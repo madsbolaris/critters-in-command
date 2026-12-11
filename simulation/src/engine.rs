@@ -613,6 +613,8 @@ impl GameState {
             Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
                 return Err(EngineError::UnsupportedCost);
             }
+            // TODO(step 3): Cost::SacrificeTarget selection.
+            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
         }
         Ok(())
     }
@@ -903,6 +905,8 @@ impl GameState {
             Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
                 return Err(EngineError::UnsupportedCost);
             }
+            // TODO(step 3): Cost::SacrificeTarget payment validation.
+            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
         }
         Ok(())
     }
@@ -946,6 +950,8 @@ impl GameState {
             Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
                 return Err(EngineError::UnsupportedCost);
             }
+            // TODO(step 3): Cost::SacrificeTarget payment.
+            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
         }
         Ok(())
     }
@@ -1422,6 +1428,10 @@ impl GameState {
                             CounterType::PlusOnePlusOne => {
                                 source.plus_one_counters += amount;
                             }
+                            // TODO(step 3): CounterType::Wish counters on permanents.
+                            CounterType::Wish => {
+                                return Err(EngineError::StaticEffectCannotResolve);
+                            }
                         }
                         self.events
                             .push(Event::CountersAdded(source_id, *counter, *amount));
@@ -1446,6 +1456,16 @@ impl GameState {
                 | Effect::ReduceSpellGenericCost { .. }
                 | Effect::UntapDuringUntapStep { .. }
                 | Effect::AnimatePermanents { .. } => {
+                    return Err(EngineError::StaticEffectCannotResolve);
+                }
+                // TODO(step 3): resolve the SimpleActivatedAbility-family effects.
+                Effect::UntapTarget
+                | Effect::DestroyAll { .. }
+                | Effect::PutFromHandOntoBattlefield { .. }
+                | Effect::SearchLibraryPutInHand { .. }
+                | Effect::GainAbilityTarget { .. }
+                | Effect::ReturnFromGraveyardToHandTarget
+                | Effect::DealDamageToTarget { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
             }

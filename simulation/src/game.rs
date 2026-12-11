@@ -948,6 +948,12 @@ impl GameState {
                             });
                         }
                     }
+                    // TODO(step 3): EntryReplacement::AlwaysTapped entry.
+                    EntryReplacement::AlwaysTapped => {
+                        return Err(GameError::InvariantViolation(
+                            "always-tapped entry is unsupported in this step".into(),
+                        ));
+                    }
                 }
             }
         }

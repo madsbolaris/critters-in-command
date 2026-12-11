@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 69,
-  "unsupported_cards": 786,
+  "supported_cards": 78,
+  "unsupported_cards": 777,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -150,7 +150,7 @@
     "BirthingPodEffect": 1,
     "BirthingRitual": 1,
     "BirthingRitualEffect": 1,
-    "BlackManaAbility": 20,
+    "BlackManaAbility": 18,
     "BlackMarketConnections": 1,
     "BlackcleaveCliffs": 1,
     "BladeHistorian": 1,
@@ -165,7 +165,7 @@
     "BlocksSourceTriggeredAbility": 1,
     "BloodMoon": 1,
     "BloomingMarsh": 1,
-    "BlueManaAbility": 17,
+    "BlueManaAbility": 16,
     "BoltBend": 1,
     "BoneahoardDracosaurEffect": 1,
     "BonecacheOverseer": 1,
@@ -306,7 +306,7 @@
     "CollectiveResistance": 1,
     "ColorPredicate": 12,
     "ColoredManaCost": 2,
-    "ColorlessManaAbility": 55,
+    "ColorlessManaAbility": 54,
     "CombatDamageStepStartedWatcher": 1,
     "CommandBeacon": 1,
     "CommandBeaconEffect": 1,
@@ -425,7 +425,7 @@
     "DemonicTutor": 1,
     "DesertedBeach": 1,
     "DesertedTemple": 1,
-    "DestroyAllEffect": 6,
+    "DestroyAllEffect": 5,
     "DestroyTargetEffect": 36,
     "DetainTargetEffect": 1,
     "Detritivore": 1,
@@ -470,7 +470,7 @@
     "DrawCardAllEffect": 7,
     "DrawCardControllerTriggeredAbility": 3,
     "DrawCardOpponentTriggeredAbility": 1,
-    "DrawCardSourceControllerEffect": 75,
+    "DrawCardSourceControllerEffect": 71,
     "DrawCardTargetControllerEffect": 1,
     "DrawCardTargetEffect": 9,
     "DrawDiscardControllerEffect": 4,
@@ -528,7 +528,7 @@
     "EntersBattlefieldOrAttacksAllTriggeredAbility": 1,
     "EntersBattlefieldOrAttacksSourceTriggeredAbility": 3,
     "EntersBattlefieldOrDiesSourceTriggeredAbility": 1,
-    "EntersBattlefieldTappedAbility": 14,
+    "EntersBattlefieldTappedAbility": 12,
     "EntersBattlefieldTappedUnlessAbility": 28,
     "EntersBattlefieldThisOrAnotherTriggeredAbility": 4,
     "EntersBattlefieldTriggeredAbility": 98,
@@ -621,7 +621,7 @@
     "FilterNonlandPermanent": 3,
     "FilterOpponentsCreaturePermanent": 2,
     "FilterOwnedCard": 2,
-    "FilterPermanent": 39,
+    "FilterPermanent": 38,
     "FilterPermanentCard": 10,
     "FilterSpell": 14,
     "FilterStackObject": 6,
@@ -684,7 +684,7 @@
     "GainControlTargetEffect": 2,
     "GainDoubleLifeReplacementEffect": 3,
     "GainLifeControllerTriggeredAbility": 7,
-    "GainLifeEffect": 35,
+    "GainLifeEffect": 34,
     "GainLifeFirstTimeTriggeredAbility": 1,
     "GainLifeTargetControllerEffect": 1,
     "GainLifeTargetEffect": 2,
@@ -697,7 +697,7 @@
     "GemstoneCaverns": 1,
     "GemstoneCavernsAbility": 1,
     "GemstoneCavernsEffect": 1,
-    "GenericManaCost": 72,
+    "GenericManaCost": 67,
     "GenerousGift": 1,
     "GenerousPatron": 1,
     "GenesisChamber": 1,
@@ -737,7 +737,7 @@
     "GraywatersFixerEffect": 1,
     "GreaterAuramancy": 1,
     "GreaterGood": 1,
-    "GreenManaAbility": 32,
+    "GreenManaAbility": 28,
     "GreenSlime": 1,
     "GreenSlimeEffect": 1,
     "GreenSunsZenith": 1,
@@ -766,7 +766,6 @@
     "Harrow": 1,
     "HarvestriteHost": 1,
     "HauntedRidge": 1,
-    "HavenwoodBattleground": 1,
     "HazelOfTheRootbloom": 1,
     "HazelOfTheRootbloomEffect": 1,
     "HazelsBrewmaster": 1,
@@ -786,13 +785,11 @@
     "HeroicIntervention": 1,
     "HexingSquelcher": 1,
     "HickoryWoodlot": 1,
-    "HighMarket": 1,
     "HinterlandHarbor": 1,
     "HinterlandSanctifier": 1,
     "HiredClaw": 1,
     "HonoredDreyleader": 1,
     "HopToIt": 1,
-    "HorizonCanopy": 1,
     "HorizonOfProgress": 1,
     "HornOfGondor": 1,
     "HornOfGreed": 1,
@@ -1029,7 +1026,6 @@
     "NecropotenceTriggeredAbility": 1,
     "NecroticOoze": 1,
     "NecroticOozeEffect": 1,
-    "NevinyrralsDisk": 1,
     "NightNurseHealerOfHeroes": 1,
     "NightOfTheSweetsRevenge": 1,
     "NilsDisciplineEnforcer": 1,
@@ -1042,7 +1038,6 @@
     "NotOfThisWorld": 1,
     "NukaColaVendingMachine": 1,
     "NumberOfTargetsPredicate": 4,
-    "NurturingPeatland": 1,
     "NykthosDynamicManaEffect": 1,
     "NykthosShrineToNyx": 1,
     "NykthosShrineToNyxManaAbility": 1,
@@ -1093,7 +1088,7 @@
     "PatriarchsBidding": 1,
     "PatriarchsBiddingEffect": 1,
     "PawpatchFormation": 1,
-    "PayLifeCost": 23,
+    "PayLifeCost": 19,
     "PayVariableLifeCost": 1,
     "PensiveProfessor": 1,
     "PerchProtection": 1,
@@ -1159,7 +1154,7 @@
     "PsychicCorrosion": 1,
     "PsychicSpiral": 1,
     "PsychicSpiralEffect": 1,
-    "PutCardFromHandOntoBattlefieldEffect": 7,
+    "PutCardFromHandOntoBattlefieldEffect": 6,
     "PutCounterOnPermanentTriggeredAbility": 2,
     "PutIntoGraveFromBattlefieldAllTriggeredAbility": 3,
     "PutIntoGraveFromBattlefieldSourceTriggeredAbility": 1,
@@ -1168,7 +1163,6 @@
     "PutSavedPermanentCountersTargetEffect": 1,
     "PutSourceCountersOnTargetEffect": 2,
     "QuandrixCommand": 1,
-    "QuicksilverAmulet": 1,
     "QuinaQuGourmet": 1,
     "QuinaQuGourmetEffect": 1,
     "RabbitToken": 7,
@@ -1269,10 +1263,10 @@
     "SacrificeEffect": 1,
     "SacrificeOneOrMorePermanentsTriggeredAbility": 1,
     "SacrificePermanentTriggeredAbility": 7,
-    "SacrificeSourceCost": 40,
+    "SacrificeSourceCost": 35,
     "SacrificeSourceEffect": 3,
     "SacrificeSourceTriggeredAbility": 2,
-    "SacrificeTargetCost": 52,
+    "SacrificeTargetCost": 51,
     "SacrificeXTargetCost": 3,
     "SagaAbility": 3,
     "SageOfHours": 1,
@@ -1347,10 +1341,9 @@
     "SignInversionDynamicValue": 2,
     "Silence": 1,
     "SilenceEffect": 1,
-    "SilentClearing": 1,
-    "SimpleActivatedAbility": 142,
+    "SimpleActivatedAbility": 134,
     "SimpleEvasionAbility": 1,
-    "SimpleManaAbility": 33,
+    "SimpleManaAbility": 32,
     "SimpleStaticAbility": 166,
     "SimulacrumShaper": 1,
     "Skeleton21Token": 1,
@@ -1460,14 +1453,14 @@
     "TanazirQuandrix": 1,
     "TapForManaAllTriggeredAbility": 2,
     "TapForManaAllTriggeredManaAbility": 1,
-    "TapSourceCost": 153,
+    "TapSourceCost": 144,
     "TapSourceEffect": 4,
     "TapTargetCost": 7,
     "TapTargetEffect": 4,
     "TapVariableTargetCost": 1,
     "TargetActivatedOrTriggeredAbility": 1,
     "TargetAnyTarget": 4,
-    "TargetArtifactPermanent": 8,
+    "TargetArtifactPermanent": 7,
     "TargetAttackingCreature": 2,
     "TargetAttackingOrBlockingCreature": 1,
     "TargetCard": 9,
@@ -1597,7 +1590,7 @@
     "UntapLandsEffect": 1,
     "UntapSourceEffect": 6,
     "UntapTargetCost": 1,
-    "UntapTargetEffect": 8,
+    "UntapTargetEffect": 7,
     "UntilEndOfTurnManaEffect": 1,
     "UntimelyMalfunction": 1,
     "UrborgTombOfYawgmoth": 1,
@@ -1624,7 +1617,6 @@
     "VolcanicOffering": 1,
     "VolcanicOfferingEffect": 1,
     "VolrathsStronghold": 1,
-    "VoltaicKey": 1,
     "VoraciousHydra": 1,
     "WakandanShieldGuard": 1,
     "WakingTheTrolls": 1,
@@ -1645,7 +1637,6 @@
     "WarsTollTapEffect": 1,
     "Wasteland": 1,
     "WatcherOfTheSpheres": 1,
-    "WaterloggedGrove": 1,
     "WeddingRing": 1,
     "WeddingRingEffect": 1,
     "WeddingRingTriggeredAbility": 1,
@@ -1656,7 +1647,7 @@
     "WhenTargetDiesDelayedTriggeredAbility": 1,
     "WhirOfInvention": 1,
     "WhiteBlueBirdToken": 1,
-    "WhiteManaAbility": 21,
+    "WhiteManaAbility": 19,
     "WickedWolf": 1,
     "WildGrowth": 1,
     "WinGameSourceControllerEffect": 3,
@@ -1700,7 +1691,7 @@
       "status": "unsupported",
       "xmage_class": "Abrade",
       "source": "Mage.Sets/src/mage/cards/a/Abrade.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "constructors": [
         "Abrade",
         "DamageTargetEffect",
@@ -1777,7 +1768,7 @@
       "status": "unsupported",
       "xmage_class": "AcademyRuins",
       "source": "Mage.Sets/src/mage/cards/a/AcademyRuins.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor PutOnLibraryTargetEffect",
       "constructors": [
         "AcademyRuins",
         "ColorlessManaAbility",
@@ -1806,7 +1797,7 @@
       "status": "unsupported",
       "xmage_class": "AerialExtortionist",
       "source": "Mage.Sets/src/mage/cards/a/AerialExtortionist.java",
-      "detail": "addAbility called with unknown ability variable exileAbility",
+      "detail": "addTarget called on unknown ability variable exileAbility",
       "constructors": [
         "AerialExtortionist",
         "AerialExtortionistExileEffect",
@@ -1823,7 +1814,7 @@
       "status": "unsupported",
       "xmage_class": "AetherfluxReservoir",
       "source": "Mage.Sets/src/mage/cards/a/AetherfluxReservoir.java",
-      "detail": "addAbility called with unknown ability variable abilityPayLife",
+      "detail": "unmapped XMage target constructor TargetAnyTarget()",
       "constructors": [
         "AetherfluxReservoir",
         "DamageTargetEffect",
@@ -2025,7 +2016,7 @@
       "status": "unsupported",
       "xmage_class": "ArchdruidsCharm",
       "source": "Mage.Sets/src/mage/cards/a/ArchdruidsCharm.java",
-      "detail": "addEffect called on unknown ability variable mode2",
+      "detail": "addTarget called on unknown ability variable mode2",
       "constructors": [
         "AddCountersTargetEffect",
         "ArchdruidsCharm",
@@ -2061,7 +2052,7 @@
       "status": "unsupported",
       "xmage_class": "AridArchway",
       "source": "Mage.Sets/src/mage/cards/a/AridArchway.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "AridArchway",
         "AridArchwayEffect",
@@ -2136,7 +2127,7 @@
       "status": "unsupported",
       "xmage_class": "AuraShards",
       "source": "Mage.Sets/src/mage/cards/a/AuraShards.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AuraShards",
         "DestroyTargetEffect",
@@ -2163,7 +2154,7 @@
       "status": "unsupported",
       "xmage_class": "AvenInterrupter",
       "source": "Mage.Sets/src/mage/cards/a/AvenInterrupter.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AvenInterrupter",
         "AvenInterrupterEffect",
@@ -2411,7 +2402,7 @@
       "status": "unsupported",
       "xmage_class": "BelbesPortal",
       "source": "Mage.Sets/src/mage/cards/b/BelbesPortal.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped PutCardFromHandOntoBattlefieldEffect filter filter (locally defined filters are not mapped; only StaticFilters are)",
       "constructors": [
         "AsEntersBattlefieldAbility",
         "BelbesPortal",
@@ -2465,7 +2456,7 @@
       "status": "unsupported",
       "xmage_class": "BertaWiseExtrapolator",
       "source": "Mage.Sets/src/mage/cards/b/BertaWiseExtrapolator.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped argument expression FractalToken.getEffect(\n                GetXValue.instance, \" and put X +1/+1 counters on it\"\n        )",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "BertaWiseExtrapolator",
@@ -2699,7 +2690,7 @@
       "status": "unsupported",
       "xmage_class": "BlastingStation",
       "source": "Mage.Sets/src/mage/cards/b/BlastingStation.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage target constructor TargetAnyTarget()",
       "constructors": [
         "BlastingStation",
         "DamageTargetEffect",
@@ -3165,7 +3156,7 @@
       "status": "unsupported",
       "xmage_class": "ByrkeLongEarOfTheLaw",
       "source": "Mage.Sets/src/mage/cards/b/ByrkeLongEarOfTheLaw.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "AttacksCreatureYouControlTriggeredAbility",
@@ -3196,7 +3187,7 @@
       "status": "unsupported",
       "xmage_class": "CabalCoffers",
       "source": "Mage.Sets/src/mage/cards/c/CabalCoffers.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor DynamicManaAbility",
       "constructors": [
         "CabalCoffers",
         "DynamicManaAbility",
@@ -3261,7 +3252,7 @@
       "status": "unsupported",
       "xmage_class": "CamelliaTheSeedmiser",
       "source": "Mage.Sets/src/mage/cards/c/CamelliaTheSeedmiser.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersAllEffect",
       "constructors": [
         "AddCountersAllEffect",
         "CamelliaTheSeedmiser",
@@ -3282,7 +3273,7 @@
       "status": "unsupported",
       "xmage_class": "Cankerbloom",
       "source": "Mage.Sets/src/mage/cards/c/Cankerbloom.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DestroyTargetEffect",
       "constructors": [
         "Cankerbloom",
         "DestroyTargetEffect",
@@ -3432,7 +3423,7 @@
       "status": "unsupported",
       "xmage_class": "CatharCommando",
       "source": "Mage.Sets/src/mage/cards/c/CatharCommando.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DestroyTargetEffect",
       "constructors": [
         "CatharCommando",
         "DestroyTargetEffect",
@@ -3464,7 +3455,7 @@
       "status": "unsupported",
       "xmage_class": "CauldronOfSouls",
       "source": "Mage.Sets/src/mage/cards/c/CauldronOfSouls.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after GainAbilityTargetEffect constructor",
       "constructors": [
         "CauldronOfSouls",
         "GainAbilityTargetEffect",
@@ -3479,7 +3470,7 @@
       "status": "unsupported",
       "xmage_class": "CavernOfSouls",
       "source": "Mage.Sets/src/mage/cards/c/CavernOfSouls.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped XMage mana ability constructor ConditionalAnyColorManaAbility",
       "constructors": [
         "AsEntersBattlefieldAbility",
         "CavernOfSouls",
@@ -3564,7 +3555,7 @@
       "status": "unsupported",
       "xmage_class": "ChatterfangSquirrelGeneral",
       "source": "Mage.Sets/src/mage/cards/c/ChatterfangSquirrelGeneral.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor BoostTargetEffect",
       "constructors": [
         "BoostTargetEffect",
         "ChatterfangSquirrelGeneral",
@@ -3584,7 +3575,7 @@
       "status": "unsupported",
       "xmage_class": "ChivalricAlliance",
       "source": "Mage.Sets/src/mage/cards/c/ChivalricAlliance.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "AttacksWithCreaturesTriggeredAbility",
         "ChivalricAlliance",
@@ -3688,7 +3679,7 @@
       "status": "unsupported",
       "xmage_class": "ClementTheWorrywort",
       "source": "Mage.Sets/src/mage/cards/c/ClementTheWorrywort.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "ClementTheWorrywort",
         "ClementTheWorrywortConditionalMana",
@@ -3710,7 +3701,7 @@
       "status": "unsupported",
       "xmage_class": "ClericClass",
       "source": "Mage.Sets/src/mage/cards/c/ClericClass.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "BecomesClassLevelTriggeredAbility",
@@ -3745,7 +3736,7 @@
       "status": "unsupported",
       "xmage_class": "ClockOfOmens",
       "source": "Mage.Sets/src/mage/cards/c/ClockOfOmens.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage mana cost constructor TapTargetCost",
       "constructors": [
         "ClockOfOmens",
         "FilterControlledPermanent",
@@ -3772,7 +3763,7 @@
       "status": "unsupported",
       "xmage_class": "CodexShredder",
       "source": "Mage.Sets/src/mage/cards/c/CodexShredder.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor MillCardsTargetEffect",
       "constructors": [
         "CodexShredder",
         "MillCardsTargetEffect",
@@ -3836,7 +3827,7 @@
       "status": "unsupported",
       "xmage_class": "CommandBeacon",
       "source": "Mage.Sets/src/mage/cards/c/CommandBeacon.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CommandBeaconEffect",
       "constructors": [
         "ColorlessManaAbility",
         "CommandBeacon",
@@ -4111,7 +4102,7 @@
       "status": "unsupported",
       "xmage_class": "CryptRats",
       "source": "Mage.Sets/src/mage/cards/c/CryptRats.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped argument expression effect",
       "constructors": [
         "CryptRats",
         "DamageEverythingEffect",
@@ -4216,7 +4207,7 @@
       "status": "unsupported",
       "xmage_class": "DauthiVoidwalker",
       "source": "Mage.Sets/src/mage/cards/d/DauthiVoidwalker.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DauthiVoidwalkerPlayEffect",
       "constructors": [
         "DauthiVoidwalker",
         "DauthiVoidwalkerPlayEffect",
@@ -4251,7 +4242,7 @@
       "status": "unsupported",
       "xmage_class": "DawnsireSunstarDreadnought",
       "source": "Mage.Sets/src/mage/cards/d/DawnsireSunstarDreadnought.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AttacksWithCreaturesTriggeredAbility",
         "DamageTargetEffect",
@@ -4293,7 +4284,7 @@
       "status": "unsupported",
       "xmage_class": "DeathsPresence",
       "source": "Mage.Sets/src/mage/cards/d/DeathsPresence.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "DeathsPresence",
@@ -4333,7 +4324,7 @@
       "status": "unsupported",
       "xmage_class": "DeepCavernBat",
       "source": "Mage.Sets/src/mage/cards/d/DeepCavernBat.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CardsImpl",
         "DeepCaverBatEffect",
@@ -4400,7 +4391,7 @@
       "status": "unsupported",
       "xmage_class": "DelightedHalfling",
       "source": "Mage.Sets/src/mage/cards/d/DelightedHalfling.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped XMage mana ability constructor ConditionalAnyColorManaAbility",
       "constructors": [
         "ColorlessManaAbility",
         "ConditionalAnyColorManaAbility",
@@ -4462,7 +4453,7 @@
       "status": "unsupported",
       "xmage_class": "DesertedTemple",
       "source": "Mage.Sets/src/mage/cards/d/DesertedTemple.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage target constructor TargetLandPermanent()",
       "constructors": [
         "ColorlessManaAbility",
         "DesertedTemple",
@@ -4477,7 +4468,7 @@
       "status": "unsupported",
       "xmage_class": "Detritivore",
       "source": "Mage.Sets/src/mage/cards/d/Detritivore.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CounterRemovedFromSourceWhileExiledTriggeredAbility",
         "DestroyTargetEffect",
@@ -4521,7 +4512,7 @@
       "status": "unsupported",
       "xmage_class": "DiscipleOfGriselbrand",
       "source": "Mage.Sets/src/mage/cards/d/DiscipleOfGriselbrand.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DiscipleOfGriselbrandEffect",
       "constructors": [
         "DiscipleOfGriselbrand",
         "DiscipleOfGriselbrandEffect",
@@ -4566,7 +4557,7 @@
       "status": "unsupported",
       "xmage_class": "DoombotHarbinger",
       "source": "Mage.Sets/src/mage/cards/d/DoombotHarbinger.java",
-      "detail": "unmapped semantic statements in recognized mana family: [\"ReflexiveTriggeredAbility reflexiveAbility = new ReflexiveTriggeredAbility(\\n            new ReturnFromGraveyardToHandTargetEffect(),\\n            false\\n        )\", \"reflexiveAbility.addTarget(\\n            new TargetCardInYourGraveyard(StaticFilters.FILTER_CARD_CREATURE_YOUR_GRAVEYARD)\\n        )\"]",
+      "detail": "addTarget called on unknown ability variable reflexiveAbility",
       "constructors": [
         "DiesSourceTriggeredAbility",
         "DoWhenCostPaid",
@@ -4654,7 +4645,7 @@
       "status": "unsupported",
       "xmage_class": "DustBowl",
       "source": "Mage.Sets/src/mage/cards/d/DustBowl.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DestroyTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DestroyTargetEffect",
@@ -4690,7 +4681,7 @@
       "status": "unsupported",
       "xmage_class": "EdenSeatOfTheSanctum",
       "source": "Mage.Sets/src/mage/cards/e/EdenSeatOfTheSanctum.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor MillCardsControllerEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DoWhenCostPaid",
@@ -4805,7 +4796,7 @@
       "status": "unsupported",
       "xmage_class": "ElixirOfImmortality",
       "source": "Mage.Sets/src/mage/cards/e/ElixirOfImmortality.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ElixerOfImmortalityEffect",
       "constructors": [
         "ElixerOfImmortalityEffect",
         "ElixirOfImmortality",
@@ -4860,7 +4851,7 @@
       "status": "unsupported",
       "xmage_class": "EmergenceZone",
       "source": "Mage.Sets/src/mage/cards/e/EmergenceZone.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CastAsThoughItHadFlashAllEffect",
       "constructors": [
         "CastAsThoughItHadFlashAllEffect",
         "ColorlessManaAbility",
@@ -5024,7 +5015,7 @@
       "status": "unsupported",
       "xmage_class": "EvolutionWitness",
       "source": "Mage.Sets/src/mage/cards/e/EvolutionWitness.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AdaptAbility",
         "EvolutionWitness",
@@ -5039,7 +5030,7 @@
       "status": "unsupported",
       "xmage_class": "EvolutionaryLeap",
       "source": "Mage.Sets/src/mage/cards/e/EvolutionaryLeap.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor RevealCardsFromLibraryUntilEffect",
       "constructors": [
         "EvolutionaryLeap",
         "RevealCardsFromLibraryUntilEffect",
@@ -5088,7 +5079,7 @@
       "status": "unsupported",
       "xmage_class": "ExpeditionMap",
       "source": "Mage.Sets/src/mage/cards/e/ExpeditionMap.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped argument expression target",
       "constructors": [
         "ExpeditionMap",
         "FilterLandCard",
@@ -5175,7 +5166,7 @@
       "status": "unsupported",
       "xmage_class": "FabledPassage",
       "source": "Mage.Sets/src/mage/cards/f/FabledPassage.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor FabledPassageSearchForLandEffect",
       "constructors": [
         "FabledPassage",
         "FabledPassageSearchForLandEffect",
@@ -5204,7 +5195,7 @@
       "status": "unsupported",
       "xmage_class": "FainTheBroker",
       "source": "Mage.Sets/src/mage/cards/f/FainTheBroker.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersTargetEffect",
       "constructors": [
         "AddCountersTargetEffect",
         "CreateTokenEffect",
@@ -5523,7 +5514,7 @@
       "status": "unsupported",
       "xmage_class": "FolioOfFancies",
       "source": "Mage.Sets/src/mage/cards/f/FolioOfFancies.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DrawCardAllEffect",
       "constructors": [
         "DrawCardAllEffect",
         "FolioOfFancies",
@@ -5787,7 +5778,7 @@
       "status": "unsupported",
       "xmage_class": "GavonyTownship",
       "source": "Mage.Sets/src/mage/cards/g/GavonyTownship.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersAllEffect",
       "constructors": [
         "AddCountersAllEffect",
         "ColorlessManaAbility",
@@ -5801,7 +5792,7 @@
       "status": "unsupported",
       "xmage_class": "GeierReachSanitarium",
       "source": "Mage.Sets/src/mage/cards/g/GeierReachSanitarium.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DrawCardAllEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DiscardEachPlayerEffect",
@@ -5817,7 +5808,7 @@
       "status": "unsupported",
       "xmage_class": "GemstoneCaverns",
       "source": "Mage.Sets/src/mage/cards/g/GemstoneCaverns.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor ConditionalManaAbility",
       "constructors": [
         "AddCountersSourceEffect",
         "AddManaOfAnyColorEffect",
@@ -5926,7 +5917,7 @@
       "status": "unsupported",
       "xmage_class": "GevScaledScorch",
       "source": "Mage.Sets/src/mage/cards/g/GevScaledScorch.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DamageTargetEffect",
         "FilterSpell",
@@ -5970,7 +5961,7 @@
       "status": "unsupported",
       "xmage_class": "GildedGoose",
       "source": "Mage.Sets/src/mage/cards/g/GildedGoose.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "AnyColorManaAbility",
         "CreateTokenEffect",
@@ -6059,7 +6050,7 @@
       "status": "unsupported",
       "xmage_class": "GolgariCharm",
       "source": "Mage.Sets/src/mage/cards/g/GolgariCharm.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "constructors": [
         "BoostAllEffect",
         "DestroyTargetEffect",
@@ -6215,7 +6206,7 @@
       "status": "unsupported",
       "xmage_class": "GreaterGood",
       "source": "Mage.Sets/src/mage/cards/g/GreaterGood.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped argument expression effect",
       "constructors": [
         "DiscardControllerEffect",
         "DrawCardSourceControllerEffect",
@@ -6229,7 +6220,7 @@
       "status": "unsupported",
       "xmage_class": "GreenSlime",
       "source": "Mage.Sets/src/mage/cards/g/GreenSlime.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterStackObject",
@@ -6309,7 +6300,7 @@
       "status": "unsupported",
       "xmage_class": "GrindingStation",
       "source": "Mage.Sets/src/mage/cards/g/GrindingStation.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor MillCardsTargetEffect",
       "constructors": [
         "EntersBattlefieldAllTriggeredAbility",
         "FilterArtifactPermanent",
@@ -6389,7 +6380,7 @@
       "status": "unsupported",
       "xmage_class": "HallOfHeliodsGenerosity",
       "source": "Mage.Sets/src/mage/cards/h/HallOfHeliodsGenerosity.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor PutOnLibraryTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "FilterEnchantmentCard",
@@ -6454,7 +6445,7 @@
       "status": "unsupported",
       "xmage_class": "HaloFountain",
       "source": "Mage.Sets/src/mage/cards/h/HaloFountain.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CitizenGreenWhiteToken",
         "CreateTokenEffect",
@@ -6473,7 +6464,7 @@
       "status": "unsupported",
       "xmage_class": "HammerOfPurphoros",
       "source": "Mage.Sets/src/mage/cards/h/HammerOfPurphoros.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CreateTokenEffect",
         "GainAbilityControlledEffect",
@@ -6510,7 +6501,7 @@
       "status": "unsupported",
       "xmage_class": "HanweirBattlements",
       "source": "Mage.Sets/src/mage/cards/h/HanweirBattlements.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after MeldEffect constructor",
       "constructors": [
         "ColorlessManaAbility",
         "GainAbilityTargetEffect",
@@ -6558,7 +6549,7 @@
       "status": "unsupported",
       "xmage_class": "HarrierStrix",
       "source": "Mage.Sets/src/mage/cards/h/HarrierStrix.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DrawDiscardControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6615,10 +6606,10 @@
     },
     {
       "name": "Havenwood Battleground",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "HavenwoodBattleground",
       "source": "Mage.Sets/src/mage/cards/h/HavenwoodBattleground.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\"]",
+      "detail": null,
       "constructors": [
         "EntersBattlefieldTappedAbility",
         "GreenManaAbility",
@@ -6653,7 +6644,7 @@
       "status": "unsupported",
       "xmage_class": "HazelsBrewmaster",
       "source": "Mage.Sets/src/mage/cards/h/HazelsBrewmaster.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldOrAttacksSourceTriggeredAbility",
@@ -6701,7 +6692,7 @@
       "status": "unsupported",
       "xmage_class": "HearthbornBattler",
       "source": "Mage.Sets/src/mage/cards/h/HearthbornBattler.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CastSecondSpellTriggeredAbility",
         "DamageTargetEffect",
@@ -6714,7 +6705,7 @@
       "status": "unsupported",
       "xmage_class": "HedgeMaze",
       "source": "Mage.Sets/src/mage/cards/h/HedgeMaze.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "BlueManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -6867,10 +6858,10 @@
     },
     {
       "name": "High Market",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "HighMarket",
       "source": "Mage.Sets/src/mage/cards/h/HighMarket.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "ColorlessManaAbility",
         "GainLifeEffect",
@@ -6912,7 +6903,7 @@
       "status": "unsupported",
       "xmage_class": "HiredClaw",
       "source": "Mage.Sets/src/mage/cards/h/HiredClaw.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersSourceEffect",
         "AttacksWithCreaturesTriggeredAbility",
@@ -6953,10 +6944,10 @@
     },
     {
       "name": "Horizon Canopy",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "HorizonCanopy",
       "source": "Mage.Sets/src/mage/cards/h/HorizonCanopy.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GenericManaCost",
@@ -6974,7 +6965,7 @@
       "status": "unsupported",
       "xmage_class": "HorizonOfProgress",
       "source": "Mage.Sets/src/mage/cards/h/HorizonOfProgress.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
       "constructors": [
         "AnyColorLandsProduceManaAbility",
         "DrawCardSourceControllerEffect",
@@ -6992,7 +6983,7 @@
       "status": "unsupported",
       "xmage_class": "HornOfGondor",
       "source": "Mage.Sets/src/mage/cards/h/HornOfGondor.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after CreateTokenEffect constructor",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7100,7 +7091,7 @@
       "status": "unsupported",
       "xmage_class": "ImmolationShaman",
       "source": "Mage.Sets/src/mage/cards/i/ImmolationShaman.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after BoostSourceEffect constructor",
       "constructors": [
         "BoostSourceEffect",
         "DamageTargetEffect",
@@ -7175,7 +7166,7 @@
       "status": "unsupported",
       "xmage_class": "InnkeepersTalent",
       "source": "Mage.Sets/src/mage/cards/i/InnkeepersTalent.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "BeginningOfCombatTriggeredAbility",
@@ -7215,7 +7206,7 @@
       "status": "unsupported",
       "xmage_class": "InsatiableFrugivore",
       "source": "Mage.Sets/src/mage/cards/i/InsatiableFrugivore.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after BoostControlledEffect constructor",
       "constructors": [
         "BoostControlledEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7281,7 +7272,7 @@
       "status": "unsupported",
       "xmage_class": "IridescentVinelasher",
       "source": "Mage.Sets/src/mage/cards/i/IridescentVinelasher.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DamageTargetEffect",
         "IridescentVinelasher",
@@ -7321,7 +7312,7 @@
       "status": "unsupported",
       "xmage_class": "JaceWielderOfMysteries",
       "source": "Mage.Sets/src/mage/cards/j/JaceWielderOfMysteries.java",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "JaceWielderOfMysteries",
@@ -7338,7 +7329,7 @@
       "status": "unsupported",
       "xmage_class": "JackdawSavior",
       "source": "Mage.Sets/src/mage/cards/j/JackdawSavior.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AbilityPredicate",
         "DiesThisOrAnotherTriggeredAbility",
@@ -7451,7 +7442,7 @@
       "status": "unsupported",
       "xmage_class": "Junktown",
       "source": "Mage.Sets/src/mage/cards/j/Junktown.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "ColorlessManaAbility",
         "CreateTokenEffect",
@@ -7557,7 +7548,7 @@
       "status": "unsupported",
       "xmage_class": "KeeperOfTheNineGales",
       "source": "Mage.Sets/src/mage/cards/k/KeeperOfTheNineGales.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ReturnToHandTargetEffect",
       "constructors": [
         "FilterControlledPermanent",
         "KeeperOfTheNineGales",
@@ -7692,7 +7683,7 @@
       "status": "unsupported",
       "xmage_class": "KitesailLarcenist",
       "source": "Mage.Sets/src/mage/cards/k/KitesailLarcenist.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "BecomesCreatureTargetEffect",
         "EachTargetPointer",
@@ -7796,7 +7787,7 @@
       "status": "unsupported",
       "xmage_class": "LaughingJasperFlint",
       "source": "Mage.Sets/src/mage/cards/l/LaughingJasperFlint.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCardSubtypeAllEffect",
         "BeginningOfUpkeepTriggeredAbility",
@@ -7977,7 +7968,7 @@
       "status": "unsupported",
       "xmage_class": "LotusField",
       "source": "Mage.Sets/src/mage/cards/l/LotusField.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"HexproofAbility\", \"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"HexproofAbility\", \"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "EntersBattlefieldTappedAbility",
@@ -8277,7 +8268,7 @@
       "status": "unsupported",
       "xmage_class": "MarionetteMaster",
       "source": "Mage.Sets/src/mage/cards/m/MarionetteMaster.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "FabricateAbility",
         "FilterControlledArtifactPermanent",
@@ -8329,7 +8320,7 @@
       "status": "unsupported",
       "xmage_class": "MazeOfIth",
       "source": "Mage.Sets/src/mage/cards/m/MazeOfIth.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped XMage target constructor TargetAttackingCreature()",
       "constructors": [
         "MazeOfIth",
         "PreventDamageByTargetEffect",
@@ -8359,7 +8350,7 @@
       "status": "unsupported",
       "xmage_class": "MeticulousArchive",
       "source": "Mage.Sets/src/mage/cards/m/MeticulousArchive.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "BlueManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -8385,7 +8376,7 @@
       "status": "unsupported",
       "xmage_class": "MikokoroCenterOfTheSea",
       "source": "Mage.Sets/src/mage/cards/m/MikokoroCenterOfTheSea.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DrawCardAllEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DrawCardAllEffect",
@@ -8435,7 +8426,7 @@
       "status": "unsupported",
       "xmage_class": "MinamoSchoolAtWatersEdge",
       "source": "Mage.Sets/src/mage/cards/m/MinamoSchoolAtWatersEdge.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage mana cost constructor ColoredManaCost",
       "constructors": [
         "BlueManaAbility",
         "ColoredManaCost",
@@ -8497,7 +8488,7 @@
       "status": "unsupported",
       "xmage_class": "MirenTheMoaningWell",
       "source": "Mage.Sets/src/mage/cards/m/MirenTheMoaningWell.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor MirenTheMoaningWellEffect",
       "constructors": [
         "ColorlessManaAbility",
         "GenericManaCost",
@@ -8513,7 +8504,7 @@
       "status": "unsupported",
       "xmage_class": "Mirrorpool",
       "source": "Mage.Sets/src/mage/cards/m/Mirrorpool.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CopyTargetStackObjectEffect",
       "constructors": [
         "ColorlessManaAbility",
         "CopyTargetStackObjectEffect",
@@ -8665,7 +8656,7 @@
       "status": "unsupported",
       "xmage_class": "MoonsilverKey",
       "source": "Mage.Sets/src/mage/cards/m/MoonsilverKey.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped TargetCardInLibrary filter filter (locally defined filters are not mapped; only StaticFilters are)",
       "constructors": [
         "FilterCard",
         "GenericManaCost",
@@ -8709,7 +8700,7 @@
       "status": "unsupported",
       "xmage_class": "MountDoom",
       "source": "Mage.Sets/src/mage/cards/m/MountDoom.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DamagePlayersEffect",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "BlackManaAbility",
@@ -8773,7 +8764,7 @@
       "status": "unsupported",
       "xmage_class": "MoxOpal",
       "source": "Mage.Sets/src/mage/cards/m/MoxOpal.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor ActivateIfConditionManaAbility",
       "constructors": [
         "ActivateIfConditionManaAbility",
         "AddManaOfAnyColorEffect",
@@ -8786,7 +8777,7 @@
       "status": "unsupported",
       "xmage_class": "MsBumbleflower",
       "source": "Mage.Sets/src/mage/cards/m/MsBumbleflower.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AbilityResolvedWatcher",
         "AddCountersTargetEffect",
@@ -8954,7 +8945,7 @@
       "status": "unsupported",
       "xmage_class": "MyrPropagator",
       "source": "Mage.Sets/src/mage/cards/m/MyrPropagator.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenCopySourceEffect",
       "constructors": [
         "CreateTokenCopySourceEffect",
         "GenericManaCost",
@@ -8968,7 +8959,7 @@
       "status": "unsupported",
       "xmage_class": "MyrRetriever",
       "source": "Mage.Sets/src/mage/cards/m/MyrRetriever.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DiesSourceTriggeredAbility",
         "FilterArtifactCard",
@@ -9015,7 +9006,7 @@
       "status": "unsupported",
       "xmage_class": "MyrWelder",
       "source": "Mage.Sets/src/mage/cards/m/MyrWelder.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor MyrWelderEffect",
       "constructors": [
         "FilterArtifactCard",
         "MyrWelder",
@@ -9050,7 +9041,7 @@
       "status": "unsupported",
       "xmage_class": "MysticForge",
       "source": "Mage.Sets/src/mage/cards/m/MysticForge.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ExileCardsFromTopOfLibraryControllerEffect",
       "constructors": [
         "ExileCardsFromTopOfLibraryControllerEffect",
         "FilterNonlandCard",
@@ -9176,10 +9167,10 @@
     },
     {
       "name": "Nevinyrral's Disk",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "NevinyrralsDisk",
       "source": "Mage.Sets/src/mage/cards/n/NevinyrralsDisk.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "DestroyAllEffect",
         "EntersBattlefieldTappedAbility",
@@ -9194,7 +9185,7 @@
       "status": "unsupported",
       "xmage_class": "NightNurseHealerOfHeroes",
       "source": "Mage.Sets/src/mage/cards/n/NightNurseHealerOfHeroes.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CardsPutIntoGraveyardWatcher",
         "EntersBattlefieldTriggeredAbility",
@@ -9231,7 +9222,7 @@
       "status": "unsupported",
       "xmage_class": "NilsDisciplineEnforcer",
       "source": "Mage.Sets/src/mage/cards/n/NilsDisciplineEnforcer.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "BeginningOfEndStepTriggeredAbility",
         "ForEachPlayerTargetsAdjuster",
@@ -9247,7 +9238,7 @@
       "status": "unsupported",
       "xmage_class": "NimbleObstructionist",
       "source": "Mage.Sets/src/mage/cards/n/NimbleObstructionist.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CounterTargetEffect",
         "CycleTriggeredAbility",
@@ -9297,7 +9288,7 @@
       "status": "unsupported",
       "xmage_class": "NukaColaVendingMachine",
       "source": "Mage.Sets/src/mage/cards/n/NukaColaVendingMachine.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CreateTokenEffect",
         "FilterPermanent",
@@ -9312,10 +9303,10 @@
     },
     {
       "name": "Nurturing Peatland",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "NurturingPeatland",
       "source": "Mage.Sets/src/mage/cards/n/NurturingPeatland.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "BlackManaAbility",
         "DrawCardSourceControllerEffect",
@@ -9465,7 +9456,7 @@
       "status": "unsupported",
       "xmage_class": "Opposition",
       "source": "Mage.Sets/src/mage/cards/o/Opposition.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor TapTargetEffect",
       "constructors": [
         "FilterControlledCreaturePermanent",
         "FilterPermanent",
@@ -9526,7 +9517,7 @@
       "status": "unsupported",
       "xmage_class": "OutpostSiege",
       "source": "Mage.Sets/src/mage/cards/o/OutpostSiege.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AsEntersBattlefieldAbility",
         "BeginningOfUpkeepTriggeredAbility",
@@ -9771,7 +9762,7 @@
       "status": "unsupported",
       "xmage_class": "PerpetualTimepiece",
       "source": "Mage.Sets/src/mage/cards/p/PerpetualTimepiece.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ShuffleIntoLibraryTargetEffect",
       "constructors": [
         "ExileSourceCost",
         "GenericManaCost",
@@ -9814,7 +9805,7 @@
       "status": "unsupported",
       "xmage_class": "PhyrexianReclamation",
       "source": "Mage.Sets/src/mage/cards/p/PhyrexianReclamation.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage target constructor TargetCardInYourGraveyard(StaticFilters.FILTER_CARD_CREATURE_YOUR_GRAVEYARD)",
       "constructors": [
         "PayLifeCost",
         "PhyrexianReclamation",
@@ -9828,7 +9819,7 @@
       "status": "unsupported",
       "xmage_class": "PhyrexianTower",
       "source": "Mage.Sets/src/mage/cards/p/PhyrexianTower.java",
-      "detail": "unmapped XMage mana cost constructor SacrificeTargetCost",
+      "detail": "unmapped XMage mana cost constructor SacrificeTargetCost on a mana ability",
       "constructors": [
         "ColorlessManaAbility",
         "PhyrexianTower",
@@ -9842,7 +9833,7 @@
       "status": "unsupported",
       "xmage_class": "PippinWardenOfIsengard",
       "source": "Mage.Sets/src/mage/cards/p/PippinWardenOfIsengard.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "BoostControlledEffect",
@@ -9863,7 +9854,7 @@
       "status": "unsupported",
       "xmage_class": "PitOfOfferings",
       "source": "Mage.Sets/src/mage/cards/p/PitOfOfferings.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "CardsImpl",
         "ChoiceColor",
@@ -9973,7 +9964,7 @@
       "status": "unsupported",
       "xmage_class": "PlumecreedEscort",
       "source": "Mage.Sets/src/mage/cards/p/PlumecreedEscort.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "GainAbilityTargetEffect",
@@ -10012,7 +10003,7 @@
       "status": "unsupported",
       "xmage_class": "PotionOfHealing",
       "source": "Mage.Sets/src/mage/cards/p/PotionOfHealing.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -10028,7 +10019,7 @@
       "status": "unsupported",
       "xmage_class": "PowerConduit",
       "source": "Mage.Sets/src/mage/cards/p/PowerConduit.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersTargetEffect",
       "constructors": [
         "AddCountersTargetEffect",
         "FilterControlledPermanent",
@@ -10189,7 +10180,7 @@
       "status": "unsupported",
       "xmage_class": "QuandrixCommand",
       "source": "Mage.Sets/src/mage/cards/q/QuandrixCommand.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "constructors": [
         "AddCountersTargetEffect",
         "CounterTargetEffect",
@@ -10207,10 +10198,10 @@
     },
     {
       "name": "Quicksilver Amulet",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "QuicksilverAmulet",
       "source": "Mage.Sets/src/mage/cards/q/QuicksilverAmulet.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "PutCardFromHandOntoBattlefieldEffect",
         "QuicksilverAmulet",
@@ -10223,7 +10214,7 @@
       "status": "unsupported",
       "xmage_class": "QuinaQuGourmet",
       "source": "Mage.Sets/src/mage/cards/q/QuinaQuGourmet.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersSourceEffect",
       "constructors": [
         "AddCountersSourceEffect",
         "FilterPermanent",
@@ -10294,7 +10285,7 @@
       "status": "unsupported",
       "xmage_class": "RakdosCharm",
       "source": "Mage.Sets/src/mage/cards/r/RakdosCharm.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "constructors": [
         "DestroyTargetEffect",
         "ExileGraveyardAllTargetPlayerEffect",
@@ -10380,7 +10371,7 @@
       "status": "unsupported",
       "xmage_class": "RapaciousGuest",
       "source": "Mage.Sets/src/mage/cards/r/RapaciousGuest.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersSourceEffect",
         "CreateTokenEffect",
@@ -10491,7 +10482,7 @@
       "status": "unsupported",
       "xmage_class": "Reconnaissance",
       "source": "Mage.Sets/src/mage/cards/r/Reconnaissance.java",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after RemoveFromCombatTargetEffect constructor",
       "constructors": [
         "FilterControlledCreaturePermanent",
         "GenericManaCost",
@@ -10643,7 +10634,7 @@
       "status": "unsupported",
       "xmage_class": "ResourcefulDefense",
       "source": "Mage.Sets/src/mage/cards/r/ResourcefulDefense.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "FilterControlledPermanent",
         "LeavesBattlefieldAllTriggeredAbility",
@@ -10661,7 +10652,7 @@
       "status": "unsupported",
       "xmage_class": "RetrofitterFoundry",
       "source": "Mage.Sets/src/mage/cards/r/RetrofitterFoundry.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "Construct4Token",
         "CreateTokenEffect",
@@ -10745,7 +10736,7 @@
       "status": "unsupported",
       "xmage_class": "RingOfThreeWishes",
       "source": "Mage.Sets/src/mage/cards/r/RingOfThreeWishes.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldWithCountersAbility\"]",
       "constructors": [
         "EntersBattlefieldWithCountersAbility",
         "RemoveCountersSourceCost",
@@ -10789,7 +10780,7 @@
       "status": "unsupported",
       "xmage_class": "RishkarPeemaRenegade",
       "source": "Mage.Sets/src/mage/cards/r/RishkarPeemaRenegade.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -10821,7 +10812,7 @@
       "status": "unsupported",
       "xmage_class": "RiverchurnMonument",
       "source": "Mage.Sets/src/mage/cards/r/RiverchurnMonument.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped argument expression effect",
       "constructors": [
         "EachTargetPointer",
         "ExhaustAbility",
@@ -10906,7 +10897,7 @@
       "status": "unsupported",
       "xmage_class": "RoguesPassage",
       "source": "Mage.Sets/src/mage/cards/r/RoguesPassage.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CantBeBlockedTargetEffect",
       "constructors": [
         "CantBeBlockedTargetEffect",
         "RoguesPassage",
@@ -11026,7 +11017,7 @@
       "status": "unsupported",
       "xmage_class": "RuthlessKnave",
       "source": "Mage.Sets/src/mage/cards/r/RuthlessKnave.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CreateTokenEffect",
         "DrawCardSourceControllerEffect",
@@ -11246,7 +11237,7 @@
       "status": "unsupported",
       "xmage_class": "ScavengingOoze",
       "source": "Mage.Sets/src/mage/cards/s/ScavengingOoze.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ScavengingOozeEffect",
       "constructors": [
         "ScavengingOoze",
         "ScavengingOozeEffect",
@@ -11259,7 +11250,7 @@
       "status": "unsupported",
       "xmage_class": "ScrapTrawler",
       "source": "Mage.Sets/src/mage/cards/s/ScrapTrawler.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "FilterArtifactCard",
         "ManaValuePredicate",
@@ -11363,7 +11354,7 @@
       "status": "unsupported",
       "xmage_class": "SeasideHaven",
       "source": "Mage.Sets/src/mage/cards/s/SeasideHaven.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped SacrificeTargetCost filter (only StaticFilters are mapped): filter",
       "constructors": [
         "ColorlessManaAbility",
         "DrawCardSourceControllerEffect",
@@ -11379,7 +11370,7 @@
       "status": "unsupported",
       "xmage_class": "SeasonOfTheBurrow",
       "source": "Mage.Sets/src/mage/cards/s/SeasonOfTheBurrow.java",
-      "detail": "addEffect called on unknown ability variable mode2",
+      "detail": "addTarget called on unknown ability variable mode2",
       "constructors": [
         "CreateTokenEffect",
         "DrawCardTargetControllerEffect",
@@ -11485,7 +11476,7 @@
       "status": "unsupported",
       "xmage_class": "SenseisDiviningTop",
       "source": "Mage.Sets/src/mage/cards/s/SenseisDiviningTop.java",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "unmapped XMage mana rider constructor SenseisDiviningTopEffect",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GenericManaCost",
@@ -11527,7 +11518,7 @@
       "status": "unsupported",
       "xmage_class": "ShadowyBackstreet",
       "source": "Mage.Sets/src/mage/cards/s/ShadowyBackstreet.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "BlackManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -11630,7 +11621,7 @@
       "status": "unsupported",
       "xmage_class": "SiegeVeteran",
       "source": "Mage.Sets/src/mage/cards/s/SiegeVeteran.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "BeginningOfCombatTriggeredAbility",
@@ -11655,10 +11646,10 @@
     },
     {
       "name": "Silent Clearing",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "SilentClearing",
       "source": "Mage.Sets/src/mage/cards/s/SilentClearing.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "BlackManaAbility",
         "DrawCardSourceControllerEffect",
@@ -11906,7 +11897,7 @@
       "status": "unsupported",
       "xmage_class": "SphinxsTutelage",
       "source": "Mage.Sets/src/mage/cards/s/SphinxsTutelage.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DrawCardControllerTriggeredAbility",
         "DrawDiscardControllerEffect",
@@ -11934,7 +11925,7 @@
       "status": "unsupported",
       "xmage_class": "SpireOfIndustry",
       "source": "Mage.Sets/src/mage/cards/s/SpireOfIndustry.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor ActivateIfConditionManaAbility",
       "constructors": [
         "ActivateIfConditionManaAbility",
         "AddManaOfAnyColorEffect",
@@ -12024,7 +12015,7 @@
       "status": "unsupported",
       "xmage_class": "StarlitSanctum",
       "source": "Mage.Sets/src/mage/cards/s/StarlitSanctum.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor StarlitSanctumWhiteEffect",
       "constructors": [
         "ColorlessManaAbility",
         "FilterControlledCreaturePermanent",
@@ -12085,7 +12076,7 @@
       "status": "unsupported",
       "xmage_class": "SterlingGrove",
       "source": "Mage.Sets/src/mage/cards/s/SterlingGrove.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor SearchLibraryPutOnLibraryEffect",
       "constructors": [
         "FilterEnchantmentCard",
         "FilterEnchantmentPermanent",
@@ -12104,7 +12095,7 @@
       "status": "unsupported",
       "xmage_class": "StockingThePantry",
       "source": "Mage.Sets/src/mage/cards/s/StockingThePantry.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped RemoveCountersSourceCost arguments: CounterType.SUPPLY.createInstance()",
       "constructors": [
         "AddCountersSourceEffect",
         "DrawCardSourceControllerEffect",
@@ -12218,7 +12209,7 @@
       "status": "unsupported",
       "xmage_class": "StripMine",
       "source": "Mage.Sets/src/mage/cards/s/StripMine.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DestroyTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DestroyTargetEffect",
@@ -12346,7 +12337,7 @@
       "status": "unsupported",
       "xmage_class": "SunscorchedDesert",
       "source": "Mage.Sets/src/mage/cards/s/SunscorchedDesert.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "ColorlessManaAbility",
         "DamageTargetEffect",
@@ -12368,7 +12359,7 @@
       "status": "unsupported",
       "xmage_class": "SurvivalOfTheFittest",
       "source": "Mage.Sets/src/mage/cards/s/SurvivalOfTheFittest.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage static filter StaticFilters.FILTER_CARD_CREATURE",
       "constructors": [
         "ColoredManaCost",
         "DiscardTargetCost",
@@ -12481,7 +12472,7 @@
       "status": "unsupported",
       "xmage_class": "SylvanScavenging",
       "source": "Mage.Sets/src/mage/cards/s/SylvanScavenging.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersTargetEffect",
         "BeginningOfEndStepTriggeredAbility",
@@ -12539,7 +12530,7 @@
       "status": "unsupported",
       "xmage_class": "TaintedSigil",
       "source": "Mage.Sets/src/mage/cards/t/TaintedSigil.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unsupported activation zone Zone.BATTLEFIELD (only the default battlefield zone is mapped)",
       "constructors": [
         "GainLifeEffect",
         "SacrificeSourceCost",
@@ -12666,7 +12657,7 @@
       "status": "unsupported",
       "xmage_class": "TalonGatesOfMadara",
       "source": "Mage.Sets/src/mage/cards/t/TalonGatesOfMadara.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AnyColorManaAbility",
         "ColorlessManaAbility",
@@ -12685,7 +12676,7 @@
       "status": "unsupported",
       "xmage_class": "TanazirQuandrix",
       "source": "Mage.Sets/src/mage/cards/t/TanazirQuandrix.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AttacksTriggeredAbility",
         "DoubleCountersTargetEffect",
@@ -12767,7 +12758,7 @@
       "status": "unsupported",
       "xmage_class": "TeferisTutelage",
       "source": "Mage.Sets/src/mage/cards/t/TeferisTutelage.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DrawCardControllerTriggeredAbility",
         "DrawDiscardControllerEffect",
@@ -13110,7 +13101,7 @@
       "status": "unsupported",
       "xmage_class": "ThoughtStalkerWarlock",
       "source": "Mage.Sets/src/mage/cards/t/ThoughtStalkerWarlock.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "ConditionalOneShotEffect",
         "DiscardCardYouChooseTargetEffect",
@@ -13186,7 +13177,7 @@
       "status": "unsupported",
       "xmage_class": "ThreefoldThunderhulk",
       "source": "Mage.Sets/src/mage/cards/t/ThreefoldThunderhulk.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersSourceEffect",
       "constructors": [
         "AddCountersSourceEffect",
         "CreateTokenEffect",
@@ -13204,7 +13195,7 @@
       "status": "unsupported",
       "xmage_class": "ThrullParasite",
       "source": "Mage.Sets/src/mage/cards/t/ThrullParasite.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor RemoveCounterTargetEffect",
       "constructors": [
         "ExtortAbility",
         "PayLifeCost",
@@ -13313,7 +13304,7 @@
       "status": "unsupported",
       "xmage_class": "TogetherForever",
       "source": "Mage.Sets/src/mage/cards/t/TogetherForever.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateDelayedTriggeredAbilityEffect",
       "constructors": [
         "CreateDelayedTriggeredAbilityEffect",
         "FilterCreaturePermanent",
@@ -13331,7 +13322,7 @@
       "status": "unsupported",
       "xmage_class": "TolariaWest",
       "source": "Mage.Sets/src/mage/cards/t/TolariaWest.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"TransmuteAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"TransmuteAbility\"]",
       "constructors": [
         "BlueManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -13370,7 +13361,7 @@
       "status": "unsupported",
       "xmage_class": "ToughCookie",
       "source": "Mage.Sets/src/mage/cards/t/ToughCookie.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after AddCardTypeTargetEffect constructor",
       "constructors": [
         "AddCardTypeTargetEffect",
         "CreateTokenEffect",
@@ -13402,7 +13393,7 @@
       "status": "unsupported",
       "xmage_class": "TradingPost",
       "source": "Mage.Sets/src/mage/cards/t/TradingPost.java",
-      "detail": "addCost called on unknown ability variable ability1",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CreateTokenEffect",
         "DiscardTargetCost",
@@ -13442,7 +13433,7 @@
       "status": "unsupported",
       "xmage_class": "TrailtrackerScout",
       "source": "Mage.Sets/src/mage/cards/t/TrailtrackerScout.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AnyColorManaAbility",
         "ExpendTriggeredAbility",
@@ -13494,7 +13485,7 @@
       "status": "unsupported",
       "xmage_class": "TreasureVault",
       "source": "Mage.Sets/src/mage/cards/t/TreasureVault.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "ColorlessManaAbility",
         "CreateTokenEffect",
@@ -13549,7 +13540,7 @@
       "status": "unsupported",
       "xmage_class": "TrostaniSelesnyasVoice",
       "source": "Mage.Sets/src/mage/cards/t/TrostaniSelesnyasVoice.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor PopulateEffect",
       "constructors": [
         "PopulateEffect",
         "SimpleActivatedAbility",
@@ -13564,7 +13555,7 @@
       "status": "unsupported",
       "xmage_class": "TrumpetingCarnosaur",
       "source": "Mage.Sets/src/mage/cards/t/TrumpetingCarnosaur.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unsupported activation zone Zone.HAND (only the default battlefield zone is mapped)",
       "constructors": [
         "DamageTargetEffect",
         "DiscardSourceCost",
@@ -13905,7 +13896,7 @@
       "status": "unsupported",
       "xmage_class": "VerdantCommand",
       "source": "Mage.Sets/src/mage/cards/v/VerdantCommand.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "constructors": [
         "CounterTargetEffect",
         "CreateTokenTargetEffect",
@@ -13939,7 +13930,7 @@
       "status": "unsupported",
       "xmage_class": "VialSmasherGleefulGrenadier",
       "source": "Mage.Sets/src/mage/cards/v/VialSmasherGleefulGrenadier.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "DamageTargetEffect",
         "EntersBattlefieldControlledTriggeredAbility",
@@ -14005,7 +13996,7 @@
       "status": "unsupported",
       "xmage_class": "VolrathsStronghold",
       "source": "Mage.Sets/src/mage/cards/v/VolrathsStronghold.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor PutOnLibraryTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "PutOnLibraryTargetEffect",
@@ -14017,10 +14008,10 @@
     },
     {
       "name": "Voltaic Key",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "VoltaicKey",
       "source": "Mage.Sets/src/mage/cards/v/VoltaicKey.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "GenericManaCost",
         "SimpleActivatedAbility",
@@ -14154,7 +14145,7 @@
       "status": "unsupported",
       "xmage_class": "WarrenSoultrader",
       "source": "Mage.Sets/src/mage/cards/w/WarrenSoultrader.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "constructors": [
         "CreateTokenEffect",
         "FilterControlledPermanent",
@@ -14186,7 +14177,7 @@
       "status": "unsupported",
       "xmage_class": "Wasteland",
       "source": "Mage.Sets/src/mage/cards/w/Wasteland.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor DestroyTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "DestroyTargetEffect",
@@ -14216,10 +14207,10 @@
     },
     {
       "name": "Waterlogged Grove",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "WaterloggedGrove",
       "source": "Mage.Sets/src/mage/cards/w/WaterloggedGrove.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": null,
       "constructors": [
         "BlueManaAbility",
         "DrawCardSourceControllerEffect",
@@ -14303,7 +14294,7 @@
       "status": "unsupported",
       "xmage_class": "WickedWolf",
       "source": "Mage.Sets/src/mage/cards/w/WickedWolf.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "AddCountersSourceEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -14386,7 +14377,7 @@
       "status": "unsupported",
       "xmage_class": "WitchsOven",
       "source": "Mage.Sets/src/mage/cards/w/WitchsOven.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor WitchsOvenEffect",
       "constructors": [
         "CreateTokenEffect",
         "FoodToken",
@@ -14480,7 +14471,7 @@
       "status": "unsupported",
       "xmage_class": "YavimayaHollow",
       "source": "Mage.Sets/src/mage/cards/y/YavimayaHollow.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor RegenerateTargetEffect",
       "constructors": [
         "ColorlessManaAbility",
         "RegenerateTargetEffect",
@@ -14507,7 +14498,7 @@
       "status": "unsupported",
       "xmage_class": "YawgmothThranPhysician",
       "source": "Mage.Sets/src/mage/cards/y/YawgmothThranPhysician.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersTargetEffect",
       "constructors": [
         "AddCountersTargetEffect",
         "DiscardCardCost",
@@ -14545,7 +14536,7 @@
       "status": "unsupported",
       "xmage_class": "ZephyrSentinel",
       "source": "Mage.Sets/src/mage/cards/z/ZephyrSentinel.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "TargetPermanent",
@@ -14581,7 +14572,7 @@
       "status": "unsupported",
       "xmage_class": "ZoralineCosmosCaller",
       "source": "Mage.Sets/src/mage/cards/z/ZoralineCosmosCaller.java",
-      "detail": "unmapped semantic statements in recognized mana family: [\"ReflexiveTriggeredAbility reflexive = new ReflexiveTriggeredAbility(\\n                new ReturnFromGraveyardToBattlefieldWithCounterTargetEffect(CounterType.FINALITY.createInstance()), false\\n        )\", \"reflexive.addTarget(new TargetCardInYourGraveyard(filterCard))\"]",
+      "detail": "addTarget called on unknown ability variable reflexive",
       "constructors": [
         "AttacksCreatureYouControlTriggeredAbility",
         "CompositeCost",

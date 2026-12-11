@@ -581,6 +581,8 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                         });
                     }
                 }
+                // TODO(step 3): AlwaysTapped-specific mutations (generic ones above still apply).
+                EntryReplacement::AlwaysTapped => {}
             }
         }
     }

@@ -229,6 +229,14 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
             line(output, indent + 1, "},");
             line(output, indent, "},");
         }
+        Cost::SacrificeTarget { filter } => line(
+            output,
+            indent,
+            &format!(
+                "cost: Cost::SacrificeTarget {{ filter: {} }},",
+                permanent_filter(filter)
+            ),
+        ),
     }
 }
 
@@ -266,6 +274,10 @@ fn cost_expression(cost: &Cost) -> String {
             "Cost::TapPermanents {{ count: {count}, filter: {} }}",
             permanent_filter(filter)
         ),
+        Cost::SacrificeTarget { filter } => format!(
+            "Cost::SacrificeTarget {{ filter: {} }}",
+            permanent_filter(filter)
+        ),
     }
 }
 
@@ -291,6 +303,27 @@ fn permanent_filter(filter: &crate::ir::PermanentFilter) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         option_u8(filter.minimum_mana_value),
+    )
+}
+
+fn search_library_filter(filter: &crate::ir::SearchLibraryFilter) -> String {
+    format!(
+        "SearchLibraryFilter {{ card_types: vec![{}], subtypes_any: vec![{}], basic: {} }}",
+        filter
+            .card_types
+            .iter()
+            .copied()
+            .map(card_type)
+            .collect::<Vec<_>>()
+            .join(", "),
+        filter
+            .subtypes_any
+            .iter()
+            .cloned()
+            .map(subtype)
+            .collect::<Vec<_>>()
+            .join(", "),
+        option_bool(filter.basic),
     )
 }
 
@@ -501,23 +534,10 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
                     condition_expression(condition)
                 ),
                 EntryReplacement::OptionalDiscard { filter, otherwise } => format!(
-                    "EntryReplacement::OptionalDiscard {{ filter: SearchLibraryFilter {{ card_types: vec![{}], subtypes_any: vec![{}], basic: {} }}, otherwise: EntryFailureDestination::{otherwise:?} }}",
-                    filter
-                        .card_types
-                        .iter()
-                        .copied()
-                        .map(card_type)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    filter
-                        .subtypes_any
-                        .iter()
-                        .cloned()
-                        .map(subtype)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    option_bool(filter.basic)
+                    "EntryReplacement::OptionalDiscard {{ filter: {}, otherwise: EntryFailureDestination::{otherwise:?} }}",
+                    search_library_filter(filter)
                 ),
+                EntryReplacement::AlwaysTapped => "EntryReplacement::AlwaysTapped".into(),
             };
             line(
                 output,
@@ -541,27 +561,45 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
             output,
             indent,
             &format!(
-                "Effect::SearchLibraryPut {{ filter: SearchLibraryFilter {{ card_types: vec![{}], subtypes_any: vec![{}], basic: {} }}, minimum: {minimum}, maximum: {maximum}, optional: {optional}, fail_to_find: {fail_to_find}, tapped: {tapped}, reveal: {reveal}, shuffle: {shuffle}, library_owner: {}, destination: {}, destination_controller: {} }},",
-                filter
-                    .card_types
-                    .iter()
-                    .copied()
-                    .map(card_type)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                filter
-                    .subtypes_any
-                    .iter()
-                    .cloned()
-                    .map(subtype)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                option_bool(filter.basic),
+                "Effect::SearchLibraryPut {{ filter: {}, minimum: {minimum}, maximum: {maximum}, optional: {optional}, fail_to_find: {fail_to_find}, tapped: {tapped}, reveal: {reveal}, shuffle: {shuffle}, library_owner: {}, destination: {}, destination_controller: {} }},",
+                search_library_filter(filter),
                 affected_player(*library_owner),
                 zone_name(*destination),
                 affected_player(*destination_controller),
             ),
         ),
+        Effect::UntapTarget => line(output, indent, "Effect::UntapTarget,"),
+        Effect::DestroyAll { filter, no_regen } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::DestroyAll {{ filter: {}, no_regen: {no_regen} }},",
+                permanent_filter(filter)
+            ),
+        ),
+        Effect::PutFromHandOntoBattlefield {
+            filter,
+            optional,
+            tapped,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::PutFromHandOntoBattlefield {{ filter: {}, optional: {optional}, tapped: {tapped} }},",
+                search_library_filter(filter)
+            ),
+        ),
+        Effect::SearchLibraryPutInHand { filter, reveal } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::SearchLibraryPutInHand {{ filter: {}, reveal: {reveal} }},",
+                search_library_filter(filter)
+            ),
+        ),
+        Effect::ReturnFromGraveyardToHandTarget => {
+            line(output, indent, "Effect::ReturnFromGraveyardToHandTarget,");
+        }
         Effect::StaticSourceKeyword { keyword } => line(
             output,
             indent,
@@ -617,6 +655,11 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
                 affected_player(*player)
             ),
         ),
+        Effect::DealDamageToTarget { amount } => line(
+            output,
+            indent,
+            &format!("Effect::DealDamageToTarget {{ amount: {amount} }},"),
+        ),
         Effect::DrawCards { amount } => line(
             output,
             indent,
@@ -635,6 +678,15 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
             indent,
             &format!(
                 "Effect::GrantKeywordToSource {{ keyword: {}, duration: {} }},",
+                keyword_name(*keyword),
+                duration_name(*duration)
+            ),
+        ),
+        Effect::GainAbilityTarget { keyword, duration } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::GainAbilityTarget {{ keyword: {}, duration: {} }},",
                 keyword_name(*keyword),
                 duration_name(*duration)
             ),
@@ -806,6 +858,7 @@ fn controller_predicate(value: ControllerPredicate) -> &'static str {
 fn counter_type(value: CounterType) -> &'static str {
     match value {
         CounterType::PlusOnePlusOne => "CounterType::PlusOnePlusOne",
+        CounterType::Wish => "CounterType::Wish",
     }
 }
 
@@ -955,6 +1008,197 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn compact(source: &str) -> String {
+        source
+            .chars()
+            .filter(|character| !character.is_whitespace() && *character != ',')
+            .collect()
+    }
+
+    fn assert_generates(cost: Cost, targets: usize, effect: Effect, expected: &[&str]) {
+        use crate::ir::{Ability, ObjectFilter, TargetSpec, Zone};
+        let kind = if matches!(effect, Effect::SelfEntry { .. }) {
+            AbilityKind::Replacement
+        } else {
+            AbilityKind::Activated
+        };
+        let target = TargetSpec {
+            zones: vec![Zone::Battlefield],
+            filter: ObjectFilter {
+                controller: None,
+                owner: None,
+                card_types: vec![CardType::Creature],
+                subtypes: vec![],
+                excluded_card_types: vec![],
+                excluded_subtypes: vec![],
+                token: None,
+                basic: None,
+                minimum_mana_value: None,
+                maximum_mana_value: None,
+            },
+            minimum: 1,
+            maximum: 1,
+        };
+        let card = CardDefinition {
+            name: "Codegen Fixture".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind,
+                trigger: None,
+                activation_condition: None,
+                cost,
+                targets: vec![target; targets],
+                effects: vec![effect],
+            }],
+        };
+        card.validate().unwrap();
+        let generated = compact(&generate_rust(&card).unwrap());
+        for fragment in expected {
+            assert!(
+                generated.contains(&compact(fragment)),
+                "missing {fragment} in {generated}"
+            );
+        }
+    }
+
+    fn fixture_permanent_filter() -> crate::ir::PermanentFilter {
+        crate::ir::PermanentFilter {
+            controller: ControllerPredicate::Opponent,
+            token: false,
+            untapped: true,
+            card_types: vec![CardType::Creature],
+            excluded_subtypes: vec![],
+            minimum_mana_value: Some(3),
+        }
+    }
+
+    fn fixture_search_filter() -> crate::ir::SearchLibraryFilter {
+        crate::ir::SearchLibraryFilter {
+            card_types: vec![CardType::Land],
+            subtypes_any: vec![Subtype::Forest],
+            basic: Some(true),
+        }
+    }
+
+    const PERMANENT_FILTER: &str = "PermanentFilter { controller: ControllerPredicate::Opponent, \
+        token: false, untapped: true, card_types: vec![CardType::Creature], \
+        excluded_subtypes: vec![], minimum_mana_value: Some(3) }";
+    const SEARCH_FILTER: &str = "SearchLibraryFilter { card_types: vec![CardType::Land], \
+        subtypes_any: vec![Subtype::Forest], basic: Some(true) }";
+
+    #[test]
+    fn generates_targeted_activated_effects() {
+        for (effect, expected) in [
+            (Effect::UntapTarget, "effects: vec![Effect::UntapTarget]"),
+            (
+                Effect::GainAbilityTarget {
+                    keyword: Keyword::Haste,
+                    duration: Duration::EndOfTurn,
+                },
+                "Effect::GainAbilityTarget { keyword: Keyword::Haste, \
+                 duration: Duration::EndOfTurn }",
+            ),
+            (
+                Effect::ReturnFromGraveyardToHandTarget,
+                "effects: vec![Effect::ReturnFromGraveyardToHandTarget]",
+            ),
+            (
+                Effect::DealDamageToTarget { amount: 3 },
+                "Effect::DealDamageToTarget { amount: 3 }",
+            ),
+        ] {
+            assert_generates(Cost::TapSource, 1, effect, &[expected]);
+        }
+    }
+
+    #[test]
+    fn generates_targetless_activated_effects() {
+        let destroy_all =
+            format!("Effect::DestroyAll {{ filter: {PERMANENT_FILTER}, no_regen: true }}");
+        let put_from_hand = format!(
+            "Effect::PutFromHandOntoBattlefield {{ filter: {SEARCH_FILTER}, optional: true, \
+             tapped: true }}"
+        );
+        let search_to_hand =
+            format!("Effect::SearchLibraryPutInHand {{ filter: {SEARCH_FILTER}, reveal: true }}");
+        for (effect, expected) in [
+            (
+                Effect::DestroyAll {
+                    filter: fixture_permanent_filter(),
+                    no_regen: true,
+                },
+                destroy_all,
+            ),
+            (
+                Effect::PutFromHandOntoBattlefield {
+                    filter: fixture_search_filter(),
+                    optional: true,
+                    tapped: true,
+                },
+                put_from_hand,
+            ),
+            (
+                Effect::SearchLibraryPutInHand {
+                    filter: fixture_search_filter(),
+                    reveal: true,
+                },
+                search_to_hand,
+            ),
+        ] {
+            assert_generates(Cost::TapSource, 0, effect, &[&expected]);
+        }
+    }
+
+    #[test]
+    fn generates_sacrifice_target_cost_and_wish_counters() {
+        let sacrifice = Cost::SacrificeTarget {
+            filter: fixture_permanent_filter(),
+        };
+        let effect = Effect::DestroyAll {
+            filter: fixture_permanent_filter(),
+            no_regen: false,
+        };
+        let top_level = format!("cost: Cost::SacrificeTarget {{ filter: {PERMANENT_FILTER} }}");
+        assert_generates(sacrifice.clone(), 0, effect.clone(), &[&top_level]);
+        let wish = Cost::RemoveCounters {
+            counter: CounterType::Wish,
+            amount: 1,
+        };
+        let nested = format!(
+            "cost: Cost::Composite(vec![Cost::SacrificeTarget {{ filter: {PERMANENT_FILTER} }}, \
+             Cost::RemoveCounters {{ counter: CounterType::Wish, amount: 1 }}])"
+        );
+        assert_generates(
+            Cost::Composite(vec![sacrifice, wish.clone()]),
+            0,
+            effect.clone(),
+            &[&nested],
+        );
+        assert_generates(
+            wish,
+            0,
+            effect,
+            &["cost: Cost::RemoveCounters { counter: CounterType::Wish, amount: 1 }"],
+        );
+    }
+
+    #[test]
+    fn generates_always_tapped_self_entry() {
+        assert_generates(
+            Cost::None,
+            0,
+            Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::AlwaysTapped,
+            },
+            &["Effect::SelfEntry { replacement: EntryReplacement::AlwaysTapped }"],
+        );
     }
 
     #[test]

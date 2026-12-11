@@ -4,9 +4,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 
 use crate::ir::{
-    Ability, AbilityKind, AffectedPlayer, CardDefinition, Condition, Cost, Effect, Keyword,
-    ManaSymbol,
+    Ability, AbilityKind, AffectedPlayer, CardDefinition, CardType, Condition, ControllerPredicate,
+    Cost, CounterType, Duration, Effect, EntryReplacement, Keyword, ManaSymbol, ObjectFilter,
+    PermanentFilter, SearchLibraryFilter, TargetSpec, Zone,
 };
+use crate::xmage::parse_mana_symbols;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManaPermanentExtraction {
@@ -150,6 +152,16 @@ pub fn extract_mana_permanent(
                     build_mana_ability(&constructor, &arguments)
                         .map_err(|error| anyhow!("failed to parse {constructor}: {error:#}"))?,
                 );
+            } else if constructor == "SimpleActivatedAbility" {
+                let (parsed, extra_mapped) = build_activated_ability(&arguments, source)
+                    .map_err(|error| anyhow!("failed to parse {constructor}: {error:#}"))?;
+                recognized_family = true;
+                mapped_constructors.insert(constructor);
+                mapped_constructors.extend(extra_mapped);
+                record_mapped_argument_constructors(&arguments, &mut mapped_constructors)?;
+                pending.insert(variable, parsed);
+            } else if constructor.ends_with("ManaAbility") {
+                bail!("unmapped XMage mana ability constructor {constructor}");
             } else {
                 unmapped_statements.push(statement.to_owned());
             }
@@ -169,6 +181,22 @@ pub fn extract_mana_permanent(
                 mapped_constructors.insert(constructor);
                 mapped_constructors.insert("DamageControllerEffect".to_owned());
                 abilities.push(build_tapped_trigger(&arguments)?);
+            } else if constructor == "EntersBattlefieldTappedAbility" {
+                if !arguments.trim().is_empty() {
+                    bail!("unmapped arguments for EntersBattlefieldTappedAbility: {arguments}");
+                }
+                recognized_family = true;
+                mapped_constructors.insert(constructor);
+                abilities.push(Ability {
+                    kind: AbilityKind::Replacement,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::SelfEntry {
+                        replacement: EntryReplacement::AlwaysTapped,
+                    }],
+                });
             } else if constructor.ends_with("ManaAbility") {
                 bail!("unmapped XMage mana ability constructor {constructor}");
             } else {
@@ -188,7 +216,11 @@ pub fn extract_mana_permanent(
             })?;
             recognized_family = true;
             let cost = parse_cost(&cost_constructor, &arguments)?;
+            if ability.ability.kind == AbilityKind::Mana {
+                ensure_mana_ability_cost(&cost_constructor, &cost)?;
+            }
             mapped_constructors.insert(cost_constructor);
+            record_mapped_argument_constructors(&arguments, &mut mapped_constructors)?;
             ability.ability.cost = append_cost(ability.ability.cost.clone(), cost);
             continue;
         }
@@ -205,6 +237,19 @@ pub fn extract_mana_permanent(
                 .ability
                 .effects
                 .push(parse_rider(&effect_constructor, &arguments)?);
+            continue;
+        }
+
+        if let Some((variable, target_constructor, arguments)) =
+            parse_member_constructor(statement, "addTarget")?
+        {
+            let ability = pending.get_mut(&variable).with_context(|| {
+                format!("addTarget called on unknown ability variable {variable}")
+            })?;
+            recognized_family = true;
+            let target = parse_target(&target_constructor, &arguments)?;
+            mapped_constructors.insert(target_constructor);
+            ability.ability.targets.push(target);
             continue;
         }
 
@@ -355,6 +400,21 @@ fn record_mapped_argument_constructors(
                 | "PayLifeCost"
                 | "OpponentPresentCondition"
                 | "AddManaOfAnyColorEffect"
+                | "GenericManaCost"
+                | "SacrificeTargetCost"
+                | "DiscardTargetCost"
+                | "RemoveCountersSourceCost"
+                | "DrawCardSourceControllerEffect"
+                | "GainLifeEffect"
+                | "UntapTargetEffect"
+                | "DestroyAllEffect"
+                | "PutCardFromHandOntoBattlefieldEffect"
+                | "SearchLibraryPutInHandEffect"
+                | "GainAbilityTargetEffect"
+                | "ReturnFromGraveyardToHandTargetEffect"
+                | "DamageTargetEffect"
+                | "TargetCardInLibrary"
+                | "TargetCardInHand"
         ) {
             mapped.insert(constructor);
         }
@@ -388,7 +448,11 @@ fn parse_embedded_cost(arguments: &str) -> Result<Option<Cost>> {
     let costs = constructors
         .into_iter()
         .filter(|(name, _)| name.ends_with("Cost"))
-        .map(|(name, arguments)| parse_cost(&name, &arguments))
+        .map(|(name, arguments)| {
+            let cost = parse_cost(&name, &arguments)?;
+            ensure_mana_ability_cost(&name, &cost)?;
+            Ok(cost)
+        })
         .collect::<Result<Vec<_>>>()?;
     Ok(match costs.as_slice() {
         [] => None,
@@ -402,8 +466,484 @@ fn parse_cost(constructor: &str, arguments: &str) -> Result<Cost> {
         "TapSourceCost" if arguments.trim().is_empty() => Ok(Cost::TapSource),
         "SacrificeSourceCost" if arguments.trim().is_empty() => Ok(Cost::SacrificeSource),
         "PayLifeCost" => Ok(Cost::PayLife(parse_u8(arguments, "PayLifeCost")?)),
+        "GenericManaCost" => Ok(Cost::Mana(vec![ManaSymbol::Generic(parse_u8(
+            arguments,
+            "GenericManaCost",
+        )?)])),
+        "ManaCostsImpl" => {
+            let raw = Regex::new(r#"^\s*"((?:\{[^{}"]+\})+)"\s*$"#)?
+                .captures(arguments)
+                .with_context(|| format!("unmapped ManaCostsImpl arguments: {arguments}"))?;
+            Ok(Cost::Mana(parse_mana_symbols(&raw[1]).with_context(
+                || format!("unmapped ManaCostsImpl mana string {}", &raw[1]),
+            )?))
+        }
+        "SacrificeTargetCost" => {
+            let name = static_filter_name(arguments).with_context(|| {
+                format!("unmapped SacrificeTargetCost filter (only StaticFilters are mapped): {arguments}")
+            })?;
+            // XMage wraps the filter in a TargetSacrifice, which adds a "you control" predicate,
+            // so every mapped sacrifice filter is a controlled-permanent filter.
+            Ok(Cost::SacrificeTarget {
+                filter: static_filter(name)?.permanent_filter(name)?,
+            })
+        }
+        "DiscardTargetCost" => {
+            if !Regex::new(r"^\s*new\s+TargetCardInHand\s*\(\s*\)\s*$")?.is_match(arguments) {
+                bail!("unmapped DiscardTargetCost arguments: {arguments}");
+            }
+            Ok(Cost::Discard {
+                count: 1,
+                filter: card_filter(vec![], None),
+            })
+        }
+        "RemoveCountersSourceCost" => {
+            if !Regex::new(r"^\s*CounterType\.WISH\.createInstance\s*\(\s*\)\s*$")?
+                .is_match(arguments)
+            {
+                bail!("unmapped RemoveCountersSourceCost arguments: {arguments}");
+            }
+            Ok(Cost::RemoveCounters {
+                counter: CounterType::Wish,
+                amount: 1,
+            })
+        }
+        "DiscardSourceCost" => bail!(
+            "unmapped XMage cost DiscardSourceCost: the IR discard cost cannot express discarding this card"
+        ),
         other => bail!("unmapped XMage mana cost constructor {other}"),
     }
+}
+
+/// Mana abilities keep their pre-existing cost vocabulary; the activated-ability costs are not
+/// accepted on mana abilities until the engine pays them.
+fn ensure_mana_ability_cost(constructor: &str, cost: &Cost) -> Result<()> {
+    if !matches!(
+        cost,
+        Cost::TapSource | Cost::SacrificeSource | Cost::PayLife(_)
+    ) {
+        bail!("unmapped XMage mana cost constructor {constructor} on a mana ability");
+    }
+    Ok(())
+}
+
+/// Builds a `SimpleActivatedAbility(effect, cost)` pending ability. Returns the ability plus any
+/// mapped constructors that `record_mapped_argument_constructors` cannot see (generic
+/// `ManaCostsImpl<>` and static filter definitions outside the constructor).
+fn build_activated_ability(
+    arguments: &str,
+    source: &str,
+) -> Result<(PendingAbility, BTreeSet<String>)> {
+    let parts = split_arguments(arguments)?;
+    let (effect_expression, cost_expression) = match parts.as_slice() {
+        [effect, cost] => (effect, cost),
+        [zone, _, _] if zone.starts_with("Zone.") => {
+            bail!(
+                "unsupported activation zone {zone} (only the default battlefield zone is mapped)"
+            );
+        }
+        _ => bail!("unmapped SimpleActivatedAbility arguments: {arguments}"),
+    };
+    let mut extra_mapped = BTreeSet::new();
+    let (effect_constructor, effect_arguments) = parse_constructor_expression(effect_expression)?;
+    let effect = parse_activated_effect(
+        &effect_constructor,
+        &effect_arguments,
+        source,
+        &mut extra_mapped,
+    )?;
+    let (cost_constructor, cost_arguments) = parse_constructor_expression(cost_expression)?;
+    let cost = parse_cost(&cost_constructor, &cost_arguments)?;
+    extra_mapped.insert(effect_constructor);
+    extra_mapped.insert(cost_constructor);
+    Ok((
+        PendingAbility {
+            ability: Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: None,
+                cost,
+                targets: vec![],
+                effects: vec![effect],
+            },
+        },
+        extra_mapped,
+    ))
+}
+
+fn parse_activated_effect(
+    constructor: &str,
+    arguments: &str,
+    source: &str,
+    extra_mapped: &mut BTreeSet<String>,
+) -> Result<Effect> {
+    let parts = split_arguments(arguments)?;
+    let unmapped = || anyhow!("unmapped {constructor} arguments: {arguments}");
+    match constructor {
+        "DrawCardSourceControllerEffect" => Ok(Effect::DrawCards {
+            amount: parse_u8(arguments, constructor)?,
+        }),
+        "GainLifeEffect" => Ok(Effect::ChangeLife {
+            player: AffectedPlayer::Controller,
+            amount: i16::from(parse_u8(arguments, constructor)?),
+        }),
+        "UntapTargetEffect" if parts.is_empty() => Ok(Effect::UntapTarget),
+        "ReturnFromGraveyardToHandTargetEffect" if parts.is_empty() => {
+            Ok(Effect::ReturnFromGraveyardToHandTarget)
+        }
+        "DestroyAllEffect" => {
+            let (filter, no_regen) = match parts.as_slice() {
+                [filter] => (filter, false),
+                [filter, no_regen] => (filter, parse_bool(no_regen).ok_or_else(unmapped)?),
+                _ => return Err(unmapped()),
+            };
+            if let Some(name) = static_filter_name(filter) {
+                bail!("unmapped DestroyAllEffect filter StaticFilters.{name}");
+            }
+            let (filter, filter_constructor) = local_card_type_permanent_filter(source, filter)?;
+            extra_mapped.insert(filter_constructor);
+            Ok(Effect::DestroyAll { filter, no_regen })
+        }
+        "PutCardFromHandOntoBattlefieldEffect" => {
+            let (filter, use_target_controller, tapped) = match parts.as_slice() {
+                [filter] => (filter, None, None),
+                [filter, use_target_controller] => (filter, Some(use_target_controller), None),
+                [filter, use_target_controller, tapped] => {
+                    (filter, Some(use_target_controller), Some(tapped))
+                }
+                _ => return Err(unmapped()),
+            };
+            if let Some(value) = use_target_controller
+                && parse_bool(value) != Some(false)
+            {
+                bail!("unmapped {constructor} useTargetController {value} (only false is mapped)");
+            }
+            let tapped = match tapped {
+                Some(tapped) => parse_bool(tapped).ok_or_else(unmapped)?,
+                None => false,
+            };
+            Ok(Effect::PutFromHandOntoBattlefield {
+                filter: card_filter_argument(filter, constructor)?,
+                // XMage's effect always asks `chooseUse` before moving the card, so the put is
+                // optional for every constructor overload.
+                optional: true,
+                tapped,
+            })
+        }
+        "SearchLibraryPutInHandEffect" => {
+            let (target, reveal) = match parts.as_slice() {
+                [target, reveal] | [target, reveal, _] => {
+                    (target, parse_bool(reveal).ok_or_else(unmapped)?)
+                }
+                _ => return Err(unmapped()),
+            };
+            if let [_, _, text_that_card] = parts.as_slice()
+                && parse_bool(text_that_card).is_none()
+            {
+                return Err(unmapped());
+            }
+            let (target_constructor, target_arguments) = parse_constructor_expression(target)?;
+            if target_constructor != "TargetCardInLibrary" {
+                bail!("unmapped {constructor} target {target_constructor}");
+            }
+            Ok(Effect::SearchLibraryPutInHand {
+                filter: library_target_filter(&target_arguments)?,
+                reveal,
+            })
+        }
+        "GainAbilityTargetEffect" => {
+            let [ability, duration] = parts.as_slice() else {
+                return Err(unmapped());
+            };
+            if duration != "Duration.EndOfTurn" {
+                bail!("unmapped {constructor} duration {duration}");
+            }
+            let keyword = Regex::new(r"^([A-Za-z]+Ability)\.getInstance\s*\(\s*\)$")?
+                .captures(ability)
+                .and_then(|captures| match &captures[1] {
+                    "FlyingAbility" => Some(Keyword::Flying),
+                    "ReachAbility" => Some(Keyword::Reach),
+                    "HasteAbility" => Some(Keyword::Haste),
+                    "TrampleAbility" => Some(Keyword::Trample),
+                    "IndestructibleAbility" => Some(Keyword::Indestructible),
+                    _ => None,
+                })
+                .with_context(|| format!("unmapped {constructor} ability {ability}"))?;
+            Ok(Effect::GainAbilityTarget {
+                keyword,
+                duration: Duration::EndOfTurn,
+            })
+        }
+        "DamageTargetEffect" => {
+            // The optional second argument is the display name of the damage source.
+            let amount = match parts.as_slice() {
+                [amount] => amount,
+                [amount, name] if Regex::new(r#"^"[^"]*"$"#)?.is_match(name) => amount,
+                _ => return Err(unmapped()),
+            };
+            Ok(Effect::DealDamageToTarget {
+                amount: parse_u16(amount, constructor)?,
+            })
+        }
+        other => bail!("unmapped XMage activated effect constructor {other}"),
+    }
+}
+
+fn parse_target(constructor: &str, arguments: &str) -> Result<TargetSpec> {
+    let empty = arguments.trim().is_empty();
+    let single = |zone: Zone, filter: ObjectFilter| TargetSpec {
+        zones: vec![zone],
+        filter,
+        minimum: 1,
+        maximum: 1,
+    };
+    match constructor {
+        "TargetCreaturePermanent" if empty => Ok(single(
+            Zone::Battlefield,
+            card_filter(vec![CardType::Creature], None),
+        )),
+        "TargetArtifactPermanent" if empty => Ok(single(
+            Zone::Battlefield,
+            card_filter(vec![CardType::Artifact], None),
+        )),
+        "TargetCreatureOrPlaneswalker" if empty => Ok(single(
+            Zone::Battlefield,
+            card_filter(vec![CardType::Creature, CardType::Planeswalker], None),
+        )),
+        "TargetCardInHand" if empty => Ok(single(Zone::Hand, card_filter(vec![], None))),
+        "TargetCardInLibrary" => {
+            let filter = library_target_filter(arguments)?;
+            if !filter.subtypes_any.is_empty() || filter.basic.is_some() {
+                bail!("unmapped TargetCardInLibrary filter: {arguments}");
+            }
+            Ok(single(Zone::Library, card_filter(filter.card_types, None)))
+        }
+        "TargetCardInGraveyard" => {
+            let name = static_filter_name(arguments).with_context(|| {
+                format!("unmapped TargetCardInGraveyard filter (only StaticFilters are mapped): {arguments}")
+            })?;
+            Ok(single(
+                Zone::Graveyard,
+                static_filter(name)?.graveyard_filter(name)?,
+            ))
+        }
+        other => bail!("unmapped XMage target constructor {other}({arguments})"),
+    }
+}
+
+/// A `StaticFilters.FILTER_*` definition, verified against the pinned
+/// `Mage/src/main/java/mage/filter/StaticFilters.java`.
+enum StaticFilter {
+    /// A plain `Filter*Card` with only a card-type predicate.
+    Card(Vec<CardType>),
+    /// A card filter whose name restricts it to your graveyard.
+    CardInYourGraveyard(Vec<CardType>),
+    /// A `Filter*Permanent` with only a card-type predicate (controller is supplied by context).
+    Permanent(Vec<CardType>),
+}
+
+fn static_filter(name: &str) -> Result<StaticFilter> {
+    Ok(match name {
+        // FilterCreatureCard("a creature card")
+        "FILTER_CARD_CREATURE_A" => StaticFilter::Card(vec![CardType::Creature]),
+        // FilterLandCard("a land card")
+        "FILTER_CARD_LAND_A" => StaticFilter::Card(vec![CardType::Land]),
+        // FilterArtifactCard("artifact card from your graveyard")
+        "FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD" => {
+            StaticFilter::CardInYourGraveyard(vec![CardType::Artifact])
+        }
+        // FilterCreaturePermanent()
+        "FILTER_PERMANENT_CREATURE" => StaticFilter::Permanent(vec![CardType::Creature]),
+        // FilterControlledArtifactPermanent("an artifact")
+        "FILTER_CONTROLLED_PERMANENT_ARTIFACT_AN" => {
+            StaticFilter::Permanent(vec![CardType::Artifact])
+        }
+        // FilterLandPermanent()
+        "FILTER_LAND" => StaticFilter::Permanent(vec![CardType::Land]),
+        other => bail!("unmapped XMage static filter StaticFilters.{other}"),
+    })
+}
+
+impl StaticFilter {
+    fn search_filter(self, name: &str) -> Result<SearchLibraryFilter> {
+        match self {
+            StaticFilter::Card(card_types) => Ok(SearchLibraryFilter {
+                card_types,
+                subtypes_any: vec![],
+                basic: None,
+            }),
+            _ => bail!("StaticFilters.{name} is not a library or hand card filter"),
+        }
+    }
+
+    fn graveyard_filter(self, name: &str) -> Result<ObjectFilter> {
+        match self {
+            StaticFilter::CardInYourGraveyard(card_types) => {
+                Ok(card_filter(card_types, Some(ControllerPredicate::You)))
+            }
+            _ => bail!("StaticFilters.{name} is not a graveyard card filter"),
+        }
+    }
+
+    /// Only valid where XMage itself restricts the filter to permanents you control
+    /// (e.g. `TargetSacrifice`).
+    fn permanent_filter(self, name: &str) -> Result<PermanentFilter> {
+        match self {
+            StaticFilter::Permanent(card_types) => Ok(PermanentFilter {
+                controller: ControllerPredicate::You,
+                token: false,
+                untapped: false,
+                card_types,
+                excluded_subtypes: vec![],
+                minimum_mana_value: None,
+            }),
+            _ => bail!("StaticFilters.{name} is not a permanent filter"),
+        }
+    }
+}
+
+fn static_filter_name(expression: &str) -> Option<&str> {
+    let expression = expression.trim();
+    let name = expression.strip_prefix("StaticFilters.")?;
+    (!name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'))
+    .then_some(name)
+}
+
+fn card_filter_argument(expression: &str, constructor: &str) -> Result<SearchLibraryFilter> {
+    let name = static_filter_name(expression).with_context(|| {
+        format!(
+            "unmapped {constructor} filter {} (locally defined filters are not mapped; only StaticFilters are)",
+            expression.trim()
+        )
+    })?;
+    static_filter(name)?.search_filter(name)
+}
+
+/// `TargetCardInLibrary()` (any card) or `TargetCardInLibrary(StaticFilters.FILTER_*)`.
+fn library_target_filter(arguments: &str) -> Result<SearchLibraryFilter> {
+    if arguments.trim().is_empty() {
+        return Ok(SearchLibraryFilter {
+            card_types: vec![],
+            subtypes_any: vec![],
+            basic: None,
+        });
+    }
+    match split_arguments(arguments)?.as_slice() {
+        [filter] => card_filter_argument(filter, "TargetCardInLibrary"),
+        _ => bail!("unmapped TargetCardInLibrary arguments: {arguments}"),
+    }
+}
+
+/// Maps a `private static final FilterPermanent <name> = new FilterPermanent("...")` whose only
+/// modification is a single static `<name>.add(Predicates.or(CardType.X.getPredicate(), ...))`.
+fn local_card_type_permanent_filter(
+    source: &str,
+    variable: &str,
+) -> Result<(PermanentFilter, String)> {
+    let variable = variable.trim();
+    let unmappable = || {
+        anyhow!(
+            "unmapped locally defined filter {variable} (only a FilterPermanent restricted by Predicates.or of card types is mapped)"
+        )
+    };
+    if !Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$")?.is_match(variable) {
+        return Err(unmappable());
+    }
+    let source = strip_comments(source);
+    let escaped = regex::escape(variable);
+    let declaration = Regex::new(&format!(
+        r#"private\s+static\s+final\s+FilterPermanent\s+{escaped}\s*=\s*new\s+FilterPermanent\s*\(\s*"[^"]*"\s*\)\s*;"#
+    ))?;
+    if declaration.find_iter(&source).count() != 1 {
+        return Err(unmappable());
+    }
+    // Count member accesses on the variable itself, ignoring qualified names such as the
+    // `mage.filter.FilterPermanent` import.
+    let member_uses = Regex::new(&format!(r"\b{escaped}\s*\."))?
+        .find_iter(&source)
+        .filter(|found| !source[..found.start()].trim_end().ends_with('.'))
+        .count();
+    let predicate = Regex::new(&format!(
+        r"\b{escaped}\s*\.\s*add\s*\(\s*Predicates\.or\s*\(((?:\s*CardType\.[A-Z]+\.getPredicate\s*\(\s*\)\s*,?)+)\s*\)\s*\)\s*;"
+    ))?;
+    let matches = predicate.captures_iter(&source).collect::<Vec<_>>();
+    let [captures] = matches.as_slice() else {
+        return Err(unmappable());
+    };
+    if member_uses != 1 || captures[1].trim_end().ends_with(',') {
+        return Err(unmappable());
+    }
+    let card_types = Regex::new(r"CardType\.([A-Z]+)\.getPredicate")?
+        .captures_iter(&captures[1])
+        .map(|card_type| {
+            Ok(match &card_type[1] {
+                "ARTIFACT" => CardType::Artifact,
+                "CREATURE" => CardType::Creature,
+                "ENCHANTMENT" => CardType::Enchantment,
+                "LAND" => CardType::Land,
+                "PLANESWALKER" => CardType::Planeswalker,
+                "BATTLE" => CardType::Battle,
+                other => bail!("unmapped permanent card type {other} in filter {variable}"),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((
+        PermanentFilter {
+            controller: ControllerPredicate::Any,
+            token: false,
+            untapped: false,
+            card_types,
+            excluded_subtypes: vec![],
+            minimum_mana_value: None,
+        },
+        "FilterPermanent".to_owned(),
+    ))
+}
+
+fn card_filter(card_types: Vec<CardType>, owner: Option<ControllerPredicate>) -> ObjectFilter {
+    ObjectFilter {
+        controller: None,
+        owner,
+        card_types,
+        subtypes: vec![],
+        excluded_card_types: vec![],
+        excluded_subtypes: vec![],
+        token: None,
+        basic: None,
+        minimum_mana_value: None,
+        maximum_mana_value: None,
+    }
+}
+
+fn parse_bool(expression: &str) -> Option<bool> {
+    match expression.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Parses an argument that must be exactly one `new Ctor(...)` (or `new Ctor<>(...)`) expression.
+fn parse_constructor_expression(expression: &str) -> Result<(String, String)> {
+    let expression = expression.trim();
+    let captures =
+        Regex::new(r"^new\s+([A-Za-z][A-Za-z0-9_]*)\s*(?:<\s*>)?\s*\(")?.captures(expression);
+    let Some(captures) = captures else {
+        bail!("unmapped argument expression {expression}");
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(expression, open, b'(', b')')
+        .with_context(|| format!("unterminated {} constructor", &captures[1]))?;
+    if !expression[close + 1..].trim().is_empty() {
+        bail!("unmapped expression after {} constructor", &captures[1]);
+    }
+    Ok((
+        captures[1].to_owned(),
+        expression[open + 1..close].to_owned(),
+    ))
 }
 
 fn parse_rider(constructor: &str, arguments: &str) -> Result<Effect> {
@@ -498,6 +1038,29 @@ pub(crate) fn strip_comments(source: &str) -> String {
 }
 
 pub(crate) fn split_statements(source: &str) -> Result<Vec<String>> {
+    let mut statements = split_top_level(source, b';')?;
+    let trailing = statements.pop().unwrap_or_default();
+    if !trailing.is_empty() {
+        bail!("unterminated Java statement in primary constructor");
+    }
+    Ok(statements)
+}
+
+/// Splits a constructor argument list on its top-level commas.
+fn split_arguments(arguments: &str) -> Result<Vec<String>> {
+    if arguments.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    let parts = split_top_level(arguments, b',')?;
+    if parts.iter().any(String::is_empty) {
+        bail!("empty argument in constructor argument list: {arguments}");
+    }
+    Ok(parts)
+}
+
+/// Splits `source` on `separator` outside strings, parentheses, and braces. The final segment
+/// (possibly empty) is always included.
+fn split_top_level(source: &str, separator: u8) -> Result<Vec<String>> {
     let mut statements = Vec::new();
     let mut start = 0;
     let mut parentheses = 0usize;
@@ -529,7 +1092,7 @@ pub(crate) fn split_statements(source: &str) -> Result<Vec<String>> {
                     .checked_sub(1)
                     .context("unbalanced '}' in constructor")?;
             }
-            b';' if parentheses == 0 && braces == 0 => {
+            byte if byte == separator && parentheses == 0 && braces == 0 => {
                 statements.push(source[start..index].trim().to_owned());
                 start = index + 1;
             }
@@ -539,15 +1102,13 @@ pub(crate) fn split_statements(source: &str) -> Result<Vec<String>> {
     if in_string || parentheses != 0 || braces != 0 {
         bail!("unterminated Java expression in primary constructor");
     }
-    if !source[start..].trim().is_empty() {
-        bail!("unterminated Java statement in primary constructor");
-    }
+    statements.push(source[start..].trim().to_owned());
     Ok(statements)
 }
 
 fn parse_ability_assignment(statement: &str) -> Result<Option<(String, String, String)>> {
     let captures = Regex::new(
-        r"^(?:Ability\s+)?([A-Za-z][A-Za-z0-9_]*)\s*=\s*new\s+([A-Za-z][A-Za-z0-9_]*)\s*\(",
+        r"^(?:(?:Ability|SimpleActivatedAbility)\s+)?([A-Za-z][A-Za-z0-9_]*)\s*=\s*new\s+([A-Za-z][A-Za-z0-9_]*)\s*\(",
     )?
     .captures(statement);
     let Some(captures) = captures else {
@@ -1238,5 +1799,649 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("unmapped XMage mana rider"), "{error}");
+    }
+
+    fn extraction_error(source: &str) -> String {
+        format!(
+            "{:#}",
+            extract_mana_permanent(source, &characteristics("Activated Card")).unwrap_err()
+        )
+    }
+
+    fn permanent_target(card_types: Vec<CardType>) -> TargetSpec {
+        TargetSpec {
+            zones: vec![Zone::Battlefield],
+            filter: card_filter(card_types, None),
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    const VOLTAIC_KEY: &str = r#"
+        public final class VoltaicKey extends CardImpl {
+            public VoltaicKey(UUID ownerId, CardSetInfo setInfo) {
+                super(ownerId,setInfo,new CardType[]{CardType.ARTIFACT},"{1}");
+                Ability ability = new SimpleActivatedAbility(new UntapTargetEffect(), new TapSourceCost());
+                ability.addCost(new GenericManaCost(1));
+                ability.addTarget(new TargetArtifactPermanent());
+                this.addAbility(ability);
+            }
+        }
+    "#;
+
+    #[test]
+    fn voltaic_key_extracts_targeted_untap_activated_ability() {
+        let result = extract(VOLTAIC_KEY, "Voltaic Key");
+        assert_eq!(
+            result.card.abilities,
+            vec![Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::Composite(vec![
+                    Cost::TapSource,
+                    Cost::Mana(vec![ManaSymbol::Generic(1)])
+                ]),
+                targets: vec![permanent_target(vec![CardType::Artifact])],
+                effects: vec![Effect::UntapTarget],
+            }]
+        );
+        assert!(result.diagnostics.is_empty());
+        for constructor in [
+            "SimpleActivatedAbility",
+            "UntapTargetEffect",
+            "TapSourceCost",
+            "GenericManaCost",
+            "TargetArtifactPermanent",
+        ] {
+            assert!(
+                result.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+        // Targets on unknown variables, unmapped targets, and malformed shapes fail closed.
+        for (from, to, expected) in [
+            (
+                "ability.addTarget(",
+                "other.addTarget(",
+                "addTarget called on unknown ability variable other",
+            ),
+            (
+                "new TargetArtifactPermanent()",
+                "new TargetPermanent()",
+                "TargetPermanent",
+            ),
+            (
+                "new TargetArtifactPermanent()",
+                "new TargetArtifactPermanent(2)",
+                "TargetArtifactPermanent",
+            ),
+            (
+                "new UntapTargetEffect()",
+                "new UntapTargetEffect(true)",
+                "UntapTargetEffect",
+            ),
+            (
+                "new TapSourceCost())",
+                "new TapSourceCost(), true)",
+                "unmapped SimpleActivatedAbility arguments",
+            ),
+            (
+                "new UntapTargetEffect()",
+                "new UntapTargetEffect().setText(\"x\")",
+                "UntapTargetEffect",
+            ),
+        ] {
+            let error = extraction_error(&VOLTAIC_KEY.replace(from, to));
+            assert!(error.contains(expected), "{to}: {error}");
+        }
+        // The validator still requires exactly one target for a targeted effect.
+        let untargeted =
+            VOLTAIC_KEY.replace("ability.addTarget(new TargetArtifactPermanent());", "");
+        assert!(extraction_error(&untargeted).contains("targeted activated effects"));
+    }
+
+    #[test]
+    fn quicksilver_amulet_extracts_typed_variable_and_hand_put() {
+        let source = r#"
+            public final class QuicksilverAmulet extends CardImpl {
+                public QuicksilverAmulet(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{4}");
+                    SimpleActivatedAbility ability = new SimpleActivatedAbility(
+                            new PutCardFromHandOntoBattlefieldEffect(StaticFilters.FILTER_CARD_CREATURE_A),
+                            new ManaCostsImpl<>("{4}"));
+                    ability.addCost(new TapSourceCost());
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let result = extract(source, "Quicksilver Amulet");
+        assert_eq!(result.card.abilities.len(), 1);
+        let ability = &result.card.abilities[0];
+        assert_eq!(ability.kind, AbilityKind::Activated);
+        assert_eq!(
+            ability.cost,
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                Cost::TapSource
+            ])
+        );
+        assert!(ability.targets.is_empty());
+        assert_eq!(
+            ability.effects,
+            vec![Effect::PutFromHandOntoBattlefield {
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Creature],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                optional: true,
+                tapped: false,
+            }]
+        );
+        assert!(result.mapped_constructors.contains("ManaCostsImpl"));
+        assert!(
+            result
+                .mapped_constructors
+                .contains("PutCardFromHandOntoBattlefieldEffect")
+        );
+
+        // Horizon of Progress's land overload carries the tapped flag.
+        let tapped = source.replace(
+            "StaticFilters.FILTER_CARD_CREATURE_A)",
+            "StaticFilters.FILTER_CARD_LAND_A, false, true)",
+        );
+        assert_eq!(
+            extract(&tapped, "Land Amulet").card.abilities[0].effects,
+            vec![Effect::PutFromHandOntoBattlefield {
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Land],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                optional: true,
+                tapped: true,
+            }]
+        );
+        for (to, expected) in [
+            (
+                "StaticFilters.FILTER_CARD_CREATURE_A, true)",
+                "useTargetController",
+            ),
+            (
+                "StaticFilters.FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD)",
+                "not a library or hand card filter",
+            ),
+            (
+                "StaticFilters.FILTER_CARD_CREATURES)",
+                "StaticFilters.FILTER_CARD_CREATURES",
+            ),
+        ] {
+            let error =
+                extraction_error(&source.replace("StaticFilters.FILTER_CARD_CREATURE_A)", to));
+            assert!(error.contains(expected), "{to}: {error}");
+        }
+        for mana in ["{X}", "{R/G}", "4"] {
+            let error = extraction_error(&source.replace("\"{4}\"", &format!("\"{mana}\"")));
+            assert!(error.contains("ManaCostsImpl"), "{mana}: {error}");
+        }
+    }
+
+    const TRADING_POST: &str = r#"
+        public final class TradingPost extends CardImpl {
+            public TradingPost(UUID ownerId, CardSetInfo setInfo) {
+                super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{4}");
+                Ability ability1 = new SimpleActivatedAbility(new GainLifeEffect(4), new GenericManaCost(1));
+                ability1.addCost(new TapSourceCost());
+                ability1.addCost(new DiscardTargetCost(new TargetCardInHand()));
+                this.addAbility(ability1);
+                Ability ability2 = new SimpleActivatedAbility(new CreateTokenEffect(new GoatToken()), new GenericManaCost(1));
+                ability2.addCost(new TapSourceCost());
+                ability2.addCost(new PayLifeCost(1));
+                this.addAbility(ability2);
+                Ability ability3 = new SimpleActivatedAbility(new ReturnFromGraveyardToHandTargetEffect(), new GenericManaCost(1));
+                ability3.addTarget(new TargetCardInGraveyard(StaticFilters.FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD));
+                ability3.addCost(new TapSourceCost());
+                ability3.addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE));
+                this.addAbility(ability3);
+                Ability ability4 = new SimpleActivatedAbility(new DrawCardSourceControllerEffect(1), new GenericManaCost(1));
+                ability4.addCost(new TapSourceCost());
+                ability4.addCost(new SacrificeTargetCost(StaticFilters.FILTER_CONTROLLED_PERMANENT_ARTIFACT_AN));
+                this.addAbility(ability4);
+            }
+        }
+    "#;
+
+    #[test]
+    fn trading_post_fails_on_create_token_and_its_other_abilities_extract() {
+        let error = extraction_error(TRADING_POST);
+        assert!(error.contains("CreateTokenEffect"), "{error}");
+
+        // Without the token ability, the remaining named abilities each extract.
+        let start = TRADING_POST.find("Ability ability2").unwrap();
+        let end = TRADING_POST.find("Ability ability3").unwrap();
+        let without_token = format!("{}{}", &TRADING_POST[..start], &TRADING_POST[end..]);
+        let result = extract(&without_token, "Trading Post");
+        let controlled = |card_type| PermanentFilter {
+            controller: ControllerPredicate::You,
+            token: false,
+            untapped: false,
+            card_types: vec![card_type],
+            excluded_subtypes: vec![],
+            minimum_mana_value: None,
+        };
+        let generic_one = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+        assert_eq!(
+            result.card.abilities,
+            vec![
+                Ability {
+                    kind: AbilityKind::Activated,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::Composite(vec![
+                        generic_one.clone(),
+                        Cost::TapSource,
+                        Cost::Discard {
+                            count: 1,
+                            filter: card_filter(vec![], None),
+                        },
+                    ]),
+                    targets: vec![],
+                    effects: vec![Effect::ChangeLife {
+                        player: AffectedPlayer::Controller,
+                        amount: 4,
+                    }],
+                },
+                Ability {
+                    kind: AbilityKind::Activated,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::Composite(vec![
+                        generic_one.clone(),
+                        Cost::TapSource,
+                        Cost::SacrificeTarget {
+                            filter: controlled(CardType::Creature),
+                        },
+                    ]),
+                    targets: vec![TargetSpec {
+                        zones: vec![Zone::Graveyard],
+                        filter: card_filter(
+                            vec![CardType::Artifact],
+                            Some(ControllerPredicate::You)
+                        ),
+                        minimum: 1,
+                        maximum: 1,
+                    }],
+                    effects: vec![Effect::ReturnFromGraveyardToHandTarget],
+                },
+                Ability {
+                    kind: AbilityKind::Activated,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::Composite(vec![
+                        generic_one,
+                        Cost::TapSource,
+                        Cost::SacrificeTarget {
+                            filter: controlled(CardType::Artifact),
+                        },
+                    ]),
+                    targets: vec![],
+                    effects: vec![Effect::DrawCards { amount: 1 }],
+                },
+            ]
+        );
+        for constructor in [
+            "DiscardTargetCost",
+            "TargetCardInHand",
+            "TargetCardInGraveyard",
+            "SacrificeTargetCost",
+            "GainLifeEffect",
+            "ReturnFromGraveyardToHandTargetEffect",
+            "DrawCardSourceControllerEffect",
+        ] {
+            assert!(
+                result.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+        let unknown_filter = without_token.replace(
+            "StaticFilters.FILTER_PERMANENT_CREATURE",
+            "StaticFilters.FILTER_PERMANENT_CREATURES",
+        );
+        assert!(
+            extraction_error(&unknown_filter).contains("StaticFilters.FILTER_PERMANENT_CREATURES")
+        );
+    }
+
+    #[test]
+    fn hand_zone_activation_is_rejected_by_name() {
+        let source = r#"
+            public final class TrumpetingCarnosaur extends CardImpl {
+                public TrumpetingCarnosaur(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.CREATURE}, "{4}{R}{R}");
+                    this.power = new MageInt(7);
+                    this.toughness = new MageInt(6);
+                    this.addAbility(TrampleAbility.getInstance());
+                    Ability ability = new SimpleActivatedAbility(
+                            Zone.HAND, new DamageTargetEffect(3, "It"),
+                            new ManaCostsImpl<>("{2}{R}")
+                    );
+                    ability.addCost(new DiscardSourceCost());
+                    ability.addTarget(new TargetCreatureOrPlaneswalker());
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let error = extraction_error(source);
+        assert!(error.contains("Zone.HAND"), "{error}");
+
+        // The battlefield form of the same ability still rejects the discard-this-card cost.
+        let battlefield = source.replace("Zone.HAND, ", "");
+        let error = extraction_error(&battlefield);
+        assert!(error.contains("DiscardSourceCost"), "{error}");
+
+        // With a mapped cost, the damage effect and creature-or-planeswalker target extract.
+        let mapped = battlefield.replace("new DiscardSourceCost()", "new TapSourceCost()");
+        let ability = &extract(&mapped, "Carnosaur Variant").card.abilities[1];
+        assert_eq!(
+            ability.effects,
+            vec![Effect::DealDamageToTarget { amount: 3 }]
+        );
+        assert_eq!(
+            ability.targets,
+            vec![permanent_target(vec![
+                CardType::Creature,
+                CardType::Planeswalker
+            ])]
+        );
+        assert_eq!(
+            ability.cost,
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Red]),
+                Cost::TapSource
+            ])
+        );
+    }
+
+    #[test]
+    fn discard_source_cost_is_rejected_by_name() {
+        let changed = VOLTAIC_KEY.replace("new GenericManaCost(1)", "new DiscardSourceCost()");
+        let error = extraction_error(&changed);
+        assert!(error.contains("DiscardSourceCost"), "{error}");
+    }
+
+    #[test]
+    fn locally_defined_custom_filters_are_rejected_by_name() {
+        let moonsilver = r#"
+            public final class MoonsilverKey extends CardImpl {
+                private static final FilterCard filter
+                        = new FilterCard("an artifact card with a mana ability or a basic land card");
+                static {
+                    filter.add(MoonsilverKeyPredicate.instance);
+                }
+                public MoonsilverKey(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{2}");
+                    Ability ability = new SimpleActivatedAbility(new SearchLibraryPutInHandEffect(
+                            new TargetCardInLibrary(filter), true
+                    ), new GenericManaCost(1));
+                    ability.addCost(new TapSourceCost());
+                    ability.addCost(new SacrificeSourceCost());
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let error = extraction_error(moonsilver);
+        assert!(error.contains("filter filter"), "{error}");
+        assert!(error.contains("locally defined"), "{error}");
+
+        // A Ring of Three Wishes-style any-card search with a wish-counter cost extracts.
+        let any_card = moonsilver
+            .replace(
+                "new TargetCardInLibrary(filter), true",
+                "new TargetCardInLibrary(), false, true",
+            )
+            .replace(
+                "new SacrificeSourceCost()",
+                "new RemoveCountersSourceCost(CounterType.WISH.createInstance())",
+            );
+        let ability = &extract(&any_card, "Wish Key").card.abilities[0];
+        assert_eq!(
+            ability.effects,
+            vec![Effect::SearchLibraryPutInHand {
+                filter: SearchLibraryFilter {
+                    card_types: vec![],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                reveal: false,
+            }]
+        );
+        assert_eq!(
+            ability.cost,
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+                Cost::RemoveCounters {
+                    counter: CounterType::Wish,
+                    amount: 1
+                },
+            ])
+        );
+        let other_counter = any_card.replace("CounterType.WISH", "CounterType.CHARGE");
+        assert!(extraction_error(&other_counter).contains("RemoveCountersSourceCost"));
+    }
+
+    #[test]
+    fn unmapped_family_still_blocks_alongside_activated_abilities() {
+        let source = r#"
+            public final class RingOfThreeWishes extends CardImpl {
+                public RingOfThreeWishes(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{5}");
+                    this.addAbility(new EntersBattlefieldWithCountersAbility(CounterType.WISH.createInstance(3)));
+                    Ability ability = new SimpleActivatedAbility(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true), new ManaCostsImpl<>("{5}"));
+                    ability.addCost(new TapSourceCost());
+                    ability.addCost(new RemoveCountersSourceCost(CounterType.WISH.createInstance()));
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let result = extract(source, "Ring of Three Wishes");
+        assert_eq!(
+            result.diagnostics,
+            vec![ManaDiagnostic::UnrepresentedAbility {
+                constructor: "EntersBattlefieldWithCountersAbility".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn nevinyrrals_disk_extracts_tapped_entry_and_destroy_all() {
+        let source = r#"
+            package mage.cards.n;
+            import mage.filter.FilterPermanent;
+            import mage.filter.predicate.Predicates;
+            public final class NevinyrralsDisk extends CardImpl {
+                private static final FilterPermanent filter = new FilterPermanent("artifacts, creatures, and enchantments");
+                static {
+                    filter.add(Predicates.or(
+                            CardType.ARTIFACT.getPredicate(),
+                            CardType.CREATURE.getPredicate(),
+                            CardType.ENCHANTMENT.getPredicate()));
+                }
+                public NevinyrralsDisk(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId,setInfo,new CardType[]{CardType.ARTIFACT},"{4}");
+                    this.addAbility(new EntersBattlefieldTappedAbility());
+                    Ability ability = new SimpleActivatedAbility(new DestroyAllEffect(filter, false), new ManaCostsImpl<>("{1}"));
+                    ability.addCost(new TapSourceCost());
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let result = extract(source, "Nevinyrral's Disk");
+        assert_eq!(
+            result.card.abilities,
+            vec![
+                Ability {
+                    kind: AbilityKind::Replacement,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::SelfEntry {
+                        replacement: EntryReplacement::AlwaysTapped
+                    }],
+                },
+                Ability {
+                    kind: AbilityKind::Activated,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::Composite(vec![
+                        Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                        Cost::TapSource
+                    ]),
+                    targets: vec![],
+                    effects: vec![Effect::DestroyAll {
+                        filter: PermanentFilter {
+                            controller: ControllerPredicate::Any,
+                            token: false,
+                            untapped: false,
+                            card_types: vec![
+                                CardType::Artifact,
+                                CardType::Creature,
+                                CardType::Enchantment
+                            ],
+                            excluded_subtypes: vec![],
+                            minimum_mana_value: None,
+                        },
+                        no_regen: false,
+                    }],
+                },
+            ]
+        );
+        assert!(result.diagnostics.is_empty());
+        for constructor in [
+            "EntersBattlefieldTappedAbility",
+            "DestroyAllEffect",
+            "FilterPermanent",
+            "ManaCostsImpl",
+        ] {
+            assert!(
+                result.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+        // Any extra filter predicate or a non-card-type predicate makes the filter unmappable.
+        for (from, to) in [
+            (
+                "CardType.ENCHANTMENT.getPredicate()));",
+                "CardType.ENCHANTMENT.getPredicate())); filter.add(TokenPredicate.FALSE);",
+            ),
+            (
+                "CardType.ENCHANTMENT.getPredicate()",
+                "ColorlessPredicate.instance",
+            ),
+            ("new FilterPermanent(", "new FilterCard("),
+        ] {
+            let error = extraction_error(&source.replace(from, to));
+            assert!(
+                error.contains("locally defined filter filter"),
+                "{to}: {error}"
+            );
+        }
+        let error = extraction_error(&source.replace(
+            "new EntersBattlefieldTappedAbility()",
+            "new EntersBattlefieldTappedAbility(true)",
+        ));
+        assert!(error.contains("EntersBattlefieldTappedAbility"), "{error}");
+    }
+
+    #[test]
+    fn simple_activated_ability_with_unmapped_effect_fails_by_name() {
+        let source = r#"
+            public final class CommandBeacon extends CardImpl {
+                public CommandBeacon(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.LAND}, "");
+                    this.addAbility(new ColorlessManaAbility());
+                    Ability ability = new SimpleActivatedAbility(new CommandBeaconEffect(), new TapSourceCost());
+                    ability.addCost(new SacrificeSourceCost());
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let error = extraction_error(source);
+        assert!(error.contains("CommandBeaconEffect"), "{error}");
+    }
+
+    #[test]
+    fn mana_abilities_keep_their_cost_vocabulary() {
+        let source = r#"
+            public final class TestLand extends CardImpl {
+                public TestLand(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.LAND}, "");
+                    Ability ability = new RedManaAbility();
+                    ability.addCost(new GenericManaCost(1));
+                    this.addAbility(ability);
+                }
+            }
+        "#;
+        let error = extraction_error(source);
+        assert!(error.contains("on a mana ability"), "{error}");
+        let unmapped_mana = source.replace(
+            "new RedManaAbility()",
+            "new AnyColorLandsProduceManaAbility(TargetController.YOU, false)",
+        );
+        let error = extraction_error(&unmapped_mana);
+        assert!(
+            error.contains(
+                "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn activated_effect_shapes_reject_unmapped_arguments() {
+        for (constructor, arguments) in [
+            ("DrawCardSourceControllerEffect", "1, true"),
+            ("GainLifeEffect", "x"),
+            ("ReturnFromGraveyardToHandTargetEffect", "true"),
+            ("DestroyAllEffect", "filter, maybe"),
+            ("DamageTargetEffect", "3, sourceName"),
+            (
+                "GainAbilityTargetEffect",
+                "HasteAbility.getInstance(), Duration.WhileOnBattlefield",
+            ),
+            (
+                "GainAbilityTargetEffect",
+                "FirstStrikeAbility.getInstance(), Duration.EndOfTurn",
+            ),
+            ("SearchLibraryPutInHandEffect", "new TargetCardInLibrary()"),
+            (
+                "SearchLibraryPutInHandEffect",
+                "new TargetCardInHand(), true",
+            ),
+            ("CreateTokenEffect", "new GoatToken()"),
+        ] {
+            let error = parse_activated_effect(constructor, arguments, "", &mut BTreeSet::new())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(constructor) || error.contains("TargetCardInHand"),
+                "{constructor}({arguments}): {error}"
+            );
+        }
+        assert_eq!(
+            parse_activated_effect(
+                "GainAbilityTargetEffect",
+                "HasteAbility.getInstance(), Duration.EndOfTurn",
+                "",
+                &mut BTreeSet::new()
+            )
+            .unwrap(),
+            Effect::GainAbilityTarget {
+                keyword: Keyword::Haste,
+                duration: Duration::EndOfTurn
+            }
+        );
     }
 }

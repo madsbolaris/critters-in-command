@@ -1012,6 +1012,12 @@ fn extract_mana_cost(source: &str) -> Result<Vec<ManaSymbol>> {
     } else {
         bail!("absent nonland mana costs require distinct casting rules");
     };
+    parse_mana_symbols(raw)
+}
+
+/// Parses the `{...}` symbols of an XMage mana-cost string (shared by printed card costs and
+/// `ManaCostsImpl` activation costs).
+pub(crate) fn parse_mana_symbols(raw: &str) -> Result<Vec<ManaSymbol>> {
     Regex::new(r"\{([^}]+)\}")?
         .captures_iter(raw)
         .map(|capture| match &capture[1] {

@@ -158,6 +158,9 @@ pub enum Cost {
         count: usize,
         filter: PermanentFilter,
     },
+    SacrificeTarget {
+        filter: PermanentFilter,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +217,11 @@ pub enum Effect {
     SelfEntry {
         replacement: EntryReplacement,
     },
+    UntapTarget,
+    DestroyAll {
+        filter: PermanentFilter,
+        no_regen: bool,
+    },
     SearchLibraryPut {
         filter: SearchLibraryFilter,
         minimum: usize,
@@ -227,6 +235,16 @@ pub enum Effect {
         destination: Zone,
         destination_controller: AffectedPlayer,
     },
+    PutFromHandOntoBattlefield {
+        filter: SearchLibraryFilter,
+        optional: bool,
+        tapped: bool,
+    },
+    SearchLibraryPutInHand {
+        filter: SearchLibraryFilter,
+        reveal: bool,
+    },
+    ReturnFromGraveyardToHandTarget,
     StaticSourceKeyword {
         keyword: Keyword,
     },
@@ -252,6 +270,9 @@ pub enum Effect {
         player: AffectedPlayer,
         amount: u16,
     },
+    DealDamageToTarget {
+        amount: u16,
+    },
     DrawCards {
         amount: u8,
     },
@@ -260,6 +281,10 @@ pub enum Effect {
         amount: u8,
     },
     GrantKeywordToSource {
+        keyword: Keyword,
+        duration: Duration,
+    },
+    GainAbilityTarget {
         keyword: Keyword,
         duration: Duration,
     },
@@ -286,6 +311,7 @@ pub enum EntryReplacement {
         filter: SearchLibraryFilter,
         otherwise: EntryFailureDestination,
     },
+    AlwaysTapped,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,6 +331,7 @@ pub enum AffectedPlayer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CounterType {
     PlusOnePlusOne,
+    Wish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,6 +366,8 @@ impl CardDefinition {
             return Err("card must have at least one ability".into());
         }
         for ability in &self.abilities {
+            // Every EntryReplacement, including AlwaysTapped, lives only inside SelfEntry, so
+            // this rule is what restricts AlwaysTapped to an unconditional Replacement ability.
             if ability
                 .effects
                 .iter()
@@ -438,6 +467,43 @@ impl CardDefinition {
             {
                 return Err("spell-cost reduction requires an unconditional targetless static ability with no cost".into());
             }
+            let targeted_activation = ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::UntapTarget
+                        | Effect::GainAbilityTarget { .. }
+                        | Effect::ReturnFromGraveyardToHandTarget
+                        | Effect::DealDamageToTarget { .. }
+                )
+            });
+            if targeted_activation
+                && (ability.kind != AbilityKind::Activated
+                    || ability.cost == Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || ability.targets.len() != 1
+                    || ability.effects.len() != 1)
+            {
+                return Err("targeted activated effects require an unconditional activated ability with a cost, exactly one target, and exactly one effect".into());
+            }
+            let targetless_activation = ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::DestroyAll { .. }
+                        | Effect::PutFromHandOntoBattlefield { .. }
+                        | Effect::SearchLibraryPutInHand { .. }
+                )
+            });
+            if targetless_activation
+                && (ability.kind != AbilityKind::Activated
+                    || ability.cost == Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1)
+            {
+                return Err("targetless activated effects require an unconditional targetless activated ability with a cost and exactly one effect".into());
+            }
             if ability.activation_condition.is_some()
                 && !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated)
             {
@@ -472,6 +538,11 @@ impl CardDefinition {
                 {
                     return Err("non-activated abilities cannot have activation costs".into());
                 }
+                Cost::SacrificeTarget { .. }
+                    if !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated) =>
+                {
+                    return Err("non-activated abilities cannot have activation costs".into());
+                }
                 _ => {}
             }
             if ability.effects.is_empty() {
@@ -479,5 +550,300 @@ impl CardDefinition {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TARGETED: &str = "targeted activated effects";
+    const TARGETLESS: &str = "targetless activated effects";
+    const SELF_ENTRY: &str = "self-entry requires";
+    const ACTIVATION_COST: &str = "non-activated abilities cannot have activation costs";
+
+    fn permanent_filter() -> PermanentFilter {
+        PermanentFilter {
+            controller: ControllerPredicate::You,
+            token: false,
+            untapped: false,
+            card_types: vec![CardType::Creature],
+            excluded_subtypes: vec![],
+            minimum_mana_value: None,
+        }
+    }
+
+    fn search_filter() -> SearchLibraryFilter {
+        SearchLibraryFilter {
+            card_types: vec![CardType::Creature],
+            subtypes_any: vec![],
+            basic: None,
+        }
+    }
+
+    fn target() -> TargetSpec {
+        TargetSpec {
+            zones: vec![Zone::Battlefield],
+            filter: ObjectFilter {
+                controller: None,
+                owner: None,
+                card_types: vec![CardType::Creature],
+                subtypes: vec![],
+                excluded_card_types: vec![],
+                excluded_subtypes: vec![],
+                token: None,
+                basic: None,
+                minimum_mana_value: None,
+                maximum_mana_value: None,
+            },
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    fn ability(kind: AbilityKind, cost: Cost, targets: Vec<TargetSpec>, effect: Effect) -> Ability {
+        Ability {
+            kind,
+            trigger: None,
+            activation_condition: None,
+            cost,
+            targets,
+            effects: vec![effect],
+        }
+    }
+
+    fn card(ability: Ability) -> CardDefinition {
+        CardDefinition {
+            name: "Test Card".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![ability],
+        }
+    }
+
+    fn rejected(definition: &CardDefinition, prefix: &str) -> bool {
+        definition
+            .validate()
+            .is_err_and(|error| error.starts_with(prefix))
+    }
+
+    fn targeted_effects() -> Vec<Effect> {
+        vec![
+            Effect::UntapTarget,
+            Effect::GainAbilityTarget {
+                keyword: Keyword::Haste,
+                duration: Duration::EndOfTurn,
+            },
+            Effect::ReturnFromGraveyardToHandTarget,
+            Effect::DealDamageToTarget { amount: 2 },
+        ]
+    }
+
+    fn targetless_effects() -> Vec<Effect> {
+        vec![
+            Effect::DestroyAll {
+                filter: permanent_filter(),
+                no_regen: true,
+            },
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(),
+                optional: true,
+                tapped: false,
+            },
+            Effect::SearchLibraryPutInHand {
+                filter: search_filter(),
+                reveal: true,
+            },
+        ]
+    }
+
+    #[test]
+    fn accepts_well_formed_targeted_activated_effects() {
+        for effect in targeted_effects() {
+            let definition = card(ability(
+                AbilityKind::Activated,
+                Cost::TapSource,
+                vec![target()],
+                effect.clone(),
+            ));
+            assert_eq!(definition.validate(), Ok(()), "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_well_formed_targetless_activated_effects() {
+        for effect in targetless_effects() {
+            let definition = card(ability(
+                AbilityKind::Activated,
+                Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                vec![],
+                effect.clone(),
+            ));
+            assert_eq!(definition.validate(), Ok(()), "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn accepts_sacrifice_target_cost_on_activated_and_mana_abilities() {
+        let sacrifice = Cost::SacrificeTarget {
+            filter: permanent_filter(),
+        };
+        let activated = card(ability(
+            AbilityKind::Activated,
+            Cost::Composite(vec![Cost::TapSource, sacrifice.clone()]),
+            vec![],
+            Effect::DestroyAll {
+                filter: permanent_filter(),
+                no_regen: false,
+            },
+        ));
+        assert_eq!(activated.validate(), Ok(()));
+        let mana = card(ability(
+            AbilityKind::Mana,
+            sacrifice,
+            vec![],
+            Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 1,
+            },
+        ));
+        assert_eq!(mana.validate(), Ok(()));
+    }
+
+    #[test]
+    fn accepts_always_tapped_self_entry_replacement() {
+        let definition = card(ability(
+            AbilityKind::Replacement,
+            Cost::None,
+            vec![],
+            Effect::SelfEntry {
+                replacement: EntryReplacement::AlwaysTapped,
+            },
+        ));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn accepts_wish_counter_cost() {
+        let definition = card(ability(
+            AbilityKind::Activated,
+            Cost::RemoveCounters {
+                counter: CounterType::Wish,
+                amount: 1,
+            },
+            vec![],
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(),
+                optional: false,
+                tapped: false,
+            },
+        ));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_targeted_effect_without_exactly_one_target() {
+        for effect in targeted_effects() {
+            for targets in [vec![], vec![target(), target()]] {
+                let definition = card(ability(
+                    AbilityKind::Activated,
+                    Cost::TapSource,
+                    targets,
+                    effect.clone(),
+                ));
+                assert!(rejected(&definition, TARGETED), "{effect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_targeted_effect_on_static_ability() {
+        for effect in targeted_effects() {
+            let definition = card(ability(
+                AbilityKind::Static,
+                Cost::None,
+                vec![target()],
+                effect.clone(),
+            ));
+            assert!(rejected(&definition, TARGETED), "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_new_activated_effects_without_cost_or_with_extra_effects() {
+        for effect in targeted_effects() {
+            let free = card(ability(
+                AbilityKind::Activated,
+                Cost::None,
+                vec![target()],
+                effect.clone(),
+            ));
+            assert!(rejected(&free, TARGETED), "{effect:?}");
+            let mut doubled = ability(
+                AbilityKind::Activated,
+                Cost::TapSource,
+                vec![target()],
+                effect.clone(),
+            );
+            doubled.effects.push(Effect::DrawCards { amount: 1 });
+            assert!(rejected(&card(doubled), TARGETED), "{effect:?}");
+        }
+        for effect in targetless_effects() {
+            let free = card(ability(
+                AbilityKind::Activated,
+                Cost::None,
+                vec![],
+                effect.clone(),
+            ));
+            assert!(rejected(&free, TARGETLESS), "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_targetless_effect_with_target() {
+        for effect in targetless_effects() {
+            let definition = card(ability(
+                AbilityKind::Activated,
+                Cost::TapSource,
+                vec![target()],
+                effect.clone(),
+            ));
+            assert!(rejected(&definition, TARGETLESS), "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_sacrifice_target_cost_on_static_ability() {
+        let definition = card(ability(
+            AbilityKind::Static,
+            Cost::SacrificeTarget {
+                filter: permanent_filter(),
+            },
+            vec![],
+            Effect::DrawCards { amount: 1 },
+        ));
+        assert!(rejected(&definition, ACTIVATION_COST));
+    }
+
+    #[test]
+    fn rejects_always_tapped_outside_replacement_ability() {
+        for (kind, cost) in [
+            (AbilityKind::Static, Cost::None),
+            (AbilityKind::Activated, Cost::TapSource),
+        ] {
+            let definition = card(ability(
+                kind,
+                cost,
+                vec![],
+                Effect::SelfEntry {
+                    replacement: EntryReplacement::AlwaysTapped,
+                },
+            ));
+            assert!(rejected(&definition, SELF_ENTRY), "{kind:?}");
+        }
     }
 }

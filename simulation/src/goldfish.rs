@@ -951,6 +951,16 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::AnimatePermanents { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
+        // TODO(step 3): goldfish support for the SimpleActivatedAbility-family effects.
+        Effect::UntapTarget
+        | Effect::DestroyAll { .. }
+        | Effect::PutFromHandOntoBattlefield { .. }
+        | Effect::SearchLibraryPutInHand { .. }
+        | Effect::GainAbilityTarget { .. }
+        | Effect::ReturnFromGraveyardToHandTarget
+        | Effect::DealDamageToTarget { .. } => {
+            bail!("{path}: effect {effect:?} is unsupported")
+        }
     }
     Ok(())
 }
