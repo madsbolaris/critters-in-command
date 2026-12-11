@@ -1,6 +1,8 @@
 # Stomping Ground: optional entry payment and both mana abilities
 
-Use this exact header, JUnit 4, strict choice mode, and all 28 manifest methods:
+Use this exact header, JUnit 4, strict choice mode, and all 26 manifest methods
+(two scenarios, blood-sun and blood-moon, are waived — see the waiver note at
+the end; do not generate methods for them):
 
 ```java
 package org.mage.test.cards.cic;
@@ -84,10 +86,6 @@ pay true on entry: A17, fetch in graveyard, source untapped; do not assert
 tapped count of the sacrificed fetch. These are independent costs.
 
 Root Maze already present forces tapped even after true payment: A18.
-Blood Sun already present removes nonmana entry replacement BEFORE entry:
-no payment choice, source untapped, A20; produce R1. Blood Moon already
-present makes the nonbasic source a Mountain with only red mana and no
-entry payment: no choice, A20, green unavailable, Forest subtype absent.
 No fabricated effects or direct ability changes.
 
 For borrowed entry start ready source owned/controlled by A on battlefield.
@@ -118,13 +116,13 @@ Foothills use their full real cost prefixes from their card text.
 Root Maze creates a replacement-order selection in addition to the boolean
 payment choice: queue `setChoice(playerA, "Root Maze")` before true payment.
 
-Blood Sun and Blood Moon MUST be cast from HAND and resolved in PRECOMBAT_MAIN,
-funded by three separate Mountains already tapped for RRR. Assert the real
-enchantment exists in BEGIN_COMBAT. Only then, in POSTCOMBAT_MAIN, play
-Stomping Ground with NO payment choice, check untapped entry and unchanged
-life, then activate red in POSTCOMBAT_MAIN and stop END_TURN. Use different phases to establish ordering unambiguously rather than relying
-on same-phase scheduling.
-Do not use a PRECOMBAT-only helper for these two land plays or checks.
+## Waived scenarios: blood-sun and blood-moon (known XMage divergence)
+
+The blood-sun and blood-moon scenarios are WAIVED and have no test methods.
+Do not generate methods for them. The correct rule (CR 614.12, Ixalan 2017):
+with Blood Sun or Blood Moon already on the battlefield, the entry
+replacement is removed before it can apply, so there is no payment choice and
+the land enters untapped for free. The pinned XMage checkout still offers the
+pay-2-life choice in both cases, which is the divergence; it is tracked at
+https://github.com/magefree/mage/issues/4202 (open since Nov 2017, no fix).
 Do not paper over premature land entry by supplying a payment choice.
-Blood Sun's real entry draw must also resolve before the later land play;
-keep a nonempty library. Upwelling retains exact R1 for the final assertion.

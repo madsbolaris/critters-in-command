@@ -1,0 +1,266 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ca22dab2e8d3e6ce9dc4f5785124bc40f051875bd0333203dffbc02ffd46eb99",
+  "adapter_source_sha256": "d954a771e9a5a931408312d01f5c08d845f6dfaefe65477a8b464aa86a8f6185",
+  "prompt_sha256": "7941baa8091c44113d0a7a26346daac0886c599d8b915c3893ecfbbdff183e99",
+  "scenarios": {
+    "paid-entry": {
+      "method": "PaidEntryIsUntappedAndNotAStackTrigger",
+      "status": "passed",
+      "semantics": [
+        "real land play",
+        "controller pays exactly two life",
+        "untapped entry",
+        "empty stack",
+        "no mana generated"
+      ]
+    },
+    "declined-entry": {
+      "method": "DeclinedEntryIsTappedWithoutLifePayment",
+      "status": "passed",
+      "semantics": [
+        "optional payment declined",
+        "life unchanged",
+        "tapped entry"
+      ]
+    },
+    "insufficient-life": {
+      "method": "OneLifeCannotPayEntryCost",
+      "status": "passed",
+      "semantics": [
+        "insufficient life",
+        "no optional payment choice",
+        "tapped entry",
+        "life unchanged"
+      ]
+    },
+    "exact-life": {
+      "method": "ExactlyTwoLifeCanBePaidWithPlatinumAngel",
+      "status": "passed",
+      "semantics": [
+        "exact two life legal",
+        "real Platinum Angel prevents losing",
+        "zero life after payment",
+        "untapped entry"
+      ]
+    },
+    "zero-life": {
+      "method": "LivingZeroLifeCannotPayTwo",
+      "status": "passed",
+      "semantics": [
+        "real Mana Confluence payment establishes zero",
+        "Platinum Angel keeps player active",
+        "two life unpayable",
+        "tapped entry"
+      ]
+    },
+    "life-locked": {
+      "method": "PlatinumEmperionPreventsEntryLifePayment",
+      "status": "passed",
+      "semantics": [
+        "real life-total-change prohibition",
+        "no payment choice",
+        "tapped entry",
+        "life unchanged"
+      ]
+    },
+    "not-activation-cost": {
+      "method": "AngelOfJubilationDoesNotProhibitEntryPayment",
+      "status": "passed",
+      "semantics": [
+        "entry replacement not casting or activation cost",
+        "real scoped prohibition",
+        "two life still paid"
+      ]
+    },
+    "not-life-gain": {
+      "method": "LifeGainProhibitionDoesNotPreventPayment",
+      "status": "passed",
+      "semantics": [
+        "real Erebos",
+        "life payment not life gain",
+        "two life paid"
+      ]
+    },
+    "red": {
+      "method": "PaidEntryProducesExactlyOneRedImmediately",
+      "status": "passed",
+      "semantics": [
+        "played land ready this turn",
+        "separate red mana ability",
+        "one red and zero other mana",
+        "no additional life payment"
+      ]
+    },
+    "green": {
+      "method": "PaidEntryProducesExactlyOneGreenImmediately",
+      "status": "passed",
+      "semantics": [
+        "separate green mana ability",
+        "one green and zero other mana",
+        "no additional life payment"
+      ]
+    },
+    "tapped": {
+      "method": "TappedSourceCannotActivateEitherMode",
+      "status": "passed",
+      "semantics": [
+        "declined entry tapped",
+        "both tap costs unavailable",
+        "no mana"
+      ]
+    },
+    "control": {
+      "method": "OpponentCannotActivateYourSource",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "no illegal activation command",
+        "no mana or life change"
+      ]
+    },
+    "types": {
+      "method": "SourceHasMountainAndForestButIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "actual two land subtypes",
+        "not Basic",
+        "land not creature",
+        "no printed mana cost"
+      ]
+    },
+    "nonmana-tap": {
+      "method": "TwiddleTapDoesNotGenerateManaOrPayLife",
+      "status": "passed",
+      "semantics": [
+        "real funded Twiddle",
+        "tap not a trigger",
+        "no source mana or extra payment"
+      ]
+    },
+    "needle": {
+      "method": "PithingNeedleDoesNotProhibitMana",
+      "status": "passed",
+      "semantics": [
+        "real named Needle",
+        "mana abilities exempt",
+        "red mana without further life payment"
+      ]
+    },
+    "sick": {
+      "method": "NewAnimatedLandCannotPayTapCost",
+      "status": "passed",
+      "semantics": [
+        "real Nature's Revolt",
+        "new creature land",
+        "both mana modes unavailable",
+        "entry payment still applies"
+      ]
+    },
+    "haste": {
+      "method": "HasteEnablesNewAnimatedLand",
+      "status": "passed",
+      "semantics": [
+        "real Fervor",
+        "creature land can tap",
+        "green mana",
+        "entry payment exactly two"
+      ]
+    },
+    "removed": {
+      "method": "HumbleRemovesBothManaAbilities",
+      "status": "passed",
+      "semantics": [
+        "real resolved Humble after animation",
+        "both modes unavailable",
+        "source 0/1",
+        "no mana"
+      ]
+    },
+    "reentry-paid": {
+      "method": "FlickerPaysAgainAndCreatesFreshUntappedObject",
+      "status": "passed",
+      "semantics": [
+        "initial payment",
+        "real Twiddle establishes tapped state",
+        "real Ghostly Flicker",
+        "second payment",
+        "fresh incarnation",
+        "untapped entry"
+      ]
+    },
+    "reentry-declined": {
+      "method": "FlickerCanDeclineSecondPayment",
+      "status": "passed",
+      "semantics": [
+        "initial payment",
+        "independent second choice",
+        "life unchanged on second entry",
+        "tapped new incarnation"
+      ]
+    },
+    "nature-lore": {
+      "method": "NaturesLoreAllowsPaidUntappedEntry",
+      "status": "passed",
+      "semantics": [
+        "real filtered library search",
+        "Forest subtype eligible",
+        "two life paid",
+        "untapped entry",
+        "normal land play remains available"
+      ]
+    },
+    "farseek-paid": {
+      "method": "FarseekStillEntersTappedAfterPayment",
+      "status": "passed",
+      "semantics": [
+        "Mountain subtype eligible",
+        "real tapped search",
+        "optional payment legal but does not untap",
+        "two life paid"
+      ]
+    },
+    "farseek-declined": {
+      "method": "FarseekCanDeclineUselessLifePayment",
+      "status": "passed",
+      "semantics": [
+        "real tapped search",
+        "payment declined",
+        "life unchanged",
+        "tapped entry"
+      ]
+    },
+    "fetch": {
+      "method": "WoodedFoothillsSearchPaysIndependentCosts",
+      "status": "passed",
+      "semantics": [
+        "real tap life sacrifice activation cost",
+        "nonbasic dual eligible",
+        "separate entry payment",
+        "total three life paid",
+        "fetch in graveyard"
+      ]
+    },
+    "forced-tapped": {
+      "method": "RootMazeStillForcesTappedAfterPayment",
+      "status": "passed",
+      "semantics": [
+        "real other entry replacement",
+        "two life paid",
+        "does not actively untap"
+      ]
+    },
+    "borrowed-entry": {
+      "method": "BorrowedReentryPaysControllerNotOwner",
+      "status": "passed",
+      "semantics": [
+        "real Annex and Ghostly Flicker",
+        "owner A entering controller B",
+        "B pays two",
+        "A life unchanged",
+        "ownership retained"
+      ]
+    }
+  }
+}

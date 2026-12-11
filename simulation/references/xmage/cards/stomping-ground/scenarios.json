@@ -27,8 +27,10 @@
     {"id":"farseek-declined","method":"FarseekCanDeclineUselessLifePayment","semantics":["real tapped search","payment declined","life unchanged","tapped entry"]},
     {"id":"fetch","method":"WoodedFoothillsSearchPaysIndependentCosts","semantics":["real tap life sacrifice activation cost","nonbasic dual eligible","separate entry payment","total three life paid","fetch in graveyard"]},
     {"id":"forced-tapped","method":"RootMazeStillForcesTappedAfterPayment","semantics":["real other entry replacement","two life paid","does not actively untap"]},
-    {"id":"blood-sun","method":"BloodSunRemovesEntryReplacementButNotMana","semantics":["real continuous ability removal before entry","no payment choice","untapped entry","red mana remains"]},
-    {"id":"blood-moon","method":"BloodMoonMakesSourceMountainWithoutEntryPayment","semantics":["real nonbasic land type-changing effect","no entry payment","red mana only","Forest subtype lost"]},
     {"id":"borrowed-entry","method":"BorrowedReentryPaysControllerNotOwner","semantics":["real Annex and Ghostly Flicker","owner A entering controller B","B pays two","A life unchanged","ownership retained"]}
+  ],
+  "waived_scenarios": [
+    {"id":"blood-sun","method":"BloodSunRemovesEntryReplacementButNotMana","semantics":["real continuous ability removal before entry","no payment choice","untapped entry","red mana remains"],"reason":"Pinned XMage still offers the pay-2-life entry choice under Blood Sun, but CR 614.12 (Ixalan 2017) removes the entry replacement before it can apply, so no choice should be offered and the land enters untapped for free. Upstream XMage issue #4202, open since Nov 2017, no fix (architectural: XMage does not apply continuous effects to a permanent before it enters).","tracker":"https://github.com/magefree/mage/issues/4202"},
+    {"id":"blood-moon","method":"BloodMoonMakesSourceMountainWithoutEntryPayment","semantics":["real nonbasic land type-changing effect","no entry payment","red mana only","Forest subtype lost"],"reason":"Pinned XMage still offers the pay-2-life entry choice under Blood Moon, but CR 614.12 (Ixalan 2017) removes the entry replacement before it can apply, so no choice should be offered and the land enters untapped for free. Upstream XMage issue #4202, open since Nov 2017, no fix (architectural: XMage does not apply continuous effects to a permanent before it enters).","tracker":"https://github.com/magefree/mage/issues/4202"}
   ]
 }

@@ -34,3 +34,29 @@ simulation/xmage-adapter/run.sh baylen-the-haymaker /path/to/mage
 
 Ordinary Rust CI consumes the committed fixture and never needs Copilot
 credentials.
+
+## Waived scenarios
+
+A scenario manifest may carry a `waived_scenarios` list alongside
+`required_scenarios`. A waived scenario stays in the manifest in full (id,
+method, semantics) plus a `reason` and a `tracker` URL, but it is not
+required to pass and the adapter must not generate a test method for it.
+`check_results.py` enforces this: a waived method appearing in the JUnit
+report fails the run, and a waived entry without a reason or tracker fails
+validation.
+
+Waiving exists for one situation only: the pinned XMage engine diverges from
+the Comprehensive Rules on that scenario, so no correct adapter can pass it.
+It never removes a scenario from the record and never excuses a scenario the
+engine could verify. Waived scenarios are not required, so the Rust verifier
+(which requires every required scenario to have status `passed` in
+`live.json`) accepts the bundle, and `live.json` records only the required
+scenarios that actually ran and passed.
+
+The known case is the Blood Moon / Blood Sun entry-payment divergence (CR
+614.12, Ixalan 2017): the pinned engine still offers the pay-2-life entry
+choice, but the rule removes the entry replacement before it can apply, so
+no choice should be offered. Tracked at
+https://github.com/magefree/mage/issues/4202 (open since Nov 2017, no fix;
+architectural). If upstream ever fixes it, move the scenario back to
+`required_scenarios` and regenerate.

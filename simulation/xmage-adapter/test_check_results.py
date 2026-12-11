@@ -82,6 +82,110 @@ class CheckResultsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "nonempty, unique"):
                     self.check()
 
+    def test_waived_scenario_absent_from_report_passes(self):
+        self.manifest.write_text(
+            json.dumps(
+                {
+                    "required_scenarios": [{"id": "one", "method": "testOne"}],
+                    "waived_scenarios": [
+                        {
+                            "id": "two",
+                            "method": "testTwo",
+                            "reason": "known engine divergence",
+                            "tracker": "https://example.invalid/issue",
+                        }
+                    ],
+                }
+            )
+        )
+        self.write_report(self.case(), failures=0, errors=0, skipped=0)
+        self.check()
+
+    def test_waived_method_in_report_fails(self):
+        self.manifest.write_text(
+            json.dumps(
+                {
+                    "required_scenarios": [{"id": "one", "method": "testOne"}],
+                    "waived_scenarios": [
+                        {
+                            "id": "two",
+                            "method": "testTwo",
+                            "reason": "known engine divergence",
+                            "tracker": "https://example.invalid/issue",
+                        }
+                    ],
+                }
+            )
+        )
+        self.write_report(self.case() + self.case("testTwo"), count=2)
+        with self.assertRaisesRegex(ValueError, "waived"):
+            self.check()
+
+    def test_waived_entry_requires_reason_and_tracker(self):
+        for waived in (
+            [{"id": "two", "method": "testTwo", "tracker": "https://example.invalid/issue"}],
+            [{"id": "two", "method": "testTwo", "reason": "known engine divergence"}],
+            [{"id": "two", "method": "testTwo", "reason": "", "tracker": "https://example.invalid/issue"}],
+        ):
+            with self.subTest(waived=waived):
+                self.manifest.write_text(
+                    json.dumps(
+                        {
+                            "required_scenarios": [{"id": "one", "method": "testOne"}],
+                            "waived_scenarios": waived,
+                        }
+                    )
+                )
+                self.write_report(self.case())
+                with self.assertRaisesRegex(ValueError, "requires a nonempty"):
+                    self.check()
+
+    def test_waived_overlap_with_required_fails(self):
+        for waived in (
+            [
+                {
+                    "id": "one",
+                    "method": "testTwo",
+                    "reason": "known engine divergence",
+                    "tracker": "https://example.invalid/issue",
+                }
+            ],
+            [
+                {
+                    "id": "two",
+                    "method": "testOne",
+                    "reason": "known engine divergence",
+                    "tracker": "https://example.invalid/issue",
+                }
+            ],
+            [
+                {
+                    "id": "two",
+                    "method": "testTwo",
+                    "reason": "known engine divergence",
+                    "tracker": "https://example.invalid/issue",
+                },
+                {
+                    "id": "two",
+                    "method": "testThree",
+                    "reason": "known engine divergence",
+                    "tracker": "https://example.invalid/issue",
+                },
+            ],
+        ):
+            with self.subTest(waived=waived):
+                self.manifest.write_text(
+                    json.dumps(
+                        {
+                            "required_scenarios": [{"id": "one", "method": "testOne"}],
+                            "waived_scenarios": waived,
+                        }
+                    )
+                )
+                self.write_report(self.case())
+                with self.assertRaisesRegex(ValueError, "duplicated or required"):
+                    self.check()
+
 
 if __name__ == "__main__":
     unittest.main()
