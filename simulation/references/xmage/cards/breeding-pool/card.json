@@ -1,0 +1,12 @@
+{
+  "name": "Breeding Pool",
+  "slug": "breeding-pool",
+  "xmage_class": "BreedingPool",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ff1d8e4874638630c7dd284b7dae40fdf28351fdf92b0482c231e96f3ef4a160",
+  "generated_module": "breeding_pool",
+  "adapter_class": "CicGeneratedBreedingPoolTest"
+}
