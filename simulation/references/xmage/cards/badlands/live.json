@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9d59d0a9d53bc8bde5f4b98ae4b9dccbff34f2caadfc32a7150c75fa557ed97d",
+  "adapter_source_sha256": "a4e68b2c35cfaa1765a929a29a3efdcfe3d8cae450481a0029199c3ebe0fe05a",
+  "prompt_sha256": "36d31e83b400aa35318e4a6f2ad0ed325063a92f4981fe137d90b0b867cb8fc3",
+  "scenarios": {
+    "black": {
+      "method": "tapProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "black mana ability",
+        "tap source",
+        "one black mana"
+      ]
+    },
+    "red": {
+      "method": "tapProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "red mana ability",
+        "tap source",
+        "one red mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "black then red",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourBadlands",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "black and red after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedBadlandsEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "badlandsHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Swamp subtype",
+        "Mountain subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

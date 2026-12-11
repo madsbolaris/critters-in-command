@@ -1,0 +1,12 @@
+{
+  "name": "Badlands",
+  "slug": "badlands",
+  "xmage_class": "Badlands",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9d59d0a9d53bc8bde5f4b98ae4b9dccbff34f2caadfc32a7150c75fa557ed97d",
+  "generated_module": "badlands",
+  "adapter_class": "CicGeneratedBadlandsTest"
+}
