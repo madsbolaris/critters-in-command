@@ -1,0 +1,12 @@
+{
+  "name": "Steam Vents",
+  "slug": "steam-vents",
+  "xmage_class": "SteamVents",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "389a2ab73c14157d615c10dbd1d0f48c80f6bd76754ebd0209cc56c113936b0a",
+  "generated_module": "steam_vents",
+  "adapter_class": "CicGeneratedSteamVentsTest"
+}
