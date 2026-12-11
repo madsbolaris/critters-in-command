@@ -1,0 +1,12 @@
+{
+  "name": "Blood Crypt",
+  "slug": "blood-crypt",
+  "xmage_class": "BloodCrypt",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "7e26ea9457afa5f6f61f977549d71cb515704bcc467fd4d1e8f4a3febe1bd26b",
+  "generated_module": "blood_crypt",
+  "adapter_class": "CicGeneratedBloodCryptTest"
+}
