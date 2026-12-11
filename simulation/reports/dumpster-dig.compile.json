@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 38,
-  "unsupported_cards": 62,
+  "supported_cards": 39,
+  "unsupported_cards": 61,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -74,7 +74,7 @@
       "name": "Abrade",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addTarget called on unknown ability variable mode",
       "definition": null
     },
     {
@@ -162,7 +162,7 @@
       "name": "Belbe's Portal",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped PutCardFromHandOntoBattlefieldEffect filter filter (locally defined filters are not mapped; only StaticFilters are)",
       "definition": null
     },
     {
@@ -382,7 +382,7 @@
       "name": "Command Beacon",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CommandBeaconEffect",
       "definition": null
     },
     {
@@ -778,14 +778,14 @@
       "name": "Hammer of Purphoros",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "definition": null
     },
     {
       "name": "Hanweir Battlements",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after MeldEffect constructor",
       "definition": null
     },
     {
@@ -799,7 +799,7 @@
       "name": "Horizon of Progress",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
       "definition": null
     },
     {
@@ -1059,7 +1059,7 @@
       "name": "Moonsilver Key",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped TargetCardInLibrary filter filter (locally defined filters are not mapped; only StaticFilters are)",
       "definition": null
     },
     {
@@ -1166,7 +1166,7 @@
       "name": "Mystic Forge",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ExileCardsFromTopOfLibraryControllerEffect",
       "definition": null
     },
     {
@@ -1227,7 +1227,7 @@
       "name": "Nevinyrral's Disk",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "Nevinyrral's Disk requires verification artifact card.json",
       "definition": null
     },
     {
@@ -1291,7 +1291,7 @@
       "name": "Quicksilver Amulet",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "Quicksilver Amulet requires verification artifact card.json",
       "definition": null
     },
     {
@@ -1359,7 +1359,7 @@
       "name": "Ring of Three Wishes",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldWithCountersAbility\"]",
       "definition": null
     },
     {
@@ -1546,9 +1546,72 @@
     {
       "name": "Stomping Ground",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Stomping Ground requires verification artifact live.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Stomping Ground",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Stone Calendar",
@@ -1774,14 +1837,14 @@
       "name": "Trading Post",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability1",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
       "definition": null
     },
     {
       "name": "Trumpeting Carnosaur",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unsupported activation zone Zone.HAND (only the default battlefield zone is mapped)",
       "definition": null
     },
     {
@@ -1897,7 +1960,7 @@
       "name": "Voltaic Key",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "Voltaic Key requires verification artifact card.json",
       "definition": null
     },
     {
