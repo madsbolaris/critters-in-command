@@ -1,0 +1,12 @@
+{
+  "name": "Hallowed Fountain",
+  "slug": "hallowed-fountain",
+  "xmage_class": "HallowedFountain",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f1543d108569c8cbe94e589924b4f61dd8363ec479b28faa9cc83a577c3dfdea",
+  "generated_module": "hallowed_fountain",
+  "adapter_class": "CicGeneratedHallowedFountainTest"
+}
