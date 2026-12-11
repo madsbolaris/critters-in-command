@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "31fbb72d5ee9e8657a79f37a3b0df9c6e4affdb758aaa0efede96ef802aa9bc3",
+  "adapter_source_sha256": "3000dc7ff0666d95bf31939ebac17fe0d431425a01402631a329acee1374b20d",
+  "prompt_sha256": "97924a1538b3636a3af282b98277cbd95e10effaa38442176c107ec103351933",
+  "scenarios": {
+    "white": {
+      "method": "tapProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "white mana ability",
+        "tap source",
+        "one white mana"
+      ]
+    },
+    "red": {
+      "method": "tapProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "red mana ability",
+        "tap source",
+        "one red mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "white then red",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourPlateau",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "white and red after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedPlateauEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "plateauHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Plains subtype",
+        "Mountain subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

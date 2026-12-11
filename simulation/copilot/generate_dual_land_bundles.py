@@ -8,7 +8,9 @@ Templates (do not edit the generator's inputs by hand):
     Every shockland gets 26 required scenarios + the same 2 waived
     Blood Moon / Blood Sun scenarios (XMage diverges from CR 614.12,
     tracker https://github.com/magefree/mage/issues/4202).
-  * Original duals (2: Badlands, Bayou): Taiga's bundle (8 scenarios, no waiver).
+  * Original duals (8: Badlands, Bayou, Plateau, Savannah, Scrubland,
+    Tropical Island, Tundra, Volcanic Island): Taiga's bundle
+    (8 scenarios, no waiver).
 
 Per-card variation is substitution only: card name, mana colors, land
 subtypes, and the scenario-specific support cards:
@@ -26,7 +28,7 @@ adapter.
 
 Usage:
     python3 simulation/copilot/generate_dual_land_bundles.py [slug ...]
-    # no slugs: generate all 10 cards (8 shocklands + Badlands + Bayou)
+    # no slugs: generate all 16 cards (8 shocklands + 8 original duals)
     # --mage-dir PATH: XMage checkout (default ~/workspace/mage)
 
 Then verify each card with the live suite:
@@ -96,6 +98,18 @@ ORIGINALS = [
          subtypes=("Swamp", "Mountain"), colors=("B", "R")),
     dict(name="Bayou", slug="bayou", klass="Bayou", pkg="mage.cards.b",
          subtypes=("Swamp", "Forest"), colors=("B", "G")),
+    dict(name="Plateau", slug="plateau", klass="Plateau", pkg="mage.cards.p",
+         subtypes=("Plains", "Mountain"), colors=("W", "R")),
+    dict(name="Savannah", slug="savannah", klass="Savannah", pkg="mage.cards.s",
+         subtypes=("Forest", "Plains"), colors=("G", "W")),
+    dict(name="Scrubland", slug="scrubland", klass="Scrubland", pkg="mage.cards.s",
+         subtypes=("Plains", "Swamp"), colors=("W", "B")),
+    dict(name="Tropical Island", slug="tropical-island", klass="TropicalIsland",
+         pkg="mage.cards.t", subtypes=("Forest", "Island"), colors=("G", "U")),
+    dict(name="Tundra", slug="tundra", klass="Tundra", pkg="mage.cards.t",
+         subtypes=("Plains", "Island"), colors=("W", "U")),
+    dict(name="Volcanic Island", slug="volcanic-island", klass="VolcanicIsland",
+         pkg="mage.cards.v", subtypes=("Island", "Mountain"), colors=("U", "R")),
 ]
 
 ALL_CARDS = SHOCKLANDS + ORIGINALS
@@ -419,11 +433,24 @@ def _assert_pool_method(card: dict) -> str:
 def original_adapter(card: dict, template: str) -> str:
     c1, c2 = (COLORS[letter] for letter in card["colors"])
     s1, s2 = card["subtypes"]
-    # Card name everywhere: class, helpers, literals, method names.
-    text = template.replace("Taiga", card["name"])
     nospace = card["name"].replace(" ", "")
+    lower_camel = nospace[0].lower() + nospace[1:]
+    # Card name in identifiers first (no-space form): class, helpers, method
+    # names. Multi-word names ("Tropical Island") would break Java identifiers
+    # if the spaced name were substituted here, so identifiers are handled
+    # before the literal/prose replacement below.
+    text = template
+    text = sub(text, "CicGeneratedTaigaTest", f"CicGenerated{nospace}Test")
+    text = sub_at_least(text, "setupTaiga", f"setup{nospace}")
+    text = sub_at_least(text, "taiga()", f"{lower_camel}()")
+    text = sub(text, "opponentCannotActivateYourTaiga",
+               f"opponentCannotActivateYour{nospace}")
+    text = sub(text, "newlyPlayedTaigaEntersUntapped",
+               f"newlyPlayed{nospace}EntersUntapped")
     text = sub(text, "taigaHasBothLandTypesAndIsNotBasic",
-               f"{card['name'][0].lower() + nospace[1:]}HasBothLandTypesAndIsNotBasic")
+               f"{lower_camel}HasBothLandTypesAndIsNotBasic")
+    # Remaining occurrences are string literals / prose: the real card name.
+    text = text.replace("Taiga", card["name"])
     # Mana ability strings: the dual's two abilities only (funding uses {U}).
     text = sub_at_least(text, '"{T}: Add {G}"', f'"{{T}}: Add {{{card["colors"][0]}}}"')
     text = sub_at_least(text, '"{T}: Add {R}"', f'"{{T}}: Add {{{card["colors"][1]}}}"')
@@ -578,7 +605,7 @@ def generate(card: dict, mage_dir: Path) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slugs", nargs="*", help="card slugs to generate (default: all 10)")
+    parser.add_argument("slugs", nargs="*", help="card slugs to generate (default: all 16)")
     parser.add_argument("--mage-dir", type=Path, default=Path.home() / "workspace" / "mage")
     args = parser.parse_args(argv)
     wanted = set(args.slugs)
