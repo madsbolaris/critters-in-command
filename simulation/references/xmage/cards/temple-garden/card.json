@@ -1,0 +1,12 @@
+{
+  "name": "Temple Garden",
+  "slug": "temple-garden",
+  "xmage_class": "TempleGarden",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "a2b3e3e22663d13bf9485db5568e5b1d50d27a89e5b83e5d377b2a5f16c2e01b",
+  "generated_module": "temple_garden",
+  "adapter_class": "CicGeneratedTempleGardenTest"
+}
