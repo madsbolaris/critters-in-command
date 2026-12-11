@@ -3095,4 +3095,593 @@ mod tests {
         state.resolve_top(None).unwrap();
         assert_eq!(state.players[0].life, 39);
     }
+
+    // Step 3 (793ace1) cost-payment and target-plumbing tests. The /tmp/saa-step3.md
+    // spec was lost in the Dec 11 runtime restart, so coverage here is derived from the
+    // commit description and the engine code itself: mana planning order, discard,
+    // remove-counters (including the Wish fail-closed case), sacrifice-target, target
+    // validation, stack-target storage, and the CR 605.1a mana-ability rejection.
+
+    fn activated_card(cost: Cost, targets: Vec<TargetSpec>) -> CardDefinition {
+        CardDefinition {
+            name: "Test Activated Permanent".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 1,
+            toughness: 1,
+            abilities: vec![crate::ir::Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: None,
+                cost,
+                targets,
+                effects: vec![Effect::DrawCards { amount: 1 }],
+            }],
+        }
+    }
+
+    fn creature_object_filter() -> ObjectFilter {
+        ObjectFilter {
+            controller: None,
+            owner: None,
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            excluded_card_types: vec![],
+            excluded_subtypes: vec![],
+            token: None,
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+        }
+    }
+
+    fn creature_target_spec() -> TargetSpec {
+        TargetSpec {
+            zones: vec![Zone::Battlefield],
+            filter: creature_object_filter(),
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    fn controlled_creature_filter() -> PermanentFilter {
+        PermanentFilter {
+            controller: ControllerPredicate::You,
+            token: false,
+            untapped: false,
+            card_types: vec![CardType::Creature],
+            excluded_subtypes: vec![],
+            minimum_mana_value: None,
+        }
+    }
+
+    fn give_mana(state: &mut GameState, player: PlayerId, mana: &[(ColoredMana, u8)]) {
+        for (color, amount) in mana {
+            state.players[player].mana.insert(*color, *amount);
+        }
+    }
+
+    /// A registered source permanent on the battlefield plus its legacy id.
+    fn registered_source(
+        state: &mut GameState,
+        card: CardDefinition,
+    ) -> (CardInstanceId, ObjectId) {
+        let source = state
+            .register_card(card, 0, game::Zone::Hand(game::PlayerId::new(0)))
+            .unwrap();
+        state
+            .enter_battlefield(source, 0, game::EntryChoice::FirstLegal, false)
+            .unwrap();
+        let source_id = state.registered_permanents[&source];
+        (source, source_id)
+    }
+
+    fn hand_card(state: &mut GameState, name: &str, card_types: Vec<CardType>) -> CardInstanceId {
+        let definition = CardDefinition {
+            name: name.into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types,
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![],
+        };
+        state
+            .register_card(definition, 0, game::Zone::Hand(game::PlayerId::new(0)))
+            .unwrap()
+    }
+
+    #[test]
+    fn mana_payment_plan_pays_colored_first_then_generic_in_fixed_order() {
+        let pool = [
+            (ColoredMana::Red, 1),
+            (ColoredMana::White, 1),
+            (ColoredMana::Blue, 1),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            plan_mana_payment(&pool, &[ManaSymbol::Red, ManaSymbol::Generic(2)]),
+            Some(vec![
+                (ColoredMana::White, 1),
+                (ColoredMana::Blue, 1),
+                (ColoredMana::Red, 1),
+            ])
+        );
+        // Generic alone spends in fixed WUBRGC order, so White is spent before Green.
+        let pool = [(ColoredMana::Green, 1), (ColoredMana::White, 1)]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            plan_mana_payment(&pool, &[ManaSymbol::Generic(1)]),
+            Some(vec![(ColoredMana::White, 1)])
+        );
+        // Colorless is last for generic.
+        let pool = [(ColoredMana::Colorless, 2), (ColoredMana::White, 1)]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            plan_mana_payment(&pool, &[ManaSymbol::Generic(2)]),
+            Some(vec![(ColoredMana::White, 1), (ColoredMana::Colorless, 1)])
+        );
+        assert_eq!(plan_mana_payment(&BTreeMap::new(), &[]), Some(vec![]));
+    }
+
+    #[test]
+    fn mana_payment_plan_fails_when_pool_is_short_or_color_mismatched() {
+        let pool = [(ColoredMana::Blue, 1)].into_iter().collect();
+        assert_eq!(
+            plan_mana_payment(&pool, &[ManaSymbol::Blue, ManaSymbol::Generic(1)]),
+            None
+        );
+        // Colorless cannot pay a colored symbol.
+        let pool = [(ColoredMana::Colorless, 2)].into_iter().collect();
+        assert_eq!(plan_mana_payment(&pool, &[ManaSymbol::Red]), None);
+        assert_eq!(
+            plan_mana_payment(&BTreeMap::new(), &[ManaSymbol::Generic(1)]),
+            None
+        );
+    }
+
+    #[test]
+    fn cost_mana_symbols_aggregates_nested_composite_parts() {
+        let cost = Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(1), ManaSymbol::Red]),
+            Cost::TapSource,
+            Cost::Composite(vec![Cost::Mana(vec![ManaSymbol::Blue])]),
+        ]);
+        assert_eq!(
+            cost_mana_symbols(&cost),
+            vec![ManaSymbol::Generic(1), ManaSymbol::Red, ManaSymbol::Blue]
+        );
+        assert!(!cost_uses_selection(&cost));
+        assert!(cost_uses_selection(&Cost::Composite(vec![
+            Cost::TapSource,
+            Cost::SacrificeTarget {
+                filter: controlled_creature_filter(),
+            },
+        ])));
+        assert!(cost_uses_selection(&Cost::Discard {
+            count: 1,
+            filter: creature_object_filter(),
+        }));
+    }
+
+    #[test]
+    fn mana_cost_activation_drains_pool_in_fixed_order() {
+        let card = activated_card(
+            Cost::Mana(vec![ManaSymbol::Red, ManaSymbol::Generic(2)]),
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        give_mana(
+            &mut state,
+            0,
+            &[
+                (ColoredMana::Red, 1),
+                (ColoredMana::White, 1),
+                (ColoredMana::Blue, 1),
+            ],
+        );
+        state.activate(&card, 0, 0, 1, &[], &[], None).unwrap();
+        assert!(state.players[0].mana.is_empty());
+        assert_eq!(state.stack.len(), 1);
+        assert_eq!(state.stack[0].source_id, 1);
+    }
+
+    #[test]
+    fn mana_cost_activation_fails_closed_without_enough_mana() {
+        let card = activated_card(
+            Cost::Mana(vec![ManaSymbol::Blue, ManaSymbol::Generic(1)]),
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        give_mana(&mut state, 0, &[(ColoredMana::Blue, 1)]);
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[], None),
+            Err(EngineError::CannotPayMana)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn composite_mana_and_tap_cost_pays_both_parts() {
+        let card = activated_card(
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+            ]),
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        give_mana(&mut state, 0, &[(ColoredMana::White, 1)]);
+        state.activate(&card, 0, 0, 1, &[], &[], None).unwrap();
+        assert!(state.players[0].mana.is_empty());
+        assert!(state.permanents[&1].tapped);
+        assert_eq!(state.stack.len(), 1);
+    }
+
+    #[test]
+    fn discard_cost_moves_matching_hand_card_to_graveyard() {
+        let card = activated_card(
+            Cost::Discard {
+                count: 1,
+                filter: creature_object_filter(),
+            },
+            vec![],
+        );
+        let mut state = GameState::new(2);
+        let (_, source_id) = registered_source(&mut state, card.clone());
+        let creature = hand_card(&mut state, "Hand Creature", vec![CardType::Creature]);
+        let land = hand_card(&mut state, "Hand Land", vec![CardType::Land]);
+        let creature_id = state.legacy_object_id(creature).unwrap();
+        state
+            .activate(&card, 0, 0, source_id, &[creature_id], &[], None)
+            .unwrap();
+        assert_eq!(
+            state.game.zone_of(creature).unwrap(),
+            game::Zone::Graveyard(game::PlayerId::new(0))
+        );
+        assert_eq!(
+            state.game.zone_of(land).unwrap(),
+            game::Zone::Hand(game::PlayerId::new(0))
+        );
+        assert_eq!(state.players[0].hand_cards, 1);
+        assert_eq!(state.stack.len(), 1);
+    }
+
+    #[test]
+    fn discard_cost_rejects_selection_that_does_not_match_the_filter() {
+        let card = activated_card(
+            Cost::Discard {
+                count: 1,
+                filter: creature_object_filter(),
+            },
+            vec![],
+        );
+        let mut state = GameState::new(2);
+        let (_, source_id) = registered_source(&mut state, card.clone());
+        let land = hand_card(&mut state, "Hand Land", vec![CardType::Land]);
+        let land_id = state.legacy_object_id(land).unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, source_id, &[land_id], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn discard_cost_rejects_selection_outside_hand() {
+        let card = activated_card(
+            Cost::Discard {
+                count: 1,
+                filter: creature_object_filter(),
+            },
+            vec![],
+        );
+        let mut state = GameState::new(2);
+        let (_, source_id) = registered_source(&mut state, card.clone());
+        let _creature = hand_card(&mut state, "Hand Creature", vec![CardType::Creature]);
+        // The source itself is on the battlefield, not in hand.
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, source_id, &[source_id], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn discard_payment_validation_rejects_empty_matching_hand() {
+        let mut state = GameState::new(2);
+        let card = activated_card(
+            Cost::Discard {
+                count: 1,
+                filter: creature_object_filter(),
+            },
+            vec![],
+        );
+        let (_, source_id) = registered_source(&mut state, card);
+        // No creature in hand: the payment-validation arm (defensive in the activate
+        // flow, where selection validation runs first) fails closed on its own.
+        assert_eq!(
+            state.validate_cost_payment(
+                &Cost::Discard {
+                    count: 1,
+                    filter: creature_object_filter(),
+                },
+                0,
+                source_id,
+            ),
+            Err(EngineError::IllegalSelection)
+        );
+    }
+
+    #[test]
+    fn remove_counters_cost_decrements_plus_one_counters() {
+        let card = activated_card(
+            Cost::RemoveCounters {
+                counter: CounterType::PlusOnePlusOne,
+                amount: 1,
+            },
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        state.permanents.get_mut(&1).unwrap().plus_one_counters = 2;
+        state.activate(&card, 0, 0, 1, &[], &[], None).unwrap();
+        assert_eq!(state.permanents[&1].plus_one_counters, 1);
+        assert_eq!(state.stack.len(), 1);
+    }
+
+    #[test]
+    fn remove_counters_cost_rejects_when_insufficient() {
+        let card = activated_card(
+            Cost::RemoveCounters {
+                counter: CounterType::PlusOnePlusOne,
+                amount: 2,
+            },
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        state.permanents.get_mut(&1).unwrap().plus_one_counters = 1;
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn wish_counter_removal_fails_closed() {
+        let card = activated_card(
+            Cost::RemoveCounters {
+                counter: CounterType::Wish,
+                amount: 1,
+            },
+            vec![],
+        );
+        let mut state = state_with_tokens(0);
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[], None),
+            Err(EngineError::UnsupportedCost)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn sacrifice_target_cost_removes_controlled_permanent() {
+        let card = activated_card(
+            Cost::SacrificeTarget {
+                filter: controlled_creature_filter(),
+            },
+            vec![],
+        );
+        let mut state = state_with_tokens(2);
+        state.activate(&card, 0, 0, 1, &[10], &[], None).unwrap();
+        assert!(!state.permanents.contains_key(&10));
+        assert!(state.permanents.contains_key(&1));
+        assert!(state.permanents.contains_key(&11));
+        assert_eq!(state.stack.len(), 1);
+    }
+
+    #[test]
+    fn sacrifice_target_cost_rejects_opponents_permanent() {
+        let card = activated_card(
+            Cost::SacrificeTarget {
+                filter: controlled_creature_filter(),
+            },
+            vec![],
+        );
+        let mut state = state_with_tokens(1);
+        state.permanents.insert(11, Permanent::token(11, 1, 1));
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[11], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn sacrifice_target_cost_rejects_prohibited_sacrifice() {
+        let card = activated_card(
+            Cost::SacrificeTarget {
+                filter: controlled_creature_filter(),
+            },
+            vec![],
+        );
+        let mut state = GameState::new(2);
+        let (_, source_id) = registered_source(&mut state, card.clone());
+        let victim = CardDefinition {
+            name: "Victim".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 1,
+            toughness: 1,
+            abilities: vec![],
+        };
+        let (victim_card, victim_id) = registered_source(&mut state, victim);
+        state.game.prohibited_sacrifices.insert(victim_card);
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 0, 0, source_id, &[victim_id], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn sacrifice_target_cost_can_sacrifice_the_source_itself() {
+        let card = activated_card(
+            Cost::SacrificeTarget {
+                filter: controlled_creature_filter(),
+            },
+            vec![],
+        );
+        let mut state = GameState::new(2);
+        let (source, source_id) = registered_source(&mut state, card.clone());
+        state
+            .activate(&card, 0, 0, source_id, &[source_id], &[], None)
+            .unwrap();
+        assert!(!state.permanents.contains_key(&source_id));
+        assert_eq!(
+            state.game.zone_of(source).unwrap(),
+            game::Zone::Graveyard(game::PlayerId::new(0))
+        );
+        assert_eq!(state.stack.len(), 1);
+    }
+
+    #[test]
+    fn target_validation_rejects_wrong_count_and_duplicates() {
+        let card = activated_card(Cost::TapSource, vec![creature_target_spec()]);
+        let mut state = state_with_tokens(1);
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[], None),
+            Err(EngineError::WrongSelectionCount)
+        );
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[10, 10], None),
+            Err(EngineError::DuplicateSelection)
+        );
+        let other = Permanent::token(11, 0, 0);
+        state.permanents.insert(11, other);
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[10, 11], None),
+            Err(EngineError::WrongSelectionCount)
+        );
+        assert!(state.stack.is_empty());
+    }
+
+    #[test]
+    fn target_validation_rejects_shroud_hexproof_and_wrong_filter() {
+        let card = activated_card(Cost::TapSource, vec![creature_target_spec()]);
+        let mut shrouded = state_with_tokens(1);
+        shrouded.permanents.get_mut(&10).unwrap().shroud = true;
+        assert_eq!(
+            shrouded.activate(&card, 0, 0, 1, &[], &[10], None),
+            Err(EngineError::IllegalSelection)
+        );
+        let mut hexproof_foe = state_with_tokens(1);
+        hexproof_foe.permanents.get_mut(&10).unwrap().hexproof = true;
+        hexproof_foe.permanents.get_mut(&10).unwrap().controller = 1;
+        assert_eq!(
+            hexproof_foe.activate(&card, 0, 0, 1, &[], &[10], None),
+            Err(EngineError::IllegalSelection)
+        );
+        // Hexproof controlled by the activator is a legal target.
+        let mut hexproof_own = state_with_tokens(1);
+        hexproof_own.permanents.get_mut(&10).unwrap().hexproof = true;
+        hexproof_own
+            .activate(&card, 0, 0, 1, &[], &[10], None)
+            .unwrap();
+        // An artifact is not a creature target.
+        let mut artifact = state_with_tokens(1);
+        artifact.permanents.get_mut(&10).unwrap().card_types = vec![CardType::Artifact];
+        assert_eq!(
+            artifact.activate(&card, 0, 0, 1, &[], &[10], None),
+            Err(EngineError::IllegalSelection)
+        );
+    }
+
+    #[test]
+    fn target_validation_rejects_wrong_zone() {
+        let card = activated_card(Cost::TapSource, vec![creature_target_spec()]);
+        let mut state = GameState::new(2);
+        let (_, source_id) = registered_source(&mut state, card.clone());
+        let hand_creature = hand_card(&mut state, "Hand Creature", vec![CardType::Creature]);
+        let hand_id = state.legacy_object_id(hand_creature).unwrap();
+        assert_eq!(
+            state.activate(&card, 0, 0, source_id, &[], &[hand_id], None),
+            Err(EngineError::IllegalSelection)
+        );
+        // An unknown id is not a target at all.
+        assert_eq!(
+            state.activate(&card, 0, 0, source_id, &[], &[999_999], None),
+            Err(EngineError::UnknownPermanent)
+        );
+    }
+
+    #[test]
+    fn targets_are_stored_on_the_stack_object() {
+        let card = activated_card(Cost::TapSource, vec![creature_target_spec()]);
+        let mut state = state_with_tokens(1);
+        state.activate(&card, 0, 0, 1, &[], &[10], None).unwrap();
+        assert_eq!(state.stack.len(), 1);
+        assert_eq!(state.stack[0].targets, vec![10]);
+        assert_eq!(state.stack[0].source_id, 1);
+        assert_eq!(state.stack[0].controller, 0);
+    }
+
+    #[test]
+    fn mana_ability_with_targets_is_rejected() {
+        let card = CardDefinition {
+            name: "Test Mana Permanent".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![crate::ir::Ability {
+                kind: AbilityKind::Mana,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::TapSource,
+                targets: vec![creature_target_spec()],
+                effects: vec![Effect::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }],
+            }],
+        };
+        let mut state = state_with_tokens(1);
+        assert_eq!(
+            state.activate(&card, 0, 0, 1, &[], &[10], None),
+            Err(EngineError::MissingTarget)
+        );
+        assert!(!state.permanents[&1].tapped);
+        assert!(state.stack.is_empty());
+    }
+
+    #[test]
+    fn can_activate_validates_targets_without_paying_costs() {
+        let card = activated_card(Cost::TapSource, vec![creature_target_spec()]);
+        let state = state_with_tokens(1);
+        assert_eq!(
+            state.can_activate(&card, 0, 0, &[], &[]),
+            Err(EngineError::WrongSelectionCount)
+        );
+        assert_eq!(state.can_activate(&card, 0, 0, &[], &[10]), Ok(()));
+        assert!(!state.permanents[&1].tapped);
+        assert!(state.stack.is_empty());
+    }
 }
