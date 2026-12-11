@@ -125,7 +125,7 @@ pub fn extract_mana_permanent(
 
         fn parse_static_keyword(statement: &str) -> Result<Option<(String, Keyword)>> {
             let Some(captures) = Regex::new(
-                r"^this\.addAbility\s*\(\s*(FlyingAbility|ReachAbility|HasteAbility)\.getInstance\s*\(\s*\)\s*\)$",
+                r"^this\.addAbility\s*\(\s*(FlyingAbility|ReachAbility|HasteAbility|TrampleAbility|IndestructibleAbility)\.getInstance\s*\(\s*\)\s*\)$",
             )?.captures(statement) else {
                 return Ok(None);
             };
@@ -133,6 +133,8 @@ pub fn extract_mana_permanent(
                 "FlyingAbility" => Keyword::Flying,
                 "ReachAbility" => Keyword::Reach,
                 "HasteAbility" => Keyword::Haste,
+                "TrampleAbility" => Keyword::Trample,
+                "IndestructibleAbility" => Keyword::Indestructible,
                 _ => unreachable!("regex only matches supported singleton keywords"),
             };
             Ok(Some((captures[1].to_owned(), keyword)))
@@ -759,6 +761,8 @@ mod tests {
             ("FlyingAbility", Keyword::Flying),
             ("ReachAbility", Keyword::Reach),
             ("HasteAbility", Keyword::Haste),
+            ("TrampleAbility", Keyword::Trample),
+            ("IndestructibleAbility", Keyword::Indestructible),
         ] {
             let changed = source.replace("FlyingAbility", constructor);
             let result = extract(&changed, "Keyword Creature");
@@ -779,6 +783,10 @@ mod tests {
             "FlyingAbility.getInstance(Zone.BATTLEFIELD)",
             "ReachAbility.getInstance(false)",
             "HasteAbility.getInstance(), false",
+            "new TrampleAbility()",
+            "TrampleAbility.getInstance(true)",
+            "IndestructibleAbility.getInstance(true)",
+            "FirstStrikeAbility.getInstance()",
             "DefenderAbility.getInstance()",
             "AnyColorManaAbility.getInstance()",
             "GreenManaAbility.getInstance()",
@@ -817,6 +825,40 @@ mod tests {
             extract_mana_permanent(&malformed_super, &characteristics("Unsupported Creature"))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn trample_and_indestructible_extract_as_separate_static_keywords() {
+        let source = r#"
+            public final class ArmoredBehemoth extends CardImpl {
+                public ArmoredBehemoth(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.CREATURE}, "{4}{R}{R}");
+                    this.subtype.add(SubType.DINOSAUR);
+                    this.power = new MageInt(7);
+                    this.toughness = new MageInt(6);
+                    this.addAbility(TrampleAbility.getInstance());
+                    this.addAbility(IndestructibleAbility.getInstance());
+                    this.addAbility(new RedManaAbility());
+                }
+            }
+        "#;
+        let result = extract(source, "Armored Behemoth");
+        assert_eq!(result.card.abilities.len(), 3);
+        assert_eq!(
+            result.card.abilities[0].effects,
+            vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Trample
+            }]
+        );
+        assert_eq!(
+            result.card.abilities[1].effects,
+            vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Indestructible
+            }]
+        );
+        assert!(result.diagnostics.is_empty());
+        assert!(result.mapped_constructors.contains("TrampleAbility"));
+        assert!(result.mapped_constructors.contains("IndestructibleAbility"));
     }
 
     #[test]

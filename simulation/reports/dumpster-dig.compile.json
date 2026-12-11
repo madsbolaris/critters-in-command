@@ -695,7 +695,7 @@
       "name": "Ghalta, Stampede Tyrant",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "definition": null
     },
     {
@@ -1788,7 +1788,7 @@
       "name": "Tyrranax Rex",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"TrampleAbility\", \"WardAbility\", \"ToxicAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"WardAbility\", \"ToxicAbility\"]",
       "definition": null
     },
     {

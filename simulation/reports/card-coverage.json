@@ -3076,7 +3076,7 @@
       "status": "unsupported",
       "xmage_class": "BristlebudFarmer",
       "source": "Mage.Sets/src/mage/cards/b/BristlebudFarmer.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"AttacksTriggeredAbility\"]",
       "constructors": [
         "AttacksTriggeredAbility",
         "BristlebudFarmer",
@@ -5944,7 +5944,7 @@
       "status": "unsupported",
       "xmage_class": "GhaltaStampedeTyrant",
       "source": "Mage.Sets/src/mage/cards/g/GhaltaStampedeTyrant.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
       "constructors": [
         "CardsImpl",
         "EntersBattlefieldTriggeredAbility",
@@ -8682,7 +8682,7 @@
       "status": "unsupported",
       "xmage_class": "MossbornHydra",
       "source": "Mage.Sets/src/mage/cards/m/MossbornHydra.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldWithCountersAbility\", \"LandfallAbility\"]",
       "constructors": [
         "DoubleCountersSourceEffect",
         "EntersBattlefieldWithCountersAbility",
@@ -12868,7 +12868,7 @@
       "status": "unsupported",
       "xmage_class": "Terravore",
       "source": "Mage.Sets/src/mage/cards/t/Terravore.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"SimpleStaticAbility\"]",
       "constructors": [
         "CardsInAllGraveyardsCount",
         "FilterLandCard",
@@ -13356,7 +13356,7 @@
       "status": "unsupported",
       "xmage_class": "ToskiBearerOfSecrets",
       "source": "Mage.Sets/src/mage/cards/t/ToskiBearerOfSecrets.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"AttacksEachCombatStaticAbility\", \"DealsDamageToAPlayerAllTriggeredAbility\"]",
       "constructors": [
         "AttacksEachCombatStaticAbility",
         "CantBeCounteredSourceAbility",
@@ -13606,7 +13606,7 @@
       "status": "unsupported",
       "xmage_class": "TyrranaxRex",
       "source": "Mage.Sets/src/mage/cards/t/TyrranaxRex.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"TrampleAbility\", \"WardAbility\", \"ToxicAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"WardAbility\", \"ToxicAbility\"]",
       "constructors": [
         "CantBeCounteredSourceAbility",
         "ToxicAbility",
