@@ -887,7 +887,9 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         | Condition::ActiveOpponentsAtLeast(_)
         | Condition::SourceOnBattlefield
         | Condition::CommanderControlled
-        | Condition::OpponentPresent => Ok(()),
+        | Condition::OpponentPresent
+        | Condition::SourceTapped(_)
+        | Condition::ControlsCreatureWithPowerAtLeast(_) => Ok(()),
         Condition::And(conditions) | Condition::Or(conditions) => {
             for (index, condition) in conditions.iter().enumerate() {
                 validate_runtime_condition(condition, &format!("{path}[{index}]"))?;
@@ -951,8 +953,12 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::AnimatePermanents { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
-        // TODO(step 3): goldfish support for the SimpleActivatedAbility-family effects.
+        // TODO(triggered family): goldfish support for the triggered-family
+        // effects (UntapSource resolution, DoIfCostPaid decline policy).
         Effect::UntapTarget
+        | Effect::UntapSource
+        | Effect::DoIfCostPaid { .. }
+        | Effect::DoesNotUntapDuringControllersUntapStep
         | Effect::DestroyAll { .. }
         | Effect::PutFromHandOntoBattlefield { .. }
         | Effect::SearchLibraryPutInHand { .. }
@@ -1643,6 +1649,21 @@ fn activation_condition_holds(
         Condition::SourceOnBattlefield => {
             Ok(simulation.state.zone_of(source)? == Zone::Battlefield)
         }
+        Condition::SourceTapped(tapped) => Ok(simulation.state.object(source)?.tapped == *tapped),
+        Condition::ControlsCreatureWithPowerAtLeast(power) => {
+            Ok(simulation.definitions.iter().any(|(id, definition)| {
+                definition.card_types.contains(&CardType::Creature)
+                    && definition.power >= i32::from(*power)
+                    && simulation
+                        .state
+                        .zone_of(*id)
+                        .is_ok_and(|zone| zone == Zone::Battlefield)
+                    && simulation
+                        .state
+                        .object(*id)
+                        .is_ok_and(|object| object.controller == GOLDFISH_PLAYER)
+            }))
+        }
         Condition::CommanderControlled => Ok(simulation.state.zone_of(simulation.commander)?
             == Zone::Battlefield
             && simulation.state.object(simulation.commander)?.controller == GOLDFISH_PLAYER),
@@ -2097,6 +2118,7 @@ struct DynamicCharacteristics {
     toughness: i32,
     haste: bool,
     indestructible: bool,
+    first_strike: bool,
     flying: bool,
     reach: bool,
     trample: bool,
@@ -2115,6 +2137,7 @@ fn dynamic_characteristics(
         toughness: definition.toughness,
         haste: false,
         indestructible: false,
+        first_strike: false,
         flying: false,
         reach: false,
         trample: false,
@@ -2142,6 +2165,7 @@ fn dynamic_characteristics(
                             Keyword::Trample => result.trample = true,
                             Keyword::Indestructible => result.indestructible = true,
                             Keyword::Haste => result.haste = true,
+                            Keyword::FirstStrike => result.first_strike = true,
                         }
                     }
                     continue;

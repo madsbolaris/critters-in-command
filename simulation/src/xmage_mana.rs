@@ -628,6 +628,9 @@ fn parse_activated_effect(
                 // optional for every constructor overload.
                 optional: true,
                 tapped,
+                // The activated effect puts exactly one card; the any-number
+                // form only appears in bespoke triggered effects (Ghalta).
+                maximum: Some(1),
             })
         }
         "SearchLibraryPutInHandEffect" => {
@@ -1937,6 +1940,7 @@ mod tests {
                 },
                 optional: true,
                 tapped: false,
+                maximum: Some(1),
             }]
         );
         assert!(result.mapped_constructors.contains("ManaCostsImpl"));
@@ -1961,6 +1965,7 @@ mod tests {
                 },
                 optional: true,
                 tapped: true,
+                maximum: Some(1),
             }]
         );
         for (to, expected) in [

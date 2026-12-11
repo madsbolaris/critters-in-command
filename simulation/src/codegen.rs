@@ -17,7 +17,7 @@ pub fn generate_rust(card: &CardDefinition) -> Result<String> {
          use crate::ir::*;\n\n\
          static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| ",
     );
-    write_card(&mut output, card, 0);
+    write_card(&mut output, card, 0).map_err(anyhow::Error::msg)?;
     output.push_str(
         ");\n\n\
          pub fn definition() -> &'static CardDefinition {\n\
@@ -53,7 +53,7 @@ fn format_rust(source: &str) -> Result<String> {
     String::from_utf8(output.stdout).context("rustfmt produced non-UTF-8 output")
 }
 
-fn write_card(output: &mut String, card: &CardDefinition, indent: usize) {
+fn write_card(output: &mut String, card: &CardDefinition, indent: usize) -> Result<(), String> {
     line(output, indent, "CardDefinition {");
     line(
         output,
@@ -129,7 +129,7 @@ fn write_card(output: &mut String, card: &CardDefinition, indent: usize) {
         );
         line(output, indent + 3, "effects: vec![");
         for effect in &ability.effects {
-            write_effect(output, effect, indent + 4);
+            write_effect(output, effect, indent + 4)?;
         }
         line(output, indent + 3, "],");
         line(output, indent + 2, "},");
@@ -137,6 +137,7 @@ fn write_card(output: &mut String, card: &CardDefinition, indent: usize) {
     line(output, indent + 1, "],");
     output.push_str(&"    ".repeat(indent));
     output.push('}');
+    Ok(())
 }
 
 fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
@@ -427,6 +428,10 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
             object_filter(filter),
             zone_name(*zone)
         ),
+        Condition::SourceTapped(tapped) => format!("Condition::SourceTapped({tapped})"),
+        Condition::ControlsCreatureWithPowerAtLeast(power) => {
+            format!("Condition::ControlsCreatureWithPowerAtLeast({power})")
+        }
         Condition::ManaValueAtLeast(value) => format!("Condition::ManaValueAtLeast({value})"),
         Condition::XAtLeast(value) => format!("Condition::XAtLeast({value})"),
         Condition::And(conditions) => format!(
@@ -460,7 +465,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> &'static str {
         TriggerEvent::EntersBattlefield => "TriggerEvent::EntersBattlefield",
         TriggerEvent::Dies => "TriggerEvent::Dies",
         TriggerEvent::Upkeep => "TriggerEvent::Upkeep",
+        TriggerEvent::Draw => "TriggerEvent::Draw",
         TriggerEvent::BeginningOfCombat => "TriggerEvent::BeginningOfCombat",
+        TriggerEvent::BeginningOfFirstMain => "TriggerEvent::BeginningOfFirstMain",
         TriggerEvent::Attacks => "TriggerEvent::Attacks",
         TriggerEvent::DealsCombatDamageToPlayer => "TriggerEvent::DealsCombatDamageToPlayer",
         TriggerEvent::LandPlayed => "TriggerEvent::LandPlayed",
@@ -484,7 +491,7 @@ fn zone_name(zone: crate::ir::Zone) -> &'static str {
     }
 }
 
-fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
+fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(), String> {
     match effect {
         Effect::UntapDuringUntapStep {
             condition,
@@ -569,6 +576,29 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
             ),
         ),
         Effect::UntapTarget => line(output, indent, "Effect::UntapTarget,"),
+        Effect::UntapSource => line(output, indent, "Effect::UntapSource,"),
+        Effect::DoIfCostPaid { cost, effect } => {
+            // Render the inner effect on its own so its literal (without the
+            // trailing comma) nests inside the Box::new call.
+            let mut inner = String::new();
+            write_effect(&mut inner, effect, 0)?;
+            let inner = inner.strip_suffix(",\n").ok_or_else(|| {
+                "generated inner effect is missing its trailing comma".to_string()
+            })?;
+            line(
+                output,
+                indent,
+                &format!(
+                    "Effect::DoIfCostPaid {{ cost: {}, effect: Box::new({inner}) }},",
+                    cost_expression(cost)
+                ),
+            );
+        }
+        Effect::DoesNotUntapDuringControllersUntapStep => line(
+            output,
+            indent,
+            "Effect::DoesNotUntapDuringControllersUntapStep,",
+        ),
         Effect::DestroyAll { filter, no_regen } => line(
             output,
             indent,
@@ -581,12 +611,14 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
             filter,
             optional,
             tapped,
+            maximum,
         } => line(
             output,
             indent,
             &format!(
-                "Effect::PutFromHandOntoBattlefield {{ filter: {}, optional: {optional}, tapped: {tapped} }},",
-                search_library_filter(filter)
+                "Effect::PutFromHandOntoBattlefield {{ filter: {}, optional: {optional}, tapped: {tapped}, maximum: {} }},",
+                search_library_filter(filter),
+                option_usize(*maximum)
             ),
         ),
         Effect::SearchLibraryPutInHand { filter, reveal } => line(
@@ -757,6 +789,7 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) {
             line(output, indent, "},");
         }
     }
+    Ok(())
 }
 
 fn write_vec<T>(
@@ -869,6 +902,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::Trample => "Keyword::Trample".into(),
         Keyword::Indestructible => "Keyword::Indestructible".into(),
         Keyword::Haste => "Keyword::Haste".into(),
+        Keyword::FirstStrike => "Keyword::FirstStrike".into(),
     }
 }
 
@@ -880,6 +914,10 @@ fn turn_condition(value: TurnCondition) -> &'static str {
 }
 
 fn option_u8(value: Option<u8>) -> String {
+    value.map_or_else(|| "None".into(), |value| format!("Some({value})"))
+}
+
+fn option_usize(value: Option<usize>) -> String {
     value.map_or_else(|| "None".into(), |value| format!("Some({value})"))
 }
 
@@ -900,6 +938,7 @@ fn line(output: &mut String, indent: usize, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::{Condition, Trigger, TriggerEvent};
     use crate::xmage::extract_card;
 
     fn assert_library_search_reproducible(
@@ -1124,7 +1163,7 @@ mod tests {
             format!("Effect::DestroyAll {{ filter: {PERMANENT_FILTER}, no_regen: true }}");
         let put_from_hand = format!(
             "Effect::PutFromHandOntoBattlefield {{ filter: {SEARCH_FILTER}, optional: true, \
-             tapped: true }}"
+             tapped: true, maximum: Some(1) }}"
         );
         let search_to_hand =
             format!("Effect::SearchLibraryPutInHand {{ filter: {SEARCH_FILTER}, reveal: true }}");
@@ -1141,6 +1180,7 @@ mod tests {
                     filter: fixture_search_filter(),
                     optional: true,
                     tapped: true,
+                    maximum: Some(1),
                 },
                 put_from_hand,
             ),
@@ -1228,6 +1268,164 @@ mod tests {
         assert_eq!(
             generate_rust(&card).unwrap(),
             include_str!("generated/bello_bard_of_the_brambles.rs")
+        );
+    }
+
+    fn assert_generates_triggered(trigger: Trigger, effect: Effect, expected: &[&str]) {
+        use crate::ir::Ability;
+        let card = CardDefinition {
+            name: "Codegen Fixture".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(trigger),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![effect],
+            }],
+        };
+        card.validate().unwrap();
+        let generated = compact(&generate_rust(&card).unwrap());
+        for fragment in expected {
+            assert!(
+                generated.contains(&compact(fragment)),
+                "missing {fragment} in {generated}"
+            );
+        }
+    }
+
+    #[test]
+    fn generates_triggered_effects() {
+        use crate::ir::Trigger;
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+            },
+            Effect::UntapSource,
+            &[
+                "trigger: Some(Trigger { event: TriggerEvent::Upkeep, condition: None })",
+                "effects: vec![Effect::UntapSource]",
+            ],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+            },
+            Effect::DoIfCostPaid {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                effect: Box::new(Effect::UntapSource),
+            },
+            &[
+                "Effect::DoIfCostPaid { cost: Cost::Mana(vec![ManaSymbol::Generic(4)]), \
+                effect: Box::new(Effect::UntapSource) }",
+            ],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+            },
+            Effect::PutFromHandOntoBattlefield {
+                filter: fixture_search_filter(),
+                optional: true,
+                tapped: false,
+                maximum: None,
+            },
+            &[
+                "trigger: Some(Trigger { event: TriggerEvent::EntersBattlefield, \
+                 condition: None })",
+                "maximum: None",
+            ],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::Draw,
+                condition: Some(Condition::SourceTapped(true)),
+            },
+            Effect::DrawCards { amount: 1 },
+            &["trigger: Some(Trigger { event: TriggerEvent::Draw, \
+                 condition: Some(Condition::SourceTapped(true)) })"],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4)),
+            },
+            Effect::DrawCards { amount: 1 },
+            &["condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4))"],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::BeginningOfFirstMain,
+                condition: Some(Condition::SourceTapped(false)),
+            },
+            Effect::DrawCards { amount: 1 },
+            &["event: TriggerEvent::BeginningOfFirstMain"],
+        );
+    }
+
+    #[test]
+    fn generates_first_strike_keyword_and_does_not_untap() {
+        use crate::ir::Ability;
+        let keyword = CardDefinition {
+            name: "Codegen Fixture".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::StaticSourceKeyword {
+                    keyword: Keyword::FirstStrike,
+                }],
+            }],
+        };
+        keyword.validate().unwrap();
+        let generated = compact(&generate_rust(&keyword).unwrap());
+        assert!(
+            generated.contains(&compact(
+                "Effect::StaticSourceKeyword { keyword: Keyword::FirstStrike }"
+            )),
+            "missing FirstStrike in {generated}"
+        );
+        let does_not_untap = CardDefinition {
+            name: "Codegen Fixture".into(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::DoesNotUntapDuringControllersUntapStep],
+            }],
+        };
+        does_not_untap.validate().unwrap();
+        let generated = compact(&generate_rust(&does_not_untap).unwrap());
+        assert!(
+            generated.contains(&compact(
+                "effects: vec![Effect::DoesNotUntapDuringControllersUntapStep]"
+            )),
+            "missing DoesNotUntap in {generated}"
         );
     }
 }

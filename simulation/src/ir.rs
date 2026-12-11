@@ -88,7 +88,9 @@ pub enum TriggerEvent {
     EntersBattlefield,
     Dies,
     Upkeep,
+    Draw,
     BeginningOfCombat,
+    BeginningOfFirstMain,
     Attacks,
     DealsCombatDamageToPlayer,
     LandPlayed,
@@ -192,6 +194,11 @@ pub enum Condition {
         count: usize,
         zone: Zone,
     },
+    /// The trigger source is tapped (Mana Vault's draw trigger) or untapped
+    /// (Blinkmoth Urn's first-main trigger).
+    SourceTapped(bool),
+    /// You control a creature with at least this much power (Ferocious).
+    ControlsCreatureWithPowerAtLeast(u8),
     ManaValueAtLeast(u8),
     XAtLeast(u8),
     And(Vec<Condition>),
@@ -218,6 +225,16 @@ pub enum Effect {
         replacement: EntryReplacement,
     },
     UntapTarget,
+    /// Untap this source (Mana Vault's upkeep trigger, if you pay).
+    UntapSource,
+    /// A `DoIfCostPaid` effect performs its inner effect only if its
+    /// controller pays the cost; if they cannot or decline, nothing happens.
+    DoIfCostPaid {
+        cost: Cost,
+        effect: Box<Effect>,
+    },
+    /// The source never untaps during its controller's untap step.
+    DoesNotUntapDuringControllersUntapStep,
     DestroyAll {
         filter: PermanentFilter,
         no_regen: bool,
@@ -239,6 +256,9 @@ pub enum Effect {
         filter: SearchLibraryFilter,
         optional: bool,
         tapped: bool,
+        /// Maximum number of cards to put. `Some(1)` is the standard
+        /// single-card effect; `None` puts any number (Ghalta).
+        maximum: Option<usize>,
     },
     SearchLibraryPutInHand {
         filter: SearchLibraryFilter,
@@ -341,6 +361,7 @@ pub enum Keyword {
     Trample,
     Indestructible,
     Haste,
+    FirstStrike,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,8 +472,24 @@ impl CardDefinition {
             {
                 return Err("untap-step permissions require an unconditional targetless static ability with no cost".into());
             }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::DoesNotUntapDuringControllersUntapStep))
+                && (ability.kind != AbilityKind::Static
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1)
+            {
+                return Err("does-not-untap requires an unconditional targetless static ability with no cost".into());
+            }
             if matches!(ability.kind, AbilityKind::Triggered) != ability.trigger.is_some() {
                 return Err("triggered abilities must have exactly one trigger".into());
+            }
+            if ability.kind == AbilityKind::Triggered && ability.cost != Cost::None {
+                return Err("triggered abilities cannot have activation costs".into());
             }
             if ability
                 .effects
@@ -494,15 +531,59 @@ impl CardDefinition {
                         | Effect::SearchLibraryPutInHand { .. }
                 )
             });
+            // Put-from-hand effects are also the resolution of ETB triggers
+            // (Ghalta) with no cost.
+            let triggered_put_from_hand = ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::PutFromHandOntoBattlefield { .. }))
+                && ability.kind == AbilityKind::Triggered
+                && ability.cost == Cost::None
+                && ability.trigger.is_some()
+                && ability.activation_condition.is_none()
+                && ability.targets.is_empty()
+                && ability.effects.len() == 1;
             if targetless_activation
-                && (ability.kind != AbilityKind::Activated
-                    || ability.cost == Cost::None
-                    || ability.trigger.is_some()
+                && !((ability.kind == AbilityKind::Activated
+                    && ability.cost != Cost::None
+                    && ability.trigger.is_none()
+                    && ability.activation_condition.is_none()
+                    && ability.targets.is_empty()
+                    && ability.effects.len() == 1)
+                    || triggered_put_from_hand)
+            {
+                return Err("targetless activated effects require an unconditional targetless activated ability with a cost and exactly one effect".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::UntapSource))
+                && (ability.kind != AbilityKind::Triggered
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_none()
                     || ability.activation_condition.is_some()
                     || !ability.targets.is_empty()
                     || ability.effects.len() != 1)
             {
-                return Err("targetless activated effects require an unconditional targetless activated ability with a cost and exactly one effect".into());
+                return Err("untap-source effects require a triggered ability with no cost and exactly one effect".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::DoIfCostPaid { .. }))
+                && (ability.kind != AbilityKind::Triggered
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_none()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1)
+            {
+                return Err("do-if-cost-paid effects require a triggered ability with no cost and exactly one effect".into());
+            }
+            if ability.effects.iter().any(|effect| {
+                matches!(effect, Effect::DoIfCostPaid { effect, .. } if !matches!(**effect, Effect::UntapSource))
+            }) {
+                return Err("do-if-cost-paid inner effects must be untap-source".into());
             }
             if ability.activation_condition.is_some()
                 && !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated)
@@ -653,6 +734,7 @@ mod tests {
                 filter: search_filter(),
                 optional: true,
                 tapped: false,
+                maximum: Some(1),
             },
             Effect::SearchLibraryPutInHand {
                 filter: search_filter(),
@@ -740,6 +822,7 @@ mod tests {
                 filter: search_filter(),
                 optional: false,
                 tapped: false,
+                maximum: Some(1),
             },
         ));
         assert_eq!(definition.validate(), Ok(()));
@@ -845,5 +928,165 @@ mod tests {
             ));
             assert!(rejected(&definition, SELF_ENTRY), "{kind:?}");
         }
+    }
+
+    fn triggered(trigger: Trigger, effect: Effect) -> Ability {
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(trigger),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![effect],
+        }
+    }
+
+    fn upkeep_trigger() -> Trigger {
+        Trigger {
+            event: TriggerEvent::Upkeep,
+            condition: None,
+        }
+    }
+
+    #[test]
+    fn accepts_put_from_hand_on_triggered_ability_with_any_number() {
+        let definition = card(triggered(
+            Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+            },
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(),
+                optional: true,
+                tapped: false,
+                maximum: None,
+            },
+        ));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn accepts_do_if_cost_paid_untap_on_upkeep_trigger() {
+        let definition = card(triggered(
+            upkeep_trigger(),
+            Effect::DoIfCostPaid {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                effect: Box::new(Effect::UntapSource),
+            },
+        ));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn accepts_untap_source_on_triggered_ability() {
+        let definition = card(triggered(upkeep_trigger(), Effect::UntapSource));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn accepts_does_not_untap_on_static_ability() {
+        let definition = card(ability(
+            AbilityKind::Static,
+            Cost::None,
+            vec![],
+            Effect::DoesNotUntapDuringControllersUntapStep,
+        ));
+        assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_triggered_ability_with_activation_cost() {
+        let mut with_cost = triggered(upkeep_trigger(), Effect::DrawCards { amount: 1 });
+        with_cost.cost = Cost::TapSource;
+        let definition = card(with_cost);
+        assert!(
+            definition
+                .validate()
+                .is_err_and(|error| error.starts_with("triggered abilities cannot have"))
+        );
+    }
+
+    #[test]
+    fn rejects_do_if_cost_paid_with_non_untap_inner_effect() {
+        let definition = card(triggered(
+            upkeep_trigger(),
+            Effect::DoIfCostPaid {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                effect: Box::new(Effect::DrawCards { amount: 1 }),
+            },
+        ));
+        assert!(
+            definition
+                .validate()
+                .is_err_and(|error| error.starts_with("do-if-cost-paid inner effects"))
+        );
+    }
+
+    #[test]
+    fn rejects_do_if_cost_paid_on_activated_ability() {
+        let definition = card(ability(
+            AbilityKind::Activated,
+            Cost::TapSource,
+            vec![],
+            Effect::DoIfCostPaid {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                effect: Box::new(Effect::UntapSource),
+            },
+        ));
+        assert!(
+            definition
+                .validate()
+                .is_err_and(|error| error.starts_with("do-if-cost-paid effects require"))
+        );
+    }
+
+    #[test]
+    fn rejects_does_not_untap_on_triggered_ability() {
+        let definition = card(triggered(
+            upkeep_trigger(),
+            Effect::DoesNotUntapDuringControllersUntapStep,
+        ));
+        assert!(
+            definition
+                .validate()
+                .is_err_and(|error| error.starts_with("does-not-untap requires"))
+        );
+    }
+
+    #[test]
+    fn rejects_put_from_hand_triggered_ability_with_cost_or_target() {
+        let mut with_cost = triggered(
+            Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+            },
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(),
+                optional: true,
+                tapped: false,
+                maximum: None,
+            },
+        );
+        with_cost.cost = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+        // The triggered-cost rule fires first and is the more specific error.
+        assert!(
+            card(with_cost)
+                .validate()
+                .is_err_and(|error| error.starts_with("triggered abilities cannot have"))
+        );
+        let mut with_target = triggered(
+            Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+            },
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(),
+                optional: true,
+                tapped: false,
+                maximum: None,
+            },
+        );
+        with_target.targets = vec![target()];
+        assert!(rejected(&card(with_target), TARGETLESS));
     }
 }

@@ -126,6 +126,7 @@ pub struct PermanentCharacteristics {
     pub toughness: i32,
     pub indestructible: bool,
     pub haste: bool,
+    pub first_strike: bool,
     pub flying: bool,
     pub reach: bool,
     pub trample: bool,
@@ -138,6 +139,7 @@ impl PermanentCharacteristics {
             Keyword::Flying => self.flying = true,
             Keyword::Reach => self.reach = true,
             Keyword::Haste => self.haste = true,
+            Keyword::FirstStrike => self.first_strike = true,
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Trample => self.trample = true,
         }
@@ -730,7 +732,7 @@ impl GameState {
             return Err(EngineError::ActivatedAbilityProhibited);
         }
         if let Some(condition) = &ability.activation_condition
-            && !self.activation_condition_matches(condition, controller)?
+            && !self.activation_condition_matches(condition, controller, None)?
         {
             return Err(EngineError::ActivationConditionNotMet);
         }
@@ -1323,7 +1325,7 @@ impl GameState {
                 continue;
             }
             if let Some(condition) = &trigger.condition
-                && !self.activation_condition_matches(condition, controller)?
+                && !self.activation_condition_matches(condition, controller, Some(source_id))?
             {
                 continue;
             }
@@ -1343,6 +1345,7 @@ impl GameState {
         &self,
         condition: &Condition,
         controller: PlayerId,
+        source_id: Option<ObjectId>,
     ) -> Result<bool, EngineError> {
         match condition {
             Condition::ActiveOpponentsAtLeast(count) => Ok(self
@@ -1367,9 +1370,25 @@ impl GameState {
                 .filter(|permanent| matches_object_filter(permanent, controller, filter))
                 .count()
                 >= *count),
+            Condition::ControlsCreatureWithPowerAtLeast(power) => {
+                Ok(self.permanents.values().any(|permanent| {
+                    permanent.controller == controller
+                        && permanent.card_types.contains(&CardType::Creature)
+                        && permanent.power >= i32::from(*power)
+                }))
+            }
+            Condition::SourceTapped(tapped) => {
+                let Some(source_id) = source_id else {
+                    return Err(EngineError::UnsupportedCondition);
+                };
+                let Some(source) = self.permanents.get(&source_id) else {
+                    return Err(EngineError::UnknownPermanent);
+                };
+                Ok(source.tapped == *tapped)
+            }
             Condition::And(conditions) => {
                 for condition in conditions {
-                    if !self.activation_condition_matches(condition, controller)? {
+                    if !self.activation_condition_matches(condition, controller, source_id)? {
                         return Ok(false);
                     }
                 }
@@ -1377,14 +1396,14 @@ impl GameState {
             }
             Condition::Or(conditions) => {
                 for condition in conditions {
-                    if self.activation_condition_matches(condition, controller)? {
+                    if self.activation_condition_matches(condition, controller, source_id)? {
                         return Ok(true);
                     }
                 }
                 Ok(false)
             }
             Condition::Not(condition) => {
-                Ok(!self.activation_condition_matches(condition, controller)?)
+                Ok(!self.activation_condition_matches(condition, controller, source_id)?)
             }
             Condition::SourceOnBattlefield
             | Condition::Threshold { .. }
@@ -1517,6 +1536,7 @@ impl GameState {
             toughness: permanent.toughness,
             indestructible: false,
             haste: false,
+            first_strike: false,
             flying: false,
             reach: false,
             trample: permanent.trample_until_turn == Some(self.turn),
@@ -1798,11 +1818,17 @@ impl GameState {
                     self.events
                         .push(Event::KeywordGranted(source_id, *keyword, *duration));
                 }
+                Effect::UntapSource => {
+                    if let Some(source) = self.permanents.get_mut(&source_id) {
+                        source.tapped = false;
+                    }
+                }
                 Effect::SelfEntry { .. }
                 | Effect::StaticSourceKeyword { .. }
                 | Effect::AdditionalLandPlays { .. }
                 | Effect::ReduceSpellGenericCost { .. }
                 | Effect::UntapDuringUntapStep { .. }
+                | Effect::DoesNotUntapDuringControllersUntapStep
                 | Effect::AnimatePermanents { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
@@ -1813,7 +1839,10 @@ impl GameState {
                 | Effect::SearchLibraryPutInHand { .. }
                 | Effect::GainAbilityTarget { .. }
                 | Effect::ReturnFromGraveyardToHandTarget
-                | Effect::DealDamageToTarget { .. } => {
+                | Effect::DealDamageToTarget { .. }
+                // TODO(triggered family): resolve DoIfCostPaid once the pay/decline
+                // choice is threaded through resolution.
+                | Effect::DoIfCostPaid { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
             }
