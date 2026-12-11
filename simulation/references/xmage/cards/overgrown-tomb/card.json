@@ -1,0 +1,12 @@
+{
+  "name": "Overgrown Tomb",
+  "slug": "overgrown-tomb",
+  "xmage_class": "OvergrownTomb",
+  "xmage_package": "mage.cards.o",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ba6a7c05ab9a3ffb5edeccfaf45b765429224c2195d2fb40c88418f053f1c9ee",
+  "generated_module": "overgrown_tomb",
+  "adapter_class": "CicGeneratedOvergrownTombTest"
+}
