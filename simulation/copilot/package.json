@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "generate": "node generate-xmage-tests.mjs",
+    "generate:claude": "node generate-xmage-tests-claude.mjs",
     "validate": "node generate-xmage-tests.mjs --validate"
   },
   "dependencies": {
