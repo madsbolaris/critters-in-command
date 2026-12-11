@@ -451,6 +451,7 @@ fn genuinely_pending_baylen_ability_prevents_legacy_untap_atomically() {
             0,
             source,
             &tokens,
+            &[],
             None,
         )
         .unwrap();

@@ -488,6 +488,7 @@ fn legacy_land_plays_wait_for_real_noncard_abilities_and_resume_after_resolution
         0,
         source,
         &tokens,
+        &[],
         None,
     )
     .unwrap();

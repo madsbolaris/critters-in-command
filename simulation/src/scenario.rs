@@ -1106,7 +1106,8 @@ pub fn execute(
     let activation = if matches!(action, ScenarioAction::TapSource { .. }) {
         Ok(())
     } else {
-        state.can_activate(card, setup.ability_index, 0, &setup.selected)
+        // TODO(step 5/6): scenario targets; no scenario chooses targets yet.
+        state.can_activate(card, setup.ability_index, 0, &setup.selected, &[])
     };
     let mut action_error = activation.clone().err();
     if let ScenarioAction::ActivateAndResolve {
@@ -1123,6 +1124,8 @@ pub fn execute(
             0,
             1,
             &setup.selected,
+            // TODO(step 5/6): scenario targets.
+            &[],
             *mana_choice,
         ) {
             Ok(()) => {
@@ -1149,6 +1152,8 @@ pub fn execute(
             0,
             1,
             &setup.selected,
+            // TODO(step 5/6): scenario targets.
+            &[],
             *mana_choice,
         )
     {
@@ -2297,6 +2302,8 @@ fn execute_entry(card: &CardDefinition, case: &EntryScenario) -> ScenarioSnapsho
                 case.controller,
                 legacy,
                 &[],
+                // TODO(step 5/6): scenario targets.
+                &[],
                 case.mana_choice,
             )
             .err();
@@ -2883,6 +2890,8 @@ fn execute_library_search(
                 case.controller,
                 source_id,
                 &[],
+                // TODO(step 5/6): scenario targets.
+                &[],
                 None,
             )
             .err()
@@ -2894,6 +2903,8 @@ fn execute_library_search(
                 setup.ability_index,
                 case.controller,
                 source_id,
+                &[],
+                // TODO(step 5/6): scenario targets.
                 &[],
                 None,
             )

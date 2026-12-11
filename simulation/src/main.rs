@@ -310,9 +310,11 @@ fn benchmark(iterations: usize) -> Result<()> {
             state.permanents.insert(id, Permanent::token(id, 0, 0));
         }
         state
-            .activate(&card, 0, 0, 1, &[10, 11], Some(ColoredMana::Green))
+            .activate(&card, 0, 0, 1, &[10, 11], &[], Some(ColoredMana::Green))
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        state.activate(&card, 1, 0, 1, &[10, 11, 12], None).err();
+        state
+            .activate(&card, 1, 0, 1, &[10, 11, 12], &[], None)
+            .err();
     }
     let elapsed = start.elapsed();
     println!(

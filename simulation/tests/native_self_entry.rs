@@ -543,11 +543,11 @@ fn entry_permanents_tap_for_exact_mana_immediately_and_remain_noncreatures() {
                         .card_types
                         .contains(&CardType::Creature)
                 );
-                game.activate(card, index, 0, id, &[], color).unwrap();
+                game.activate(card, index, 0, id, &[], &[], color).unwrap();
                 assert!(game.stack.is_empty());
                 assert!(game.permanents[&id].tapped);
                 assert_eq!(game.players[0].mana.values().sum::<u8>(), 1);
-                assert!(game.activate(card, index, 0, id, &[], color).is_err());
+                assert!(game.activate(card, index, 0, id, &[], &[], color).is_err());
                 if let cic_sim::ir::Effect::AddMana { mana, .. } = ability.effects[0] {
                     assert_eq!(
                         game.players[0].mana[&ColoredMana::try_from(mana).unwrap()],
@@ -712,7 +712,7 @@ fn legacy_flicker_uses_new_source_identity_and_does_not_reset_other_permanents()
     game.enter_battlefield(source, 0, EntryChoice::FirstLegal, false)
         .unwrap();
     let old = game.registered_permanents[&source];
-    game.activate(&card, 3, 0, old, &[], None).unwrap();
+    game.activate(&card, 3, 0, old, &[], &[], None).unwrap();
     assert_eq!(game.stack.len(), 1);
     game.game.move_card(source, Zone::Exile).unwrap();
     game.enter_battlefield(source, 0, EntryChoice::FirstLegal, false)
@@ -722,7 +722,7 @@ fn legacy_flicker_uses_new_source_identity_and_does_not_reset_other_permanents()
     assert!(!game.permanents.contains_key(&old));
     game.resolve_top(None).unwrap();
     assert_eq!(game.permanents[&fresh].plus_one_counters, 0);
-    game.activate(&card, 1, 0, fresh, &[], None).unwrap();
+    game.activate(&card, 1, 0, fresh, &[], &[], None).unwrap();
     assert!(game.game.object(source).unwrap().tapped);
     assert_eq!(game.game.player(A).unwrap().mana_pool[&Mana::Red], 1);
     game.register_card(forest::definition().clone(), 0, Zone::Hand(A))

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ir::{
     AbilityKind, CardDefinition, CardType, Condition, ControllerPredicate, Cost, CounterType,
-    Duration, Effect, Keyword, ManaSymbol, ObjectFilter, PermanentFilter, Subtype, TriggerEvent,
-    TurnCondition, Zone,
+    Duration, Effect, Keyword, ManaSymbol, ObjectFilter, PermanentFilter, Subtype, TargetSpec,
+    TriggerEvent, TurnCondition, Zone,
 };
 
 pub type PlayerId = usize;
@@ -161,6 +161,10 @@ pub struct StackObject {
     pub effects: Vec<Effect>,
     #[serde(default)]
     pub spell_card: Option<CardInstanceId>,
+    /// Targets chosen and validated when the object was put on the stack, flattened in
+    /// `TargetSpec` order. Empty for untargeted objects.
+    #[serde(default)]
+    pub targets: Vec<ObjectId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +403,7 @@ impl GameState {
             source_id: 1,
             effects: vec![],
             spell_card: Some(card),
+            targets: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -456,6 +461,7 @@ impl GameState {
             source_id: 1,
             effects,
             spell_card: Some(spell),
+            targets: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -475,50 +481,14 @@ impl GameState {
                 }
                 continue;
             }
-            let card = self
-                .game
-                .card(*id)
-                .expect("registered definition has a card");
-            let object = self
-                .game
-                .object(*id)
-                .expect("registered card has an object");
-            let legacy_id = u32::try_from(card.object_id.get())
-                .map_err(|_| EngineError::ArithmeticOverflow)?
-                .checked_add(100_000)
-                .ok_or(EngineError::ArithmeticOverflow)?;
+            let mut permanent = self.card_view(*id, definition)?;
+            let legacy_id = permanent.id;
             if let Some(old_id) = self.registered_permanents.get(id)
                 && *old_id != legacy_id
             {
                 self.permanents.remove(old_id);
             }
             self.registered_permanents.insert(*id, legacy_id);
-            let mana_value = definition.mana_cost.iter().try_fold(0u8, |sum, symbol| {
-                sum.checked_add(match symbol {
-                    ManaSymbol::Generic(amount) => *amount,
-                    _ => 1,
-                })
-                .ok_or(EngineError::ArithmeticOverflow)
-            })?;
-            let mut permanent = Permanent::noncreature(
-                legacy_id,
-                card.owner.get() as usize,
-                object.controller.get() as usize,
-                *definition
-                    .card_types
-                    .first()
-                    .ok_or(EngineError::MissingDefinition)?,
-                mana_value,
-            );
-            permanent.card_types = definition.card_types.clone();
-            permanent.subtypes = definition.subtypes.clone();
-            permanent.power = definition.power;
-            permanent.toughness = definition.toughness;
-            permanent.tapped = object.tapped;
-            permanent.summoning_sick = object.summoning_sick;
-            permanent.plus_one_counters =
-                u8::try_from(object.counters.get("+1/+1").copied().unwrap_or_default())
-                    .map_err(|_| EngineError::ArithmeticOverflow)?;
             if let Some(existing) = self.permanents.get(&legacy_id) {
                 permanent.trample_until_turn = existing.trample_until_turn;
                 permanent.shroud = existing.shroud;
@@ -529,12 +499,212 @@ impl GameState {
         Ok(())
     }
 
+    /// The legacy `ObjectId` of a registered card's current object, in any zone. Battlefield
+    /// permanents use the same id in `permanents`; cards in other zones (hand, graveyard,
+    /// library) are addressed by the same scheme for discard selections and targets.
+    fn legacy_object_id(&self, card: CardInstanceId) -> Result<ObjectId, EngineError> {
+        u32::try_from(
+            self.game
+                .card(card)
+                .map_err(EngineError::Game)?
+                .object_id
+                .get(),
+        )
+        .map_err(|_| EngineError::ArithmeticOverflow)?
+        .checked_add(100_000)
+        .ok_or(EngineError::ArithmeticOverflow)
+    }
+
+    /// The registered card whose current object has this legacy id, in any zone.
+    fn registered_card_for(&self, id: ObjectId) -> Option<CardInstanceId> {
+        self.definitions
+            .keys()
+            .copied()
+            .find(|card| self.legacy_object_id(*card) == Ok(id))
+    }
+
+    /// Characteristics of a registered card's current object as a `Permanent`, so the
+    /// battlefield filter helpers also apply to cards in hand, library, or graveyard.
+    fn card_view(
+        &self,
+        card: CardInstanceId,
+        definition: &CardDefinition,
+    ) -> Result<Permanent, EngineError> {
+        let instance = self.game.card(card).map_err(EngineError::Game)?;
+        let object = self.game.object(card).map_err(EngineError::Game)?;
+        let mana_value = definition.mana_cost.iter().try_fold(0u8, |sum, symbol| {
+            sum.checked_add(match symbol {
+                ManaSymbol::Generic(amount) => *amount,
+                _ => 1,
+            })
+            .ok_or(EngineError::ArithmeticOverflow)
+        })?;
+        let mut permanent = Permanent::noncreature(
+            self.legacy_object_id(card)?,
+            instance.owner.get() as usize,
+            object.controller.get() as usize,
+            *definition
+                .card_types
+                .first()
+                .ok_or(EngineError::MissingDefinition)?,
+            mana_value,
+        );
+        permanent.card_types = definition.card_types.clone();
+        permanent.subtypes = definition.subtypes.clone();
+        permanent.power = definition.power;
+        permanent.toughness = definition.toughness;
+        permanent.tapped = object.tapped;
+        permanent.summoning_sick = object.summoning_sick;
+        permanent.plus_one_counters =
+            u8::try_from(object.counters.get("+1/+1").copied().unwrap_or_default())
+                .map_err(|_| EngineError::ArithmeticOverflow)?;
+        Ok(permanent)
+    }
+
+    /// `matches_object_filter` for a registered card in any zone, plus the `basic`
+    /// predicate, which needs the definition's supertypes.
+    fn card_matches_object_filter(
+        &self,
+        card: CardInstanceId,
+        activating_player: PlayerId,
+        filter: &ObjectFilter,
+    ) -> Result<bool, EngineError> {
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        let view = self.card_view(card, definition)?;
+        Ok(matches_object_filter(&view, activating_player, filter)
+            && filter.basic.is_none_or(|basic| {
+                definition.supertypes.contains(&crate::ir::Supertype::Basic) == basic
+            }))
+    }
+
+    /// Cards in `player`'s hand matching `filter`, as legacy object ids.
+    fn matching_hand_cards(
+        &self,
+        player: PlayerId,
+        filter: &ObjectFilter,
+    ) -> Result<Vec<ObjectId>, EngineError> {
+        let mut matching = Vec::new();
+        for card in self
+            .game
+            .cards_in(game::Zone::Hand(game::PlayerId::new(player as u32)))
+        {
+            if self.definitions.contains_key(card)
+                && self.card_matches_object_filter(*card, player, filter)?
+            {
+                matching.push(self.legacy_object_id(*card)?);
+            }
+        }
+        Ok(matching)
+    }
+
+    fn sacrifice_prohibited(&self, id: ObjectId) -> bool {
+        self.registered_permanents
+            .iter()
+            .any(|(card, object)| *object == id && self.game.prohibited_sacrifices.contains(card))
+    }
+
+    /// Validate chosen targets against the ability's `TargetSpec`s. `targets` is the flat
+    /// concatenation of each spec's targets, in spec order.
+    fn validate_targets(
+        &self,
+        specs: &[TargetSpec],
+        controller: PlayerId,
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        let mut distinct = targets.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() != targets.len() {
+            return Err(EngineError::DuplicateSelection);
+        }
+        // Partitioning a flat list is only unambiguous for one spec, or when every spec has
+        // a fixed count. Every TargetSpec in the SimpleActivatedAbility family is 1..=1.
+        let counts: Vec<usize> = match specs {
+            [] => vec![],
+            [_] => vec![targets.len()],
+            _ if specs.iter().all(|spec| spec.minimum == spec.maximum) => {
+                specs.iter().map(|spec| spec.minimum).collect()
+            }
+            _ => return Err(EngineError::MissingTarget),
+        };
+        if counts.iter().sum::<usize>() != targets.len() {
+            return Err(EngineError::WrongSelectionCount);
+        }
+        let mut rest = targets;
+        for (spec, count) in specs.iter().zip(counts) {
+            if count < spec.minimum || count > spec.maximum {
+                return Err(EngineError::WrongSelectionCount);
+            }
+            let (chosen, remaining) = rest.split_at(count);
+            rest = remaining;
+            for id in chosen {
+                self.validate_target(spec, controller, *id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_target(
+        &self,
+        spec: &TargetSpec,
+        controller: PlayerId,
+        id: ObjectId,
+    ) -> Result<(), EngineError> {
+        if let Some(permanent) = self.permanents.get(&id) {
+            if !spec.zones.contains(&Zone::Battlefield) {
+                return Err(EngineError::IllegalSelection);
+            }
+            if permanent.shroud || (permanent.hexproof && permanent.controller != controller) {
+                return Err(EngineError::IllegalSelection);
+            }
+            let registered = self
+                .registered_permanents
+                .iter()
+                .find_map(|(card, object)| (*object == id).then_some(*card));
+            let matches = match registered {
+                Some(card) => self.card_matches_object_filter(card, controller, &spec.filter)?,
+                // Unregistered legacy permanents carry no supertypes: fail closed on `basic`.
+                None => {
+                    spec.filter.basic.is_none()
+                        && matches_object_filter(permanent, controller, &spec.filter)
+                }
+            };
+            if !matches {
+                return Err(EngineError::IllegalSelection);
+            }
+            return Ok(());
+        }
+        let card = self
+            .registered_card_for(id)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let zone = match self.game.zone_of(card).map_err(EngineError::Game)? {
+            game::Zone::Library(_) => Zone::Library,
+            game::Zone::Hand(_) => Zone::Hand,
+            game::Zone::Graveyard(_) => Zone::Graveyard,
+            game::Zone::Exile => Zone::Exile,
+            game::Zone::Stack => Zone::Stack,
+            game::Zone::Command(_) => Zone::Command,
+            // A battlefield card always has a `permanents` entry once synced.
+            game::Zone::Battlefield => return Err(EngineError::UnknownPermanent),
+        };
+        if !spec.zones.contains(&zone)
+            || !self.card_matches_object_filter(card, controller, &spec.filter)?
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        Ok(())
+    }
+
     pub fn can_activate(
         &self,
         card: &CardDefinition,
         ability_index: usize,
         controller: PlayerId,
         selected: &[ObjectId],
+        targets: &[ObjectId],
     ) -> Result<(), EngineError> {
         if controller >= self.players.len()
             || self
@@ -564,7 +734,8 @@ impl GameState {
         {
             return Err(EngineError::ActivationConditionNotMet);
         }
-        self.validate_cost_selection(&ability.cost, controller, selected)
+        self.validate_cost_selection(&ability.cost, controller, selected)?;
+        self.validate_targets(&ability.targets, controller, targets)
     }
 
     fn validate_cost_selection(
@@ -601,24 +772,72 @@ impl GameState {
                 }
             }
             Cost::Composite(costs) => {
+                // The selection belongs to the (at most one) sub-cost that consumes a
+                // selection; every other sub-cost must see an empty selection.
+                let consumers = costs
+                    .iter()
+                    .filter(|cost| cost_uses_selection(cost))
+                    .count();
+                if consumers > 1 {
+                    // e.g. TapPermanents + SacrificeTarget: one flat list cannot say which
+                    // object pays which part. No card in the current families needs this.
+                    return Err(EngineError::UnsupportedCost);
+                }
                 for cost in costs {
-                    self.validate_cost_selection(cost, controller, selected)?;
+                    let part = if consumers == 0 || cost_uses_selection(cost) {
+                        selected
+                    } else {
+                        &[]
+                    };
+                    self.validate_cost_selection(cost, controller, part)?;
                 }
             }
-            Cost::PayLife(_) | Cost::SacrificeSource => {
+            Cost::PayLife(_)
+            | Cost::SacrificeSource
+            | Cost::Mana(_)
+            | Cost::RemoveCounters { .. } => {
                 if !selected.is_empty() {
                     return Err(EngineError::WrongSelectionCount);
                 }
             }
-            Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
-                return Err(EngineError::UnsupportedCost);
+            Cost::Discard { count, filter } => {
+                if selected.len() != *count {
+                    return Err(EngineError::WrongSelectionCount);
+                }
+                let mut distinct = selected.to_vec();
+                distinct.sort_unstable();
+                distinct.dedup();
+                if distinct.len() != selected.len() {
+                    return Err(EngineError::DuplicateSelection);
+                }
+                let matching = self.matching_hand_cards(controller, filter)?;
+                for id in selected {
+                    if !matching.contains(id) {
+                        return Err(EngineError::IllegalSelection);
+                    }
+                }
             }
-            // TODO(step 3): Cost::SacrificeTarget selection.
-            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
+            Cost::SacrificeTarget { filter } => {
+                let [id] = selected else {
+                    return Err(EngineError::WrongSelectionCount);
+                };
+                let permanent = self
+                    .permanents
+                    .get(id)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                if permanent.controller != controller
+                    || !matches_filter(permanent, controller, filter)
+                    || self.sacrifice_prohibited(*id)
+                {
+                    return Err(EngineError::IllegalSelection);
+                }
+            }
         }
         Ok(())
     }
 
+    // Eight parameters: cost selection and targets are independent lists.
+    #[allow(clippy::too_many_arguments)]
     pub fn activate(
         &mut self,
         card: &CardDefinition,
@@ -626,6 +845,7 @@ impl GameState {
         controller: PlayerId,
         source_id: ObjectId,
         selected: &[ObjectId],
+        targets: &[ObjectId],
         mana_choice: Option<ColoredMana>,
     ) -> Result<(), EngineError> {
         let mut next = self.clone();
@@ -635,12 +855,15 @@ impl GameState {
             controller,
             source_id,
             selected,
+            targets,
             mana_choice,
         )?;
         *self = next;
         Ok(())
     }
 
+    // Eight parameters: cost selection and targets are independent lists.
+    #[allow(clippy::too_many_arguments)]
     fn activate_inner(
         &mut self,
         card: &CardDefinition,
@@ -648,9 +871,10 @@ impl GameState {
         controller: PlayerId,
         source_id: ObjectId,
         selected: &[ObjectId],
+        targets: &[ObjectId],
         mana_choice: Option<ColoredMana>,
     ) -> Result<(), EngineError> {
-        self.can_activate(card, ability_index, controller, selected)?;
+        self.can_activate(card, ability_index, controller, selected, targets)?;
         if self.modifiers.abilities_removed_from.contains(&source_id) {
             return Err(EngineError::AbilitiesRemoved);
         }
@@ -659,7 +883,9 @@ impl GameState {
             .get(ability_index)
             .ok_or(EngineError::UnknownAbility)?
             .clone();
-        if !ability.targets.is_empty() {
+        if ability.kind == AbilityKind::Mana && !ability.targets.is_empty() {
+            // Mana abilities never target (CR 605.1a) and resolve immediately, so there is
+            // no stack object to carry targets; reject a malformed definition.
             return Err(EngineError::MissingTarget);
         }
         if let Some(registered) = self
@@ -724,6 +950,7 @@ impl GameState {
                 source_id,
                 effects: ability.effects,
                 spell_card: None,
+                targets: targets.to_vec(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -870,9 +1097,7 @@ impl GameState {
                 if !self.permanents.contains_key(&source_id) {
                     return Err(EngineError::UnknownPermanent);
                 }
-                if self.registered_permanents.iter().any(|(card, object)| {
-                    *object == source_id && self.game.prohibited_sacrifices.contains(card)
-                }) {
+                if self.sacrifice_prohibited(source_id) {
                     return Err(EngineError::IllegalSelection);
                 }
             }
@@ -896,22 +1121,90 @@ impl GameState {
                 {
                     return Err(EngineError::CannotPayLife);
                 }
+                // All mana parts are paid together (see `pay_cost`), so check them together.
+                self.mana_payment_plan(controller, &cost_mana_symbols(cost))?;
                 for cost in costs {
                     self.validate_cost_payment(cost, controller, source_id)?;
                 }
             }
             Cost::TapPermanents { .. } => {}
             Cost::None => return Err(EngineError::StaticAbility),
-            Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
-                return Err(EngineError::UnsupportedCost);
+            Cost::Mana(symbols) => {
+                self.mana_payment_plan(controller, symbols)?;
             }
-            // TODO(step 3): Cost::SacrificeTarget payment validation.
-            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
+            Cost::Discard { count, filter } => {
+                if self.matching_hand_cards(controller, filter)?.len() < *count {
+                    return Err(EngineError::IllegalSelection);
+                }
+            }
+            Cost::RemoveCounters { counter, amount } => {
+                let source = self
+                    .permanents
+                    .get(&source_id)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                match counter {
+                    CounterType::PlusOnePlusOne => {
+                        if source.plus_one_counters < *amount {
+                            return Err(EngineError::IllegalSelection);
+                        }
+                    }
+                    // The engine has no Wish counter storage yet (`AddCountersToSource` with
+                    // Wish cannot resolve either), so a Wish removal cost fails closed.
+                    CounterType::Wish => return Err(EngineError::UnsupportedCost),
+                }
+            }
+            Cost::SacrificeTarget { filter } => {
+                if !self.permanents.values().any(|permanent| {
+                    permanent.controller == controller
+                        && matches_filter(permanent, controller, filter)
+                        && !self.sacrifice_prohibited(permanent.id)
+                }) {
+                    return Err(EngineError::IllegalSelection);
+                }
+            }
         }
         Ok(())
     }
 
+    /// Plan paying `symbols` from the controller's pool, or `CannotPayMana`.
+    fn mana_payment_plan(
+        &self,
+        controller: PlayerId,
+        symbols: &[ManaSymbol],
+    ) -> Result<Vec<(ColoredMana, u8)>, EngineError> {
+        let pool = &self
+            .players
+            .get(controller)
+            .ok_or(EngineError::UnknownPlayer)?
+            .mana;
+        plan_mana_payment(pool, symbols).ok_or(EngineError::CannotPayMana)
+    }
+
+    /// Pay `cost`. Every mana part (including nested Composite parts) is paid first, in one
+    /// `plan_mana_payment` over the aggregated symbols — the same plan validation checked —
+    /// then the non-mana parts are paid in order.
     fn pay_cost(
+        &mut self,
+        cost: &Cost,
+        controller: PlayerId,
+        source_id: ObjectId,
+        selected: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        let plan = self.mana_payment_plan(controller, &cost_mana_symbols(cost))?;
+        let pool = &mut self.players[controller].mana;
+        for (color, amount) in plan {
+            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
+            *available = available
+                .checked_sub(amount)
+                .ok_or(EngineError::CannotPayMana)?;
+            if *available == 0 {
+                pool.remove(&color);
+            }
+        }
+        self.pay_non_mana_cost(cost, controller, source_id, selected)
+    }
+
+    fn pay_non_mana_cost(
         &mut self,
         cost: &Cost,
         controller: PlayerId,
@@ -934,7 +1227,7 @@ impl GameState {
             }
             Cost::Composite(costs) => {
                 for cost in costs {
-                    self.pay_cost(cost, controller, source_id, selected)?;
+                    self.pay_non_mana_cost(cost, controller, source_id, selected)?;
                 }
             }
             Cost::TapPermanents { .. } => {
@@ -947,11 +1240,65 @@ impl GameState {
                 }
             }
             Cost::None => return Err(EngineError::StaticAbility),
-            Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => {
-                return Err(EngineError::UnsupportedCost);
+            // Paid up front by `pay_cost`.
+            Cost::Mana(_) => {}
+            Cost::Discard { .. } => {
+                for id in selected {
+                    let card = self
+                        .registered_card_for(*id)
+                        .ok_or(EngineError::UnknownPermanent)?;
+                    let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+                    if self.game.zone_of(card).map_err(EngineError::Game)?
+                        != game::Zone::Hand(game::PlayerId::new(controller as u32))
+                    {
+                        return Err(EngineError::IllegalSelection);
+                    }
+                    self.game
+                        .move_card(card, game::Zone::Graveyard(owner))
+                        .map_err(EngineError::Game)?;
+                }
+                // Hand counts are re-derived by the `sync_zone_counts` at the end of
+                // `activate_inner`; syncing here would overwrite not-yet-synced source state
+                // (e.g. a TapSource paid earlier in the same Composite).
             }
-            // TODO(step 3): Cost::SacrificeTarget payment.
-            Cost::SacrificeTarget { .. } => return Err(EngineError::UnsupportedCost),
+            Cost::RemoveCounters { counter, amount } => {
+                let source = self
+                    .permanents
+                    .get_mut(&source_id)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                match counter {
+                    CounterType::PlusOnePlusOne => {
+                        source.plus_one_counters = source
+                            .plus_one_counters
+                            .checked_sub(*amount)
+                            .ok_or(EngineError::IllegalSelection)?;
+                    }
+                    CounterType::Wish => return Err(EngineError::UnsupportedCost),
+                }
+            }
+            Cost::SacrificeTarget { .. } => {
+                let [id] = selected else {
+                    return Err(EngineError::WrongSelectionCount);
+                };
+                self.permanents
+                    .remove(id)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                // Sacrificing the source itself is moved in the shared game by
+                // `sync_registered_activation`, exactly like `SacrificeSource`. Any other
+                // registered permanent is moved here, or `sync_zone_counts` would re-add it.
+                if *id != source_id
+                    && let Some(card) = self
+                        .registered_permanents
+                        .iter()
+                        .find_map(|(card, object)| (object == id).then_some(*card))
+                {
+                    let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+                    self.game
+                        .move_card(card, game::Zone::Graveyard(owner))
+                        .map_err(EngineError::Game)?;
+                    self.registered_permanents.remove(&card);
+                }
+            }
         }
         Ok(())
     }
@@ -985,6 +1332,7 @@ impl GameState {
                 source_id,
                 effects: ability.effects.clone(),
                 spell_card: None,
+                targets: Vec::new(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1558,6 +1906,79 @@ fn cost_sacrifices_source(cost: &Cost) -> bool {
         || matches!(cost, Cost::Composite(costs) if costs.iter().any(cost_sacrifices_source))
 }
 
+/// Costs whose payment consumes the `selected` list.
+fn cost_uses_selection(cost: &Cost) -> bool {
+    match cost {
+        Cost::TapPermanents { .. } | Cost::Discard { .. } | Cost::SacrificeTarget { .. } => true,
+        Cost::Composite(costs) => costs.iter().any(cost_uses_selection),
+        _ => false,
+    }
+}
+
+/// Every mana symbol in `cost`, including nested Composite parts, in order.
+fn cost_mana_symbols(cost: &Cost) -> Vec<ManaSymbol> {
+    match cost {
+        Cost::Mana(symbols) => symbols.clone(),
+        Cost::Composite(costs) => costs.iter().flat_map(cost_mana_symbols).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Deterministic mana payment shared by validation and payment: colored (and `{C}`) symbols
+/// are paid with exactly that mana first, then generic symbols with whatever remains in the
+/// fixed order White, Blue, Black, Red, Green, Colorless. Returns the amount spent per
+/// color (in that order, zero amounts omitted), or `None` if the pool cannot pay.
+fn plan_mana_payment(
+    pool: &BTreeMap<ColoredMana, u8>,
+    symbols: &[ManaSymbol],
+) -> Option<Vec<(ColoredMana, u8)>> {
+    const ORDER: [ColoredMana; 6] = [
+        ColoredMana::White,
+        ColoredMana::Blue,
+        ColoredMana::Black,
+        ColoredMana::Red,
+        ColoredMana::Green,
+        ColoredMana::Colorless,
+    ];
+    let mut remaining = pool.clone();
+    let mut spent: BTreeMap<ColoredMana, u8> = BTreeMap::new();
+    let mut generic: u32 = 0;
+    for symbol in symbols {
+        match symbol {
+            ManaSymbol::Generic(amount) => generic = generic.checked_add(u32::from(*amount))?,
+            colored => {
+                let color = ColoredMana::try_from(*colored).ok()?;
+                let available = remaining.get_mut(&color)?;
+                *available = available.checked_sub(1)?;
+                let paid = spent.entry(color).or_default();
+                *paid = paid.checked_add(1)?;
+            }
+        }
+    }
+    for color in ORDER {
+        if generic == 0 {
+            break;
+        }
+        let available = remaining.entry(color).or_default();
+        let take = u8::try_from(generic.min(u32::from(*available))).ok()?;
+        *available -= take;
+        generic -= u32::from(take);
+        if take > 0 {
+            let paid = spent.entry(color).or_default();
+            *paid = paid.checked_add(take)?;
+        }
+    }
+    if generic > 0 {
+        return None;
+    }
+    Some(
+        ORDER
+            .iter()
+            .filter_map(|color| spent.get(color).map(|amount| (*color, *amount)))
+            .collect(),
+    )
+}
+
 fn cost_life_payment(cost: &Cost) -> Result<i32, EngineError> {
     match cost {
         Cost::PayLife(amount) => Ok(i32::from(*amount)),
@@ -1671,6 +2092,7 @@ pub enum EngineError {
     ActivationConditionNotMet,
     UnknownPlayer,
     CannotPayLife,
+    CannotPayMana,
     MissingTarget,
     ArithmeticOverflow,
     Game(game::GameError),
@@ -1715,7 +2137,9 @@ mod tests {
         let (mut state, card, source, source_id, found) = fetch_fixture();
         let old_identity = state.game.card(source).unwrap().object_id;
         let rng = state.game.rng.clone();
-        state.activate(&card, 0, 0, source_id, &[], None).unwrap();
+        state
+            .activate(&card, 0, 0, source_id, &[], &[], None)
+            .unwrap();
         assert_eq!(state.players[0].life, 39);
         assert_eq!(state.game.player(game::PlayerId::new(0)).unwrap().life, 39);
         assert_eq!(
@@ -1741,7 +2165,7 @@ mod tests {
         );
         let paid = state.clone();
         assert_eq!(
-            state.activate(&card, 0, 0, source_id, &[], None),
+            state.activate(&card, 0, 0, source_id, &[], &[], None),
             Err(EngineError::UnknownPermanent)
         );
         assert_eq!(state, paid);
@@ -1782,7 +2206,9 @@ mod tests {
             }
             let before = state.clone();
             assert!(
-                state.activate(&card, 0, 0, source_id, &[], None).is_err(),
+                state
+                    .activate(&card, 0, 0, source_id, &[], &[], None)
+                    .is_err(),
                 "{failure}"
             );
             assert_eq!(state, before, "{failure}");
@@ -1790,7 +2216,9 @@ mod tests {
         let (mut state, card, _, source_id, _) = fetch_fixture();
         state.players[0].life = 1;
         state.game.player_mut(game::PlayerId::new(0)).unwrap().life = 1;
-        state.activate(&card, 0, 0, source_id, &[], None).unwrap();
+        state
+            .activate(&card, 0, 0, source_id, &[], &[], None)
+            .unwrap();
         assert_eq!(state.players[0].life, 0);
         assert_eq!(state.game.player(game::PlayerId::new(0)).unwrap().life, 0);
     }
@@ -1798,7 +2226,9 @@ mod tests {
     #[test]
     fn fetch_resolution_captures_controller_across_source_reentry_with_new_identity() {
         let (mut state, card, source, source_id, found) = fetch_fixture();
-        state.activate(&card, 0, 0, source_id, &[], None).unwrap();
+        state
+            .activate(&card, 0, 0, source_id, &[], &[], None)
+            .unwrap();
         state
             .enter_battlefield(source, 1, game::EntryChoice::FirstLegal, false)
             .unwrap();
@@ -1860,7 +2290,9 @@ mod tests {
                     targets: vec![],
                     effects: vec![Effect::SelfEntry { replacement }],
                 });
-            state.activate(&card, 0, 0, source_id, &[], None).unwrap();
+            state
+                .activate(&card, 0, 0, source_id, &[], &[], None)
+                .unwrap();
             state.resolve_top(None).unwrap();
             assert_ne!(state.game.card(found).unwrap().object_id, identity);
             assert_eq!(
@@ -2173,7 +2605,7 @@ mod tests {
         assert!(!state.characteristics_for(&sources, 1).unwrap().flying);
         let before = state.clone();
         assert_eq!(
-            state.activate(bird, 1, 0, 1, &[], Some(ColoredMana::Green)),
+            state.activate(bird, 1, 0, 1, &[], &[], Some(ColoredMana::Green)),
             Err(EngineError::AbilitiesRemoved)
         );
         assert_eq!(state, before);
@@ -2206,7 +2638,7 @@ mod tests {
             state.permanents.get_mut(&1).unwrap().summoning_sick = true;
             let before = state.clone();
             assert_eq!(
-                state.activate(bird, 1, 0, 1, &[], Some(color)),
+                state.activate(bird, 1, 0, 1, &[], &[], Some(color)),
                 Err(EngineError::IllegalSelection)
             );
             assert_eq!(state, before);
@@ -2215,7 +2647,9 @@ mod tests {
                 .abilities
                 .push(keyword_card(Keyword::Haste).abilities.remove(0));
             state.modifiers.named_activated_abilities_prohibited = true;
-            state.activate(&haste, 1, 0, 1, &[], Some(color)).unwrap();
+            state
+                .activate(&haste, 1, 0, 1, &[], &[], Some(color))
+                .unwrap();
             assert_eq!(state.players[0].mana, BTreeMap::from([(color, 1)]));
             assert!(state.stack.is_empty());
             assert!(state.permanents[&1].tapped);
@@ -2228,7 +2662,7 @@ mod tests {
             assert!(!state.can_block(&[(1, &haste)], 10, 1).unwrap());
             let paid = state.clone();
             assert_eq!(
-                state.activate(&haste, 1, 0, 1, &[], Some(color)),
+                state.activate(&haste, 1, 0, 1, &[], &[], Some(color)),
                 Err(EngineError::IllegalSelection)
             );
             assert_eq!(state, paid);
@@ -2243,14 +2677,17 @@ mod tests {
             } else {
                 EngineError::InvalidManaChoice
             };
-            assert_eq!(state.activate(bird, 1, 0, 1, &[], choice), Err(expected));
+            assert_eq!(
+                state.activate(bird, 1, 0, 1, &[], &[], choice),
+                Err(expected)
+            );
             assert_eq!(state, before);
         }
         let mut state = birds_state();
         state.modifiers.source_abilities_removed = true;
         let before = state.clone();
         assert_eq!(
-            state.activate(bird, 1, 0, 1, &[], Some(ColoredMana::Green)),
+            state.activate(bird, 1, 0, 1, &[], &[], Some(ColoredMana::Green)),
             Err(EngineError::AbilitiesRemoved)
         );
         assert_eq!(state, before);
@@ -2303,7 +2740,7 @@ mod tests {
         );
         assert_eq!(state, before);
         assert_eq!(
-            state.activate(birds_of_paradise::definition(), 0, 0, 1, &[], None),
+            state.activate(birds_of_paradise::definition(), 0, 0, 1, &[], &[], None),
             Err(EngineError::StaticAbility)
         );
         assert_eq!(state, before);
@@ -2330,7 +2767,7 @@ mod tests {
     fn mana_ability_does_not_use_stack() {
         let mut state = state_with_tokens(2);
         state
-            .activate(&baylen(), 0, 0, 1, &[10, 11], Some(ColoredMana::Green))
+            .activate(&baylen(), 0, 0, 1, &[10, 11], &[], Some(ColoredMana::Green))
             .unwrap();
         assert!(state.stack.is_empty());
         assert_eq!(state.players[0].mana[&ColoredMana::Green], 1);
@@ -2340,7 +2777,7 @@ mod tests {
     fn ordinary_abilities_use_stack_and_keep_paid_costs_when_countered() {
         let mut state = state_with_tokens(3);
         state
-            .activate(&baylen(), 1, 0, 1, &[10, 11, 12], None)
+            .activate(&baylen(), 1, 0, 1, &[10, 11, 12], &[], None)
             .unwrap();
         assert_eq!(state.stack.len(), 1);
         state.counter_top().unwrap();
@@ -2352,7 +2789,7 @@ mod tests {
     fn source_that_changes_zones_is_not_affected() {
         let mut state = state_with_tokens(4);
         state
-            .activate(&baylen(), 2, 0, 1, &[10, 11, 12, 13], None)
+            .activate(&baylen(), 2, 0, 1, &[10, 11, 12, 13], &[], None)
             .unwrap();
         state.permanents.remove(&1);
         state.permanents.insert(2, Permanent::token(2, 0, 0));
@@ -2366,7 +2803,7 @@ mod tests {
         let mut state = state_with_tokens(4);
         state.modifiers.prevent_counters = true;
         state
-            .activate(&baylen(), 2, 0, 1, &[10, 11, 12, 13], None)
+            .activate(&baylen(), 2, 0, 1, &[10, 11, 12, 13], &[], None)
             .unwrap();
         state.resolve_top(None).unwrap();
         assert_eq!(state.permanents[&1].plus_one_counters, 0);
@@ -2457,14 +2894,14 @@ mod tests {
         };
 
         state
-            .activate(&ability, 0, 0, 1, &[], Some(ColoredMana::Green))
+            .activate(&ability, 0, 0, 1, &[], &[], Some(ColoredMana::Green))
             .unwrap();
         assert_eq!(state.players[0].mana[&ColoredMana::Green], 1);
         assert_eq!(state.players[0].life, 39);
 
         let mut invalid = state_with_tokens(0);
         assert_eq!(
-            invalid.activate(&ability, 0, 0, 1, &[], Some(ColoredMana::Blue)),
+            invalid.activate(&ability, 0, 0, 1, &[], &[], Some(ColoredMana::Blue)),
             Err(EngineError::InvalidManaChoice)
         );
         assert_eq!(invalid.players[0].life, 40);
@@ -2565,7 +3002,7 @@ mod tests {
         let mut invalid = state_with_tokens(0);
         invalid.players[0].commander_colors = vec![ColoredMana::Red, ColoredMana::Green];
         assert_eq!(
-            invalid.activate(&card, 0, 0, 1, &[], Some(ColoredMana::Blue)),
+            invalid.activate(&card, 0, 0, 1, &[], &[], Some(ColoredMana::Blue)),
             Err(EngineError::InvalidCommanderColor)
         );
         assert!(!invalid.permanents[&1].tapped);
@@ -2573,7 +3010,7 @@ mod tests {
         let mut valid = state_with_tokens(0);
         valid.players[0].commander_colors = vec![ColoredMana::Red, ColoredMana::Green];
         valid
-            .activate(&card, 0, 0, 1, &[], Some(ColoredMana::Green))
+            .activate(&card, 0, 0, 1, &[], &[], Some(ColoredMana::Green))
             .unwrap();
         assert_eq!(valid.players[0].mana[&ColoredMana::Green], 1);
     }
@@ -2587,7 +3024,7 @@ mod tests {
         )]);
         let mut state = state_with_tokens(0);
         state
-            .activate(&card, 0, 0, 1, &[], Some(ColoredMana::Green))
+            .activate(&card, 0, 0, 1, &[], &[], Some(ColoredMana::Green))
             .unwrap();
         assert!(state.permanents[&1].tapped);
         assert_eq!(state.players[0].life, 39);
@@ -2596,7 +3033,7 @@ mod tests {
         let mut cannot_pay = state_with_tokens(0);
         cannot_pay.players[0].life = 0;
         assert_eq!(
-            cannot_pay.activate(&card, 0, 0, 1, &[], Some(ColoredMana::Green)),
+            cannot_pay.activate(&card, 0, 0, 1, &[], &[], Some(ColoredMana::Green)),
             Err(EngineError::CannotPayLife)
         );
         assert!(!cannot_pay.permanents[&1].tapped);
@@ -2613,12 +3050,14 @@ mod tests {
             }],
         )]);
         let mut multiplayer = state_with_tokens(0);
-        multiplayer.activate(&card, 0, 0, 1, &[], None).unwrap();
+        multiplayer
+            .activate(&card, 0, 0, 1, &[], &[], None)
+            .unwrap();
 
         let mut solo = GameState::new(1);
         solo.permanents.insert(1, Permanent::token(1, 0, 0));
         assert_eq!(
-            solo.can_activate(&card, 0, 0, &[]),
+            solo.can_activate(&card, 0, 0, &[], &[]),
             Err(EngineError::ActivationConditionNotMet)
         );
     }
@@ -2648,7 +3087,7 @@ mod tests {
         ]);
         let mut state = state_with_tokens(0);
         state
-            .activate(&card, 1, 0, 1, &[], Some(ColoredMana::Red))
+            .activate(&card, 1, 0, 1, &[], &[], Some(ColoredMana::Red))
             .unwrap();
         assert_eq!(state.players[0].mana[&ColoredMana::Red], 1);
         assert_eq!(state.players[0].life, 40);
