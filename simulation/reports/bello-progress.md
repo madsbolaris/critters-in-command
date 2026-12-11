@@ -86,16 +86,24 @@ Glob,Grep,Bash(cargo *),Bash(git status *),Bash(git diff *),Bash(git log *)"`
 with PATH prepended with ~/.cargo/bin and a clean env (both OAuth env vars
 unset); prompt must precede --allowedTools.
 
-### (b) Triggered abilities — IN PROGRESS (Spark implementation, Claude rate-limited until 00:50 UTC)
-Leaf subagent is implementing this family itself (Spark) while Claude is
-limited, following the Spark slice pattern (implement + unit tests + all
-gates green before commit). It also writes the missing Step 3 unit tests
-first (spec /tmp/saa-step3.md), as a separate commit. Cards whose blockers
-are unrepresented triggered abilities (often mixed with other blockers):
-Bonehoard Dracosaur (FirstStrike + BeginningOfUpkeep), Coveted Jewel
-(ETB + CovetedJewel trigger), Ghalta, Stampede Tyrant (ETB only). Also
-underlies many chained-`addAbility` cards. Needs extractor + IR + engine
-trigger resolution + goldfish policy + scenarios + mutations.
+### (b) Triggered abilities — PARTIAL: IR/engine/goldfish implemented (uncommitted), extractor MISSING, leaf ended without reporting
+Leaf subagent ended (completed, no final answer). What it did: (1) Step 3
+unit tests committed as `5b6a415` (mana planning order, activation
+draining, composite mana+tap, discard, remove-counters + Wish fail-closed,
+sacrifice-target, target validation). (2) Triggered IR/engine/goldfish
+implemented but UNCOMMITTED (518 insertions: ir.rs — TriggerEvent Draw +
+BeginningOfFirstMain, Condition SourceTapped + ControlsCreatureWithPowerAt
+Least, Effect UntapSource + DoIfCostPaid + DoesNotUntapDuringControllers
+UntapStep + FirstStrike, validation, `triggered()` constructor; codegen
+write_card/write_effect; engine + goldfish trigger handling; 11 new
+tests). (3) The EXTRACTOR is missing — simulation/src/xmage.rs has no
+triggered parsing (still `trigger: None` everywhere), so no new cards
+extract yet. Scenarios/mutations for triggered cards not done. Gates on
+the uncommitted work were running when the leaf ended; resume must verify
+gates first, then implement the extractor (map XMage TriggeredAbility
+constructors — BeginningOfUpkeep, EntersBattlefield, Draw/BeginningOfDraw,
+BeginningOfFirstMain, etc. — to the new IR), plus scenarios + mutations,
+re-measure, and commit. Do NOT discard the uncommitted work — build on it.
 
 ### (c) Spell abilities — 19 cards — "no mapped XMage ability constructor"
 Abrade, Akroma's Memorial, Beast Within, Bootleggers' Stash, Burgeoning,
@@ -202,6 +210,12 @@ groups (c)/(d) will partly resolve as (b) lands.
 - (f) Stomping Ground bundle (Dec 11): waiver recorded, bundle complete,
   Bello compile 38 → 39/100.
 - (a) SimpleActivatedAbility, steps 1–3 (Dec 11): see (a) above.
+- Step 3 unit tests (Dec 11, commit `5b6a415`): the activated engine
+  cost/target tests are written and committed. The Step 3 test gap is
+  closed.
+- (f) Temple Garden bundle (Dec 11, commit `0fdacbc`, batch leaf): 26/26
+  required pass, Blood Moon/Sun waived. Batch leaf still running on the
+  remaining 9 cards.
 
 ## Blockers
 
