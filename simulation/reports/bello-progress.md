@@ -176,21 +176,27 @@ Bootleggers' Stash, Burgeoning, and others. Re-measure after (b)/(c).
   have NO upstream tracker, and filing upstream XMage issues is an
   outward action needing Matthew's approval. Recorded as blocked
   (divergence, no tracker); report at the end / at a genuine stop.
-- **10-card shockland batch — IN PROGRESS (Spark derivation, Claude
-  rate-limited).** Stopped at Unwinding Clock per the batch agent's stop
-  condition; proceeding with the batch instead. Templates were ready and
-  dry-run verified (8 shocklands from Stomping Ground, 26 required + 2
-  waived each, with the Crop Rotation substitution for the 5 non-Forest
-  shocklands — still unproven live; Badlands/Bayou from Taiga, 8
-  scenarios each, no waiver) but the template script
-  (/tmp/template_bundles.py) is GONE (/tmp is ephemeral) — it must be
-  regenerated from the Stomping Ground/Taiga bundles. No bundle files
-  written into the repo yet. This is repo-coverage work (no shocklands
-  in Bello); it does not change Bello counts. Every newly extracting
-  card needs its bundle generated before it compiles; extraction alone
-  does not count. Still need bundles: Unwinding Clock (blocked, above),
-  Voltaic Key, Quicksilver Amulet, Nevinyrral's Disk (activated steps
-  4–6, after 00:50 UTC).
+- **10-card dual-land batch — DONE (Dec 11).** All 10 verified live and
+  committed (Spark derivation, no Claude calls): Temple Garden `0fdacbc`,
+  Breeding Pool `83a1bb4`, Overgrown Tomb `3da88ba`, Blood Crypt `48d886e`,
+  Sacred Foundry `bf46885`, Steam Vents `29bd81b`, Godless Shrine
+  `817257a`, Hallowed Fountain `316a219`, Badlands `19537a0`, Bayou
+  `316d70d`. Each shockland 26/26 required pass with blood-moon +
+  blood-sun waived (#4202); Badlands/Bayou 8/8, no waiver. Crop Rotation
+  substitution validated live on all 5 non-Forest shocklands; fetchland
+  substitution validated. Template script regenerated durably at
+  simulation/copilot/generate_dual_land_bundles.py (committed). Gates
+  green except the known native_self_entry failure. No Bello effect
+  (none of the 10 is a Bello card). Discrepancy: Watery Grave is NOT in
+  card-coverage.json at all (one of the 5 missing cards; Underground Sea
+  likewise) — no 9th shockland bundle was possible. Follow-up: 6 more
+  original duals are extraction-supported and bundle-less (Plateau,
+  Savannah, Scrubland, Tropical Island, Tundra, Volcanic Island) — same
+  Taiga-template job, batch leaf running.
+- Still need bundles: Unwinding Clock (blocked, above), Voltaic Key,
+  Quicksilver Amulet, Nevinyrral's Disk (activated steps 4–6, after
+  00:50 UTC). Every newly extracting card needs its bundle generated
+  before it compiles; extraction alone does not count.
 
 ## Family order
 
@@ -213,9 +219,10 @@ groups (c)/(d) will partly resolve as (b) lands.
 - Step 3 unit tests (Dec 11, commit `5b6a415`): the activated engine
   cost/target tests are written and committed. The Step 3 test gap is
   closed.
-- (f) Temple Garden bundle (Dec 11, commit `0fdacbc`, batch leaf): 26/26
-  required pass, Blood Moon/Sun waived. Batch leaf still running on the
-  remaining 9 cards.
+- (f) 10-card dual-land batch DONE (Dec 11): all 10 verified live and
+  committed (Temple Garden `0fdacbc` through Bayou `316d70d` — see (f)
+  above). No Bello effect. Follow-up batch (6 remaining original duals)
+  spawned as a new leaf.
 
 ## Blockers
 
