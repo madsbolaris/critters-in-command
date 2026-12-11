@@ -128,6 +128,8 @@ pub fn extract_card(
         extract_self_entry(source, expected_xmage_class, &characteristics)?
     {
         entry
+    } else if let Some(shockland) = extract_shockland(source, &characteristics)? {
+        shockland
     } else if let Some(search) = extract_library_search(
         source,
         canonical_name,
@@ -560,6 +562,123 @@ fn extract_self_entry(
         constructors.into_iter().map(str::to_owned).collect(),
     )))
 }
+/// Extract a shockland: a dual land whose only entry replacement is paying
+/// life to enter untapped, plus plain colored mana abilities.
+///
+/// The shape is exactly the ten Ravnica shocklands: one `super` land call,
+/// subtype adds, one `AsEntersBattlefieldAbility` wrapping
+/// `TapSourceUnlessPaysEffect(PayLifeCost(N))` with its matching reminder
+/// text, and plain `XxxManaAbility` adds. Any other statement means the card
+/// is not this shape and later extractors decide its fate.
+fn extract_shockland(
+    source: &str,
+    characteristics: &CardDefinition,
+) -> Result<Option<(CardDefinition, BTreeSet<String>)>> {
+    use crate::xmage_mana::{primary_constructor_body, split_statements, strip_comments};
+    if !source.contains("TapSourceUnlessPaysEffect") {
+        return Ok(None);
+    }
+    let body = primary_constructor_body(source)?;
+    let statements = split_statements(&strip_comments(body))?;
+    let superclass = Regex::new(
+        r#"^super\s*\(\s*(?:ownerId|null)\s*,\s*(?:setInfo|null)\s*,\s*new\s+CardType\s*\[\s*\]\s*\{\s*CardType\.LAND\s*\}\s*,\s*(?:""|null)\s*\)$"#,
+    )?;
+    let enum_statement = Regex::new(
+        r"^this\.(?:subtype\.add\(SubType\.[A-Z0-9_]+(?:\s*,\s*SubType\.[A-Z0-9_]+)*|supertype\.add\(SuperType\.[A-Z0-9_]+(?:\s*,\s*SuperType\.[A-Z0-9_]+)*)\)$",
+    )?;
+    let entry = Regex::new(
+        r#"^this\.addAbility\s*\(\s*new\s+AsEntersBattlefieldAbility\s*\(\s*new\s+TapSourceUnlessPaysEffect\s*\(\s*new\s+PayLifeCost\s*\(\s*(\d+)\s*\)\s*\)\s*,\s*"you may pay (\d+) life\. If you don't, it enters tapped"\s*\)\s*\)$"#,
+    )?;
+    let mana_ability = Regex::new(
+        r"^this\.addAbility\s*\(\s*new\s+(White|Blue|Black|Red|Green|Colorless)ManaAbility\s*\(\s*\)\s*\)$",
+    )?;
+    let mut superclass_calls = 0;
+    let mut entry_cost: Option<u8> = None;
+    let mut mana: Vec<(ManaSymbol, String)> = Vec::new();
+    for statement in statements {
+        let statement = statement.trim();
+        if superclass.is_match(statement) {
+            superclass_calls += 1;
+            continue;
+        }
+        if enum_statement.is_match(statement) {
+            continue;
+        }
+        if let Some(captures) = entry.captures(statement) {
+            let cost: u8 = captures[1].parse()?;
+            let text: u8 = captures[2].parse()?;
+            if cost != text {
+                bail!("shockland entry life payment disagrees with its reminder text");
+            }
+            if entry_cost.replace(cost).is_some() {
+                bail!("shockland has multiple entry replacements");
+            }
+            continue;
+        }
+        if let Some(captures) = mana_ability.captures(statement) {
+            let (symbol, constructor) = match &captures[1] {
+                "White" => (ManaSymbol::White, "WhiteManaAbility"),
+                "Blue" => (ManaSymbol::Blue, "BlueManaAbility"),
+                "Black" => (ManaSymbol::Black, "BlackManaAbility"),
+                "Red" => (ManaSymbol::Red, "RedManaAbility"),
+                "Green" => (ManaSymbol::Green, "GreenManaAbility"),
+                "Colorless" => (ManaSymbol::Colorless, "ColorlessManaAbility"),
+                _ => unreachable!("mana ability regex only matches known colors"),
+            };
+            mana.push((symbol, constructor.to_owned()));
+            continue;
+        }
+        return Ok(None);
+    }
+    let Some(entry_cost) = entry_cost else {
+        return Ok(None);
+    };
+    if superclass_calls != 1 {
+        bail!("shockland requires exactly one mapped superclass constructor");
+    }
+    if characteristics.subtypes.len() != 2 {
+        bail!("shockland requires exactly two land subtypes");
+    }
+    if mana.is_empty() {
+        bail!("shockland requires at least one mana ability");
+    }
+    let mut card = characteristics.clone();
+    let mut abilities = vec![Ability {
+        kind: AbilityKind::Replacement,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::None,
+        targets: vec![],
+        effects: vec![Effect::SelfEntry {
+            replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount: entry_cost },
+        }],
+    }];
+    abilities.extend(mana.iter().map(|(symbol, _)| Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::AddMana {
+            mana: *symbol,
+            amount: 1,
+        }],
+    }));
+    card.abilities = abilities;
+    let mut mapped: BTreeSet<String> = [
+        "AsEntersBattlefieldAbility",
+        "TapSourceUnlessPaysEffect",
+        "PayLifeCost",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    for (_, constructor) in &mana {
+        mapped.insert(constructor.clone());
+    }
+    Ok(Some((card, mapped)))
+}
+
 fn extract_library_search(
     source: &str,
     canonical_name: &str,
@@ -963,11 +1082,24 @@ fn extract_enum_values<T>(
     prefix: &str,
     convert: impl Fn(&str) -> Result<T>,
 ) -> Result<Vec<T>> {
-    let pattern = format!(r"{}\s*([A-Z0-9_]+)\)", regex::escape(prefix));
-    Regex::new(&pattern)?
-        .captures_iter(source)
-        .map(|capture| convert(&capture[1]))
-        .collect()
+    let (call, enum_prefix) = prefix
+        .split_once(".add(")
+        .context("enum characteristic prefix must contain an add call")?;
+    let call = format!("{call}.add");
+    let call_pattern = format!(r"{}\s*\(([^)]*)\)", regex::escape(&call));
+    let value_pattern = format!(r"^\s*{}\s*([A-Z0-9_]+)\s*$", regex::escape(enum_prefix));
+    let value_regex = Regex::new(&value_pattern)?;
+    let mut values = Vec::new();
+    for call_captures in Regex::new(&call_pattern)?.captures_iter(source) {
+        let arguments = &call_captures[1];
+        for part in arguments.split(',') {
+            let value = value_regex
+                .captures(part)
+                .with_context(|| format!("unsupported enum characteristic argument: {part}"))?;
+            values.push(convert(&value[1])?);
+        }
+    }
+    Ok(values)
 }
 
 fn reject_unknown_semantic_constructors(source: &str, mapped: &BTreeSet<String>) -> Result<()> {
@@ -1699,5 +1831,188 @@ mod tests {
             }
         "#;
         assert!(extract_card(vault, "Mana Vault", "ManaVault").is_err());
+    }
+
+    #[test]
+    fn extracts_shockland_dual_land() {
+        let source = r#"
+            public final class BreedingPool extends CardImpl {
+                public BreedingPool(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.LAND}, null);
+                    this.subtype.add(SubType.FOREST, SubType.ISLAND);
+                    this.addAbility(new AsEntersBattlefieldAbility(new TapSourceUnlessPaysEffect(new PayLifeCost(2)), "you may pay 2 life. If you don't, it enters tapped"));
+                    this.addAbility(new GreenManaAbility());
+                    this.addAbility(new BlueManaAbility());
+                }
+            }
+        "#;
+        let extraction = extract_card(source, "Breeding Pool", "BreedingPool").unwrap();
+        assert_eq!(extraction.card.mana_cost, vec![]);
+        assert_eq!(extraction.card.card_types, vec![CardType::Land]);
+        assert_eq!(
+            extraction.card.subtypes,
+            vec![Subtype::Forest, Subtype::Named("ISLAND".into())]
+        );
+        assert_eq!(extraction.card.abilities.len(), 3);
+        assert!(matches!(
+            extraction.card.abilities[0].effects.as_slice(),
+            [Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount: 2 },
+            }]
+        ));
+        assert_eq!(extraction.card.abilities[0].kind, AbilityKind::Replacement);
+        assert_eq!(extraction.card.abilities[1].kind, AbilityKind::Mana);
+        assert_eq!(
+            extraction.card.abilities[1].effects,
+            vec![Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 1
+            }]
+        );
+        assert_eq!(
+            extraction.card.abilities[2].effects,
+            vec![Effect::AddMana {
+                mana: ManaSymbol::Blue,
+                amount: 1
+            }]
+        );
+        for constructor in [
+            "AsEntersBattlefieldAbility",
+            "TapSourceUnlessPaysEffect",
+            "PayLifeCost",
+            "GreenManaAbility",
+            "BlueManaAbility",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn extracts_original_dual_land_with_multi_arg_subtypes() {
+        let source = r#"
+            public final class Badlands extends CardImpl {
+                public Badlands(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId,setInfo,new CardType[]{CardType.LAND},"");
+                    this.subtype.add(SubType.SWAMP, SubType.MOUNTAIN);
+                    this.addAbility(new BlackManaAbility());
+                    this.addAbility(new RedManaAbility());
+                }
+            }
+        "#;
+        let extraction = extract_card(source, "Badlands", "Badlands").unwrap();
+        assert_eq!(
+            extraction.card.subtypes,
+            vec![Subtype::Named("SWAMP".into()), Subtype::Mountain]
+        );
+        assert_eq!(extraction.card.abilities.len(), 2);
+        assert!(
+            extraction
+                .card
+                .abilities
+                .iter()
+                .all(|ability| ability.kind == AbilityKind::Mana)
+        );
+        assert!(extraction.mapped_constructors.contains("BlackManaAbility"));
+        assert!(extraction.mapped_constructors.contains("RedManaAbility"));
+    }
+
+    #[test]
+    fn shockland_extraction_rejects_non_dual_shapes() {
+        let source = r#"
+            public final class BreedingPool extends CardImpl {
+                public BreedingPool(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new CardType[]{CardType.LAND}, null);
+                    this.subtype.add(SubType.FOREST, SubType.ISLAND);
+                    this.addAbility(new AsEntersBattlefieldAbility(new TapSourceUnlessPaysEffect(new PayLifeCost(2)), "you may pay 2 life. If you don't, it enters tapped"));
+                    this.addAbility(new GreenManaAbility());
+                    this.addAbility(new BlueManaAbility());
+                }
+            }
+        "#;
+        for (label, changed) in [
+            (
+                "reminder text",
+                source.replace("you may pay 2 life", "you may pay 3 life"),
+            ),
+            (
+                "payment mismatch",
+                source.replace("new PayLifeCost(2)", "new PayLifeCost(3)"),
+            ),
+            (
+                "single subtype",
+                source.replace(
+                    "this.subtype.add(SubType.FOREST, SubType.ISLAND);",
+                    "this.subtype.add(SubType.FOREST);",
+                ),
+            ),
+            (
+                "extra ability",
+                source.replace(
+                    "this.addAbility(new BlueManaAbility());",
+                    "this.addAbility(new BlueManaAbility());\n                    this.addAbility(FlyingAbility.getInstance());",
+                ),
+            ),
+            (
+                "different entry effect",
+                source.replace(
+                    "TapSourceUnlessPaysEffect",
+                    "TapSourceUnlessPaysEffectX",
+                ),
+            ),
+        ] {
+            assert_ne!(changed, source, "{label}");
+            assert!(
+                extract_card(&changed, "Breeding Pool", "BreedingPool").is_err(),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn multi_arg_subtype_extraction() {
+        let values = extract_enum_values(
+            "this.subtype.add(SubType.SWAMP, SubType.MOUNTAIN);",
+            "this.subtype.add(SubType.",
+            convert_subtype,
+        )
+        .unwrap();
+        assert_eq!(
+            values,
+            vec![Subtype::Named("SWAMP".into()), Subtype::Mountain]
+        );
+        let values = extract_enum_values(
+            "this.subtype.add(SubType.FOREST);\nthis.subtype.add(SubType.ISLAND);",
+            "this.subtype.add(SubType.",
+            convert_subtype,
+        )
+        .unwrap();
+        assert_eq!(
+            values,
+            vec![Subtype::Forest, Subtype::Named("ISLAND".into())]
+        );
+        assert!(
+            extract_enum_values(
+                "this.subtype.add(SubType.FOREST, 3);",
+                "this.subtype.add(SubType.",
+                convert_subtype,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn stomping_ground_keeps_its_hardcoded_self_entry_path() {
+        let source = include_str!("../references/xmage/cards/stomping-ground/source.java");
+        let extraction = extract_card(source, "Stomping Ground", "StompingGround").unwrap();
+        assert_eq!(extraction.card.abilities.len(), 3);
+        assert!(matches!(
+            extraction.card.abilities[0].effects.as_slice(),
+            [Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount: 2 },
+            }]
+        ));
     }
 }

@@ -72,8 +72,9 @@ pub fn extract_mana_permanent(
     let superclass = Regex::new(
         r#"^super\s*\(\s*(?:ownerId|null)\s*,\s*(?:setInfo|null)\s*,\s*new\s+CardType\s*\[\s*\]\s*\{\s*CardType\.[A-Z_]+(?:\s*,\s*CardType\.[A-Z_]+)*\s*\}\s*,\s*"[{}A-Z0-9/]*"\s*\)$"#,
     )?;
-    let enum_characteristic =
-        Regex::new(r"^this\.(?:subtype\.add\(SubType|supertype\.add\(SuperType)\.[A-Z0-9_]+\)$")?;
+    let enum_characteristic = Regex::new(
+        r"^this\.(?:subtype\.add\(SubType\.[A-Z0-9_]+(?:\s*,\s*SubType\.[A-Z0-9_]+)*|supertype\.add\(SuperType\.[A-Z0-9_]+(?:\s*,\s*SuperType\.[A-Z0-9_]+)*)\)$",
+    )?;
     let pt_characteristic =
         Regex::new(r"^this\.(?:power|toughness)\s*=\s*new\s+MageInt\s*\(\s*-?\d+\s*\)$")?;
     let mut superclass_calls = 0;
@@ -453,7 +454,7 @@ fn is_mana_constructor(constructor: &str) -> bool {
     )
 }
 
-fn primary_constructor_body(source: &str) -> Result<&str> {
+pub(crate) fn primary_constructor_body(source: &str) -> Result<&str> {
     let class = Regex::new(r"public\s+(?:final\s+)?class\s+([A-Za-z][A-Za-z0-9_]*)")?
         .captures(source)
         .context("missing XMage card class")?[1]
@@ -470,7 +471,7 @@ fn primary_constructor_body(source: &str) -> Result<&str> {
     Ok(&source[open + 1..close])
 }
 
-fn strip_comments(source: &str) -> String {
+pub(crate) fn strip_comments(source: &str) -> String {
     let without_blocks = Regex::new(r"(?s)/\*.*?\*/")
         .expect("valid block-comment regex")
         .replace_all(source, "");
@@ -480,7 +481,7 @@ fn strip_comments(source: &str) -> String {
         .into_owned()
 }
 
-fn split_statements(source: &str) -> Result<Vec<String>> {
+pub(crate) fn split_statements(source: &str) -> Result<Vec<String>> {
     let mut statements = Vec::new();
     let mut start = 0;
     let mut parentheses = 0usize;
@@ -891,6 +892,25 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn multi_arg_subtype_add_is_a_mapped_statement() {
+        let source = r#"
+            public final class Badlands extends CardImpl {
+                public Badlands(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId,setInfo,new CardType[]{CardType.LAND},"");
+                    this.subtype.add(SubType.SWAMP, SubType.MOUNTAIN);
+                    this.addAbility(new BlackManaAbility());
+                    this.addAbility(new RedManaAbility());
+                }
+            }
+        "#;
+        let result = extract(source, "Badlands");
+        assert_eq!(result.card.abilities.len(), 2);
+        assert!(result.diagnostics.is_empty());
+        assert!(result.mapped_constructors.contains("BlackManaAbility"));
+        assert!(result.mapped_constructors.contains("RedManaAbility"));
     }
 
     #[test]
