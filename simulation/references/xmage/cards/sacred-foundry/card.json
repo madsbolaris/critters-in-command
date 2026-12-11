@@ -1,0 +1,12 @@
+{
+  "name": "Sacred Foundry",
+  "slug": "sacred-foundry",
+  "xmage_class": "SacredFoundry",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0ac5164dc8ab975cacd4bfed96d3804f924df98a6ed71731a6837185eb8a38ee",
+  "generated_module": "sacred_foundry",
+  "adapter_class": "CicGeneratedSacredFoundryTest"
+}
