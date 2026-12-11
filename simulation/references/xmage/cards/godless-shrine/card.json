@@ -1,0 +1,12 @@
+{
+  "name": "Godless Shrine",
+  "slug": "godless-shrine",
+  "xmage_class": "GodlessShrine",
+  "xmage_package": "mage.cards.g",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "a9516f67c60b8f9b0420f0f0513e2851eba3996e644fa0f4fbd2d8e9f2f49433",
+  "generated_module": "godless_shrine",
+  "adapter_class": "CicGeneratedGodlessShrineTest"
+}
