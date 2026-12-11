@@ -133,13 +133,56 @@ Bootleggers' Stash, Burgeoning, and others. Re-measure after (b)/(c).
 - Malformed addEffect — 1: Vaultborn Tyrant.
 - Keywords — Tyrranax Rex (CantBeCountered / Ward / Toxic) — overlaps (b).
 
-### (f) Verification artifact only — 4 cards
-Stomping Ground — DONE (bundle complete, compiles). Still need bundles:
-Unwinding Clock (batch agent, Claude-dependent, paused on the rate limit),
-Voltaic Key, Quicksilver Amulet, Nevinyrral's Disk (activated steps 4–6,
-after 00:50 UTC). Every newly extracting card needs its bundle generated
-via the Claude generator before it compiles; extraction alone does not
-count.
+### (f) Verification bundles — Stomping Ground DONE; Unwinding Clock BLOCKED; shockland batch IN PROGRESS
+- **Stomping Ground — DONE (Dec 11, commit 6ee7796).** Waiver mechanism
+  implemented (`waived_scenarios` in scenarios.json, honored by
+  check_results.py, documented in simulation/xmage-adapter/README.md):
+  blood-moon and blood-sun waived as known XMage divergences from CR
+  614.12, tracker magefree/mage#4202. Live suite 26/26 required pass, 2
+  waived. Adapter + live.json created. Bello compile 38 → 39/100. No
+  coverage effect (no shocklands in Bello).
+- **Unwinding Clock — BLOCKED, skipped for now (Bello card — blocks
+  Bello 100/100 unless resolved).** generate-and-verify-claude.sh failed
+  after 3 attempts (EXIT=1). Last live run: 31 tests, 28 pass, 3 fail,
+  0 errors. No adapter, no live.json (rollback worked). The 3 failures:
+  (1) `MultipleClocksRemoveOnlyOneStunCounterPerStep` — GENUINE XMage
+  divergence, NEW, not #4202: expected 2 stun counters left, XMage left
+  1 (removed 2). Two Clocks don't create two untap attempts; the untap
+  step is a single event. XMage's Clock helper treats each source as a
+  separate untap attempt. Scenario right; XMage wrong. (2)
+  `RealArtifactTokenUntapsOnOpponentStep` — TEST-SETUP failure, NOT a
+  divergence: the Clue token (from a real Thraben Inspector cast) never
+  existed at the assertion point, so the Clock's untap was never
+  exercised. Generated-adapter authoring problem (Inspector cast / ETB
+  sequencing), not Unwinding Clock behavior and not an XMage rules bug.
+  Exact setup flaw unknown (adapter rolled back). Needs a diagnostic
+  generation run that preserves the adapter, or a manual adapter fix.
+  Fixing this alone only reaches 29/31 — still blocked by (1) and (3).
+  (3) `AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn` — GENUINE
+  XMage divergence, NEW, not #4202: Sphinx of the Second Sun gives an
+  additional beginning phase; the Clock ("during EACH other player's
+  untap step") should untap Sol Ring a second time. XMage left it tapped.
+  Scenario right; XMage wrong. DECISION: the two new divergences are NOT
+  waived on my own — the original waiver (Matthew: "waive them and
+  proceed") covered Blood Moon/Sun with a NAMED tracker (#4202); these
+  have NO upstream tracker, and filing upstream XMage issues is an
+  outward action needing Matthew's approval. Recorded as blocked
+  (divergence, no tracker); report at the end / at a genuine stop.
+- **10-card shockland batch — IN PROGRESS (Spark derivation, Claude
+  rate-limited).** Stopped at Unwinding Clock per the batch agent's stop
+  condition; proceeding with the batch instead. Templates were ready and
+  dry-run verified (8 shocklands from Stomping Ground, 26 required + 2
+  waived each, with the Crop Rotation substitution for the 5 non-Forest
+  shocklands — still unproven live; Badlands/Bayou from Taiga, 8
+  scenarios each, no waiver) but the template script
+  (/tmp/template_bundles.py) is GONE (/tmp is ephemeral) — it must be
+  regenerated from the Stomping Ground/Taiga bundles. No bundle files
+  written into the repo yet. This is repo-coverage work (no shocklands
+  in Bello); it does not change Bello counts. Every newly extracting
+  card needs its bundle generated before it compiles; extraction alone
+  does not count. Still need bundles: Unwinding Clock (blocked, above),
+  Voltaic Key, Quicksilver Amulet, Nevinyrral's Disk (activated steps
+  4–6, after 00:50 UTC).
 
 ## Family order
 
@@ -158,10 +201,20 @@ groups (c)/(d) will partly resolve as (b) lands.
   pending (Pro limit). Step 3 unit tests still missing.
 - (f) Stomping Ground bundle (Dec 11): waiver recorded, bundle complete,
   Bello compile 38 → 39/100.
+- (a) SimpleActivatedAbility, steps 1–3 (Dec 11): see (a) above.
 
 ## Blockers
 
 - Blood Moon / Blood Sun divergence — DECIDED, waived (see above).
+- **Unwinding Clock — BLOCKED (Bello card).** Two genuine XMage
+  divergences, NEW, not #4202, NO upstream tracker, NOT waived:
+  MultipleClocksRemoveOnlyOneStunCounterPerStep (two Clocks, one untap
+  step) and AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn
+  (Sphinx of the Second Sun additional beginning phase). Plus one
+  test-setup failure (Clue token never existed). Needs Matthew's decision
+  (waive the two divergences) or an XMage fix to complete. Reported at
+  the end / at a genuine stop; do not waive on my own, do not file
+  upstream issues without approval.
 - Claude Code Pro 5-hour limit — resets 00:50 UTC Dec 12. Blocks all
   Claude-dependent work (adapter generation, Claude-coded families) until
   then. Spark work continues.
