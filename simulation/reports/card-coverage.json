@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 66,
-  "unsupported_cards": 789,
+  "supported_cards": 69,
+  "unsupported_cards": 786,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -150,7 +150,7 @@
     "BirthingPodEffect": 1,
     "BirthingRitual": 1,
     "BirthingRitualEffect": 1,
-    "BlackManaAbility": 21,
+    "BlackManaAbility": 20,
     "BlackMarketConnections": 1,
     "BlackcleaveCliffs": 1,
     "BladeHistorian": 1,
@@ -165,7 +165,7 @@
     "BlocksSourceTriggeredAbility": 1,
     "BloodMoon": 1,
     "BloomingMarsh": 1,
-    "BlueManaAbility": 18,
+    "BlueManaAbility": 17,
     "BoltBend": 1,
     "BoneahoardDracosaurEffect": 1,
     "BonecacheOverseer": 1,
@@ -826,7 +826,6 @@
     "InterventionPact": 1,
     "InventorsFair": 1,
     "IridescentVinelasher": 1,
-    "Island": 1,
     "IsolatedChapel": 1,
     "JaceWielderOfMysteries": 1,
     "JaceWielderOfMysteriesContinuousEffect": 1,
@@ -1121,7 +1120,6 @@
     "PitOfOfferingsManaEffect": 1,
     "PlacidRottentail": 1,
     "PlagueEngineer": 1,
-    "Plains": 1,
     "PlanarEngineering": 1,
     "PlayAdditionalLandsAllEffect": 1,
     "PlayAdditionalLandsControllerEffect": 1,
@@ -1444,7 +1442,6 @@
     "SurvivalOfTheFittest": 1,
     "SuspendAbility": 1,
     "SusurianVoidborn": 1,
-    "Swamp": 1,
     "SwanSong": 1,
     "SwanSongBirdToken": 2,
     "SwiftfootBoots": 1,
@@ -1659,7 +1656,7 @@
     "WhenTargetDiesDelayedTriggeredAbility": 1,
     "WhirOfInvention": 1,
     "WhiteBlueBirdToken": 1,
-    "WhiteManaAbility": 22,
+    "WhiteManaAbility": 21,
     "WickedWolf": 1,
     "WildGrowth": 1,
     "WinGameSourceControllerEffect": 3,
@@ -7295,10 +7292,10 @@
     },
     {
       "name": "Island",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "Island",
       "source": "Mage/src/main/java/mage/cards/basiclands/Island.java",
-      "detail": "unsupported basic land class Island",
+      "detail": null,
       "constructors": [
         "BlueManaAbility",
         "Island"
@@ -9913,10 +9910,10 @@
     },
     {
       "name": "Plains",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "Plains",
       "source": "Mage/src/main/java/mage/cards/basiclands/Plains.java",
-      "detail": "unsupported basic land class Plains",
+      "detail": null,
       "constructors": [
         "Plains",
         "WhiteManaAbility"
@@ -12399,10 +12396,10 @@
     },
     {
       "name": "Swamp",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "Swamp",
       "source": "Mage/src/main/java/mage/cards/basiclands/Swamp.java",
-      "detail": "unsupported basic land class Swamp",
+      "detail": null,
       "constructors": [
         "BlackManaAbility",
         "Swamp"

@@ -40,6 +40,24 @@ fn extract_basic_land(
             "RedManaAbility",
             "setRed",
         ),
+        "Island" => (
+            Subtype::Named("Island".into()),
+            ManaSymbol::Blue,
+            "BlueManaAbility",
+            "setBlue",
+        ),
+        "Plains" => (
+            Subtype::Named("Plains".into()),
+            ManaSymbol::White,
+            "WhiteManaAbility",
+            "setWhite",
+        ),
+        "Swamp" => (
+            Subtype::Named("Swamp".into()),
+            ManaSymbol::Black,
+            "BlackManaAbility",
+            "setBlack",
+        ),
         _ => bail!("unsupported basic land class {class}"),
     };
     validate_basic_land_constructor(source, constructor, frame_method)?;
@@ -1553,6 +1571,81 @@ mod tests {
                 amount: 3
             }]
         );
+    }
+
+    #[test]
+    fn extracts_remaining_basic_lands() {
+        for (name, class, mana_ability, frame_method, mana, subtype) in [
+            (
+                "Island",
+                "Island",
+                "BlueManaAbility",
+                "setBlue",
+                ManaSymbol::Blue,
+                Subtype::Named("Island".into()),
+            ),
+            (
+                "Plains",
+                "Plains",
+                "WhiteManaAbility",
+                "setWhite",
+                ManaSymbol::White,
+                Subtype::Named("Plains".into()),
+            ),
+            (
+                "Swamp",
+                "Swamp",
+                "BlackManaAbility",
+                "setBlack",
+                ManaSymbol::Black,
+                Subtype::Named("Swamp".into()),
+            ),
+        ] {
+            let source = format!(
+                r#"
+            package mage.cards.basiclands;
+            public class {class} extends BasicLand {{
+                public {class}(UUID ownerId, CardSetInfo setInfo) {{
+                    super(ownerId, setInfo, new {mana_ability}());
+                    this.frameColor.{frame_method}(true);
+                }}
+            }}
+        "#
+            );
+            let card = extract_card(&source, name, class).unwrap().card;
+            assert_eq!(card.card_types, vec![CardType::Land]);
+            assert_eq!(card.supertypes, vec![Supertype::Basic]);
+            assert_eq!(card.subtypes, vec![subtype]);
+            assert_eq!(card.mana_cost, vec![] as Vec<ManaSymbol>);
+            assert_eq!(
+                card.abilities[0].effects,
+                vec![Effect::AddMana { mana, amount: 1 }]
+            );
+            assert_eq!(card.abilities[0].cost, Cost::TapSource);
+            // A mismatched mana ability or frame color must not extract.
+            let wrong_mana = source.replace(mana_ability, "RedManaAbility");
+            assert!(extract_card(&wrong_mana, name, class).is_err());
+            let wrong_frame = source.replace(frame_method, "setRed");
+            assert!(extract_card(&wrong_frame, name, class).is_err());
+            let extra = source.replace(
+                &format!("this.frameColor.{frame_method}(true);"),
+                &format!(
+                    "this.frameColor.{frame_method}(true); this.addAbility(new GreenManaAbility());"
+                ),
+            );
+            assert!(extract_card(&extra, name, class).is_err());
+        }
+        // An unknown basic land class stays unsupported.
+        let wastes = r#"
+            package mage.cards.basiclands;
+            public class Wastes extends BasicLand {
+                public Wastes(UUID ownerId, CardSetInfo setInfo) {
+                    super(ownerId, setInfo, new ColorlessManaAbility());
+                    this.frameColor.setColorless(true);
+                }
+            }
+        "#;
+        assert!(extract_card(wastes, "Wastes", "Wastes").is_err());
     }
 
     #[test]
