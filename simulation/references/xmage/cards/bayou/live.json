@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "356ad0510fe54fe69dc65b95061f919ee6a0afb40800791a0a3ea37e3cdaa28d",
+  "adapter_source_sha256": "01ff7fc1457b7c11a01f70c32b778d858f59bcae70b78f013f1f76c19b9f6852",
+  "prompt_sha256": "9f7d777a970a4817e818607b36ec99baf83c19b39a2c572c84efc738f36785cb",
+  "scenarios": {
+    "black": {
+      "method": "tapProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "black mana ability",
+        "tap source",
+        "one black mana"
+      ]
+    },
+    "green": {
+      "method": "tapProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "green mana ability",
+        "tap source",
+        "one green mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "black then green",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourBayou",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "black and green after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedBayouEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "bayouHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Swamp subtype",
+        "Forest subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

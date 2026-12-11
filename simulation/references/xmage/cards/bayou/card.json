@@ -1,0 +1,12 @@
+{
+  "name": "Bayou",
+  "slug": "bayou",
+  "xmage_class": "Bayou",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "356ad0510fe54fe69dc65b95061f919ee6a0afb40800791a0a3ea37e3cdaa28d",
+  "generated_module": "bayou",
+  "adapter_class": "CicGeneratedBayouTest"
+}
