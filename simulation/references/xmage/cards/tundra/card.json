@@ -1,0 +1,12 @@
+{
+  "name": "Tundra",
+  "slug": "tundra",
+  "xmage_class": "Tundra",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f822abb7495aada0fafb9fe8d8d9ef81c4a30cb788f8d7338dd109fb2ed18214",
+  "generated_module": "tundra",
+  "adapter_class": "CicGeneratedTundraTest"
+}

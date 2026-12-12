@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b856d6ae56c5a25fb3489fab70d2957417df7a062e34f63318ecbe6a25a319e4",
+  "adapter_source_sha256": "b7b1bd6e01386e47dcc4c9c4871b16e8ae8d06ee66d888639bde5cd0159a5b77",
+  "prompt_sha256": "bd50a724f814900856c6610fedbfd57a4c252e4b52ea6c6062579a3fb5e06f68",
+  "scenarios": {
+    "blue": {
+      "method": "tapProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "blue mana ability",
+        "tap source",
+        "one blue mana"
+      ]
+    },
+    "red": {
+      "method": "tapProducesExactlyOneRed",
+      "status": "passed",
+      "semantics": [
+        "red mana ability",
+        "tap source",
+        "one red mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "blue then red",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourVolcanicIsland",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "blue and red after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedVolcanicIslandEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "volcanicIslandHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Island subtype",
+        "Mountain subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

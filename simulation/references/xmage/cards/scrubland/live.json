@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "907c2012f4d8922666551397ceaa40b7a47d01778a965562286b588301f0d057",
+  "adapter_source_sha256": "c7cef6bbf8bf62891c95df519d0ee3bca9bb619f60c43386c8106dc2296295da",
+  "prompt_sha256": "61e361e4f6d2459df15baf86743fc1e85cd031b9c761f590a78721a7a22e6330",
+  "scenarios": {
+    "white": {
+      "method": "tapProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "white mana ability",
+        "tap source",
+        "one white mana"
+      ]
+    },
+    "black": {
+      "method": "tapProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "black mana ability",
+        "tap source",
+        "one black mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "white then black",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourScrubland",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "white and black after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedScrublandEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "scrublandHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Plains subtype",
+        "Swamp subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

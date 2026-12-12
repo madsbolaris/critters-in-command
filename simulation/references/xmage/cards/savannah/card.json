@@ -1,0 +1,12 @@
+{
+  "name": "Savannah",
+  "slug": "savannah",
+  "xmage_class": "Savannah",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "cd315a00cc692315b8e997bd149fe018079f62dbd51077a40ebef4b55c69ea54",
+  "generated_module": "savannah",
+  "adapter_class": "CicGeneratedSavannahTest"
+}

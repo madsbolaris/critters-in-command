@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "cd315a00cc692315b8e997bd149fe018079f62dbd51077a40ebef4b55c69ea54",
+  "adapter_source_sha256": "9e0bc693c5442cb3f5726be1c0a72c802f236e2c7dbc8afd2dbef25e918dcbe2",
+  "prompt_sha256": "efe3c9dcdce37129907cfa6c5969eaad66bbc3a450e058df25daa4e40f0efd4f",
+  "scenarios": {
+    "green": {
+      "method": "tapProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "green mana ability",
+        "tap source",
+        "one green mana"
+      ]
+    },
+    "white": {
+      "method": "tapProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "white mana ability",
+        "tap source",
+        "one white mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "green then white",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourSavannah",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "green and white after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedSavannahEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "savannahHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Forest subtype",
+        "Plains subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

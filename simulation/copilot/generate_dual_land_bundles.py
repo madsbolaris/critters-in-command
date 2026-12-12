@@ -430,16 +430,54 @@ def _assert_pool_method(card: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def needle_funding_color(card: dict) -> str:
+    """Color letter of the basic land that funds Pithing Needle.
+
+    XMage's activateManaAbility(..., "{T}: Add {X}") taps the FIRST available
+    permanent whose ability text matches; it cannot name a source. The Taiga
+    template funds Needle with an Island ("{T}: Add {U}"), which is unambiguous
+    only when the dual cannot itself add {U}. For blue duals the dual (added
+    first) was tapped to fund Needle, so the post-Needle activation of the
+    dual's other color found no untapped source ("Missing CAST/ACTIVATE def").
+    Pick a basic whose color the dual cannot produce, so every funding
+    activation can only tap the basic and every dual-color activation can only
+    tap the dual.
+    """
+    if "U" not in card["colors"]:
+        return "U"
+    for letter in ("B", "R", "W", "G"):
+        if letter not in card["colors"]:
+            return letter
+    raise ValueError(f"{card['slug']}: no basic land color outside {card['colors']}")
+
+
+TAIGA_NEEDLE_FUNDING = (
+    '        addCard(Zone.BATTLEFIELD, playerA, "Island");\n'
+    '        addCard(Zone.BATTLEFIELD, playerB, "Island");\n'
+    '        addCard(Zone.HAND, playerA, "Pithing Needle");\n'
+    '        addCard(Zone.HAND, playerB, "Twiddle");\n'
+    '        activateManaAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{T}: Add {U}", 1);\n'
+    '        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Pithing Needle");\n'
+)
+
+
 def original_adapter(card: dict, template: str) -> str:
     c1, c2 = (COLORS[letter] for letter in card["colors"])
     s1, s2 = card["subtypes"]
     nospace = card["name"].replace(" ", "")
     lower_camel = nospace[0].lower() + nospace[1:]
+    funding = needle_funding_color(card)
     # Card name in identifiers first (no-space form): class, helpers, method
     # names. Multi-word names ("Tropical Island") would break Java identifiers
     # if the spaced name were substituted here, so identifiers are handled
     # before the literal/prose replacement below.
     text = template
+    # Needle funding first, while the template's only "{T}: Add {U}" string is
+    # still the funding activation (before color substitution can create more).
+    if funding != "U":
+        text = sub(text, TAIGA_NEEDLE_FUNDING, TAIGA_NEEDLE_FUNDING
+                   .replace('playerA, "Island"', f'playerA, "{COLORS[funding][3]}"')
+                   .replace('"{T}: Add {U}"', f'"{{T}}: Add {{{funding}}}"'))
     text = sub(text, "CicGeneratedTaigaTest", f"CicGenerated{nospace}Test")
     text = sub_at_least(text, "setupTaiga", f"setup{nospace}")
     text = sub_at_least(text, "taiga()", f"{lower_camel}()")
@@ -475,10 +513,13 @@ def original_adapter(card: dict, template: str) -> str:
     if "Taiga" in text:
         raise ValueError("original-dual adapter still references Taiga")
     # The only mana-ability strings left must be the card's own two colors
-    # plus {U} for the Island funding in the needle/untap tests.
+    # plus the needle funding basic's color.
     found = set(re.findall(r"\{T\}: Add \{(\w)\}", text))
-    if found - {card["colors"][0], card["colors"][1], "U"}:
+    if found - {card["colors"][0], card["colors"][1], funding}:
         raise ValueError(f"original-dual adapter has stale ability strings: {sorted(found)}")
+    # The funding activation must not be able to tap the dual itself.
+    if funding in card["colors"]:
+        raise ValueError(f"{card['slug']}: needle funding {{{funding}}} is ambiguous with the dual")
     return text
 
 
@@ -533,6 +574,13 @@ def original_guidance(card: dict, template: str) -> str:
                f"then activate the {c2[1]} ability and assert one {c1[1]} plus one {c2[1]}.")
     text = sub(text, "then performs the\ngreen/Twiddle/red sequence.",
                f"then performs the\n{c1[1]}/Twiddle/{c2[1]} sequence.")
+    funding = needle_funding_color(card)
+    if funding != "U":
+        f_word, f_land = COLORS[funding][1], COLORS[funding][3]
+        text = sub(text, "For Pithing Needle playerA pre-produces blue with its separate Island, casts",
+                   f"For Pithing Needle playerA pre-produces {f_word} with its separate {f_land}\n"
+                   f"(NOT an Island: activateManaAbility taps the first permanent whose\n"
+                   f"ability text matches, and {card['name']} can also add blue), casts")
     text = sub(text, "assert both SubType.FOREST and SubType.MOUNTAIN,",
                f"assert both SubType.{subtype_enum(s1)} "
                f"and SubType.{subtype_enum(s2)},")

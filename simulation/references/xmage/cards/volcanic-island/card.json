@@ -1,0 +1,12 @@
+{
+  "name": "Volcanic Island",
+  "slug": "volcanic-island",
+  "xmage_class": "VolcanicIsland",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b856d6ae56c5a25fb3489fab70d2957417df7a062e34f63318ecbe6a25a319e4",
+  "generated_module": "volcanic_island",
+  "adapter_class": "CicGeneratedVolcanicIslandTest"
+}

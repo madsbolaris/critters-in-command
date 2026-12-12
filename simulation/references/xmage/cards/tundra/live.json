@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f822abb7495aada0fafb9fe8d8d9ef81c4a30cb788f8d7338dd109fb2ed18214",
+  "adapter_source_sha256": "5dfb28b78e3c0085ca0b5b8fac242ca73d398d1b6f127dbe6256192467ce3619",
+  "prompt_sha256": "1b743ea56178f2edd4d2a2bd36806397a8f3abf0336cfaff0878d1314fb0d0b4",
+  "scenarios": {
+    "white": {
+      "method": "tapProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "white mana ability",
+        "tap source",
+        "one white mana"
+      ]
+    },
+    "blue": {
+      "method": "tapProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "blue mana ability",
+        "tap source",
+        "one blue mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "white then blue",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourTundra",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "white and blue after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedTundraEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "tundraHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Plains subtype",
+        "Island subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}

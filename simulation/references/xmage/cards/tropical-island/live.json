@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "43bbe487d99afbb154d860af413851299764e0eae2d7e64dd3df201a29c01602",
+  "adapter_source_sha256": "33b3f55130fbb2dfa6f277f14ae135bae98a035050d955e6dd7c41f24520c3e3",
+  "prompt_sha256": "e6d83601f44e2685d8c2b2154a7818cda8ec80e22d425e6a72ebf5155e718b23",
+  "scenarios": {
+    "green": {
+      "method": "tapProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "green mana ability",
+        "tap source",
+        "one green mana"
+      ]
+    },
+    "blue": {
+      "method": "tapProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "blue mana ability",
+        "tap source",
+        "one blue mana"
+      ]
+    },
+    "shared-tap": {
+      "method": "oneActivationPreventsOtherUntilUntapped",
+      "status": "passed",
+      "semantics": [
+        "two abilities share source tap state",
+        "no second mana while tapped"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSwitchingManaColor",
+      "status": "passed",
+      "semantics": [
+        "real untap spell",
+        "green then blue",
+        "one of each mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourTropicalIsland",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "neither mana ability playable by opponent"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "green and blue after untap"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedTropicalIslandEntersUntapped",
+      "status": "passed",
+      "semantics": [
+        "no enters-tapped effect",
+        "same-turn mana",
+        "land play"
+      ]
+    },
+    "types": {
+      "method": "tropicalIslandHasBothLandTypesAndIsNotBasic",
+      "status": "passed",
+      "semantics": [
+        "Forest subtype",
+        "Island subtype",
+        "no Basic supertype",
+        "noncreature land"
+      ]
+    }
+  }
+}
