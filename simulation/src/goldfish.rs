@@ -261,6 +261,8 @@ struct Simulation {
     ability_stack: Vec<PendingAbility>,
     #[cfg(test)]
     mulligans_taken: usize,
+    #[cfg(test)]
+    policy_activations: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -534,6 +536,8 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         ability_stack: Vec::new(),
         #[cfg(test)]
         mulligans_taken: opening_hand.mulligans_taken,
+        #[cfg(test)]
+        policy_activations: 0,
     })
 }
 
@@ -678,6 +682,10 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if supported_search_activation(ability) {
         return Ok(());
     }
+    if ability.kind == AbilityKind::Activated {
+        goldfish_activation_kind(ability, path)?;
+        return Ok(());
+    }
     if ability.kind == AbilityKind::Replacement {
         if ability.cost != Cost::None
             || ability.trigger.is_some()
@@ -704,6 +712,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
                         otherwise: crate::ir::EntryFailureDestination::OwnerGraveyard,
                         ..
                     },
+            }
+            | Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::AlwaysTapped,
             } => {}
             _ => bail!("{path}: unsupported self-entry replacement"),
         }
@@ -971,6 +982,512 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Non-mana activated abilities the goldfish loop executes, each with a deterministic policy.
+///
+/// - `UntapManaSource` (Voltaic Key): untap a tapped permanent whose plain `{T}` mana
+///   ability yields strictly more mana than the activation costs, only while a castable card
+///   is still waiting for mana. Sources of non-mana activated abilities are never untapped.
+/// - `PutFromHand` (Quicksilver Amulet): put the highest-mana-value eligible nonland permanent
+///   card from hand that cannot currently be cast by paying its own cost.
+/// - `DestroyAll` (Nevinyrral's Disk): activate only if it destroys strictly more permanents
+///   opponents control than permanents the goldfish player controls. Goldfish opponents control
+///   no permanents, so in a normal goldfish game this never wipes the player's own board.
+///
+/// Every supported cost includes `{T}`, so each source activates at most once per untap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GoldfishActivation {
+    UntapManaSource,
+    PutFromHand,
+    DestroyAll,
+}
+
+/// Preflight for non-mana activated abilities: only shapes with an executable goldfish policy
+/// pass; everything else fails with a precise path.
+fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishActivation> {
+    if ability.kind != AbilityKind::Activated {
+        bail!(
+            "{path}.kind: {:?} is not an activated ability",
+            ability.kind
+        );
+    }
+    if ability.trigger.is_some() {
+        bail!("{path}.trigger: activated abilities cannot have runtime triggers");
+    }
+    if ability.activation_condition.is_some() {
+        bail!(
+            "{path}.activation_condition: conditional activated abilities have no goldfish policy"
+        );
+    }
+    activation_mana_cost(&ability.cost, &format!("{path}.cost"))?;
+    let [effect] = ability.effects.as_slice() else {
+        bail!("{path}.effects: goldfish activated abilities must have exactly one effect");
+    };
+    let effect_path = format!("{path}.effects[0]");
+    match effect {
+        Effect::UntapTarget => {
+            let [spec] = ability.targets.as_slice() else {
+                bail!("{path}.targets: untap requires exactly one target");
+            };
+            if spec.zones != [crate::ir::Zone::Battlefield]
+                || spec.minimum != 1
+                || spec.maximum != 1
+            {
+                bail!("{path}.targets[0]: only one battlefield target is supported");
+            }
+            Ok(GoldfishActivation::UntapManaSource)
+        }
+        Effect::PutFromHandOntoBattlefield {
+            filter, maximum, ..
+        } => {
+            if !ability.targets.is_empty() {
+                bail!("{path}.targets: put-from-hand is untargeted");
+            }
+            if *maximum != Some(1) {
+                bail!("{effect_path}.maximum: only single-card puts have a goldfish policy");
+            }
+            if filter.card_types.is_empty() || filter.card_types.contains(&CardType::Land) {
+                bail!(
+                    "{effect_path}.filter: only nonland permanent-type filters have a goldfish policy"
+                );
+            }
+            Ok(GoldfishActivation::PutFromHand)
+        }
+        Effect::DestroyAll { .. } => {
+            if !ability.targets.is_empty() {
+                bail!("{path}.targets: destroy-all is untargeted");
+            }
+            Ok(GoldfishActivation::DestroyAll)
+        }
+        other => {
+            bail!("{effect_path}: activated effect {other:?} has no goldfish activation policy")
+        }
+    }
+}
+
+/// The mana part of an activated cost made of exactly one `{T}` and at most one mana cost.
+fn activation_mana_cost(cost: &Cost, path: &str) -> Result<Vec<ManaSymbol>> {
+    match cost {
+        Cost::TapSource => Ok(Vec::new()),
+        Cost::Composite(costs) => {
+            let taps = costs
+                .iter()
+                .filter(|cost| matches!(cost, Cost::TapSource))
+                .count();
+            let mana: Vec<_> = costs
+                .iter()
+                .filter_map(|cost| match cost {
+                    Cost::Mana(symbols) => Some(symbols),
+                    _ => None,
+                })
+                .collect();
+            if taps != 1 || mana.len() > 1 || taps + mana.len() != costs.len() {
+                bail!(
+                    "{path}: activated cost {cost:?} has no goldfish payment (requires {{T}} plus at most one mana cost)"
+                );
+            }
+            Ok(mana
+                .first()
+                .map(|symbols| symbols.to_vec())
+                .unwrap_or_default())
+        }
+        _ => bail!("{path}: activated cost {cost:?} has no goldfish payment (requires {{T}})"),
+    }
+}
+
+/// A resolved choice for one policy activation, captured before costs are paid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ActivationChoice {
+    Untap {
+        target: CardInstanceId,
+        object: crate::game::ObjectId,
+    },
+    Put(CardInstanceId),
+    DestroyAll,
+}
+
+/// Whether a castable card (commander in the command zone or a castable hand card) exists
+/// that cannot currently be paid for: extra mana is only useful while something waits for it.
+fn castable_card_waiting_for_mana(simulation: &Simulation) -> Result<bool> {
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER)
+        && is_nonland_permanent(&simulation.definitions[&simulation.commander])
+    {
+        candidates.push(simulation.commander);
+    }
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        if is_castable_card(&simulation.definitions[card]) {
+            candidates.push(*card);
+        }
+    }
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        if plan_mana_sources(simulation, &cost.symbols, cost.additional_generic)?.is_none() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Total mana a permanent's best plain `{T}` mana ability produces, if it has one usable now.
+fn plain_tap_mana_yield(simulation: &Simulation, card: CardInstanceId) -> Result<u32> {
+    let mut best = 0;
+    for ability in &simulation.definitions[&card].abilities {
+        if !supported_mana_ability(ability)
+            || ability.cost != Cost::TapSource
+            || !activation_condition_holds(simulation, card, ability.activation_condition.as_ref())?
+            || !mana_ability_has_legal_choice(simulation, ability)
+        {
+            continue;
+        }
+        let mut total = 0u32;
+        for effect in &ability.effects {
+            let amount = match effect {
+                Effect::AddMana { amount, .. }
+                | Effect::AddManaAnyColor { amount }
+                | Effect::AddManaChoice { amount, .. }
+                | Effect::AddManaCommanderIdentity { amount } => u32::from(*amount),
+                _ => 0,
+            };
+            total = total.checked_add(amount).context("mana yield overflow")?;
+        }
+        best = best.max(total);
+    }
+    Ok(best)
+}
+
+fn goldfish_object_matches(
+    simulation: &Simulation,
+    card: CardInstanceId,
+    filter: &crate::ir::ObjectFilter,
+) -> Result<bool> {
+    let definition = &simulation.definitions[&card];
+    let characteristics = dynamic_characteristics(simulation, card)?;
+    let controller = simulation.state.object(card)?.controller;
+    let owner = simulation.state.card(card)?.owner;
+    let relative = |predicate: ControllerPredicate, player: PlayerId| match predicate {
+        ControllerPredicate::You => player == GOLDFISH_PLAYER,
+        ControllerPredicate::Opponent => player != GOLDFISH_PLAYER,
+        ControllerPredicate::Any => true,
+    };
+    let value = mana_value(&definition.mana_cost)?;
+    Ok(filter
+        .controller
+        .is_none_or(|predicate| relative(predicate, controller))
+        && filter.owner.is_none_or(|predicate| relative(predicate, owner))
+        && (filter.card_types.is_empty()
+            || filter
+                .card_types
+                .iter()
+                .any(|kind| characteristics.card_types.contains(kind)))
+        && filter
+            .subtypes
+            .iter()
+            .all(|subtype| characteristics.subtypes.contains(subtype))
+        && !filter
+            .excluded_card_types
+            .iter()
+            .any(|kind| characteristics.card_types.contains(kind))
+        && !filter
+            .excluded_subtypes
+            .iter()
+            .any(|subtype| characteristics.subtypes.contains(subtype))
+        // The goldfish game contains only cards, never tokens.
+        && filter.token != Some(true)
+        && filter
+            .basic
+            .is_none_or(|basic| definition.supertypes.contains(&Supertype::Basic) == basic)
+        && filter
+            .minimum_mana_value
+            .is_none_or(|minimum| value >= u32::from(minimum))
+        && filter
+            .maximum_mana_value
+            .is_none_or(|maximum| value <= u32::from(maximum)))
+}
+
+fn goldfish_permanent_matches(
+    simulation: &Simulation,
+    card: CardInstanceId,
+    controller: PlayerId,
+    filter: &crate::ir::PermanentFilter,
+) -> Result<bool> {
+    let characteristics = dynamic_characteristics(simulation, card)?;
+    let object = simulation.state.object(card)?;
+    let controller_matches = match filter.controller {
+        ControllerPredicate::You => object.controller == controller,
+        ControllerPredicate::Opponent => object.controller != controller,
+        ControllerPredicate::Any => true,
+    };
+    Ok(controller_matches
+        // The goldfish game contains only cards, never tokens.
+        && !filter.token
+        && (!filter.untapped || !object.tapped)
+        && (filter.card_types.is_empty()
+            || filter
+                .card_types
+                .iter()
+                .any(|kind| characteristics.card_types.contains(kind)))
+        && !filter
+            .excluded_subtypes
+            .iter()
+            .any(|subtype| characteristics.subtypes.contains(subtype))
+        && filter.minimum_mana_value.is_none_or(|minimum| {
+            mana_value(&simulation.definitions[&card].mana_cost)
+                .is_ok_and(|value| value >= u32::from(minimum))
+        }))
+}
+
+/// Permanents a destroy-all would destroy right now, in battlefield order.
+fn destroy_all_victims(
+    simulation: &Simulation,
+    controller: PlayerId,
+    filter: &crate::ir::PermanentFilter,
+) -> Result<Vec<CardInstanceId>> {
+    let mut victims = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if goldfish_permanent_matches(simulation, *card, controller, filter)?
+            && !dynamic_characteristics(simulation, *card)?.indestructible
+        {
+            victims.push(*card);
+        }
+    }
+    Ok(victims)
+}
+
+fn choose_activation(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    ability: &Ability,
+    kind: GoldfishActivation,
+    cost: &[ManaSymbol],
+) -> Result<Option<ActivationChoice>> {
+    match kind {
+        GoldfishActivation::UntapManaSource => {
+            if !castable_card_waiting_for_mana(simulation)? {
+                return Ok(None);
+            }
+            let cost_total = mana_value(cost)?;
+            let mut best: Option<(u32, CardInstanceId)> = None;
+            for card in simulation.state.cards_in(Zone::Battlefield) {
+                let object = simulation.state.object(*card)?;
+                if *card == source
+                    || !object.tapped
+                    || object.controller != GOLDFISH_PLAYER
+                    || object.abilities_removed
+                    || object
+                        .untap_restrictions
+                        .contains(&crate::game::UntapRestriction::Never)
+                    || object.counters.get("stun").is_some_and(|count| *count > 0)
+                    || simulation.definitions[card]
+                        .abilities
+                        .iter()
+                        .any(|ability| ability.kind == AbilityKind::Activated)
+                    || !goldfish_object_matches(simulation, *card, &ability.targets[0].filter)?
+                {
+                    continue;
+                }
+                let characteristics = dynamic_characteristics(simulation, *card)?;
+                if object.summoning_sick
+                    && characteristics.card_types.contains(&CardType::Creature)
+                    && !characteristics.haste
+                {
+                    continue;
+                }
+                let produced = plain_tap_mana_yield(simulation, *card)?;
+                if produced > cost_total && best.is_none_or(|(yield_, _)| produced > yield_) {
+                    best = Some((produced, *card));
+                }
+            }
+            Ok(best.map(|(_, target)| ActivationChoice::Untap {
+                target,
+                object: simulation
+                    .state
+                    .card(target)
+                    .expect("battlefield card exists")
+                    .object_id,
+            }))
+        }
+        GoldfishActivation::PutFromHand => {
+            let Effect::PutFromHandOntoBattlefield { filter, .. } = &ability.effects[0] else {
+                bail!("put-from-hand policy reached a different effect");
+            };
+            let mut best: Option<(u32, CardInstanceId)> = None;
+            for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+                let definition = &simulation.definitions[card];
+                if !filter.matches(definition)
+                    || !crate::game::is_permanent_card(definition)
+                    || definition.card_types.contains(&CardType::Land)
+                {
+                    continue;
+                }
+                let casting = simulation.state.casting_cost(
+                    *card,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    &crate::game::CostReductionChoice::Maximum,
+                )?;
+                if plan_mana_sources(simulation, &casting.symbols, casting.additional_generic)?
+                    .is_some()
+                {
+                    continue;
+                }
+                let value = mana_value(&definition.mana_cost)?;
+                if best.is_none_or(|(best_value, _)| value > best_value) {
+                    best = Some((value, *card));
+                }
+            }
+            Ok(best.map(|(_, card)| ActivationChoice::Put(card)))
+        }
+        GoldfishActivation::DestroyAll => {
+            let Effect::DestroyAll { filter, .. } = &ability.effects[0] else {
+                bail!("destroy-all policy reached a different effect");
+            };
+            let victims = destroy_all_victims(simulation, GOLDFISH_PLAYER, filter)?;
+            let mut own = 0usize;
+            let mut opposing = 0usize;
+            for card in &victims {
+                if simulation.state.object(*card)?.controller == GOLDFISH_PLAYER {
+                    own += 1;
+                } else {
+                    opposing += 1;
+                }
+            }
+            Ok((opposing > own).then_some(ActivationChoice::DestroyAll))
+        }
+    }
+}
+
+/// Activate the first policy-approved non-mana activated ability, in battlefield and ability
+/// order. Returns whether anything was activated.
+fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
+    let candidates: Vec<(CardInstanceId, usize)> = simulation
+        .state
+        .cards_in(Zone::Battlefield)
+        .iter()
+        .flat_map(|source| {
+            simulation.definitions[source]
+                .abilities
+                .iter()
+                .enumerate()
+                .filter(|(_, ability)| {
+                    ability.kind == AbilityKind::Activated && !supported_search_activation(ability)
+                })
+                .map(|(index, _)| (*source, index))
+        })
+        .collect();
+    for (source, index) in candidates {
+        let definition = &simulation.definitions[&source];
+        let ability = &definition.abilities[index];
+        {
+            let kind = goldfish_activation_kind(ability, "runtime activation")?;
+            if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)?
+                || simulation
+                    .state
+                    .prohibited_activated_names
+                    .contains(&definition.name)
+            {
+                continue;
+            }
+            let cost = activation_mana_cost(&ability.cost, "runtime activation cost")?;
+            let Some(choice) = choose_activation(simulation, source, ability, kind, &cost)? else {
+                continue;
+            };
+            let Some(plan) = plan_mana_sources(simulation, &cost, 0)? else {
+                continue;
+            };
+            if plan.iter().any(|(mana_source, _)| *mana_source == source) {
+                continue;
+            }
+            activate_goldfish_ability(simulation, source, index, choice)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Pay an activated ability's costs (mana first, then `{T}` and its triggers) and resolve it
+/// against the choice captured before payment. Errors leave the simulation unchanged.
+fn activate_goldfish_ability(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    choice: ActivationChoice,
+) -> Result<()> {
+    let ability = simulation.definitions[&source].abilities[ability_index].clone();
+    let cost = activation_mana_cost(&ability.cost, "activation cost")?;
+    if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)? {
+        bail!("activated ability source cannot pay {{T}}");
+    }
+    let mut next = simulation.clone();
+    let plan = plan_mana_sources(&next, &cost, 0)?.context("activation mana became unpayable")?;
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated activation mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(());
+        }
+    }
+    pay_cost(&mut next.state, &cost, 0)?;
+    if !tap_permanent(&mut next, source)? {
+        bail!("activated ability source was already tapped");
+    }
+    // Triggers from paying the cost go on the stack above the ability and resolve first.
+    resolve_pending_abilities(&mut next)?;
+    if next.outcome == GoldfishOutcome::TurnLimit {
+        match (&ability.effects[0], choice) {
+            (Effect::UntapTarget, ActivationChoice::Untap { target, object }) => {
+                // CR 608.2b: a target that changed zones or stopped matching is illegal.
+                let legal = next.state.zone_of(target)? == Zone::Battlefield
+                    && next.state.card(target)?.object_id == object
+                    && goldfish_object_matches(&next, target, &ability.targets[0].filter)?;
+                if legal {
+                    next.state.untap(target)?;
+                }
+            }
+            (effect @ Effect::PutFromHandOntoBattlefield { .. }, ActivationChoice::Put(card)) => {
+                next.state.put_from_hand_onto_battlefield(
+                    GOLDFISH_PLAYER,
+                    effect,
+                    &next.definitions,
+                    LibrarySearchChoice::Select(vec![card]),
+                    EntryChoice::FirstLegal,
+                )?;
+                check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+            }
+            (Effect::DestroyAll { filter, .. }, ActivationChoice::DestroyAll) => {
+                let victims = destroy_all_victims(&next, GOLDFISH_PLAYER, filter)?;
+                next.state.destroy_permanents(&victims)?;
+                // A commander put into a graveyard may return to the command zone
+                // (CR 903.9a); the goldfish player always returns it.
+                if next.state.zone_of(next.commander)? == Zone::Graveyard(GOLDFISH_PLAYER) {
+                    next.state
+                        .move_card(next.commander, Zone::Command(GOLDFISH_PLAYER))?;
+                }
+            }
+            (effect, choice) => {
+                bail!("activation choice {choice:?} does not fit effect {effect:?}")
+            }
+        }
+    }
+    next.state.validate_invariants()?;
+    #[cfg(test)]
+    {
+        next.policy_activations += 1;
+    }
+    *simulation = next;
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OpeningHand {
     cards_drawn: usize,
@@ -1160,6 +1677,7 @@ fn precombat_main_phase(simulation: &mut Simulation) -> Result<()> {
 fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     transition_to(simulation, phase, Step::Main)?;
 
+    let mut activations = 0usize;
     loop {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
@@ -1168,11 +1686,21 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
-        if !activate_available_mana(simulation)? {
+        if activate_available_mana(simulation)? && cast_next_permanent(simulation)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
-        if !cast_next_permanent(simulation)? {
+        // Nothing more can be cast: try one policy-approved activated ability, then retry.
+        if !activate_next_ability(simulation)? {
             break;
+        }
+        activations += 1;
+        // Every policy activation taps its source and the untap policy never untaps a
+        // source of a non-mana activated ability, so this bound is an invariant check.
+        if activations > simulation.definitions.len() {
+            bail!("goldfish activation policy exceeded its per-phase bound");
         }
     }
     Ok(())
@@ -1272,6 +1800,12 @@ fn choose_search_card(
                         _ => {}
                     }
                 }
+            }
+            if let Some(Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::AlwaysTapped,
+            }) = ability.effects.first()
+            {
+                enters_tapped = true;
             }
             if let Some(Effect::SelfEntry {
                 replacement: crate::ir::EntryReplacement::TappedUnless { condition },
@@ -2234,6 +2768,16 @@ fn dynamic_characteristics(
         }
     }
 
+    for keyword in &target_object.granted_keywords {
+        match keyword {
+            Keyword::Flying => result.flying = true,
+            Keyword::Reach => result.reach = true,
+            Keyword::Trample => result.trample = true,
+            Keyword::Indestructible => result.indestructible = true,
+            Keyword::Haste => result.haste = true,
+            Keyword::FirstStrike => result.first_strike = true,
+        }
+    }
     let counters = target_object
         .counters
         .get("PlusOnePlusOne")
@@ -5294,5 +5838,529 @@ mod tests {
                 .to_string()
                 .contains("quantities sum")
         );
+    }
+
+    fn activated_artifact(
+        name: &str,
+        cost: Cost,
+        targets: Vec<crate::ir::TargetSpec>,
+        effect: Effect,
+    ) -> CardDefinition {
+        let mut card = mana_rock(name, 1);
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: None,
+            cost,
+            targets,
+            effects: vec![effect],
+        }];
+        card
+    }
+
+    fn artifact_target() -> crate::ir::TargetSpec {
+        crate::ir::TargetSpec {
+            zones: vec![crate::ir::Zone::Battlefield],
+            filter: crate::ir::ObjectFilter {
+                controller: None,
+                owner: None,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec![],
+                excluded_card_types: vec![],
+                excluded_subtypes: vec![],
+                token: None,
+                basic: None,
+                minimum_mana_value: None,
+                maximum_mana_value: None,
+            },
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    fn tap_and_mana(amount: u8) -> Cost {
+        Cost::Composite(vec![
+            Cost::TapSource,
+            Cost::Mana(vec![ManaSymbol::Generic(amount)]),
+        ])
+    }
+
+    fn voltaic_key() -> CardDefinition {
+        activated_artifact(
+            "Voltaic Key",
+            tap_and_mana(1),
+            vec![artifact_target()],
+            Effect::UntapTarget,
+        )
+    }
+
+    fn vault() -> CardDefinition {
+        let mut card = mana_rock("Vault", 1);
+        card.abilities[0].effects = vec![Effect::AddMana {
+            mana: ManaSymbol::Colorless,
+            amount: 3,
+        }];
+        card
+    }
+
+    fn quicksilver_amulet() -> CardDefinition {
+        activated_artifact(
+            "Quicksilver Amulet",
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                Cost::TapSource,
+            ]),
+            vec![],
+            Effect::PutFromHandOntoBattlefield {
+                filter: crate::ir::SearchLibraryFilter {
+                    card_types: vec![CardType::Creature],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                optional: true,
+                tapped: false,
+                maximum: Some(1),
+            },
+        )
+    }
+
+    fn nevinyrrals_disk() -> CardDefinition {
+        let mut card = activated_artifact(
+            "Nevinyrral's Disk",
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+            ]),
+            vec![],
+            Effect::DestroyAll {
+                filter: crate::ir::PermanentFilter {
+                    controller: ControllerPredicate::Any,
+                    token: false,
+                    untapped: false,
+                    card_types: vec![
+                        CardType::Artifact,
+                        CardType::Creature,
+                        CardType::Enchantment,
+                    ],
+                    excluded_subtypes: vec![],
+                    minimum_mana_value: None,
+                },
+                no_regen: false,
+            },
+        );
+        card.mana_cost = vec![ManaSymbol::Generic(4)];
+        card.abilities.insert(
+            0,
+            ability(
+                AbilityKind::Replacement,
+                Cost::None,
+                vec![Effect::SelfEntry {
+                    replacement: crate::ir::EntryReplacement::AlwaysTapped,
+                }],
+            ),
+        );
+        card
+    }
+
+    fn creature(name: &str, cost: u8) -> CardDefinition {
+        let mut card = mana_rock(name, cost);
+        card.card_types = vec![CardType::Creature];
+        // Reach only matters for blocking, which goldfish never does.
+        card.abilities = vec![ability(
+            AbilityKind::Static,
+            Cost::None,
+            vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Reach,
+            }],
+        )];
+        card.power = 3;
+        card.toughness = 3;
+        card
+    }
+
+    fn forest() -> CardDefinition {
+        basic_land("Forest", Subtype::Forest, ManaSymbol::Green)
+    }
+
+    fn activation_game(commander_cost: u8) -> Simulation {
+        prepare_game(
+            &[commander_named(
+                "Commander",
+                vec![ManaSymbol::Generic(commander_cost)],
+            )],
+            0,
+            5,
+        )
+        .unwrap()
+    }
+
+    fn tapped(simulation: &Simulation, card: CardInstanceId) -> bool {
+        simulation.state.object(card).unwrap().tapped
+    }
+
+    #[test]
+    fn activated_preflight_accepts_only_policy_backed_shapes_with_precise_paths() {
+        let deck = [voltaic_key(), quicksilver_amulet(), nevinyrrals_disk()];
+        validate_runtime_capabilities(&deck).unwrap();
+        let graveyard = crate::ir::TargetSpec {
+            zones: vec![crate::ir::Zone::Graveyard],
+            ..artifact_target()
+        };
+        for (card, expected) in [
+            (
+                activated_artifact(
+                    "Granter",
+                    Cost::TapSource,
+                    vec![artifact_target()],
+                    Effect::GainAbilityTarget {
+                        keyword: Keyword::Haste,
+                        duration: crate::ir::Duration::EndOfTurn,
+                    },
+                ),
+                "abilities[0].effects[0]: activated effect GainAbilityTarget",
+            ),
+            (
+                activated_artifact(
+                    "Shooter",
+                    Cost::TapSource,
+                    vec![artifact_target()],
+                    Effect::DealDamageToTarget { amount: 1 },
+                ),
+                "abilities[0].effects[0]: activated effect DealDamageToTarget",
+            ),
+            (
+                activated_artifact(
+                    "Raiser",
+                    Cost::TapSource,
+                    vec![graveyard],
+                    Effect::ReturnFromGraveyardToHandTarget,
+                ),
+                "abilities[0].effects[0]: activated effect ReturnFromGraveyardToHandTarget",
+            ),
+            (
+                activated_artifact(
+                    "Tutor",
+                    Cost::TapSource,
+                    vec![],
+                    Effect::SearchLibraryPutInHand {
+                        filter: crate::ir::SearchLibraryFilter {
+                            card_types: vec![],
+                            subtypes_any: vec![],
+                            basic: None,
+                        },
+                        reveal: false,
+                    },
+                ),
+                "abilities[0].effects[0]: activated effect SearchLibraryPutInHand",
+            ),
+            (
+                activated_artifact(
+                    "Pricey Key",
+                    Cost::Composite(vec![Cost::TapSource, Cost::PayLife(1)]),
+                    vec![artifact_target()],
+                    Effect::UntapTarget,
+                ),
+                "abilities[0].cost: activated cost",
+            ),
+            (
+                activated_artifact(
+                    "Tapless Disk",
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                    vec![],
+                    nevinyrrals_disk().abilities[1].effects[0].clone(),
+                ),
+                "abilities[0].cost: activated cost",
+            ),
+        ] {
+            let error = validate_runtime_capabilities(std::slice::from_ref(&card))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(error.contains(&format!("'{}'", card.name)), "{error}");
+        }
+        let mut land_amulet = quicksilver_amulet();
+        let Effect::PutFromHandOntoBattlefield { filter, .. } =
+            &mut land_amulet.abilities[0].effects[0]
+        else {
+            unreachable!()
+        };
+        filter.card_types = vec![CardType::Land];
+        let error = validate_runtime_capabilities(&[land_amulet])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("abilities[0].effects[0].filter"), "{error}");
+        let mut conditional = voltaic_key();
+        conditional.abilities[0].activation_condition = Some(Condition::YourTurn);
+        // The IR validator already rejects conditional activated effects.
+        let error = format!(
+            "{:#}",
+            validate_runtime_capabilities(&[conditional]).unwrap_err()
+        );
+        assert!(
+            error.contains("'Voltaic Key': invalid card definition"),
+            "{error}"
+        );
+        assert!(error.contains("unconditional"), "{error}");
+    }
+
+    #[test]
+    fn voltaic_key_untaps_only_a_net_positive_mana_artifact_while_a_card_waits() {
+        let mut simulation = activation_game(9);
+        let key = register_battlefield(&mut simulation, voltaic_key());
+        let big = register_battlefield(&mut simulation, vault());
+        let rock = register_battlefield(&mut simulation, mana_rock("Rock", 1));
+        let land = register_battlefield(&mut simulation, forest());
+        simulation.state.set_tapped(big, true).unwrap();
+        simulation.state.set_tapped(rock, true).unwrap();
+        let big_object = simulation.state.card(big).unwrap().object_id;
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert!(!tapped(&simulation, big));
+        assert_eq!(simulation.state.card(big).unwrap().object_id, big_object);
+        // The one-mana rock is not net-positive; costs were paid with the Forest.
+        assert!(tapped(&simulation, rock));
+        assert!(tapped(&simulation, key));
+        assert!(tapped(&simulation, land));
+        assert!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .is_empty()
+        );
+        // The key is tapped: no further activation, so the loop is bounded.
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+
+        for setup in [
+            "only-one-mana-target",
+            "nothing-waiting",
+            "cannot-pay",
+            "stunned",
+        ] {
+            let mut simulation = activation_game(if setup == "nothing-waiting" { 0 } else { 9 });
+            register_battlefield(&mut simulation, voltaic_key());
+            let target = if setup == "only-one-mana-target" {
+                register_battlefield(&mut simulation, mana_rock("Rock", 1))
+            } else {
+                register_battlefield(&mut simulation, vault())
+            };
+            simulation.state.set_tapped(target, true).unwrap();
+            if setup != "cannot-pay" {
+                register_battlefield(&mut simulation, forest());
+            }
+            if setup == "nothing-waiting" {
+                let commander = simulation.commander;
+                simulation.state.move_card(commander, Zone::Exile).unwrap();
+            }
+            if setup == "stunned" {
+                simulation.state.add_counter(target, "stun", 1).unwrap();
+            }
+            let before = simulation.state.clone();
+            assert!(!activate_next_ability(&mut simulation).unwrap(), "{setup}");
+            assert_eq!(simulation.state, before, "{setup}");
+        }
+    }
+
+    #[test]
+    fn voltaic_key_main_phase_enables_a_cast_and_terminates() {
+        for with_key in [false, true] {
+            let mut simulation = activation_game(20);
+            if with_key {
+                register_battlefield(&mut simulation, voltaic_key());
+            }
+            let big = register_battlefield(&mut simulation, vault());
+            register_battlefield(&mut simulation, forest());
+            simulation.state.set_tapped(big, true).unwrap();
+            let relic = register_zone(
+                &mut simulation,
+                mana_rock("Relic", 3),
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+            let expected = if with_key {
+                Zone::Battlefield
+            } else {
+                Zone::Hand(GOLDFISH_PLAYER)
+            };
+            assert_eq!(simulation.state.zone_of(relic).unwrap(), expected);
+            simulation.state.validate_invariants().unwrap();
+        }
+    }
+
+    #[test]
+    fn quicksilver_amulet_puts_the_largest_uncastable_creature_from_hand() {
+        let mut simulation = activation_game(20);
+        let amulet = register_battlefield(&mut simulation, quicksilver_amulet());
+        let rocks: Vec<_> = (0..4)
+            .map(|index| {
+                register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1))
+            })
+            .collect();
+        let hand = |simulation: &mut Simulation, card| {
+            register_zone(
+                simulation,
+                card,
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            )
+        };
+        let castable = hand(&mut simulation, creature("Castable", 2));
+        let medium = hand(&mut simulation, creature("Medium", 6));
+        let titan = hand(&mut simulation, creature("Titan", 9));
+        let relic = hand(&mut simulation, mana_rock("Big Relic", 12));
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(titan).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.object(titan).unwrap().controller,
+            GOLDFISH_PLAYER
+        );
+        for card in [castable, medium, relic] {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert!(tapped(&simulation, amulet));
+        assert!(rocks.iter().all(|rock| tapped(&simulation, *rock)));
+        assert_eq!(simulation.permanents_cast, 0);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+
+        // No eligible card, or the {4} cannot be paid: no activation and no state change.
+        for setup in ["only-castable", "three-rocks", "noncreature-only"] {
+            let mut simulation = activation_game(20);
+            register_battlefield(&mut simulation, quicksilver_amulet());
+            for index in 0..if setup == "three-rocks" { 3 } else { 4 } {
+                register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
+            }
+            let card = match setup {
+                "only-castable" => creature("Castable", 2),
+                "noncreature-only" => mana_rock("Big Relic", 12),
+                _ => creature("Titan", 9),
+            };
+            register_zone(
+                &mut simulation,
+                card,
+                GOLDFISH_PLAYER,
+                Zone::Hand(GOLDFISH_PLAYER),
+            );
+            let before = simulation.state.clone();
+            assert!(!activate_next_ability(&mut simulation).unwrap(), "{setup}");
+            assert_eq!(simulation.state, before, "{setup}");
+        }
+    }
+
+    #[test]
+    fn nevinyrrals_disk_enters_tapped_and_never_wipes_its_own_goldfish_board() {
+        let mut simulation = activation_game(20);
+        let disk = register_zone(
+            &mut simulation,
+            nevinyrrals_disk(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        simulation
+            .state
+            .enter_battlefield(
+                disk,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        assert!(tapped(&simulation, disk));
+        simulation.state.set_tapped(disk, false).unwrap();
+        register_battlefield(&mut simulation, forest());
+        register_battlefield(&mut simulation, mana_rock("Rock", 1));
+        let before = simulation.state.clone();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before);
+
+        // When opponents control more destroyable permanents, it fires and resolves fully.
+        let opponent = |simulation: &mut Simulation, card| {
+            register_zone(simulation, card, OPPONENTS[0], Zone::Battlefield)
+        };
+        let relics: Vec<_> = (0..2)
+            .map(|index| opponent(&mut simulation, mana_rock(&format!("Opposing {index}"), 2)))
+            .collect();
+        let mut sturdy = mana_rock("Sturdy", 2);
+        sturdy.abilities.push(ability(
+            AbilityKind::Static,
+            Cost::None,
+            vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Indestructible,
+            }],
+        ));
+        let sturdy = opponent(&mut simulation, sturdy);
+        let bear = opponent(&mut simulation, creature("Bear", 2));
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        for card in relics.iter().chain([&bear]) {
+            assert_eq!(
+                simulation.state.zone_of(*card).unwrap(),
+                Zone::Graveyard(OPPONENTS[0])
+            );
+        }
+        assert_eq!(simulation.state.zone_of(sturdy).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(disk).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        // Lands are outside the filter; the rock paid the {1} and was then destroyed.
+        let lands = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| simulation.definitions[*card].name == "Forest")
+            .count();
+        assert_eq!(lands, 1);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn decks_with_policy_activations_simulate_deterministically() {
+        let mut deck = vec![commander_named(
+            "Test Commander",
+            vec![ManaSymbol::Generic(2), ManaSymbol::Green],
+        )];
+        for index in 0..30 {
+            deck.push(basic_land(
+                &format!("Forest {index}"),
+                Subtype::Forest,
+                ManaSymbol::Green,
+            ));
+        }
+        for index in 0..4 {
+            let mut key = voltaic_key();
+            key.name = format!("Key {index}");
+            deck.push(key);
+            let mut amulet = quicksilver_amulet();
+            amulet.name = format!("Amulet {index}");
+            deck.push(amulet);
+            let mut disk = nevinyrrals_disk();
+            disk.name = format!("Disk {index}");
+            deck.push(disk);
+            let mut big = vault();
+            big.name = format!("Vault {index}");
+            deck.push(big);
+        }
+        for index in 0..13 {
+            deck.push(creature(&format!("Beast {index}"), 7));
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        let mut activations = 0;
+        for seed in 1..=20 {
+            let first = simulate(&deck, 0, seed, 12).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 12).unwrap());
+            let mut simulation = prepare_game(&deck, 0, seed).unwrap();
+            play_turns(&mut simulation, 12).unwrap();
+            assert_eq!(simulation.result(), first);
+            activations += simulation.policy_activations;
+            // Disks never fire without opposing permanents, so no Disk is ever destroyed.
+            for card in simulation.state.cards_in(Zone::Graveyard(GOLDFISH_PLAYER)) {
+                assert!(!simulation.definitions[card].name.starts_with("Disk"));
+            }
+        }
+        assert!(activations > 0, "the policy never activated in real games");
     }
 }

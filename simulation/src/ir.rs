@@ -354,7 +354,7 @@ pub enum CounterType {
     Wish,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Keyword {
     Flying,
     Reach,

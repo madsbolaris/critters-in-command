@@ -6,6 +6,56 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Coordinator resume (Dec 11, 2026 evening PST)
+
+- Approval-card blocker fixed (H2 AUTO_SERVER URL remap in
+  `~/workspace/mage-offline-populate/mvn-offline.sh`); autonomous run resumed.
+- Re-measured baseline before new slices: branch HEAD `b31012c`, 25 commits
+  ahead of origin; Bello **39/100 compile**, **43/100 extraction**;
+  repo-wide **78/860 extraction**. `cargo fmt --check` and clippy pass;
+  Python xmage-adapter tests pass 30/30. Full `cargo test` has exactly the
+  known `native_self_entry` waiver-count failure (26 required vs pinned 28;
+  Stomping Ground manifest is 26 required + 2 waived).
+- `b31012c` verified as partial triggered support: IR/codegen/engine/goldfish
+  pieces only; extractor, scenarios, and mutations remain missing. Its
+  DoIfCostPaid resolution and some goldfish triggered effects still fail
+  closed.
+- Java/Maven were wiped by a VM replacement and restored during the resume
+  (OpenJDK 21.0.13.1, Maven 3.8.7). Live-suite verification with
+  `CIC_MAVEN=~/workspace/mage-offline-populate/mvn-offline.sh` and
+  `MAVEN_OPTS=-Xmx2048m`: Savannah 8/8 and Scrubland 8/8 pass with no
+  AUTO_SERVER warning; Tropical Island fails 1/8
+  (`pithingNeedleDoesNotStopEitherManaAbility`: missing CAST/ACTIVATE def);
+  Tundra and Volcanic Island still queued. Preserve all five bundles/adapters.
+- Claude Code slice completed and coordinator-verified: waived-scenario
+  manifest/verifier support (Stomping Ground 26 required + 2 waived) plus
+  activated effect resolution and conservative goldfish policy for Voltaic
+  Key, Quicksilver Amulet, and Nevinyrral's Disk. Gates: fmt, clippy,
+  cargo test (lib 243/243; native_self_entry 16/16; one pre-existing ignored
+  fetchland test), Python xmage-adapter 30/30, verify-phase1 exit 0.
+  Bello compile remains 39/100 until scenarios/mutations and the three
+  verification bundles/live runs land; extraction remains 43/100.
+
+### Family map for the 61 unsupported cards (research, Dec 11)
+
+Counts partition all 61: activated bundles in flight 3 + Unwinding Clock
+blocked 1; phase/ETB triggers 6 (Mana Vault, Blinkmoth Urn, Ghalta, Ring of
+Three Wishes, Garruk's Uprising, Inventors' Fair); static continuous /
+characteristics 6 (Akroma's Memorial, Bootleggers' Stash, Displaced
+Dinosaurs, Forsaken Monument, The Immortal Sun, Yavimaya); token creation 2
+(Trading Post, Hammer of Purphoros; prerequisite for several later cards);
+spell abilities 12; attachment 3; hand/graveyard/channel/extra-combat 5;
+multi-face/meld/saga 6; X/dynamic values 3; library-top/exile-play 4;
+opponent/combat/vote/copy 5; one-off activated/keyword leftovers 5.
+Recommended order after activated: triggered extractor/runtime -> tokens ->
+static characteristics/colors -> spell core then stack spells -> leftovers ->
+attachment -> hand/graveyard/channel -> X/dynamic -> library-top/exile ->
+opponent/combat/copy -> multi-face/meld/saga. Unwinding Clock remains the
+known cap at 99/100 absent Matthew's waiver decision. Goldfish policy choices
+(instants vs inert opponents, channel vs land play, X sizing, One Ring
+burden, aura color, Rings copy payment) must be explicit and conservative,
+never silently skip supported behavior.
+
 ## Current state (Dec 11, 2026, re-measured by the coordinator)
 
 - Repo-wide: **78/860 supported** (777 unsupported, 5 missing, 0 ambiguous).

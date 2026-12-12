@@ -107,6 +107,11 @@ pub struct ObjectState {
     pub untap_restrictions: BTreeSet<UntapRestriction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_types_override: Option<Vec<crate::ir::CardType>>,
+    /// Keywords granted to this object "until end of turn" (`GainAbilityTarget`). They end in
+    /// the cleanup step (CR 514.2), with the object when it changes zones (CR 400.7), and
+    /// when a later effect removes all of the object's abilities.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub granted_keywords: BTreeSet<crate::ir::Keyword>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -129,6 +134,7 @@ impl ObjectState {
             entered_battlefield_turn: on_battlefield.then_some(turn),
             untap_restrictions: BTreeSet::new(),
             card_types_override: None,
+            granted_keywords: BTreeSet::new(),
         }
     }
 }
@@ -392,6 +398,23 @@ pub enum CostReductionChoice {
     Maximum,
     Decline,
     Select(BTreeMap<CostReductionSource, u8>),
+}
+
+/// Permanent cards can be put onto the battlefield; instants and sorceries cannot (CR 110.4).
+pub fn is_permanent_card(definition: &crate::ir::CardDefinition) -> bool {
+    use crate::ir::CardType;
+    !definition.card_types.is_empty()
+        && definition
+            .card_types
+            .iter()
+            .all(|kind| !matches!(kind, CardType::Instant | CardType::Sorcery))
+}
+
+fn effect_puts_any_number(effect: &crate::ir::Effect) -> bool {
+    matches!(
+        effect,
+        crate::ir::Effect::PutFromHandOntoBattlefield { maximum: None, .. }
+    )
 }
 
 impl crate::ir::SearchLibraryFilter {
@@ -948,12 +971,8 @@ impl GameState {
                             });
                         }
                     }
-                    // TODO(step 3): EntryReplacement::AlwaysTapped entry.
-                    EntryReplacement::AlwaysTapped => {
-                        return Err(GameError::InvariantViolation(
-                            "always-tapped entry is unsupported in this step".into(),
-                        ));
-                    }
+                    // "This permanent enters tapped" (CR 614.1c): unconditional, no choice.
+                    EntryReplacement::AlwaysTapped => entry_tapped = true,
                 }
             }
         }
@@ -1378,6 +1397,197 @@ impl GameState {
         })
     }
 
+    /// Destroy permanents simultaneously (CR 701.8a): every card is checked first, then all
+    /// move to their owners' graveyards in one transaction. Callers decide which permanents
+    /// are destroyed (filters, indestructible); regeneration is not represented.
+    pub fn destroy_permanents(&mut self, cards: &[CardInstanceId]) -> Result<(), GameError> {
+        if cards.iter().collect::<BTreeSet<_>>().len() != cards.len() {
+            return Err(GameError::InvalidEffectChoice(
+                "a permanent cannot be destroyed twice by one event".into(),
+            ));
+        }
+        for card in cards {
+            self.require_battlefield(*card)?;
+        }
+        let mut transaction = self.clone();
+        for card in cards {
+            let owner = transaction.card(*card)?.owner;
+            transaction.move_card(*card, Zone::Graveyard(owner))?;
+        }
+        transaction.validate_invariants()?;
+        *self = transaction;
+        Ok(())
+    }
+
+    /// Return a card from a graveyard to its owner's hand, keeping its card identity.
+    pub fn return_graveyard_card_to_owner_hand(
+        &mut self,
+        card: CardInstanceId,
+    ) -> Result<ObjectId, GameError> {
+        let owner = self.card(card)?.owner;
+        let actual = self.zone_of(card)?;
+        if !matches!(actual, Zone::Graveyard(_)) {
+            return Err(GameError::WrongZone {
+                card,
+                expected: Zone::Graveyard(owner),
+                actual,
+            });
+        }
+        self.move_card(card, Zone::Hand(owner))
+    }
+
+    /// Grant a keyword to a battlefield object until end of turn.
+    pub fn grant_keyword_until_end_of_turn(
+        &mut self,
+        card: CardInstanceId,
+        keyword: crate::ir::Keyword,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        self.object_mut(card)?.granted_keywords.insert(keyword);
+        Ok(())
+    }
+
+    /// Resolve `PutFromHandOntoBattlefield` for `controller`: only permanent cards in their
+    /// hand that match the filter are eligible (CR 110.4 keeps other cards in hand). Each
+    /// selected card enters through `enter_battlefield`, so entry replacements and the forced
+    /// tapped flag apply. Invalid choices fail without changing any zone.
+    pub fn put_from_hand_onto_battlefield(
+        &mut self,
+        controller: PlayerId,
+        effect: &crate::ir::Effect,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: LibrarySearchChoice,
+        entry_choice: EntryChoice,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        self.require_player(controller)?;
+        let crate::ir::Effect::PutFromHandOntoBattlefield {
+            filter,
+            optional,
+            tapped,
+            maximum,
+        } = effect
+        else {
+            return Err(GameError::InvalidEffectChoice(
+                "not a put-from-hand effect".into(),
+            ));
+        };
+        let mut legal = Vec::new();
+        for card in self.cards_in(Zone::Hand(controller)) {
+            let definition = definitions.get(card).ok_or_else(|| {
+                GameError::InvalidEffectChoice(format!(
+                    "missing definition for hand card {}",
+                    card.get()
+                ))
+            })?;
+            if filter.matches(definition) && is_permanent_card(definition) {
+                legal.push(*card);
+            }
+        }
+        let maximum = match maximum {
+            Some(0) => {
+                return Err(GameError::InvalidEffectChoice(
+                    "put-from-hand maximum must be positive".into(),
+                ));
+            }
+            Some(maximum) => *maximum,
+            None => legal.len(),
+        };
+        // "Put a card" must put one if able; "may put" and "any number" can put none.
+        let required = if *optional || effect_puts_any_number(effect) {
+            0
+        } else {
+            maximum.min(legal.len())
+        };
+        let selected: Vec<CardInstanceId> = match choice {
+            LibrarySearchChoice::FirstLegal => legal.iter().copied().take(maximum).collect(),
+            LibrarySearchChoice::Decline => Vec::new(),
+            LibrarySearchChoice::Select(selected) => selected,
+        };
+        if selected.len() > maximum
+            || selected.len() < required
+            || selected.iter().collect::<BTreeSet<_>>().len() != selected.len()
+            || selected.iter().any(|card| !legal.contains(card))
+        {
+            return Err(GameError::InvalidEffectChoice(
+                "illegal put-from-hand selection".into(),
+            ));
+        }
+        let mut transaction = self.clone();
+        for card in &selected {
+            transaction.enter_battlefield(
+                *card,
+                controller,
+                definitions,
+                entry_choice.clone(),
+                *tapped,
+            )?;
+        }
+        transaction.validate_invariants()?;
+        *self = transaction;
+        Ok(selected)
+    }
+
+    /// Resolve `SearchLibraryPutInHand` for `controller`: search their library for at most one
+    /// matching card, reveal it if required, put it into their hand, then shuffle. A search
+    /// for a card with a stated quality may fail to find (CR 701.19b); an unqualified search
+    /// of a nonempty library must find a card. The library is shuffled either way.
+    pub fn search_library_put_in_hand(
+        &mut self,
+        controller: PlayerId,
+        effect: &crate::ir::Effect,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        choice: LibrarySearchChoice,
+    ) -> Result<LibrarySearchResult, GameError> {
+        self.require_player(controller)?;
+        let crate::ir::Effect::SearchLibraryPutInHand { filter, reveal } = effect else {
+            return Err(GameError::InvalidLibrarySearch(
+                "not a search-to-hand effect".into(),
+            ));
+        };
+        let library = self.cards_in(Zone::Library(controller));
+        let mut legal = Vec::new();
+        for card in library {
+            let definition = definitions.get(card).ok_or_else(|| {
+                GameError::InvalidLibrarySearch(format!(
+                    "missing definition for card {}",
+                    card.get()
+                ))
+            })?;
+            if filter.matches(definition) {
+                legal.push(*card);
+            }
+        }
+        let qualified = !filter.card_types.is_empty()
+            || !filter.subtypes_any.is_empty()
+            || filter.basic.is_some();
+        let required = usize::from(!qualified && !legal.is_empty());
+        let selected: Vec<CardInstanceId> = match choice {
+            LibrarySearchChoice::FirstLegal => legal.first().copied().into_iter().collect(),
+            LibrarySearchChoice::Decline => Vec::new(),
+            LibrarySearchChoice::Select(selected) => selected,
+        };
+        if selected.len() > 1
+            || selected.len() < required
+            || selected.iter().any(|card| !legal.contains(card))
+        {
+            return Err(GameError::InvalidLibrarySearch(
+                "illegal search-to-hand selection".into(),
+            ));
+        }
+        let mut transaction = self.clone();
+        for card in &selected {
+            transaction.move_card(*card, Zone::Hand(controller))?;
+        }
+        transaction.shuffle_library(controller)?;
+        transaction.validate_invariants()?;
+        *self = transaction;
+        Ok(LibrarySearchResult {
+            revealed: if *reveal { selected.clone() } else { vec![] },
+            selected,
+            shuffled: true,
+        })
+    }
+
     pub fn shuffle_library(&mut self, player: PlayerId) -> Result<(), GameError> {
         self.require_player(player)?;
         let library = self.zones.entry(Zone::Library(player)).or_default();
@@ -1469,7 +1679,12 @@ impl GameState {
         removed: bool,
     ) -> Result<(), GameError> {
         self.require_battlefield(card)?;
-        self.object_mut(card)?.abilities_removed = removed;
+        let object = self.object_mut(card)?;
+        object.abilities_removed = removed;
+        if removed {
+            // A later "loses all abilities" effect also removes earlier granted keywords.
+            object.granted_keywords.clear();
+        }
         Ok(())
     }
 
@@ -1525,7 +1740,10 @@ impl GameState {
             player.mana_pool.clear();
         }
         for card in self.cards_in(Zone::Battlefield).to_vec() {
-            self.object_mut(card)?.marked_damage = 0;
+            let object = self.object_mut(card)?;
+            object.marked_damage = 0;
+            // "Until end of turn" effects end in cleanup (CR 514.2).
+            object.granted_keywords.clear();
         }
 
         self.turn = TurnState {
@@ -1681,6 +1899,8 @@ impl GameState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameError {
     InvalidLibrarySearch(String),
+    /// A resolving effect received a choice its rules do not allow.
+    InvalidEffectChoice(String),
     NoPlayers,
     DuplicatePlayer(PlayerId),
     UnknownPlayer(PlayerId),
@@ -1732,6 +1952,9 @@ impl fmt::Display for GameError {
         match self {
             Self::InvalidLibrarySearch(reason) => {
                 write!(formatter, "invalid library search: {reason}")
+            }
+            Self::InvalidEffectChoice(reason) => {
+                write!(formatter, "invalid effect choice: {reason}")
             }
             Self::NoPlayers => write!(formatter, "a game requires at least one player"),
             Self::DuplicatePlayer(player) => {

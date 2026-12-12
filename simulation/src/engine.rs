@@ -167,6 +167,10 @@ pub struct StackObject {
     /// `TargetSpec` order. Empty for untargeted objects.
     #[serde(default)]
     pub targets: Vec<ObjectId>,
+    /// The ability's `TargetSpec`s, captured with the targets so resolution can recheck
+    /// target legality (CR 608.2b). Empty for untargeted objects.
+    #[serde(default)]
+    pub target_specs: Vec<TargetSpec>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +192,13 @@ pub enum Event {
         revealed: Vec<CardInstanceId>,
         shuffled: bool,
     },
+    /// Every target was illegal on resolution, so the object did nothing (CR 608.2b).
+    AbilityFizzled,
+    PermanentUntapped(ObjectId),
+    DamageDealt(ObjectId, u16),
+    PermanentDestroyed(ObjectId),
+    CardReturnedToHand(CardInstanceId),
+    CardsPutOntoBattlefield(Vec<CardInstanceId>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +417,7 @@ impl GameState {
             effects: vec![],
             spell_card: Some(card),
             targets: Vec::new(),
+            target_specs: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -464,6 +476,7 @@ impl GameState {
             effects,
             spell_card: Some(spell),
             targets: Vec::new(),
+            target_specs: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -953,6 +966,7 @@ impl GameState {
                 effects: ability.effects,
                 spell_card: None,
                 targets: targets.to_vec(),
+                target_specs: ability.targets.clone(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1335,6 +1349,7 @@ impl GameState {
                 effects: ability.effects.clone(),
                 spell_card: None,
                 targets: Vec::new(),
+                target_specs: Vec::new(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1460,13 +1475,7 @@ impl GameState {
                 next.enter_battlefield(spell, object.controller, entry_choice, false)?;
             }
         } else {
-            next.apply_effects_with_search_choice(
-                object.controller,
-                object.source_id,
-                &object.effects,
-                mana_choice,
-                search_choice,
-            )?;
+            next.resolve_ability_object(&object, mana_choice, search_choice, entry_choice)?;
         }
         next.finish_spell(object.spell_card)?;
         *self = next;
@@ -1592,6 +1601,14 @@ impl GameState {
                 }
             }
         }
+        // Keywords granted until end of turn live on the registered card's current object.
+        if let Some(card) = self.registered_card_for(permanent_id)
+            && let Ok(object) = self.game.object(card)
+        {
+            for keyword in &object.granted_keywords {
+                result.add_keyword(*keyword);
+            }
+        }
         result.power = result
             .power
             .checked_add(i32::from(permanent.plus_one_counters))
@@ -1665,6 +1682,51 @@ impl GameState {
         )
     }
 
+    /// Resolve a non-spell stack object. Targets captured at activation are rechecked first:
+    /// if every target is now illegal (gone, changed zones, or no longer matching), the object
+    /// does nothing (CR 608.2b); targeted effects then apply only to the captured objects.
+    fn resolve_ability_object(
+        &mut self,
+        object: &StackObject,
+        mana_choice: Option<ColoredMana>,
+        search_choice: LibrarySearchChoice,
+        entry_choice: game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let targeted = object.effects.iter().any(effect_uses_target);
+        if targeted && object.targets.is_empty() {
+            return Err(EngineError::MissingTarget);
+        }
+        if !object.targets.is_empty() {
+            if object.target_specs.is_empty() {
+                return Err(EngineError::MissingTarget);
+            }
+            match self.validate_targets(&object.target_specs, object.controller, &object.targets) {
+                Ok(()) => {}
+                Err(EngineError::IllegalSelection | EngineError::UnknownPermanent)
+                    if object.targets.len() == 1 =>
+                {
+                    self.events.push(Event::AbilityFizzled);
+                    return Ok(());
+                }
+                // Partially illegal multi-target objects are not modeled (every targeted
+                // effect in the IR has exactly one target).
+                Err(EngineError::IllegalSelection | EngineError::UnknownPermanent) => {
+                    return Err(EngineError::UnsupportedTarget);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        self.apply_effects_inner(
+            object.controller,
+            object.source_id,
+            &object.effects,
+            &object.targets,
+            mana_choice,
+            search_choice,
+            entry_choice,
+        )
+    }
+
     fn apply_effects_with_search_choice(
         &mut self,
         controller: PlayerId,
@@ -1672,6 +1734,78 @@ impl GameState {
         effects: &[Effect],
         mana_choice: Option<ColoredMana>,
         search_choice: LibrarySearchChoice,
+    ) -> Result<(), EngineError> {
+        if effects.iter().any(effect_uses_target) {
+            return Err(EngineError::MissingTarget);
+        }
+        self.apply_effects_inner(
+            controller,
+            source_id,
+            effects,
+            &[],
+            mana_choice,
+            search_choice,
+            game::EntryChoice::FirstLegal,
+        )
+    }
+
+    /// The registered card a captured target refers to. Unregistered legacy permanents carry
+    /// no card instance or definition, so targeted effects fail closed on them.
+    fn registered_target(
+        &self,
+        targets: &[ObjectId],
+    ) -> Result<(CardInstanceId, ObjectId), EngineError> {
+        let [id] = targets else {
+            return Err(EngineError::MissingTarget);
+        };
+        let card = self
+            .registered_card_for(*id)
+            .ok_or(EngineError::UnsupportedTarget)?;
+        Ok((card, *id))
+    }
+
+    /// Every registered battlefield permanent as a characteristics source.
+    fn registered_sources(&self) -> Vec<(ObjectId, &CardDefinition)> {
+        self.registered_permanents
+            .iter()
+            .filter_map(|(card, id)| {
+                self.definitions
+                    .get(card)
+                    .map(|definition| (*id, definition))
+            })
+            .collect()
+    }
+
+    fn sync_controller_life_to_game(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        self.game.turn.active_player = game::PlayerId::new(self.active_player as u32);
+        self.game.turn.number = u64::from(self.turn);
+        self.game
+            .player_mut(game::PlayerId::new(controller as u32))
+            .map_err(EngineError::Game)?
+            .life = self.players[controller].life;
+        Ok(())
+    }
+
+    fn sync_controller_life_from_game(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        self.players[controller].life = self
+            .game
+            .player(game::PlayerId::new(controller as u32))
+            .map_err(EngineError::Game)?
+            .life;
+        Ok(())
+    }
+
+    // Seven parameters: targets and each resolution choice are independent.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_effects_inner(
+        &mut self,
+        controller: PlayerId,
+        source_id: ObjectId,
+        effects: &[Effect],
+        targets: &[ObjectId],
+        mana_choice: Option<ColoredMana>,
+        search_choice: LibrarySearchChoice,
+        entry_choice: game::EntryChoice,
     ) -> Result<(), EngineError> {
         for effect in effects {
             match effect {
@@ -1832,17 +1966,162 @@ impl GameState {
                 | Effect::AnimatePermanents { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
-                // TODO(step 3): resolve the SimpleActivatedAbility-family effects.
-                Effect::UntapTarget
-                | Effect::DestroyAll { .. }
-                | Effect::PutFromHandOntoBattlefield { .. }
-                | Effect::SearchLibraryPutInHand { .. }
-                | Effect::GainAbilityTarget { .. }
-                | Effect::ReturnFromGraveyardToHandTarget
-                | Effect::DealDamageToTarget { .. }
+                Effect::UntapTarget => {
+                    let (card, id) = self.registered_target(targets)?;
+                    // Shared untap: stun counters and can't-untap restrictions still apply.
+                    if self.game.untap(card).map_err(EngineError::Game)? {
+                        if let Some(permanent) = self.permanents.get_mut(&id) {
+                            permanent.tapped = false;
+                        }
+                        self.events.push(Event::PermanentUntapped(id));
+                    }
+                    self.sync_zone_counts()?;
+                }
+                Effect::GainAbilityTarget { keyword, duration } => {
+                    let (card, id) = self.registered_target(targets)?;
+                    match duration {
+                        Duration::EndOfTurn => self
+                            .game
+                            .grant_keyword_until_end_of_turn(card, *keyword)
+                            .map_err(EngineError::Game)?,
+                    }
+                    self.events
+                        .push(Event::KeywordGranted(id, *keyword, *duration));
+                }
+                Effect::DealDamageToTarget { amount } => {
+                    let (card, id) = self.registered_target(targets)?;
+                    let characteristics =
+                        self.characteristics_for(&self.registered_sources(), id)?;
+                    // Loyalty and defense counters are not modeled, so damage to a
+                    // planeswalker or battle fails closed instead of being approximated.
+                    if !characteristics.card_types.contains(&CardType::Creature)
+                        || characteristics
+                            .card_types
+                            .iter()
+                            .any(|kind| matches!(kind, CardType::Planeswalker | CardType::Battle))
+                    {
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    if *amount > 0 {
+                        self.game
+                            .mark_damage(card, u32::from(*amount))
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::DamageDealt(id, *amount));
+                    }
+                    // State-based actions for the damaged creature (CR 704.5f, 704.5g).
+                    let damage = self
+                        .game
+                        .object(card)
+                        .map_err(EngineError::Game)?
+                        .marked_damage;
+                    let toughness = characteristics.toughness;
+                    let lethal = toughness > 0
+                        && i64::from(damage) >= i64::from(toughness)
+                        && !characteristics.indestructible;
+                    if toughness <= 0 || lethal {
+                        self.game
+                            .destroy_permanents(&[card])
+                            .map_err(EngineError::Game)?;
+                        if lethal {
+                            self.events.push(Event::PermanentDestroyed(id));
+                        }
+                        self.sync_zone_counts()?;
+                    }
+                }
+                Effect::ReturnFromGraveyardToHandTarget => {
+                    let (card, _) = self.registered_target(targets)?;
+                    self.game
+                        .return_graveyard_card_to_owner_hand(card)
+                        .map_err(EngineError::Game)?;
+                    self.events.push(Event::CardReturnedToHand(card));
+                    self.sync_zone_counts()?;
+                }
+                Effect::DestroyAll {
+                    filter,
+                    no_regen: _,
+                } => {
+                    // Regeneration shields are not represented, so `no_regen` cannot change
+                    // the outcome. Unregistered legacy permanents have no definitions (their
+                    // abilities could grant indestructible), so their presence fails closed.
+                    if self
+                        .permanents
+                        .keys()
+                        .any(|id| self.registered_card_for(*id).is_none())
+                    {
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    let sources = self.registered_sources();
+                    let mut destroyed = Vec::new();
+                    for (card, id) in &self.registered_permanents {
+                        let characteristics = self.characteristics_for(&sources, *id)?;
+                        let mut view = self
+                            .permanents
+                            .get(id)
+                            .ok_or(EngineError::UnknownPermanent)?
+                            .clone();
+                        view.card_types = characteristics.card_types.clone();
+                        view.subtypes = characteristics.subtypes.clone();
+                        if matches_filter(&view, controller, filter)
+                            && !characteristics.indestructible
+                        {
+                            destroyed.push((*card, *id));
+                        }
+                    }
+                    let cards: Vec<_> = destroyed.iter().map(|(card, _)| *card).collect();
+                    self.game
+                        .destroy_permanents(&cards)
+                        .map_err(EngineError::Game)?;
+                    for (_, id) in &destroyed {
+                        self.events.push(Event::PermanentDestroyed(*id));
+                    }
+                    self.sync_zone_counts()?;
+                }
+                Effect::PutFromHandOntoBattlefield { .. } => {
+                    if self.definitions.is_empty()
+                        && self.players.iter().any(|player| player.hand_cards > 0)
+                    {
+                        return Err(EngineError::MissingDefinition);
+                    }
+                    self.sync_controller_life_to_game(controller)?;
+                    let selected = self
+                        .game
+                        .put_from_hand_onto_battlefield(
+                            game::PlayerId::new(controller as u32),
+                            effect,
+                            &self.definitions,
+                            search_choice.clone(),
+                            entry_choice.clone(),
+                        )
+                        .map_err(EngineError::Game)?;
+                    self.sync_controller_life_from_game(controller)?;
+                    self.sync_zone_counts()?;
+                    self.events.push(Event::CardsPutOntoBattlefield(selected));
+                }
+                Effect::SearchLibraryPutInHand { .. } => {
+                    if self.definitions.is_empty()
+                        && self.players.iter().any(|player| player.library_cards > 0)
+                    {
+                        return Err(EngineError::MissingDefinition);
+                    }
+                    let result = self
+                        .game
+                        .search_library_put_in_hand(
+                            game::PlayerId::new(controller as u32),
+                            effect,
+                            &self.definitions,
+                            search_choice.clone(),
+                        )
+                        .map_err(EngineError::Game)?;
+                    self.sync_zone_counts()?;
+                    self.events.push(Event::LibrarySearchResolved {
+                        selected: result.selected,
+                        revealed: result.revealed,
+                        shuffled: result.shuffled,
+                    });
+                }
                 // TODO(triggered family): resolve DoIfCostPaid once the pay/decline
                 // choice is threaded through resolution.
-                | Effect::DoIfCostPaid { .. } => {
+                Effect::DoIfCostPaid { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
             }
@@ -1923,6 +2202,17 @@ impl GameState {
         }
         Ok(())
     }
+}
+
+/// Effects that act on the stack object's captured target.
+fn effect_uses_target(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::UntapTarget
+            | Effect::GainAbilityTarget { .. }
+            | Effect::DealDamageToTarget { .. }
+            | Effect::ReturnFromGraveyardToHandTarget
+    )
 }
 
 fn cost_taps_source(cost: &Cost) -> bool {
@@ -2127,6 +2417,9 @@ pub enum EngineError {
     Game(game::GameError),
     MissingDefinition,
     NotSpell,
+    /// A target or affected object the engine cannot model faithfully (an unregistered legacy
+    /// permanent, or damage to a planeswalker or battle); resolution fails closed.
+    UnsupportedTarget,
 }
 
 #[cfg(test)]
@@ -3712,5 +4005,758 @@ mod tests {
         assert_eq!(state.can_activate(&card, 0, 0, &[], &[10]), Ok(()));
         assert!(!state.permanents[&1].tapped);
         assert!(state.stack.is_empty());
+    }
+}
+
+/// Resolution of the activated-family effects on real registered card instances.
+#[cfg(test)]
+mod activated_resolution_tests {
+    use super::*;
+    use crate::ir::{Ability, EntryReplacement, SearchLibraryFilter};
+
+    fn gp(player: PlayerId) -> game::PlayerId {
+        game::PlayerId::new(player as u32)
+    }
+
+    fn definition(
+        name: &str,
+        card_types: Vec<CardType>,
+        toughness: i32,
+        abilities: Vec<Ability>,
+    ) -> CardDefinition {
+        CardDefinition {
+            name: name.into(),
+            mana_cost: vec![ManaSymbol::Generic(3)],
+            supertypes: vec![],
+            card_types,
+            subtypes: vec![],
+            power: toughness,
+            toughness,
+            abilities,
+        }
+    }
+
+    fn activated(cost: Cost, targets: Vec<TargetSpec>, effect: Effect) -> Ability {
+        Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: None,
+            cost,
+            targets,
+            effects: vec![effect],
+        }
+    }
+
+    fn static_keyword(keyword: Keyword) -> Ability {
+        Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::StaticSourceKeyword { keyword }],
+        }
+    }
+
+    fn target(zone: Zone, card_types: Vec<CardType>) -> TargetSpec {
+        TargetSpec {
+            zones: vec![zone],
+            filter: ObjectFilter {
+                controller: None,
+                owner: None,
+                card_types,
+                subtypes: vec![],
+                excluded_card_types: vec![],
+                excluded_subtypes: vec![],
+                token: None,
+                basic: None,
+                minimum_mana_value: None,
+                maximum_mana_value: None,
+            },
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    fn search_filter(card_types: Vec<CardType>) -> SearchLibraryFilter {
+        SearchLibraryFilter {
+            card_types,
+            subtypes_any: vec![],
+            basic: None,
+        }
+    }
+
+    fn voltaic_key() -> CardDefinition {
+        definition(
+            "Voltaic Key",
+            vec![CardType::Artifact],
+            0,
+            vec![activated(
+                Cost::Composite(vec![
+                    Cost::TapSource,
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                ]),
+                vec![target(Zone::Battlefield, vec![CardType::Artifact])],
+                Effect::UntapTarget,
+            )],
+        )
+    }
+
+    fn tap_source_card(name: &str, targets: Vec<TargetSpec>, effect: Effect) -> CardDefinition {
+        definition(
+            name,
+            vec![CardType::Artifact],
+            0,
+            vec![activated(Cost::TapSource, targets, effect)],
+        )
+    }
+
+    fn onto_battlefield(
+        state: &mut GameState,
+        card: CardDefinition,
+        owner: PlayerId,
+    ) -> (CardInstanceId, ObjectId) {
+        let card = state
+            .register_card(card, owner, game::Zone::Hand(gp(owner)))
+            .unwrap();
+        state
+            .enter_battlefield(card, owner, game::EntryChoice::FirstLegal, false)
+            .unwrap();
+        (card, state.registered_permanents[&card])
+    }
+
+    fn set_tapped(state: &mut GameState, card: CardInstanceId, tapped: bool) {
+        state.game.set_tapped(card, tapped).unwrap();
+        state.sync_zone_counts().unwrap();
+    }
+
+    fn give_colorless(state: &mut GameState, player: PlayerId, amount: u8) {
+        state.players[player]
+            .mana
+            .insert(ColoredMana::Colorless, amount);
+        state
+            .game
+            .player_mut(gp(player))
+            .unwrap()
+            .add_mana(game::Mana::Colorless, u32::from(amount))
+            .unwrap();
+    }
+
+    fn id_of(state: &GameState, card: CardInstanceId) -> ObjectId {
+        state.legacy_object_id(card).unwrap()
+    }
+
+    #[test]
+    fn untap_target_pays_costs_first_and_untaps_only_the_captured_artifact() {
+        let mut state = GameState::new(2);
+        let key = voltaic_key();
+        let (key_card, key_id) = onto_battlefield(&mut state, key.clone(), 0);
+        let rock = definition("Rock", vec![CardType::Artifact], 0, vec![]);
+        let (a, a_id) = onto_battlefield(&mut state, rock.clone(), 0);
+        let (b, _) = onto_battlefield(&mut state, rock, 0);
+        set_tapped(&mut state, a, true);
+        set_tapped(&mut state, b, true);
+        give_colorless(&mut state, 0, 1);
+        state
+            .activate(&key, 0, 0, key_id, &[], &[a_id], None)
+            .unwrap();
+        assert!(state.game.object(key_card).unwrap().tapped);
+        assert!(state.players[0].mana.is_empty());
+        assert_eq!(state.stack[0].target_specs, key.abilities[0].targets);
+        state.resolve_top(None).unwrap();
+        assert!(!state.game.object(a).unwrap().tapped);
+        assert!(!state.permanents[&a_id].tapped);
+        assert!(state.game.object(b).unwrap().tapped);
+        assert!(state.events.contains(&Event::PermanentUntapped(a_id)));
+        state.game.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn untap_target_fizzles_when_the_target_changed_zones_even_if_it_returned() {
+        let mut state = GameState::new(2);
+        let key = voltaic_key();
+        let (key_card, key_id) = onto_battlefield(&mut state, key.clone(), 0);
+        let (a, a_id) = onto_battlefield(
+            &mut state,
+            definition("Rock", vec![CardType::Artifact], 0, vec![]),
+            0,
+        );
+        set_tapped(&mut state, a, true);
+        give_colorless(&mut state, 0, 1);
+        state
+            .activate(&key, 0, 0, key_id, &[], &[a_id], None)
+            .unwrap();
+        // The rock leaves and re-enters tapped: it is a new object (CR 400.7).
+        state
+            .game
+            .move_card(a, game::Zone::Graveyard(gp(0)))
+            .unwrap();
+        state
+            .enter_battlefield(a, 0, game::EntryChoice::FirstLegal, true)
+            .unwrap();
+        let new_id = id_of(&state, a);
+        assert_ne!(new_id, a_id);
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.events.last(), Some(&Event::AbilityFizzled));
+        assert!(state.game.object(a).unwrap().tapped);
+        // Costs stay paid.
+        assert!(state.game.object(key_card).unwrap().tapped);
+        assert!(state.players[0].mana.is_empty());
+    }
+
+    #[test]
+    fn untap_target_obeys_stun_and_fails_closed_on_unregistered_permanents() {
+        let mut state = GameState::new(2);
+        let key = tap_source_card(
+            "Untapper",
+            vec![target(Zone::Battlefield, vec![CardType::Artifact])],
+            Effect::UntapTarget,
+        );
+        let (_, key_id) = onto_battlefield(&mut state, key.clone(), 0);
+        let (a, a_id) = onto_battlefield(
+            &mut state,
+            definition("Rock", vec![CardType::Artifact], 0, vec![]),
+            0,
+        );
+        set_tapped(&mut state, a, true);
+        state.game.add_counter(a, "stun", 1).unwrap();
+        state
+            .activate(&key, 0, 0, key_id, &[], &[a_id], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        // The untap is replaced by removing a stun counter (CR 122.1d).
+        assert!(state.game.object(a).unwrap().tapped);
+        assert!(!state.game.object(a).unwrap().counters.contains_key("stun"));
+        assert!(!state.events.contains(&Event::PermanentUntapped(a_id)));
+
+        let mut legacy = GameState::new(2);
+        let (_, key_id) = onto_battlefield(&mut legacy, key.clone(), 0);
+        let mut unregistered = Permanent::noncreature(77, 0, 0, CardType::Artifact, 1);
+        unregistered.tapped = true;
+        legacy.permanents.insert(77, unregistered);
+        legacy
+            .activate(&key, 0, 0, key_id, &[], &[77], None)
+            .unwrap();
+        let before = legacy.clone();
+        assert_eq!(
+            legacy.resolve_top(None),
+            Err(EngineError::UnsupportedTarget)
+        );
+        assert_eq!(legacy, before);
+    }
+
+    #[test]
+    fn gained_keyword_applies_to_the_target_until_cleanup_or_ability_loss() {
+        let granter = tap_source_card(
+            "Granter",
+            vec![target(Zone::Battlefield, vec![CardType::Creature])],
+            Effect::GainAbilityTarget {
+                keyword: Keyword::Flying,
+                duration: Duration::EndOfTurn,
+            },
+        );
+        let bear = definition("Bear", vec![CardType::Creature], 2, vec![]);
+        let flying = |state: &GameState, id| {
+            state
+                .characteristics_for(&state.registered_sources(), id)
+                .unwrap()
+                .flying
+        };
+        let mut state = GameState::new(2);
+        let (_, granter_id) = onto_battlefield(&mut state, granter.clone(), 0);
+        let (bear_card, bear_id) = onto_battlefield(&mut state, bear.clone(), 0);
+        let (_, other_id) = onto_battlefield(&mut state, bear.clone(), 0);
+        state
+            .activate(&granter, 0, 0, granter_id, &[], &[bear_id], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        assert!(flying(&state, bear_id));
+        assert!(!flying(&state, other_id));
+        assert!(!flying(&state, granter_id));
+        let mut removed = state.clone();
+        removed.game.set_abilities_removed(bear_card, true).unwrap();
+        assert!(!flying(&removed, bear_id));
+        state.end_turn();
+        assert!(!flying(&state, bear_id));
+
+        // A target that left the battlefield is illegal: nothing is granted.
+        let mut gone = GameState::new(2);
+        let (_, granter_id) = onto_battlefield(&mut gone, granter.clone(), 0);
+        let (bear_card, bear_id) = onto_battlefield(&mut gone, bear, 0);
+        gone.activate(&granter, 0, 0, granter_id, &[], &[bear_id], None)
+            .unwrap();
+        gone.game
+            .move_card(bear_card, game::Zone::Hand(gp(0)))
+            .unwrap();
+        gone.sync_zone_counts().unwrap();
+        gone.resolve_top(None).unwrap();
+        assert_eq!(gone.events.last(), Some(&Event::AbilityFizzled));
+        assert!(
+            gone.game
+                .object(bear_card)
+                .unwrap()
+                .granted_keywords
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn targeted_damage_marks_damage_and_applies_lethal_state_based_actions() {
+        let shooter = tap_source_card(
+            "Shooter",
+            vec![target(
+                Zone::Battlefield,
+                vec![CardType::Creature, CardType::Planeswalker],
+            )],
+            Effect::DealDamageToTarget { amount: 2 },
+        );
+        let mut state = GameState::new(2);
+        let (shooter_card, shooter_id) = onto_battlefield(&mut state, shooter.clone(), 0);
+        let (ox, ox_id) = onto_battlefield(
+            &mut state,
+            definition("Ox", vec![CardType::Creature], 3, vec![]),
+            1,
+        );
+        let (wall, wall_id) = onto_battlefield(
+            &mut state,
+            definition(
+                "Wall",
+                vec![CardType::Creature],
+                1,
+                vec![static_keyword(Keyword::Indestructible)],
+            ),
+            0,
+        );
+        state
+            .activate(&shooter, 0, 0, shooter_id, &[], &[ox_id], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.game.object(ox).unwrap().marked_damage, 2);
+        assert_eq!(state.game.zone_of(ox).unwrap(), game::Zone::Battlefield);
+        assert!(state.events.contains(&Event::DamageDealt(ox_id, 2)));
+        set_tapped(&mut state, shooter_card, false);
+        state
+            .activate(&shooter, 0, 0, shooter_id, &[], &[ox_id], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        // Lethal damage destroys it into its owner's graveyard; identity is preserved.
+        assert_eq!(
+            state.game.zone_of(ox).unwrap(),
+            game::Zone::Graveyard(gp(1))
+        );
+        assert!(state.events.contains(&Event::PermanentDestroyed(ox_id)));
+        assert!(!state.permanents.contains_key(&ox_id));
+        // Indestructible survives lethal damage.
+        set_tapped(&mut state, shooter_card, false);
+        state
+            .activate(&shooter, 0, 0, shooter_id, &[], &[wall_id], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.game.zone_of(wall).unwrap(), game::Zone::Battlefield);
+        assert_eq!(state.game.object(wall).unwrap().marked_damage, 2);
+
+        // Planeswalker damage (loyalty) is not modeled: fail closed, atomically.
+        let mut walker_state = GameState::new(2);
+        let (_, shooter_id) = onto_battlefield(&mut walker_state, shooter.clone(), 0);
+        let (walker, walker_id) = onto_battlefield(
+            &mut walker_state,
+            definition("Walker", vec![CardType::Planeswalker], 0, vec![]),
+            1,
+        );
+        walker_state
+            .activate(&shooter, 0, 0, shooter_id, &[], &[walker_id], None)
+            .unwrap();
+        let before = walker_state.clone();
+        assert_eq!(
+            walker_state.resolve_top(None),
+            Err(EngineError::UnsupportedTarget)
+        );
+        assert_eq!(walker_state, before);
+        assert_eq!(walker_state.game.object(walker).unwrap().marked_damage, 0);
+    }
+
+    #[test]
+    fn graveyard_return_moves_the_same_card_to_its_owners_hand_or_fizzles() {
+        let raiser = tap_source_card(
+            "Raiser",
+            vec![target(Zone::Graveyard, vec![CardType::Creature])],
+            Effect::ReturnFromGraveyardToHandTarget,
+        );
+        let corpse = definition("Corpse", vec![CardType::Creature], 1, vec![]);
+        for owner in [0, 1] {
+            let mut state = GameState::new(2);
+            let (_, raiser_id) = onto_battlefield(&mut state, raiser.clone(), 0);
+            let card = state
+                .register_card(corpse.clone(), owner, game::Zone::Graveyard(gp(owner)))
+                .unwrap();
+            let card_id = id_of(&state, card);
+            state
+                .activate(&raiser, 0, 0, raiser_id, &[], &[card_id], None)
+                .unwrap();
+            state.resolve_top(None).unwrap();
+            assert_eq!(
+                state.game.zone_of(card).unwrap(),
+                game::Zone::Hand(gp(owner))
+            );
+            assert_eq!(state.game.card(card).unwrap().owner, gp(owner));
+            assert_ne!(id_of(&state, card), card_id);
+            assert!(state.events.contains(&Event::CardReturnedToHand(card)));
+            assert_eq!(state.players[owner].hand_cards, 1);
+        }
+        let mut state = GameState::new(2);
+        let (_, raiser_id) = onto_battlefield(&mut state, raiser.clone(), 0);
+        let card = state
+            .register_card(corpse, 0, game::Zone::Graveyard(gp(0)))
+            .unwrap();
+        let card_id = id_of(&state, card);
+        state
+            .activate(&raiser, 0, 0, raiser_id, &[], &[card_id], None)
+            .unwrap();
+        state.game.move_card(card, game::Zone::Exile).unwrap();
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.events.last(), Some(&Event::AbilityFizzled));
+        assert_eq!(state.game.zone_of(card).unwrap(), game::Zone::Exile);
+    }
+
+    fn nevinyrrals_disk() -> CardDefinition {
+        definition(
+            "Nevinyrral's Disk",
+            vec![CardType::Artifact],
+            0,
+            vec![
+                Ability {
+                    kind: AbilityKind::Replacement,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::SelfEntry {
+                        replacement: EntryReplacement::AlwaysTapped,
+                    }],
+                },
+                activated(
+                    Cost::Composite(vec![
+                        Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                        Cost::TapSource,
+                    ]),
+                    vec![],
+                    Effect::DestroyAll {
+                        filter: PermanentFilter {
+                            controller: ControllerPredicate::Any,
+                            token: false,
+                            untapped: false,
+                            card_types: vec![
+                                CardType::Artifact,
+                                CardType::Creature,
+                                CardType::Enchantment,
+                            ],
+                            excluded_subtypes: vec![],
+                            minimum_mana_value: None,
+                        },
+                        no_regen: false,
+                    },
+                ),
+            ],
+        )
+    }
+
+    #[test]
+    fn destroy_all_is_simultaneous_filtered_and_respects_indestructible() {
+        for source_leaves_first in [false, true] {
+            let mut state = GameState::new(2);
+            let disk = nevinyrrals_disk();
+            let (disk_card, disk_id) = onto_battlefield(&mut state, disk.clone(), 0);
+            // "Enters tapped" applies to the real entry.
+            assert!(state.game.object(disk_card).unwrap().tapped);
+            set_tapped(&mut state, disk_card, false);
+            let (bear, _) = onto_battlefield(
+                &mut state,
+                definition("Bear", vec![CardType::Creature], 2, vec![]),
+                0,
+            );
+            let (relic, _) = onto_battlefield(
+                &mut state,
+                definition("Relic", vec![CardType::Artifact], 0, vec![]),
+                1,
+            );
+            let (aura, _) = onto_battlefield(
+                &mut state,
+                definition("Aura", vec![CardType::Enchantment], 0, vec![]),
+                1,
+            );
+            let (land, _) = onto_battlefield(
+                &mut state,
+                definition("Land", vec![CardType::Land], 0, vec![]),
+                0,
+            );
+            let (titan, _) = onto_battlefield(
+                &mut state,
+                definition(
+                    "Titan",
+                    vec![CardType::Creature],
+                    5,
+                    vec![static_keyword(Keyword::Indestructible)],
+                ),
+                0,
+            );
+            give_colorless(&mut state, 0, 1);
+            state
+                .activate(&disk, 1, 0, disk_id, &[], &[], None)
+                .unwrap();
+            if source_leaves_first {
+                state.game.move_card(disk_card, game::Zone::Exile).unwrap();
+                state.sync_zone_counts().unwrap();
+            }
+            state.resolve_top(None).unwrap();
+            for (card, zone) in [
+                (bear, game::Zone::Graveyard(gp(0))),
+                (relic, game::Zone::Graveyard(gp(1))),
+                (aura, game::Zone::Graveyard(gp(1))),
+                (land, game::Zone::Battlefield),
+                (titan, game::Zone::Battlefield),
+            ] {
+                assert_eq!(state.game.zone_of(card).unwrap(), zone);
+            }
+            let expected_disk = if source_leaves_first {
+                game::Zone::Exile
+            } else {
+                game::Zone::Graveyard(gp(0))
+            };
+            assert_eq!(state.game.zone_of(disk_card).unwrap(), expected_disk);
+            let destroyed = state
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::PermanentDestroyed(_)))
+                .count();
+            assert_eq!(destroyed, if source_leaves_first { 3 } else { 4 });
+            assert_eq!(state.permanents.len(), 2);
+            state.game.validate_invariants().unwrap();
+        }
+        // An unregistered legacy permanent could carry unknown abilities: fail closed.
+        let mut state = GameState::new(2);
+        let disk = nevinyrrals_disk();
+        let (disk_card, disk_id) = onto_battlefield(&mut state, disk.clone(), 0);
+        set_tapped(&mut state, disk_card, false);
+        give_colorless(&mut state, 0, 1);
+        state
+            .activate(&disk, 1, 0, disk_id, &[], &[], None)
+            .unwrap();
+        state.permanents.insert(77, Permanent::token(77, 1, 1));
+        let before = state.clone();
+        assert_eq!(state.resolve_top(None), Err(EngineError::UnsupportedTarget));
+        assert_eq!(state, before);
+    }
+
+    fn amulet(optional: bool, tapped: bool, card_types: Vec<CardType>) -> CardDefinition {
+        tap_source_card(
+            "Amulet",
+            vec![],
+            Effect::PutFromHandOntoBattlefield {
+                filter: search_filter(card_types),
+                optional,
+                tapped,
+                maximum: Some(1),
+            },
+        )
+    }
+
+    fn hand(state: &mut GameState, name: &str, card_types: Vec<CardType>) -> CardInstanceId {
+        state
+            .register_card(
+                definition(name, card_types, 4, vec![]),
+                0,
+                game::Zone::Hand(gp(0)),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn put_from_hand_moves_the_chosen_card_and_rejects_invalid_choices_atomically() {
+        for tapped in [false, true] {
+            let mut state = GameState::new(2);
+            let source = amulet(true, tapped, vec![CardType::Creature]);
+            let (_, source_id) = onto_battlefield(&mut state, source.clone(), 0);
+            let first = hand(&mut state, "First", vec![CardType::Creature]);
+            let chosen = hand(&mut state, "Chosen", vec![CardType::Creature]);
+            let land = hand(&mut state, "Land", vec![CardType::Land]);
+            state
+                .activate(&source, 0, 0, source_id, &[], &[], None)
+                .unwrap();
+            for invalid in [vec![land], vec![first, chosen], vec![chosen, chosen]] {
+                let before = state.clone();
+                assert!(matches!(
+                    state
+                        .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(invalid)),
+                    Err(EngineError::Game(game::GameError::InvalidEffectChoice(_)))
+                ));
+                assert_eq!(state, before);
+            }
+            state
+                .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(vec![chosen]))
+                .unwrap();
+            assert_eq!(state.game.zone_of(chosen).unwrap(), game::Zone::Battlefield);
+            assert_eq!(state.game.object(chosen).unwrap().controller, gp(0));
+            assert_eq!(state.game.object(chosen).unwrap().tapped, tapped);
+            assert!(state.game.object(chosen).unwrap().summoning_sick);
+            assert_eq!(state.game.zone_of(first).unwrap(), game::Zone::Hand(gp(0)));
+            assert!(
+                state
+                    .events
+                    .contains(&Event::CardsPutOntoBattlefield(vec![chosen]))
+            );
+            assert!(state.registered_permanents.contains_key(&chosen));
+            assert_eq!(state.players[0].hand_cards, 2);
+        }
+        // "You may": declining is legal; FirstLegal uses hand order.
+        let mut state = GameState::new(2);
+        let source = amulet(true, false, vec![CardType::Creature]);
+        let (source_card, source_id) = onto_battlefield(&mut state, source.clone(), 0);
+        let first = hand(&mut state, "First", vec![CardType::Creature]);
+        state
+            .activate(&source, 0, 0, source_id, &[], &[], None)
+            .unwrap();
+        state
+            .resolve_top_with_search_choice(None, LibrarySearchChoice::Decline)
+            .unwrap();
+        assert_eq!(state.game.zone_of(first).unwrap(), game::Zone::Hand(gp(0)));
+        set_tapped(&mut state, source_card, false);
+        state
+            .activate(&source, 0, 0, source_id, &[], &[], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.game.zone_of(first).unwrap(), game::Zone::Battlefield);
+
+        // A mandatory put cannot be declined while a legal card exists, and instants or
+        // sorceries are never eligible even under an unrestricted filter.
+        let mut state = GameState::new(2);
+        let source = amulet(false, false, vec![]);
+        let (_, source_id) = onto_battlefield(&mut state, source.clone(), 0);
+        let sorcery = hand(&mut state, "Sorcery", vec![CardType::Sorcery]);
+        let relic = hand(&mut state, "Relic", vec![CardType::Artifact]);
+        state
+            .activate(&source, 0, 0, source_id, &[], &[], None)
+            .unwrap();
+        for invalid in [
+            LibrarySearchChoice::Decline,
+            LibrarySearchChoice::Select(vec![sorcery]),
+        ] {
+            let before = state.clone();
+            assert!(state.resolve_top_with_search_choice(None, invalid).is_err());
+            assert_eq!(state, before);
+        }
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.game.zone_of(relic).unwrap(), game::Zone::Battlefield);
+        assert_eq!(
+            state.game.zone_of(sorcery).unwrap(),
+            game::Zone::Hand(gp(0))
+        );
+    }
+
+    #[test]
+    fn search_to_hand_reveals_moves_identity_and_always_shuffles() {
+        let tutor = |card_types| {
+            tap_source_card(
+                "Tutor",
+                vec![],
+                Effect::SearchLibraryPutInHand {
+                    filter: search_filter(card_types),
+                    reveal: true,
+                },
+            )
+        };
+        let setup = |source: &CardDefinition| {
+            let mut state = GameState::new(2);
+            let (_, source_id) = onto_battlefield(&mut state, source.clone(), 0);
+            let mut library = Vec::new();
+            for (name, kind) in [
+                ("Creature", CardType::Creature),
+                ("Land", CardType::Land),
+                ("Relic", CardType::Artifact),
+            ] {
+                library.push(
+                    state
+                        .register_card(
+                            definition(name, vec![kind], 1, vec![]),
+                            0,
+                            game::Zone::Library(gp(0)),
+                        )
+                        .unwrap(),
+                );
+            }
+            state
+                .activate(source, 0, 0, source_id, &[], &[], None)
+                .unwrap();
+            (state, library)
+        };
+        let creature_tutor = tutor(vec![CardType::Creature]);
+        let (mut state, library) = setup(&creature_tutor);
+        for invalid in [vec![library[1]], vec![library[0], library[2]]] {
+            let before = state.clone();
+            assert!(
+                state
+                    .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(invalid))
+                    .is_err()
+            );
+            assert_eq!(state, before);
+        }
+        state
+            .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(vec![library[0]]))
+            .unwrap();
+        assert_eq!(
+            state.game.zone_of(library[0]).unwrap(),
+            game::Zone::Hand(gp(0))
+        );
+        assert_eq!(state.players[0].library_cards, 2);
+        assert_eq!(
+            state.events.last(),
+            Some(&Event::LibrarySearchResolved {
+                selected: vec![library[0]],
+                revealed: vec![library[0]],
+                shuffled: true,
+            })
+        );
+        // A qualified search may fail to find, and still shuffles.
+        let (mut state, library) = setup(&creature_tutor);
+        state
+            .resolve_top_with_search_choice(None, LibrarySearchChoice::Decline)
+            .unwrap();
+        assert_eq!(
+            state.game.zone_of(library[0]).unwrap(),
+            game::Zone::Library(gp(0))
+        );
+        assert_eq!(
+            state.events.last(),
+            Some(&Event::LibrarySearchResolved {
+                selected: vec![],
+                revealed: vec![],
+                shuffled: true,
+            })
+        );
+        // An unqualified search of a nonempty library must find a card.
+        let (mut state, _) = setup(&tutor(vec![]));
+        let before = state.clone();
+        assert!(
+            state
+                .resolve_top_with_search_choice(None, LibrarySearchChoice::Decline)
+                .is_err()
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn targeted_effects_cannot_resolve_without_captured_targets() {
+        let mut state = GameState::new(2);
+        state.stack.push(StackObject {
+            controller: 0,
+            source_id: 1,
+            effects: vec![Effect::UntapTarget],
+            spell_card: None,
+            targets: vec![],
+            target_specs: vec![],
+        });
+        assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
+        state.stack[0].targets = vec![5];
+        assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
+        assert_eq!(state.stack.len(), 1);
     }
 }

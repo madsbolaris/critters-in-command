@@ -567,13 +567,15 @@ fn entry_permanents_tap_for_exact_mana_immediately_and_remain_noncreatures() {
 
 #[test]
 fn self_entry_external_metadata_and_manifest_are_pinned_complete_and_unique() {
-    for (metadata, manifest, source, expected, count) in [
+    // (metadata, manifest, source, card, required count, waived count)
+    for (metadata, manifest, source, expected, required_count, waived_count) in [
         (
             include_str!("../references/xmage/cards/spire-garden/card.json"),
             include_str!("../references/xmage/cards/spire-garden/scenarios.json"),
             cards()[0].2,
             "Spire Garden",
             14,
+            0,
         ),
         (
             include_str!("../references/xmage/cards/mox-diamond/card.json"),
@@ -581,13 +583,15 @@ fn self_entry_external_metadata_and_manifest_are_pinned_complete_and_unique() {
             cards()[1].2,
             "Mox Diamond",
             23,
+            0,
         ),
         (
             include_str!("../references/xmage/cards/stomping-ground/card.json"),
             include_str!("../references/xmage/cards/stomping-ground/scenarios.json"),
             cards()[2].2,
             "Stomping Ground",
-            28,
+            26,
+            2,
         ),
     ] {
         let metadata: cic_sim::catalog::CardMetadata = serde_json::from_str(metadata).unwrap();
@@ -596,15 +600,70 @@ fn self_entry_external_metadata_and_manifest_are_pinned_complete_and_unique() {
         assert_eq!(metadata.xmage_commit, PINNED_XMAGE_COMMIT);
         assert_eq!(manifest.xmage_commit, PINNED_XMAGE_COMMIT);
         assert_eq!(manifest.card, expected);
-        assert_eq!(manifest.required_scenarios.len(), count);
+        assert_eq!(
+            manifest.required_scenarios.len(),
+            required_count,
+            "{expected}"
+        );
+        assert_eq!(manifest.waived_scenarios.len(), waived_count, "{expected}");
+        manifest.validate().unwrap();
+        // IDs and methods are unique across required and waived scenarios.
         let mut ids = std::collections::BTreeSet::new();
         let mut methods = std::collections::BTreeSet::new();
-        for scenario in manifest.required_scenarios {
-            assert!(ids.insert(scenario.id));
-            assert!(methods.insert(scenario.method));
+        for scenario in &manifest.required_scenarios {
+            assert!(ids.insert(scenario.id.clone()));
+            assert!(methods.insert(scenario.method.clone()));
             assert!(!scenario.semantics.is_empty());
         }
+        for waived in &manifest.waived_scenarios {
+            assert!(ids.insert(waived.id.clone()), "{}", waived.id);
+            assert!(methods.insert(waived.method.clone()), "{}", waived.method);
+            assert!(!waived.semantics.is_empty());
+            assert!(!waived.reason.trim().is_empty());
+            assert!(waived.tracker.starts_with("https://"));
+        }
+        assert_eq!(ids.len(), required_count + waived_count);
+        assert_eq!(methods.len(), required_count + waived_count);
     }
+
+    // Stomping Ground's two waivers record the pinned XMage Blood Moon/Blood
+    // Sun divergence from CR 614.12, and neither appears in the live results.
+    let manifest: XmageScenarioManifest = serde_json::from_str(include_str!(
+        "../references/xmage/cards/stomping-ground/scenarios.json"
+    ))
+    .unwrap();
+    let live: cic_sim::verifier::XmageLiveReference = serde_json::from_str(include_str!(
+        "../references/xmage/cards/stomping-ground/live.json"
+    ))
+    .unwrap();
+    let waived = manifest
+        .waived_scenarios
+        .iter()
+        .map(|w| (w.id.as_str(), w.tracker.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        waived,
+        [
+            ("blood-sun", "https://github.com/magefree/mage/issues/4202"),
+            ("blood-moon", "https://github.com/magefree/mage/issues/4202"),
+        ]
+    );
+    for w in &manifest.waived_scenarios {
+        assert!(w.reason.contains("614.12"), "{}", w.id);
+        assert!(!live.scenarios.contains_key(&w.id));
+        assert!(live.scenarios.values().all(|r| r.method != w.method));
+    }
+    assert_eq!(
+        live.scenarios
+            .keys()
+            .collect::<std::collections::BTreeSet<_>>(),
+        manifest
+            .required_scenarios
+            .iter()
+            .map(|s| &s.id)
+            .collect::<std::collections::BTreeSet<_>>()
+    );
+    assert!(live.scenarios.values().all(|r| r.status == "passed"));
 }
 
 #[test]

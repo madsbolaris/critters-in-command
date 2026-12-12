@@ -54,6 +54,84 @@ pub struct XmageScenarioManifest {
     pub card: String,
     pub xmage_commit: String,
     pub required_scenarios: Vec<XmageRequiredScenario>,
+    /// Scenarios the pinned XMage engine cannot verify because it diverges
+    /// from the Comprehensive Rules. They stay in the manifest in full plus a
+    /// reason and tracker, are never required, and must never appear in the
+    /// live reference (the adapter must not generate a test for them; see
+    /// `xmage-adapter/check_results.py`). Older manifests omit the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waived_scenarios: Vec<XmageWaivedScenario>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmageWaivedScenario {
+    pub id: String,
+    pub method: String,
+    pub semantics: Vec<String>,
+    pub reason: String,
+    pub tracker: String,
+}
+
+impl XmageScenarioManifest {
+    /// Fail-closed structural validation of required and waived scenarios.
+    ///
+    /// Requires at least one required scenario; nonempty IDs, methods, and
+    /// semantics everywhere; nonempty waiver reasons; `https://` trackers; and
+    /// IDs and methods unique across required and waived scenarios combined
+    /// (so a scenario can never be both required and waived).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.required_scenarios.is_empty() {
+            return Err("manifest must contain at least one required scenario".into());
+        }
+        let mut ids = BTreeSet::new();
+        let mut methods = BTreeSet::new();
+        let entries = self
+            .required_scenarios
+            .iter()
+            .map(|s| ("required", &s.id, &s.method, &s.semantics))
+            .chain(
+                self.waived_scenarios
+                    .iter()
+                    .map(|s| ("waived", &s.id, &s.method, &s.semantics)),
+            );
+        for (kind, id, method, semantics) in entries {
+            if id.trim().is_empty() || method.trim().is_empty() {
+                return Err(format!(
+                    "{kind} scenario {id:?} needs a nonempty ID and method"
+                ));
+            }
+            if semantics.is_empty() || semantics.iter().any(|item| item.trim().is_empty()) {
+                return Err(format!("{kind} scenario {id:?} needs nonempty semantics"));
+            }
+            if !ids.insert(id.as_str()) {
+                return Err(format!(
+                    "scenario ID {id:?} is duplicated across required and waived scenarios"
+                ));
+            }
+            if !methods.insert(method.as_str()) {
+                return Err(format!(
+                    "scenario method {method:?} is duplicated across required and waived scenarios"
+                ));
+            }
+        }
+        for waived in &self.waived_scenarios {
+            if waived.reason.trim().is_empty() {
+                return Err(format!(
+                    "waived scenario {:?} needs a nonempty reason",
+                    waived.id
+                ));
+            }
+            if !waived.tracker.trim().starts_with("https://")
+                || waived.tracker.trim().len() <= "https://".len()
+            {
+                return Err(format!(
+                    "waived scenario {:?} needs an https:// tracker URL",
+                    waived.id
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,31 +190,10 @@ fn verify_xmage_reference(
     xmage: &XmageVerification<'_>,
     failures: &mut Vec<VerificationFailure>,
 ) -> bool {
-    let methods = xmage
-        .manifest
-        .required_scenarios
-        .iter()
-        .map(|scenario| &scenario.method)
-        .collect::<BTreeSet<_>>();
-    let ids = xmage
-        .manifest
-        .required_scenarios
-        .iter()
-        .map(|scenario| &scenario.id)
-        .collect::<BTreeSet<_>>();
-    if ids.is_empty()
-        || ids.len() != xmage.manifest.required_scenarios.len()
-        || methods.len() != xmage.manifest.required_scenarios.len()
-        || xmage.manifest.required_scenarios.iter().any(|scenario| {
-            scenario.id.trim().is_empty()
-                || scenario.method.trim().is_empty()
-                || scenario.semantics.is_empty()
-        })
-    {
+    if let Err(detail) = xmage.manifest.validate() {
         failures.push(VerificationFailure {
             scenario: "xmage-live-coverage".into(),
-            detail: "required scenarios must have nonempty unique IDs, methods, and semantics"
-                .into(),
+            detail: format!("invalid scenario manifest: {detail}"),
         });
         return false;
     }
@@ -169,6 +226,29 @@ fn verify_xmage_reference(
         .keys()
         .cloned()
         .collect::<BTreeSet<_>>();
+    let live_waived = xmage
+        .manifest
+        .waived_scenarios
+        .iter()
+        .filter(|waived| {
+            xmage.live_reference.scenarios.contains_key(&waived.id)
+                || xmage
+                    .live_reference
+                    .scenarios
+                    .values()
+                    .any(|actual| actual.method == waived.method)
+        })
+        .map(|waived| waived.id.clone())
+        .collect::<Vec<_>>();
+    if !live_waived.is_empty() {
+        failures.push(VerificationFailure {
+            scenario: "xmage-live-coverage".into(),
+            detail: format!(
+                "waived scenarios {live_waived:?} appear in the live XMage reference; waived scenarios must not be tested"
+            ),
+        });
+        return false;
+    }
     if actual_ids != required_ids {
         failures.push(VerificationFailure {
             scenario: "xmage-live-coverage".into(),
@@ -263,5 +343,176 @@ mod tests {
             ));
             assert_eq!(failures[0].scenario, "xmage-live-coverage");
         }
+    }
+
+    fn baylen_fixture() -> (
+        &'static crate::catalog::CardBundle,
+        crate::catalog::CardMetadata,
+        XmageLiveReference,
+        XmageScenarioManifest,
+        String,
+    ) {
+        let bundle = card_bundle("baylen-the-haymaker").unwrap();
+        (
+            bundle,
+            bundle.metadata().unwrap(),
+            serde_json::from_str(bundle.live_reference).unwrap(),
+            serde_json::from_str(bundle.scenario_manifest).unwrap(),
+            bundle.prompt_source(),
+        )
+    }
+
+    fn check(
+        bundle: &crate::catalog::CardBundle,
+        metadata: &crate::catalog::CardMetadata,
+        live: &XmageLiveReference,
+        manifest: &XmageScenarioManifest,
+        prompt: &str,
+    ) -> (bool, Vec<VerificationFailure>) {
+        let mut failures = Vec::new();
+        let ok = verify_xmage_reference(
+            (bundle.definition)(),
+            &XmageVerification {
+                live_reference: live,
+                manifest,
+                adapter_source: bundle.adapter_source,
+                prompt_source: prompt,
+                expected_commit: &metadata.xmage_commit,
+                expected_source_sha256: &metadata.source_sha256,
+            },
+            &mut failures,
+        );
+        (ok, failures)
+    }
+
+    fn waiver(id: &str, method: &str) -> XmageWaivedScenario {
+        XmageWaivedScenario {
+            id: id.into(),
+            method: method.into(),
+            semantics: vec!["engine divergence".into()],
+            reason: "pinned engine diverges from the Comprehensive Rules".into(),
+            tracker: "https://github.com/magefree/mage/issues/4202".into(),
+        }
+    }
+
+    #[test]
+    fn old_manifests_default_to_no_waivers_and_round_trip() {
+        let (_, _, _, manifest, _) = baylen_fixture();
+        assert!(manifest.waived_scenarios.is_empty());
+        let json = serde_json::to_string(&manifest).unwrap();
+        assert!(!json.contains("waived_scenarios"));
+        let mut waived = manifest.clone();
+        waived.waived_scenarios.push(waiver("w", "WaivedMethod"));
+        let parsed: XmageScenarioManifest =
+            serde_json::from_str(&serde_json::to_string(&waived).unwrap()).unwrap();
+        assert_eq!(parsed, waived);
+    }
+
+    #[test]
+    fn valid_waiver_is_recorded_but_not_required_live() {
+        let (bundle, metadata, live, manifest, prompt) = baylen_fixture();
+        assert!(check(bundle, &metadata, &live, &manifest, &prompt).0);
+        let mut waived = manifest.clone();
+        waived
+            .waived_scenarios
+            .push(waiver("engine-divergence", "EngineDivergenceIsWaived"));
+        let (ok, failures) = check(bundle, &metadata, &live, &waived, &prompt);
+        assert!(ok, "{failures:?}");
+        assert!(failures.is_empty());
+        assert!(!live.scenarios.contains_key("engine-divergence"));
+    }
+
+    #[test]
+    fn waived_scenario_present_in_live_reference_fails_closed() {
+        let (bundle, metadata, live, manifest, prompt) = baylen_fixture();
+        // Moving a required scenario into the waived list while the live
+        // reference still reports it must fail: waived scenarios are never
+        // tested, so a live result for one means the manifest is inconsistent.
+        let mut moved = manifest.clone();
+        let required = moved.required_scenarios.remove(0);
+        moved.waived_scenarios.push(XmageWaivedScenario {
+            id: required.id.clone(),
+            method: required.method.clone(),
+            semantics: required.semantics.clone(),
+            ..waiver("", "")
+        });
+        let (ok, failures) = check(bundle, &metadata, &live, &moved, &prompt);
+        assert!(!ok);
+        assert_eq!(failures[0].scenario, "xmage-live-coverage");
+        assert!(failures[0].detail.contains("waived"), "{failures:?}");
+        // Same method under a different id is also caught.
+        let mut renamed = moved.clone();
+        renamed.waived_scenarios[0].id = "renamed".into();
+        let (ok, failures) = check(bundle, &metadata, &live, &renamed, &prompt);
+        assert!(!ok);
+        assert!(failures[0].detail.contains("waived"), "{failures:?}");
+        // Once the live result is gone too, the waiver is accepted and the
+        // scenario is no longer counted as required or passed.
+        let mut trimmed_live = live.clone();
+        trimmed_live.scenarios.remove(&required.id);
+        let (ok, failures) = check(bundle, &metadata, &trimmed_live, &moved, &prompt);
+        assert!(ok, "{failures:?}");
+        // A waiver never substitutes for a required scenario's live result.
+        let (ok, _) = check(bundle, &metadata, &trimmed_live, &manifest, &prompt);
+        assert!(!ok);
+    }
+
+    #[test]
+    fn waiver_overlap_duplicates_and_missing_metadata_fail_closed() {
+        let (bundle, metadata, live, manifest, prompt) = baylen_fixture();
+        let first = manifest.required_scenarios[0].clone();
+        let mut cases: Vec<(&str, XmageScenarioManifest)> = Vec::new();
+        let mut with = |label, edit: &dyn Fn(&mut XmageScenarioManifest)| {
+            let mut m = manifest.clone();
+            m.waived_scenarios.push(waiver("a", "MethodA"));
+            m.waived_scenarios.push(waiver("b", "MethodB"));
+            edit(&mut m);
+            cases.push((label, m));
+        };
+        with("overlap id", &|m| {
+            m.waived_scenarios[0].id = first.id.clone()
+        });
+        with("overlap method", &|m| {
+            m.waived_scenarios[0].method = first.method.clone()
+        });
+        with("duplicate waived id", &|m| {
+            m.waived_scenarios[1].id = "a".into()
+        });
+        with("duplicate waived method", &|m| {
+            m.waived_scenarios[1].method = "MethodA".into()
+        });
+        with("empty id", &|m| m.waived_scenarios[0].id = " ".into());
+        with("empty method", &|m| m.waived_scenarios[0].method.clear());
+        with("empty semantics", &|m| {
+            m.waived_scenarios[0].semantics.clear()
+        });
+        with("blank semantic", &|m| {
+            m.waived_scenarios[0].semantics = vec!["".into()]
+        });
+        with("missing reason", &|m| {
+            m.waived_scenarios[0].reason = "  ".into()
+        });
+        with("missing tracker", &|m| {
+            m.waived_scenarios[0].tracker.clear()
+        });
+        with("non-url tracker", &|m| {
+            m.waived_scenarios[0].tracker = "magefree/mage#4202".into()
+        });
+        with("bare scheme tracker", &|m| {
+            m.waived_scenarios[0].tracker = "https://".into()
+        });
+        with("only waivers", &|m| m.required_scenarios.clear());
+        for (label, manifest) in cases {
+            assert!(manifest.validate().is_err(), "{label}");
+            let (ok, failures) = check(bundle, &metadata, &live, &manifest, &prompt);
+            assert!(!ok, "{label}");
+            assert_eq!(failures[0].scenario, "xmage-live-coverage", "{label}");
+        }
+        // Serde rejects a waiver that omits reason or tracker entirely.
+        let mut value = serde_json::to_value(&manifest).unwrap();
+        value["waived_scenarios"] = serde_json::json!([{
+            "id": "x", "method": "X", "semantics": ["s"], "reason": "r"
+        }]);
+        assert!(serde_json::from_value::<XmageScenarioManifest>(value).is_err());
     }
 }
