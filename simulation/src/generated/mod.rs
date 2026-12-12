@@ -19,6 +19,7 @@ pub mod hallowed_fountain;
 pub mod karplusan_forest;
 pub mod lotus_petal;
 pub mod mana_confluence;
+pub mod mana_vault;
 pub mod misty_rainforest;
 pub mod mountain;
 pub mod mox_diamond;

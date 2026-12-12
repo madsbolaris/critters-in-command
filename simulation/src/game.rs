@@ -539,6 +539,34 @@ impl GameState {
             let definition = definitions.get(card).ok_or_else(|| {
                 GameError::InvariantViolation("untap candidate has no definition".into())
             })?;
+            // "This doesn't untap during your untap step" (Mana Vault): only the
+            // controller's own untap step, only while the permanent has its abilities.
+            // Another player's untap step (e.g. an Unwinding Clock grant) still untaps it.
+            if object.controller == active && !object.abilities_removed {
+                let mut restricted = false;
+                for ability in &definition.abilities {
+                    if !ability.effects.iter().any(|effect| {
+                        matches!(effect, Effect::DoesNotUntapDuringControllersUntapStep)
+                    }) {
+                        continue;
+                    }
+                    if ability.kind != AbilityKind::Static
+                        || ability.cost != Cost::None
+                        || ability.trigger.is_some()
+                        || ability.activation_condition.is_some()
+                        || !ability.targets.is_empty()
+                        || ability.effects.len() != 1
+                    {
+                        return Err(GameError::InvariantViolation(
+                            "malformed does-not-untap source".into(),
+                        ));
+                    }
+                    restricted = true;
+                }
+                if restricted {
+                    continue;
+                }
+            }
             let types = object
                 .card_types_override
                 .as_ref()

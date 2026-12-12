@@ -80,6 +80,10 @@ pub enum AbilityKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trigger {
     pub event: TriggerEvent,
+    /// An intervening-if clause (CR 603.4, XMage `withInterveningIf`): the ability triggers
+    /// only if the condition holds when the event occurs, and does nothing if it no longer
+    /// holds on resolution. Hints attached to an effect's optional-cost prompt
+    /// (`withChooseHint`) are never represented here.
     pub condition: Option<Condition>,
 }
 

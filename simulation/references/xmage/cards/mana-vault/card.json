@@ -1,0 +1,12 @@
+{
+  "name": "Mana Vault",
+  "slug": "mana-vault",
+  "xmage_class": "ManaVault",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "139e81625a2a030bcf80e613ede72b7bde7693c22c72b9900798aa4ab939e571",
+  "generated_module": "mana_vault",
+  "adapter_class": "CicGeneratedManaVaultTest"
+}

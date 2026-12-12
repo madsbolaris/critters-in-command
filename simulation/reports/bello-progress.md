@@ -6,6 +6,23 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Triggered family slice 1: Mana Vault — Bello 43/100 (Dec 12, 2026)
+
+- Claude Code slice + coordinator bundle: Mana Vault extracts completely
+  (doesn't-untap static, upkeep may-pay-{4} DoIfCostPaid trigger — payment
+  is never a trigger condition, draw-step intervening-if SourceTapped(true)
+  damage, {T}: Add {C}{C}{C}); 43 generated scenarios, 23 mutations all
+  killed; goldfish runtime executes upkeep/draw triggers with documented
+  policy (pay only if tapped and payable from other untapped sources).
+- Adapter live-verified **9/9** (attempt 3; incl. intervening-if recheck
+  via Voltaic Key in draw step, pay-while-untapped, cannot-pay).
+- `compile-deck`: **43/100**. Audit: repo extraction **79/860**.
+  Gates green: fmt, clippy, cargo lib 261/261, Python 33/33, verify-phase1.
+- Next triggered targets: Blinkmoth Urn (first-main, each player),
+  Ring of Three Wishes (ETB counters), Ghalta (ETB put-from-hand),
+  Garruk's Uprising (ETB-all + static trample), Inventors' Fair
+  (metalcraft upkeep + conditional activated). Unwinding Clock blocked.
+
 ## Resumed Dec 12, 2026 — Bello 42/100 compile
 
 - Nevinyrral's Disk adapter generated and live-verified **7/7** (attempt 1,

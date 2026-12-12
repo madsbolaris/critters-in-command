@@ -263,12 +263,19 @@ struct Simulation {
     mulligans_taken: usize,
     #[cfg(test)]
     policy_activations: usize,
+    #[cfg(test)]
+    optional_payments: usize,
 }
 
 #[derive(Clone, Debug)]
 struct PendingAbility {
     controller: PlayerId,
     effects: Vec<Effect>,
+    /// The permanent whose triggered ability this is; required by source-relative effects
+    /// (`UntapSource`, `DoIfCostPaid`) and intervening-if conditions.
+    source: Option<CardInstanceId>,
+    /// Intervening-if condition, rechecked on resolution (CR 603.4).
+    intervening_if: Option<Condition>,
 }
 
 fn tap_permanent(simulation: &mut Simulation, source: CardInstanceId) -> Result<bool> {
@@ -290,6 +297,8 @@ fn tap_permanent(simulation: &mut Simulation, source: CardInstanceId) -> Result<
             simulation.ability_stack.push(PendingAbility {
                 controller,
                 effects: ability.effects.clone(),
+                source: Some(source),
+                intervening_if: None,
             });
         }
     }
@@ -318,9 +327,34 @@ fn resolve_top_ability(
         .clone();
     let mut next = simulation.clone();
     next.ability_stack.pop();
-    if !countered && !next.state.player(ability.controller)?.eliminated {
+    let condition_holds = match (&ability.intervening_if, ability.source) {
+        (None, _) => true,
+        (Some(condition), Some(source)) => intervening_if_holds(&next, source, condition)?,
+        (Some(_), None) => bail!("intervening-if trigger has no source"),
+    };
+    if !countered && condition_holds && !next.state.player(ability.controller)?.eliminated {
         for effect in ability.effects {
             match effect {
+                Effect::UntapSource => {
+                    let source = ability
+                        .source
+                        .context("untap-source trigger has no source")?;
+                    if next.state.zone_of(source)? == Zone::Battlefield {
+                        next.state.untap(source)?;
+                    }
+                }
+                Effect::DoIfCostPaid { cost, effect } => {
+                    let source = ability
+                        .source
+                        .context("optional-payment trigger has no source")?;
+                    if *effect != Effect::UntapSource || ability.controller != GOLDFISH_PLAYER {
+                        bail!("unsupported optional payment reached runtime");
+                    }
+                    pay_to_untap_source(&mut next, source, &cost)?;
+                    if next.outcome != GoldfishOutcome::TurnLimit {
+                        break;
+                    }
+                }
                 Effect::SearchLibraryPut { .. } => {
                     let entry = EntryChoice::ConserveLife;
                     next.state.resolve_library_search_with_entry_choice(
@@ -357,6 +391,112 @@ fn resolve_top_ability(
     next.state.validate_invariants()?;
     *simulation = next;
     Ok(())
+}
+
+/// An intervening-if condition on resolution. Like XMage's `SourceTappedCondition`, a source
+/// that left the battlefield is neither tapped nor untapped.
+fn intervening_if_holds(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    condition: &Condition,
+) -> Result<bool> {
+    if matches!(condition, Condition::SourceTapped(_))
+        && simulation.state.zone_of(source)? != Zone::Battlefield
+    {
+        return Ok(false);
+    }
+    activation_condition_holds(simulation, source, Some(condition))
+}
+
+/// Deterministic goldfish policy for "you may pay {N}. If you do, untap this" (Mana Vault's
+/// upkeep `DoIfCostPaid`): pay if and only if
+///
+/// 1. the source is still on the battlefield and tapped — untapping an untapped source gains
+///    nothing (XMage's choose hint), so the payment is declined; and
+/// 2. the full cost can be planned (`plan_mana_sources`) from the goldfish player's pool and
+///    *other* untapped mana sources — the tapped source itself can never fund its own untap.
+///
+/// Otherwise the payment is declined and nothing happens; declining is the documented
+/// choice, never a silent skip. Paying taps the planned sources during the upkeep, so they
+/// stay tapped for the rest of the turn, and any excess mana they produce empties with the
+/// upkeep's mana pool. Mana-ability triggers (e.g. painland damage) resolve as usual.
+fn pay_to_untap_source(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    cost: &Cost,
+) -> Result<()> {
+    let Cost::Mana(symbols) = cost else {
+        bail!("unsupported optional payment cost reached runtime: {cost:?}");
+    };
+    if simulation.state.zone_of(source)? != Zone::Battlefield
+        || !simulation.state.object(source)?.tapped
+    {
+        return Ok(());
+    }
+    let Some(plan) = plan_mana_sources(simulation, symbols, 0)? else {
+        return Ok(());
+    };
+    if plan.iter().any(|(mana_source, _)| *mana_source == source) {
+        bail!("optional untap payment planned to tap its own tapped source");
+    }
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(simulation, mana_source, &mana_ability.cost)? {
+            bail!("validated optional payment plan became unpayable");
+        }
+        execute_mana_ability(simulation, mana_source, &mana_ability, Some(symbols))?;
+        check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(simulation)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
+    }
+    pay_cost(&mut simulation.state, symbols, 0)?;
+    simulation.state.untap(source)?;
+    #[cfg(test)]
+    {
+        simulation.optional_payments += 1;
+    }
+    Ok(())
+}
+
+/// Put every "at the beginning of your upkeep/draw step" trigger of the active goldfish
+/// player's permanents on the stack, in battlefield order (so they resolve last-first), then
+/// resolve them. A trigger whose intervening-if condition is false when the step begins is
+/// not put on the stack; a true one is rechecked on resolution.
+fn run_step_triggers(simulation: &mut Simulation, event: TriggerEvent) -> Result<()> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || simulation.state.player(GOLDFISH_PLAYER)?.eliminated
+    {
+        return Ok(());
+    }
+    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let object = simulation.state.object(card)?;
+        if object.controller != GOLDFISH_PLAYER || object.abilities_removed {
+            continue;
+        }
+        for ability in &simulation.definitions[&card].abilities {
+            let Some(trigger) = ability
+                .trigger
+                .as_ref()
+                .filter(|trigger| ability.kind == AbilityKind::Triggered && trigger.event == event)
+            else {
+                continue;
+            };
+            if let Some(condition) = &trigger.condition
+                && !intervening_if_holds(simulation, card, condition)?
+            {
+                continue;
+            }
+            let pending = PendingAbility {
+                controller: GOLDFISH_PLAYER,
+                effects: ability.effects.clone(),
+                source: Some(card),
+                intervening_if: trigger.condition.clone(),
+            };
+            simulation.ability_stack.push(pending);
+        }
+    }
+    resolve_pending_abilities(simulation)
 }
 
 fn check_player_defeat(simulation: &mut Simulation, controller: PlayerId) -> Result<()> {
@@ -458,6 +598,8 @@ fn activate_search(
         PendingAbility {
             controller,
             effects: ability.effects,
+            source: Some(source),
+            intervening_if: None,
         },
     );
     check_player_defeat(&mut next, controller)?;
@@ -538,6 +680,8 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         mulligans_taken: opening_hand.mulligans_taken,
         #[cfg(test)]
         policy_activations: 0,
+        #[cfg(test)]
+        optional_payments: 0,
     })
 }
 
@@ -739,6 +883,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
             .trigger
             .as_ref()
             .with_context(|| format!("{path}.trigger is missing"))?;
+        if matches!(trigger.event, TriggerEvent::Upkeep | TriggerEvent::Draw) {
+            return validate_step_trigger(ability, path);
+        }
         if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
             bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
         }
@@ -802,6 +949,48 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     Ok(())
 }
 
+/// "At the beginning of your upkeep/draw step[, if this is (un)tapped], <effect>" with
+/// exactly one untargeted effect: controller damage or life change, untap this, or the
+/// optional generic-mana `DoIfCostPaid` untap (see `pay_to_untap_source` for the policy).
+fn validate_step_trigger(ability: &Ability, path: &str) -> Result<()> {
+    let trigger = ability
+        .trigger
+        .as_ref()
+        .context("step trigger is missing")?;
+    if !matches!(trigger.condition, None | Some(Condition::SourceTapped(_))) {
+        bail!("{path}.trigger.condition: only a source-tapped intervening-if is supported");
+    }
+    if ability.activation_condition.is_some()
+        || ability.cost != Cost::None
+        || !ability.targets.is_empty()
+    {
+        bail!("{path}: malformed beginning-of-step trigger metadata");
+    }
+    let [effect] = ability.effects.as_slice() else {
+        bail!("{path}.effects: beginning-of-step triggers must have exactly one effect");
+    };
+    match effect {
+        Effect::DealDamage {
+            player: AffectedPlayer::Controller,
+            ..
+        }
+        | Effect::ChangeLife {
+            player: AffectedPlayer::Controller,
+            ..
+        }
+        | Effect::UntapSource => Ok(()),
+        Effect::DoIfCostPaid { cost, effect }
+            if **effect == Effect::UntapSource
+                && matches!(cost, Cost::Mana(symbols)
+                    if !symbols.is_empty()
+                        && symbols.iter().all(|symbol| matches!(symbol, ManaSymbol::Generic(_)))) =>
+        {
+            Ok(())
+        }
+        _ => bail!("{path}.effects[0]: unsupported beginning-of-step trigger effect"),
+    }
+}
+
 fn validate_search_effect(effect: &Effect, path: &str) -> Result<()> {
     let Effect::SearchLibraryPut {
         minimum,
@@ -849,6 +1038,7 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
         Effect::AdditionalLandPlays { .. }
             | Effect::ReduceSpellGenericCost { .. }
             | Effect::UntapDuringUntapStep { .. }
+            | Effect::DoesNotUntapDuringControllersUntapStep
     ) {
         return Ok(());
     }
@@ -1657,6 +1847,10 @@ fn beginning_phase(simulation: &mut Simulation) -> Result<bool> {
         .perform_untap_step(&simulation.definitions)?;
 
     transition_to(simulation, Phase::Beginning, Step::Upkeep)?;
+    run_step_triggers(simulation, TriggerEvent::Upkeep)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(true);
+    }
     transition_to(simulation, Phase::Beginning, Step::Draw)?;
     if simulation
         .state
@@ -1665,8 +1859,10 @@ fn beginning_phase(simulation: &mut Simulation) -> Result<bool> {
     {
         return Ok(false);
     }
+    // The turn-based draw happens first; "beginning of your draw step" triggers follow it.
     simulation.state.draw_card(GOLDFISH_PLAYER)?;
     simulation.cards_drawn += 1;
+    run_step_triggers(simulation, TriggerEvent::Draw)?;
     Ok(true)
 }
 
@@ -5469,6 +5665,17 @@ mod tests {
             targets: vec![],
             effects: vec![Effect::DrawCards { amount: 1 }],
         }];
+        // Upkeep triggers are a supported family, so the unsupported effect is named.
+        let trigger_error = validate_runtime_capabilities(std::slice::from_ref(&triggered_card))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            trigger_error.contains("cards[0] 'Triggered card'.abilities[0].effects[0]"),
+            "{trigger_error}"
+        );
+        // Other trigger events still fail on the trigger itself.
+        triggered_card.abilities[0].trigger.as_mut().unwrap().event =
+            TriggerEvent::BeginningOfCombat;
         let trigger_error = validate_runtime_capabilities(&[triggered_card])
             .unwrap_err()
             .to_string();
@@ -6362,5 +6569,168 @@ mod tests {
             }
         }
         assert!(activations > 0, "the policy never activated in real games");
+    }
+
+    /// A goldfish game at the start of the goldfish player's turn (before its untap step),
+    /// with a real Mana Vault on the battlefield and `forests` untapped Forests.
+    fn vault_game(vault_tapped: bool, forests: usize) -> (Simulation, CardInstanceId) {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+        for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let vault = register_battlefield(&mut simulation, crate::scenario::test_mana_vault());
+        simulation.state.object_mut(vault).unwrap().tapped = vault_tapped;
+        for _ in 0..forests {
+            register_battlefield(&mut simulation, forest());
+        }
+        // Advance to the goldfish player's next turn so the untap step is a real one.
+        for _ in 0..4 {
+            finish_active_turn(&mut simulation).unwrap();
+        }
+        assert_eq!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+        (simulation, vault)
+    }
+
+    #[test]
+    fn mana_vault_passes_preflight_and_other_step_trigger_shapes_fail_closed() {
+        let vault = crate::scenario::test_mana_vault();
+        validate_runtime_capabilities(std::slice::from_ref(&vault)).unwrap();
+        for (index, mutate) in [
+            (|card: &mut CardDefinition| {
+                card.abilities[2].trigger.as_mut().unwrap().condition = Some(Condition::YourTurn)
+            }) as fn(&mut CardDefinition),
+            |card| card.abilities[2].effects = vec![Effect::DrawCards { amount: 1 }],
+            |card| {
+                card.abilities[1].effects = vec![Effect::DoIfCostPaid {
+                    cost: Cost::Mana(vec![ManaSymbol::Generic(3), ManaSymbol::Green]),
+                    effect: Box::new(Effect::UntapSource),
+                }]
+            },
+            |card| {
+                card.abilities[2].effects = vec![Effect::DealDamage {
+                    player: AffectedPlayer::EachOpponent,
+                    amount: 1,
+                }]
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut card = vault.clone();
+            mutate(&mut card);
+            assert!(
+                validate_runtime_capabilities(&[card]).is_err(),
+                "shape {index} must fail closed"
+            );
+        }
+    }
+
+    #[test]
+    fn mana_vault_stays_tapped_through_its_untap_step_and_draw_damages_its_controller() {
+        // Three Forests cannot pay {4}: the policy declines, the Vault stays tapped through
+        // the untap step and upkeep, and the draw-step trigger deals 1 damage.
+        let (mut simulation, vault) = vault_game(true, 3);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert!(beginning_phase(&mut simulation).unwrap());
+        assert!(tapped(&simulation, vault));
+        assert_eq!(simulation.optional_payments, 0);
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 1
+        );
+        // The Forests untapped normally and were not tapped for a declined payment.
+        assert!(
+            simulation
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .filter(|card| **card != vault)
+                .all(|card| !tapped(&simulation, *card))
+        );
+    }
+
+    #[test]
+    fn mana_vault_upkeep_payment_untaps_it_and_prevents_draw_damage() {
+        let (mut simulation, vault) = vault_game(true, 5);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert!(beginning_phase(&mut simulation).unwrap());
+        assert!(!tapped(&simulation, vault));
+        assert_eq!(simulation.optional_payments, 1);
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+        let tapped_forests = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| **card != vault && tapped(&simulation, **card))
+            .count();
+        assert_eq!(tapped_forests, 4, "exactly {{4}} was paid");
+        assert!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .values()
+                .all(|amount| *amount == 0)
+        );
+    }
+
+    #[test]
+    fn untapped_mana_vault_declines_payment_and_takes_no_draw_damage() {
+        let (mut simulation, vault) = vault_game(false, 5);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert!(beginning_phase(&mut simulation).unwrap());
+        assert!(!tapped(&simulation, vault));
+        assert_eq!(
+            simulation.optional_payments, 0,
+            "untapped: payment declined"
+        );
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+        assert!(
+            simulation
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .all(|card| !tapped(&simulation, *card))
+        );
+    }
+
+    #[test]
+    fn draw_trigger_rechecks_its_intervening_if_on_resolution() {
+        let (mut simulation, vault) = vault_game(true, 0);
+        transition_to(&mut simulation, Phase::Beginning, Step::Draw).unwrap();
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        let definition = simulation.definitions[&vault].clone();
+        let trigger = definition.abilities[2].trigger.clone().unwrap();
+        simulation.ability_stack.push(PendingAbility {
+            controller: GOLDFISH_PLAYER,
+            effects: definition.abilities[2].effects.clone(),
+            source: Some(vault),
+            intervening_if: trigger.condition,
+        });
+        simulation.state.object_mut(vault).unwrap().tapped = false;
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+    }
+
+    #[test]
+    fn decks_with_mana_vault_goldfish_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..4 {
+            let mut vault = crate::scenario::test_mana_vault();
+            vault.name = format!("Mana Vault {index}");
+            deck[index + 25] = vault;
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        let mut payments = 0;
+        for seed in 1..=20 {
+            let first = simulate(&deck, 0, seed, 12).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 12).unwrap());
+            let mut simulation = prepare_game(&deck, 0, seed).unwrap();
+            play_turns(&mut simulation, 12).unwrap();
+            assert_eq!(simulation.result(), first);
+            payments += simulation.optional_payments;
+        }
+        assert!(payments > 0, "the payment policy never paid in real games");
     }
 }

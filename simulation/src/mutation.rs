@@ -458,6 +458,178 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(library_search_mutations(card));
     mutations.extend(self_entry_mutations(card));
     mutations.extend(activated_effect_mutations(card));
+    mutations.extend(triggered_step_mutations(card));
+    mutations
+}
+
+/// Mutations for beginning-of-upkeep/draw triggers (step, intervening-if condition, optional
+/// mana payment, untap and damage effects) and the "doesn't untap during your untap step"
+/// restriction. Every one is behavioral: the triggered-step scenarios execute real steps.
+pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, Condition, Trigger};
+    fn trigger_mut(card: &mut CardDefinition, ability_index: usize) -> &mut Trigger {
+        card.abilities[ability_index]
+            .trigger
+            .as_mut()
+            .expect("mutation source has a trigger")
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        if ability.effects == [Effect::DoesNotUntapDuringControllersUntapStep] {
+            behavioral(
+                &mut mutations,
+                card,
+                "remove does-not-untap restriction",
+                move |card| {
+                    card.abilities.remove(ability_index);
+                },
+            );
+        }
+        let Some(trigger) = &ability.trigger else {
+            continue;
+        };
+        let other_step = match trigger.event {
+            TriggerEvent::Upkeep => TriggerEvent::Draw,
+            TriggerEvent::Draw => TriggerEvent::Upkeep,
+            _ => continue,
+        };
+        behavioral(
+            &mut mutations,
+            card,
+            "trigger at the other beginning-phase step",
+            move |card| trigger_mut(card, ability_index).event = other_step,
+        );
+        behavioral(
+            &mut mutations,
+            card,
+            "remove beginning-of-step trigger",
+            move |card| {
+                card.abilities.remove(ability_index);
+            },
+        );
+        match &trigger.condition {
+            Some(Condition::SourceTapped(tapped)) => {
+                let tapped = *tapped;
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "remove intervening-if condition",
+                    move |card| trigger_mut(card, ability_index).condition = None,
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "invert source-tapped intervening-if",
+                    move |card| {
+                        trigger_mut(card, ability_index).condition =
+                            Some(Condition::SourceTapped(!tapped));
+                    },
+                );
+            }
+            Some(_) => {}
+            None => {
+                // An optional-payment choose hint must not become a trigger condition.
+                for (description, tapped) in [
+                    ("add source-tapped intervening-if", true),
+                    ("add source-untapped intervening-if", false),
+                ] {
+                    behavioral(&mut mutations, card, description, move |card| {
+                        trigger_mut(card, ability_index).condition =
+                            Some(Condition::SourceTapped(tapped));
+                    });
+                }
+            }
+        }
+        for (effect_index, effect) in ability.effects.iter().enumerate() {
+            match effect {
+                Effect::DoIfCostPaid { cost, .. } => {
+                    if let Cost::Mana(symbols) = cost
+                        && let [ManaSymbol::Generic(amount)] = symbols.as_slice()
+                    {
+                        let amount = *amount;
+                        let changed = [
+                            ("optional payment too small", amount.checked_sub(1)),
+                            ("optional payment too large", amount.checked_add(1)),
+                        ];
+                        for (description, changed) in changed {
+                            let Some(changed) = changed else {
+                                continue;
+                            };
+                            behavioral(&mut mutations, card, description, move |card| {
+                                if let Effect::DoIfCostPaid { cost, .. } =
+                                    &mut card.abilities[ability_index].effects[effect_index]
+                                {
+                                    *cost = Cost::Mana(vec![ManaSymbol::Generic(changed)]);
+                                }
+                            });
+                        }
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "optional payment requires colored mana",
+                            move |card| {
+                                if let Effect::DoIfCostPaid { cost, .. } =
+                                    &mut card.abilities[ability_index].effects[effect_index]
+                                {
+                                    let mut symbols = vec![ManaSymbol::Green];
+                                    if amount > 1 {
+                                        symbols.push(ManaSymbol::Generic(amount - 1));
+                                    }
+                                    *cost = Cost::Mana(symbols);
+                                }
+                            },
+                        );
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "make optional untap free",
+                        move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::UntapSource;
+                        },
+                    );
+                }
+                Effect::UntapSource => behavioral(
+                    &mut mutations,
+                    card,
+                    "make free untap cost mana",
+                    move |card| {
+                        card.abilities[ability_index].effects[effect_index] =
+                            Effect::DoIfCostPaid {
+                                cost: Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                                effect: Box::new(Effect::UntapSource),
+                            };
+                    },
+                ),
+                Effect::DealDamage { amount, .. } => {
+                    let amount = *amount;
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "redirect step damage to opponents",
+                        move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::DealDamage {
+                                    player: AffectedPlayer::EachOpponent,
+                                    amount,
+                                };
+                        },
+                    );
+                    if amount > 0 {
+                        behavioral(&mut mutations, card, "reduce step damage", move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::DealDamage {
+                                    player: AffectedPlayer::Controller,
+                                    amount: amount - 1,
+                                };
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     mutations
 }
 

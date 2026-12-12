@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 42,
-  "unsupported_cards": 58,
+  "supported_cards": 43,
+  "unsupported_cards": 57,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -289,7 +289,7 @@
       "name": "Bonehoard Dracosaur",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"FirstStrikeAbility\", \"BeginningOfUpkeepTriggeredAbility\"]",
+      "detail": "failed to parse BeginningOfUpkeepTriggeredAbility",
       "definition": null
     },
     {
@@ -375,7 +375,7 @@
       "name": "Coercive Portal",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped BeginningOfUpkeepTriggeredAbility modifier: .setAbilityWord(AbilityWord.WILL_OF_THE_COUNCIL))",
       "definition": null
     },
     {
@@ -806,7 +806,7 @@
       "name": "Inventors' Fair",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped BeginningOfUpkeepTriggeredAbility modifier: .withInterveningIf(MetalcraftCondition.instance))",
       "definition": null
     },
     {
@@ -977,9 +977,94 @@
     {
       "name": "Mana Vault",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Mana Vault",
+        "mana_cost": [
+          {
+            "Generic": 1
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "DoesNotUntapDuringControllersUntapStep"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Upkeep",
+              "condition": null
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DoIfCostPaid": {
+                  "cost": {
+                    "Mana": [
+                      {
+                        "Generic": 4
+                      }
+                    ]
+                  },
+                  "effect": "UntapSource"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Draw",
+              "condition": {
+                "SourceTapped": true
+              }
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 3
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Misty Rainforest",
@@ -1832,7 +1917,7 @@
       "name": "The Immortal Sun",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "failed to parse BeginningOfDrawTriggeredAbility",
       "definition": null
     },
     {

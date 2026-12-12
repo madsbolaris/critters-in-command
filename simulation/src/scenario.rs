@@ -11,8 +11,12 @@ use crate::{
 };
 
 mod activated;
+mod triggered;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
+#[cfg(test)]
+pub(crate) use triggered::tests::mana_vault as test_mana_vault;
+pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
 
 #[derive(Clone, Debug)]
 pub struct Scenario {
@@ -122,6 +126,10 @@ pub enum ScenarioAction {
     /// A `SimpleActivatedAbility`-family activation in a registered world.
     ActivatedEffect {
         case: ActivatedEffectScenario,
+    },
+    /// Beginning-of-step triggers and the does-not-untap restriction over real steps.
+    TriggeredStep {
+        case: TriggeredStepScenario,
     },
     Definition,
 }
@@ -329,7 +337,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(activated) = activated::generate(card) else {
         return scenarios;
     };
+    let Some(triggered) = triggered::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
+    scenarios.extend(triggered);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1049,6 +1061,9 @@ pub fn execute(
     }
     if let ScenarioAction::ActivatedEffect { case } = action {
         return activated::execute(card, case);
+    }
+    if let ScenarioAction::TriggeredStep { case } = action {
+        return triggered::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

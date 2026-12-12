@@ -168,7 +168,34 @@ pub fn extract_mana_permanent(
             continue;
         }
 
+        if let Some((ability, mapped)) = parse_step_trigger(statement)? {
+            recognized_family = true;
+            mapped_constructors.extend(mapped);
+            abilities.push(ability);
+            continue;
+        }
+
         if let Some((variable, constructor, arguments)) = parse_added_constructor(statement)? {
+            if constructor == "SimpleStaticAbility"
+                && let Some(effect) = parse_does_not_untap_static(&arguments)?
+            {
+                recognized_family = true;
+                mapped_constructors.insert(constructor);
+                mapped_constructors
+                    .insert("DontUntapInControllersUntapStepSourceEffect".to_owned());
+                abilities.push(Ability {
+                    kind: AbilityKind::Static,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![effect],
+                });
+                if variable.is_some() {
+                    bail!("internal parser error: direct ability unexpectedly had a variable");
+                }
+                continue;
+            }
             if is_mana_constructor(&constructor) {
                 recognized_family = true;
                 mapped_constructors.insert(constructor.clone());
@@ -386,6 +413,138 @@ fn build_tapped_trigger(arguments: &str) -> Result<Ability> {
         targets: vec![],
         effects: vec![parse_rider(constructor, effect_arguments)?],
     })
+}
+
+/// `new SimpleStaticAbility([Zone.BATTLEFIELD, ]new DontUntapInControllersUntapStepSourceEffect())`.
+/// Any other static ability returns `None` and stays an unrepresented-ability diagnostic.
+fn parse_does_not_untap_static(arguments: &str) -> Result<Option<Effect>> {
+    Ok(Regex::new(
+        r"^\s*(?:Zone\.BATTLEFIELD\s*,\s*)?new\s+DontUntapInControllersUntapStepSourceEffect\s*\(\s*\)\s*$",
+    )?
+    .is_match(arguments)
+    .then_some(Effect::DoesNotUntapDuringControllersUntapStep))
+}
+
+/// `this.addAbility(new BeginningOfUpkeepTriggeredAbility(effect[, false]))` or
+/// `this.addAbility(new BeginningOfDrawTriggeredAbility(effect, false))`, optionally followed
+/// by `.withInterveningIf(SourceTappedCondition.TAPPED|UNTAPPED)`.
+///
+/// Both XMage constructors default to `TargetController.YOU` ("your upkeep"/"your draw
+/// step"). The intervening-if condition becomes `Trigger::condition`, which the IR defines as
+/// checked both when the step begins and again on resolution (CR 603.4), matching XMage's
+/// `checkInterveningIfClause` in `checkTrigger` and `resolve`. Optional triggers, other
+/// controllers, other intervening conditions, and unmapped effects fail closed.
+fn parse_step_trigger(statement: &str) -> Result<Option<(Ability, BTreeSet<String>)>> {
+    let prefix = Regex::new(
+        r"^this\.addAbility\s*\(\s*new\s+(BeginningOfUpkeepTriggeredAbility|BeginningOfDrawTriggeredAbility)\s*\(",
+    )?;
+    let Some(captures) = prefix.captures(statement) else {
+        return Ok(None);
+    };
+    let constructor = captures[1].to_owned();
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {constructor} constructor"))?;
+    let arguments = &statement[open + 1..close];
+    let rest = statement[close + 1..].trim();
+    let condition = if rest == ")" {
+        None
+    } else {
+        let captures = Regex::new(
+            r"^\.\s*withInterveningIf\s*\(\s*SourceTappedCondition\s*\.\s*(TAPPED|UNTAPPED)\s*\)\s*\)$",
+        )?
+        .captures(rest)
+        .with_context(|| format!("unmapped {constructor} modifier: {rest}"))?;
+        Some(Condition::SourceTapped(&captures[1] == "TAPPED"))
+    };
+    let event = if constructor == "BeginningOfUpkeepTriggeredAbility" {
+        crate::ir::TriggerEvent::Upkeep
+    } else {
+        crate::ir::TriggerEvent::Draw
+    };
+    let parts = split_arguments(arguments)?;
+    let effect_expression = match (event, parts.as_slice()) {
+        (crate::ir::TriggerEvent::Upkeep, [effect]) => effect,
+        (_, [effect, optional]) if optional.trim() == "false" => effect,
+        _ => bail!("unmapped {constructor} arguments: {arguments}"),
+    };
+    let mut mapped = BTreeSet::from([constructor.clone()]);
+    let effect = parse_step_trigger_effect(effect_expression, &mut mapped)
+        .with_context(|| format!("failed to parse {constructor}"))?;
+    Ok(Some((
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger { event, condition }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![effect],
+        },
+        mapped,
+    )))
+}
+
+/// The single effect of a beginning-of-step trigger: `DamageControllerEffect(n[, "it"])`,
+/// `UntapSourceEffect()`, or an optional `DoIfCostPaid(new UntapSourceEffect(),
+/// new GenericManaCost(n), "prompt")` with an optional `withChooseHint(new
+/// ConditionHint(SourceTappedCondition.*))`. The choose hint only annotates XMage's yes/no
+/// dialog; it is not a trigger or resolution condition, so it is mapped but not represented.
+fn parse_step_trigger_effect(expression: &str, mapped: &mut BTreeSet<String>) -> Result<Effect> {
+    let expression = expression.trim();
+    let captures = Regex::new(r"^new\s+([A-Za-z][A-Za-z0-9_]*)\s*\(")?
+        .captures(expression)
+        .with_context(|| format!("unmapped trigger effect expression {expression}"))?;
+    let constructor = captures[1].to_owned();
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(expression, open, b'(', b')')
+        .with_context(|| format!("unterminated {constructor} constructor"))?;
+    let arguments = &expression[open + 1..close];
+    let suffix = expression[close + 1..].trim();
+    let effect = match constructor.as_str() {
+        "DamageControllerEffect" if suffix.is_empty() => parse_rider(&constructor, arguments)?,
+        "UntapSourceEffect" if suffix.is_empty() && arguments.trim().is_empty() => {
+            Effect::UntapSource
+        }
+        "DoIfCostPaid" => {
+            if !suffix.is_empty()
+                && !Regex::new(
+                    r"^\.\s*withChooseHint\s*\(\s*new\s+ConditionHint\s*\(\s*SourceTappedCondition\s*\.\s*(?:TAPPED|UNTAPPED)\s*\)\s*\)$",
+                )?
+                .is_match(suffix)
+            {
+                bail!("unmapped DoIfCostPaid modifier: {suffix}");
+            }
+            if !suffix.is_empty() {
+                mapped.insert("ConditionHint".to_owned());
+            }
+            // The three-argument overload is the optional ("you may pay") form; the
+            // non-optional and on-not-paid overloads are not mapped.
+            let [inner, cost, prompt] =
+                split_arguments(arguments)?
+                    .try_into()
+                    .map_err(|parts: Vec<String>| {
+                        anyhow!("unmapped DoIfCostPaid arguments ({} parts)", parts.len())
+                    })?;
+            if !Regex::new(r"^new\s+UntapSourceEffect\s*\(\s*\)$")?.is_match(inner.trim()) {
+                bail!("unmapped DoIfCostPaid inner effect: {inner}");
+            }
+            if !Regex::new(r#"^"(?:\\.|[^"\\])*"$"#)?.is_match(prompt.trim()) {
+                bail!("unmapped DoIfCostPaid prompt: {prompt}");
+            }
+            let amount = Regex::new(r"^new\s+GenericManaCost\s*\(\s*(\d+)\s*\)$")?
+                .captures(cost.trim())
+                .with_context(|| format!("unmapped DoIfCostPaid cost: {cost}"))?[1]
+                .parse::<u8>()?;
+            mapped.extend(["UntapSourceEffect".to_owned(), "GenericManaCost".to_owned()]);
+            Effect::DoIfCostPaid {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(amount)]),
+                effect: Box::new(Effect::UntapSource),
+            }
+        }
+        _ => bail!("unmapped beginning-of-step trigger effect {constructor}: {expression}"),
+    };
+    mapped.insert(constructor);
+    Ok(effect)
 }
 
 fn record_mapped_argument_constructors(
@@ -1601,7 +1760,8 @@ mod tests {
     }
 
     #[test]
-    fn mana_vault_extracts_fixed_colorless_mana_without_static_or_triggered_claims() {
+    fn mana_vault_extracts_every_ability_in_source_order() {
+        use crate::ir::{Trigger, TriggerEvent};
         let source = r#"
             public final class ManaVault extends CardImpl {
                 public ManaVault(UUID ownerId, CardSetInfo setInfo) {
@@ -1614,11 +1774,11 @@ mod tests {
                             new UntapSourceEffect(),
                             new GenericManaCost(4),
                             "Pay {4} to untap {this}?"
-                        )
+                        ).withChooseHint(new ConditionHint(SourceTappedCondition.UNTAPPED))
                     ));
                     this.addAbility(new BeginningOfDrawTriggeredAbility(
                         new DamageControllerEffect(1, "it"), false
-                    ));
+                    ).withInterveningIf(SourceTappedCondition.TAPPED));
                     this.addAbility(new SimpleManaAbility(
                         Zone.BATTLEFIELD,
                         Mana.ColorlessMana(3),
@@ -1628,18 +1788,145 @@ mod tests {
             }
         "#;
         let result = extract(source, "Mana Vault");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let triggered = |event, condition, effect| Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger { event, condition }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![effect],
+        };
         assert_eq!(
-            result.card.abilities[0],
-            Ability {
-                kind: AbilityKind::Mana,
-                trigger: None,
-                activation_condition: None,
-                cost: Cost::TapSource,
-                targets: vec![],
-                effects: vec![fixed_mana(ManaSymbol::Colorless, 3)]
-            }
+            result.card.abilities,
+            vec![
+                Ability {
+                    kind: AbilityKind::Static,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::DoesNotUntapDuringControllersUntapStep],
+                },
+                // The choose hint is not a trigger condition: the upkeep trigger always fires.
+                triggered(
+                    TriggerEvent::Upkeep,
+                    None,
+                    Effect::DoIfCostPaid {
+                        cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                        effect: Box::new(Effect::UntapSource),
+                    },
+                ),
+                triggered(
+                    TriggerEvent::Draw,
+                    Some(Condition::SourceTapped(true)),
+                    Effect::DealDamage {
+                        player: AffectedPlayer::Controller,
+                        amount: 1,
+                    },
+                ),
+                Ability {
+                    kind: AbilityKind::Mana,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::TapSource,
+                    targets: vec![],
+                    effects: vec![fixed_mana(ManaSymbol::Colorless, 3)]
+                },
+            ]
         );
-        assert_eq!(result.diagnostics.len(), 3);
+        for constructor in [
+            "SimpleStaticAbility",
+            "DontUntapInControllersUntapStepSourceEffect",
+            "BeginningOfUpkeepTriggeredAbility",
+            "DoIfCostPaid",
+            "UntapSourceEffect",
+            "GenericManaCost",
+            "ConditionHint",
+            "BeginningOfDrawTriggeredAbility",
+            "DamageControllerEffect",
+            "SimpleManaAbility",
+            "TapSourceCost",
+        ] {
+            assert!(
+                result.mapped_constructors.contains(constructor),
+                "{constructor} not mapped"
+            );
+        }
+
+        // An untapped intervening-if and an unconditional draw trigger are represented
+        // exactly as written, never defaulted.
+        let untapped = source.replace(
+            "withInterveningIf(SourceTappedCondition.TAPPED)",
+            "withInterveningIf(SourceTappedCondition.UNTAPPED)",
+        );
+        assert_eq!(
+            extract(&untapped, "Mana Vault").card.abilities[2]
+                .trigger
+                .as_ref()
+                .unwrap()
+                .condition,
+            Some(Condition::SourceTapped(false))
+        );
+
+        // Every unmapped variant fails closed.
+        for (from, to) in [
+            (
+                "withInterveningIf(SourceTappedCondition.TAPPED)",
+                "withInterveningIf(MyTurnCondition.instance)",
+            ),
+            (
+                "withInterveningIf(SourceTappedCondition.TAPPED)",
+                "withInterveningIf(SourceTappedCondition.TAPPED).setTriggerPhrase(\"x\")",
+            ),
+            (
+                "new DamageControllerEffect(1, \"it\")",
+                "new DamageControllerEffect(xValue)",
+            ),
+            (
+                "new DamageControllerEffect(1, \"it\")",
+                "new DamageControllerEffect(1, false)",
+            ),
+            (
+                "new DamageControllerEffect(1, \"it\"), false",
+                "new DamageControllerEffect(1, \"it\"), true",
+            ),
+            (
+                "new DamageControllerEffect(1, \"it\")",
+                "new LoseLifeSourceControllerEffect(1)",
+            ),
+            ("new GenericManaCost(4)", "new ManaCostsImpl<>(\"{4}\")"),
+            ("new GenericManaCost(4)", "new PayLifeCost(4)"),
+            ("new UntapSourceEffect(),\n", "new TapSourceEffect(),\n"),
+            (
+                "\"Pay {4} to untap {this}?\"",
+                "\"Pay {4} to untap {this}?\", false",
+            ),
+            (
+                "new ConditionHint(SourceTappedCondition.UNTAPPED)",
+                "new ConditionHint(MyTurnCondition.instance)",
+            ),
+            (
+                "new DontUntapInControllersUntapStepSourceEffect()",
+                "new DontUntapInControllersNextUntapStepSourceEffect()",
+            ),
+            (
+                "BeginningOfUpkeepTriggeredAbility(\n",
+                "BeginningOfUpkeepTriggeredAbility(TargetController.ANY,\n",
+            ),
+        ] {
+            let changed = source.replace(from, to);
+            assert_ne!(changed, source, "{from} must occur in the fixture");
+            match extract_mana_permanent(&changed, &characteristics("Mana Vault")) {
+                Err(_) => {}
+                Ok(Some(result)) => assert!(
+                    !result.diagnostics.is_empty(),
+                    "{to} extracted as {:?}",
+                    result.card
+                ),
+                Ok(None) => panic!("{to} left the recognized family"),
+            }
+        }
     }
 
     #[test]

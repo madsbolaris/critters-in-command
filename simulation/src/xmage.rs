@@ -1908,6 +1908,8 @@ mod tests {
             .to_string();
         assert!(error.contains("unrepresented XMage abilities"), "{error}");
 
+        // This simplified Mana Vault has no intervening-if clause, so it honestly extracts
+        // as an unconditional draw-step trigger: the condition is never invented.
         let vault = r#"
             public final class ManaVault extends CardImpl {
                 public ManaVault(UUID ownerId, CardSetInfo setInfo) {
@@ -1929,7 +1931,92 @@ mod tests {
                 }
             }
         "#;
-        assert!(extract_card(vault, "Mana Vault", "ManaVault").is_err());
+        let simplified = extract_card(vault, "Mana Vault", "ManaVault").unwrap();
+        assert_eq!(simplified.card.abilities.len(), 4);
+        assert_eq!(
+            simplified.card.abilities[2].trigger,
+            Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::Draw,
+                condition: None,
+            })
+        );
+
+        // Genuinely unmapped variants stay unsupported: an unknown intervening-if condition,
+        // a dynamic damage amount, a non-optional payment, and an unknown static effect.
+        for (from, to) in [
+            (
+                "new DamageControllerEffect(1, \"it\"), false\n                    ));",
+                "new DamageControllerEffect(1, \"it\"), false\n                    ).withInterveningIf(MyTurnCondition.instance));",
+            ),
+            (
+                "new DamageControllerEffect(1, \"it\")",
+                "new DamageControllerEffect(ManacostVariableValue.REGULAR)",
+            ),
+            (
+                "new GenericManaCost(4), \"pay\")",
+                "new GenericManaCost(4), \"pay\", false)",
+            ),
+            (
+                "new DontUntapInControllersUntapStepSourceEffect()",
+                "new DontUntapInControllersUntapStepAllEffect(Duration.WhileOnBattlefield, TargetController.YOU, StaticFilters.FILTER_PERMANENT_ARTIFACTS)",
+            ),
+        ] {
+            let changed = vault.replace(from, to);
+            assert_ne!(changed, vault, "{from} must occur in the fixture");
+            assert!(
+                extract_card(&changed, "Mana Vault", "ManaVault").is_err(),
+                "{to} must not extract"
+            );
+        }
+    }
+
+    #[test]
+    fn pinned_mana_vault_extracts_completely() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("HOME"))
+                .join("workspace/mage/Mage.Sets/src/mage/cards/m/ManaVault.java"),
+        );
+        // The pinned checkout is optional in CI; the inline fixture above covers parsing.
+        let Ok(source) = source else {
+            return;
+        };
+        let extracted = extract_card(&source, "Mana Vault", "ManaVault").unwrap();
+        assert_eq!(extracted.card.abilities.len(), 4);
+        assert_eq!(
+            extracted.card.abilities[2]
+                .trigger
+                .as_ref()
+                .unwrap()
+                .condition,
+            Some(crate::ir::Condition::SourceTapped(true))
+        );
+        let generated = crate::codegen::generate_rust(&extracted.card).unwrap();
+        assert!(generated.contains("Effect::DoIfCostPaid"), "{generated}");
+        assert!(
+            generated.contains("Effect::DoesNotUntapDuringControllersUntapStep"),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("condition: Some(Condition::SourceTapped(true))"),
+            "{generated}"
+        );
+        let scenarios = crate::scenario::generate_scenarios(&extracted.card);
+        assert!(scenarios.len() > 1);
+        assert!(crate::verifier::verify_scenarios(&extracted.card, &scenarios).is_empty());
+        let mutations = crate::mutation::mana_permanent_mutations(&extracted.card);
+        assert!(!mutations.is_empty());
+        for mutation in mutations {
+            let suite = if mutation.requires_behavioral_kill {
+                &scenarios[1..]
+            } else {
+                &scenarios[..]
+            };
+            assert!(
+                !crate::verifier::verify_scenarios(&mutation.card, suite).is_empty(),
+                "Mana Vault: survived {}",
+                mutation.description
+            );
+        }
     }
 
     #[test]

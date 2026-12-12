@@ -171,6 +171,10 @@ pub struct StackObject {
     /// target legality (CR 608.2b). Empty for untargeted objects.
     #[serde(default)]
     pub target_specs: Vec<TargetSpec>,
+    /// A triggered ability's intervening-if clause (`Trigger::condition`), checked when the
+    /// trigger event occurs and again on resolution (CR 603.4). `None` for everything else.
+    #[serde(default)]
+    pub intervening_if: Option<Condition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +203,12 @@ pub enum Event {
     PermanentDestroyed(ObjectId),
     CardReturnedToHand(CardInstanceId),
     CardsPutOntoBattlefield(Vec<CardInstanceId>),
+    /// A triggered ability's intervening-if condition was false on resolution.
+    InterveningIfFailed(ObjectId),
+    /// An optional cost was paid, declined, or could not be paid on resolution.
+    OptionalCostPaid(ObjectId),
+    OptionalCostDeclined(ObjectId),
+    OptionalCostUnpayable(ObjectId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +428,7 @@ impl GameState {
             spell_card: Some(card),
             targets: Vec::new(),
             target_specs: Vec::new(),
+            intervening_if: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -477,6 +488,7 @@ impl GameState {
             spell_card: Some(spell),
             targets: Vec::new(),
             target_specs: Vec::new(),
+            intervening_if: None,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -967,6 +979,7 @@ impl GameState {
                 spell_card: None,
                 targets: targets.to_vec(),
                 target_specs: ability.targets.clone(),
+                intervening_if: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1009,6 +1022,14 @@ impl GameState {
                 .map_err(EngineError::Game)?;
             self.registered_permanents.remove(&card);
         }
+        self.sync_player_resources(resources_before)
+    }
+
+    /// Mirror legacy life and mana-pool changes since `resources_before` into the shared game.
+    fn sync_player_resources(
+        &mut self,
+        resources_before: &[PlayerState],
+    ) -> Result<(), EngineError> {
         for (index, player) in self.players.iter().enumerate() {
             let shared = self
                 .game
@@ -1350,6 +1371,7 @@ impl GameState {
                 spell_card: None,
                 targets: Vec::new(),
                 target_specs: Vec::new(),
+                intervening_if: trigger.condition.clone(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1443,14 +1465,31 @@ impl GameState {
         mana_choice: Option<ColoredMana>,
         search_choice: LibrarySearchChoice,
     ) -> Result<(), EngineError> {
-        self.resolve_top_with_choices(mana_choice, search_choice, game::EntryChoice::FirstLegal)
+        self.resolve_top_with_choices(
+            mana_choice,
+            search_choice,
+            game::EntryChoice::FirstLegal,
+            None,
+        )
     }
 
     pub fn resolve_top_with_entry_choice(
         &mut self,
         choice: game::EntryChoice,
     ) -> Result<(), EngineError> {
-        self.resolve_top_with_choices(None, LibrarySearchChoice::FirstLegal, choice)
+        self.resolve_top_with_choices(None, LibrarySearchChoice::FirstLegal, choice, None)
+    }
+
+    /// Resolve the top object, answering an optional "you may pay" (`DoIfCostPaid`) prompt
+    /// with `pay`. Every other resolution path has no answer and fails closed with
+    /// `MissingCostChoice` if it reaches such a prompt.
+    pub fn resolve_top_with_cost_choice(&mut self, pay: bool) -> Result<(), EngineError> {
+        self.resolve_top_with_choices(
+            None,
+            LibrarySearchChoice::FirstLegal,
+            game::EntryChoice::FirstLegal,
+            Some(pay),
+        )
     }
 
     fn resolve_top_with_choices(
@@ -1458,6 +1497,7 @@ impl GameState {
         mana_choice: Option<ColoredMana>,
         search_choice: LibrarySearchChoice,
         entry_choice: game::EntryChoice,
+        cost_choice: Option<bool>,
     ) -> Result<(), EngineError> {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
@@ -1475,7 +1515,13 @@ impl GameState {
                 next.enter_battlefield(spell, object.controller, entry_choice, false)?;
             }
         } else {
-            next.resolve_ability_object(&object, mana_choice, search_choice, entry_choice)?;
+            next.resolve_ability_object(
+                &object,
+                mana_choice,
+                search_choice,
+                entry_choice,
+                cost_choice,
+            )?;
         }
         next.finish_spell(object.spell_card)?;
         *self = next;
@@ -1691,7 +1737,24 @@ impl GameState {
         mana_choice: Option<ColoredMana>,
         search_choice: LibrarySearchChoice,
         entry_choice: game::EntryChoice,
+        cost_choice: Option<bool>,
     ) -> Result<(), EngineError> {
+        // Intervening-if recheck on resolution (CR 603.4): if the condition no longer holds,
+        // the ability does nothing.
+        if let Some(condition) = &object.intervening_if
+            && !self.intervening_if_holds(condition, object.controller, object.source_id)?
+        {
+            self.events
+                .push(Event::InterveningIfFailed(object.source_id));
+            return Ok(());
+        }
+        if object
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::DoIfCostPaid { .. }))
+        {
+            return self.resolve_do_if_cost_paid(object, cost_choice);
+        }
         let targeted = object.effects.iter().any(effect_uses_target);
         if targeted && object.targets.is_empty() {
             return Err(EngineError::MissingTarget);
@@ -1725,6 +1788,95 @@ impl GameState {
             search_choice,
             entry_choice,
         )
+    }
+
+    /// An intervening-if condition on resolution. Like XMage's `SourceTappedCondition`, a
+    /// source that is no longer on the battlefield is neither tapped nor untapped.
+    fn intervening_if_holds(
+        &self,
+        condition: &Condition,
+        controller: PlayerId,
+        source_id: ObjectId,
+    ) -> Result<bool, EngineError> {
+        if matches!(condition, Condition::SourceTapped(_))
+            && !self.permanents.contains_key(&source_id)
+        {
+            return Ok(false);
+        }
+        self.activation_condition_matches(condition, controller, Some(source_id))
+    }
+
+    /// Resolve an optional `DoIfCostPaid` (XMage's three-argument "you may pay" form): if the
+    /// controller chooses to pay and can pay the mana cost from their pool, pay it, then
+    /// perform the inner effect; if they decline or cannot pay, nothing happens. Only a single
+    /// untargeted `DoIfCostPaid` with a mana cost is modeled; other shapes fail closed.
+    fn resolve_do_if_cost_paid(
+        &mut self,
+        object: &StackObject,
+        cost_choice: Option<bool>,
+    ) -> Result<(), EngineError> {
+        let [Effect::DoIfCostPaid { cost, effect }] = object.effects.as_slice() else {
+            return Err(EngineError::UnsupportedCost);
+        };
+        if !object.targets.is_empty() || !matches!(cost, Cost::Mana(_)) {
+            return Err(EngineError::UnsupportedCost);
+        }
+        let pay = cost_choice.ok_or(EngineError::MissingCostChoice)?;
+        if !pay {
+            self.events
+                .push(Event::OptionalCostDeclined(object.source_id));
+            return Ok(());
+        }
+        if self
+            .validate_cost_payment(cost, object.controller, object.source_id)
+            .is_err()
+        {
+            self.events
+                .push(Event::OptionalCostUnpayable(object.source_id));
+            return Ok(());
+        }
+        let resources_before = self.players.clone();
+        self.pay_cost(cost, object.controller, object.source_id, &[])?;
+        if !self.definitions.is_empty() {
+            self.sync_player_resources(&resources_before)?;
+        }
+        self.events.push(Event::OptionalCostPaid(object.source_id));
+        self.apply_effects_inner(
+            object.controller,
+            object.source_id,
+            std::slice::from_ref(effect),
+            &[],
+            None,
+            LibrarySearchChoice::FirstLegal,
+            game::EntryChoice::FirstLegal,
+        )
+    }
+
+    /// Queue the "at the beginning of your upkeep/draw step" triggers of every registered
+    /// battlefield permanent the active player controls, in card-registration order. Each
+    /// trigger's intervening-if condition is checked now and again on resolution.
+    pub fn begin_step(&mut self, event: TriggerEvent) -> Result<(), EngineError> {
+        if !matches!(event, TriggerEvent::Upkeep | TriggerEvent::Draw) {
+            return Err(EngineError::UnsupportedCondition);
+        }
+        let active = game::PlayerId::new(self.active_player as u32);
+        let sources = self
+            .definitions
+            .iter()
+            .map(|(card, definition)| (*card, definition.clone()))
+            .collect::<Vec<_>>();
+        for (card, definition) in sources {
+            if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                continue;
+            }
+            let object = self.game.object(card).map_err(EngineError::Game)?;
+            if object.controller != active || object.abilities_removed {
+                continue;
+            }
+            let source_id = self.legacy_object_id(card)?;
+            self.queue_source_triggers(&definition, event, self.active_player, source_id)?;
+        }
+        Ok(())
     }
 
     fn apply_effects_with_search_choice(
@@ -1953,7 +2105,19 @@ impl GameState {
                         .push(Event::KeywordGranted(source_id, *keyword, *duration));
                 }
                 Effect::UntapSource => {
-                    if let Some(source) = self.permanents.get_mut(&source_id) {
+                    if let Some(card) = self.registered_card_for(source_id) {
+                        // Shared untap: a source that left the battlefield is not untapped,
+                        // and stun counters and can't-untap restrictions still apply.
+                        if self.game.zone_of(card).map_err(EngineError::Game)?
+                            == game::Zone::Battlefield
+                            && self.game.untap(card).map_err(EngineError::Game)?
+                        {
+                            if let Some(permanent) = self.permanents.get_mut(&source_id) {
+                                permanent.tapped = false;
+                            }
+                            self.events.push(Event::PermanentUntapped(source_id));
+                        }
+                    } else if let Some(source) = self.permanents.get_mut(&source_id) {
                         source.tapped = false;
                     }
                 }
@@ -2119,8 +2283,8 @@ impl GameState {
                         shuffled: result.shuffled,
                     });
                 }
-                // TODO(triggered family): resolve DoIfCostPaid once the pay/decline
-                // choice is threaded through resolution.
+                // Resolved with an explicit pay/decline choice by `resolve_do_if_cost_paid`;
+                // reaching it here (e.g. as a mana-ability effect) fails closed.
                 Effect::DoIfCostPaid { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
@@ -2420,6 +2584,8 @@ pub enum EngineError {
     /// A target or affected object the engine cannot model faithfully (an unregistered legacy
     /// permanent, or damage to a planeswalker or battle); resolution fails closed.
     UnsupportedTarget,
+    /// Resolution reached an optional cost but no pay/decline answer was supplied.
+    MissingCostChoice,
 }
 
 #[cfg(test)]
@@ -4753,6 +4919,7 @@ mod activated_resolution_tests {
             spell_card: None,
             targets: vec![],
             target_specs: vec![],
+            intervening_if: None,
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];
