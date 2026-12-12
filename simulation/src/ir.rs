@@ -336,6 +336,13 @@ pub enum EntryReplacement {
         otherwise: EntryFailureDestination,
     },
     AlwaysTapped,
+    /// "This permanent enters with N counters of a kind on it" (XMage
+    /// `EntersBattlefieldWithCountersAbility`, CR 614.1c / 122.6): a replacement effect
+    /// applied as the permanent enters, not an enters-the-battlefield trigger.
+    WithCounters {
+        counter: CounterType,
+        amount: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,6 +363,16 @@ pub enum AffectedPlayer {
 pub enum CounterType {
     PlusOnePlusOne,
     Wish,
+}
+
+impl CounterType {
+    /// The key used for this counter kind in the shared game's per-object counter map.
+    pub fn game_counter_name(self) -> &'static str {
+        match self {
+            Self::PlusOnePlusOne => "+1/+1",
+            Self::Wish => "wish",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -405,6 +422,16 @@ impl CardDefinition {
                     || ability.effects.len() != 1)
             {
                 return Err("self-entry requires an unconditional targetless replacement with no activation cost".into());
+            }
+            if ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::SelfEntry {
+                        replacement: EntryReplacement::WithCounters { amount: 0, .. }
+                    }
+                )
+            }) {
+                return Err("entering with counters requires at least one counter".into());
             }
             if ability.kind == AbilityKind::Replacement
                 && !ability
@@ -811,6 +838,33 @@ mod tests {
             },
         ));
         assert_eq!(definition.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validates_enters_with_counters_replacement() {
+        let with = |kind, amount| {
+            card(ability(
+                kind,
+                Cost::None,
+                vec![],
+                Effect::SelfEntry {
+                    replacement: EntryReplacement::WithCounters {
+                        counter: CounterType::Wish,
+                        amount,
+                    },
+                },
+            ))
+        };
+        assert_eq!(with(AbilityKind::Replacement, 3).validate(), Ok(()));
+        assert!(rejected(
+            &with(AbilityKind::Replacement, 0),
+            "entering with counters requires"
+        ));
+        // Entering with counters is a replacement, never an ETB trigger or activated cost.
+        assert!(rejected(&with(AbilityKind::Static, 3), SELF_ENTRY));
+        assert!(rejected(&with(AbilityKind::Activated, 3), SELF_ENTRY));
+        assert_eq!(CounterType::Wish.game_counter_name(), "wish");
+        assert_eq!(CounterType::PlusOnePlusOne.game_counter_name(), "+1/+1");
     }
 
     #[test]

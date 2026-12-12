@@ -860,6 +860,15 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
             | Effect::SelfEntry {
                 replacement: crate::ir::EntryReplacement::AlwaysTapped,
             } => {}
+            // Wish counters are only read by remove-counter costs; other counter kinds (e.g.
+            // +1/+1, which would change power and toughness) have no goldfish support.
+            Effect::SelfEntry {
+                replacement:
+                    crate::ir::EntryReplacement::WithCounters {
+                        counter: crate::ir::CounterType::Wish,
+                        amount,
+                    },
+            } if *amount > 0 => {}
             _ => bail!("{path}: unsupported self-entry replacement"),
         }
         return Ok(());
@@ -1182,6 +1191,12 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
 /// - `DestroyAll` (Nevinyrral's Disk): activate only if it destroys strictly more permanents
 ///   opponents control than permanents the goldfish player controls. Goldfish opponents control
 ///   no permanents, so in a normal goldfish game this never wipes the player's own board.
+/// - `SearchToHand` (Ring of Three Wishes): like every policy activation, this is tried only
+///   once nothing in hand can be cast, so it spends otherwise idle mana. It activates only if
+///   the source has the counters its cost removes and the library holds a matching card the
+///   goldfish can cast (`tutor_target`); otherwise it declines and nothing is paid. The
+///   tutored card is the castable matching card with the highest mana value, ties broken by
+///   the lowest card instance id, chosen again at resolution.
 ///
 /// Every supported cost includes `{T}`, so each source activates at most once per untap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1189,6 +1204,7 @@ enum GoldfishActivation {
     UntapManaSource,
     PutFromHand,
     DestroyAll,
+    SearchToHand,
 }
 
 /// Preflight for non-mana activated abilities: only shapes with an executable goldfish policy
@@ -1209,6 +1225,7 @@ fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishAct
         );
     }
     activation_mana_cost(&ability.cost, &format!("{path}.cost"))?;
+    activation_counter_cost(&ability.cost, &format!("{path}.cost"))?;
     let [effect] = ability.effects.as_slice() else {
         bail!("{path}.effects: goldfish activated abilities must have exactly one effect");
     };
@@ -1248,6 +1265,12 @@ fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishAct
             }
             Ok(GoldfishActivation::DestroyAll)
         }
+        Effect::SearchLibraryPutInHand { .. } => {
+            if !ability.targets.is_empty() {
+                bail!("{path}.targets: search-to-hand is untargeted");
+            }
+            Ok(GoldfishActivation::SearchToHand)
+        }
         other => {
             bail!("{effect_path}: activated effect {other:?} has no goldfish activation policy")
         }
@@ -1270,9 +1293,17 @@ fn activation_mana_cost(cost: &Cost, path: &str) -> Result<Vec<ManaSymbol>> {
                     _ => None,
                 })
                 .collect();
-            if taps != 1 || mana.len() > 1 || taps + mana.len() != costs.len() {
+            let counters = costs
+                .iter()
+                .filter(|cost| matches!(cost, Cost::RemoveCounters { .. }))
+                .count();
+            if taps != 1
+                || mana.len() > 1
+                || counters > 1
+                || taps + mana.len() + counters != costs.len()
+            {
                 bail!(
-                    "{path}: activated cost {cost:?} has no goldfish payment (requires {{T}} plus at most one mana cost)"
+                    "{path}: activated cost {cost:?} has no goldfish payment (requires {{T}} plus at most one mana cost and one remove-counters cost)"
                 );
             }
             Ok(mana
@@ -1284,6 +1315,65 @@ fn activation_mana_cost(cost: &Cost, path: &str) -> Result<Vec<ManaSymbol>> {
     }
 }
 
+/// The number of wish counters an activated cost removes from its source (0 if none). Only
+/// wish counters are stored by the goldfish runtime; other counter kinds fail closed.
+fn activation_counter_cost(cost: &Cost, path: &str) -> Result<u8> {
+    let parts = match cost {
+        Cost::Composite(costs) => costs.as_slice(),
+        cost => std::slice::from_ref(cost),
+    };
+    let mut removed = 0u8;
+    for part in parts {
+        if let Cost::RemoveCounters { counter, amount } = part {
+            if *counter != crate::ir::CounterType::Wish || *amount == 0 {
+                bail!("{path}: remove-counters cost {part:?} has no goldfish payment");
+            }
+            removed = removed
+                .checked_add(*amount)
+                .context("remove-counters cost overflow")?;
+        }
+    }
+    Ok(removed)
+}
+
+/// Whether the source has the wish counters its activation cost removes.
+fn source_has_cost_counters(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    cost: &Cost,
+) -> Result<bool> {
+    let needed = activation_counter_cost(cost, "runtime activation cost")?;
+    Ok(needed == 0
+        || simulation
+            .state
+            .object(source)?
+            .counters
+            .get(crate::ir::CounterType::Wish.game_counter_name())
+            .is_some_and(|count| *count >= u32::from(needed)))
+}
+
+/// The search-to-hand policy's card: among library cards matching `filter` that the
+/// goldfish can cast, the highest mana value, ties broken by the lowest card instance id.
+fn tutor_target(
+    simulation: &Simulation,
+    filter: &crate::ir::SearchLibraryFilter,
+) -> Result<Option<CardInstanceId>> {
+    let mut best: Option<(u32, CardInstanceId)> = None;
+    for card in simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if !filter.matches(definition) || !is_castable_card(definition) {
+            continue;
+        }
+        let value = mana_value(&definition.mana_cost)?;
+        if best.is_none_or(|(best_value, best_card)| {
+            value > best_value || (value == best_value && *card < best_card)
+        }) {
+            best = Some((value, *card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
 /// A resolved choice for one policy activation, captured before costs are paid.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ActivationChoice {
@@ -1293,6 +1383,8 @@ enum ActivationChoice {
     },
     Put(CardInstanceId),
     DestroyAll,
+    /// The tutored card is chosen on resolution (`tutor_target`).
+    SearchToHand,
 }
 
 /// Whether a castable card (commander in the command zone or a castable hand card) exists
@@ -1548,6 +1640,13 @@ fn choose_activation(
             }
             Ok((opposing > own).then_some(ActivationChoice::DestroyAll))
         }
+        GoldfishActivation::SearchToHand => {
+            let Effect::SearchLibraryPutInHand { filter, .. } = &ability.effects[0] else {
+                bail!("search-to-hand policy reached a different effect");
+            };
+            // Declines (no activation, nothing paid) when no castable card can be tutored.
+            Ok(tutor_target(simulation, filter)?.map(|_| ActivationChoice::SearchToHand))
+        }
     }
 }
 
@@ -1579,6 +1678,7 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                     .state
                     .prohibited_activated_names
                     .contains(&definition.name)
+                || !source_has_cost_counters(simulation, source, &ability.cost)?
             {
                 continue;
             }
@@ -1609,8 +1709,12 @@ fn activate_goldfish_ability(
 ) -> Result<()> {
     let ability = simulation.definitions[&source].abilities[ability_index].clone();
     let cost = activation_mana_cost(&ability.cost, "activation cost")?;
+    let counters = activation_counter_cost(&ability.cost, "activation cost")?;
     if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)? {
         bail!("activated ability source cannot pay {{T}}");
+    }
+    if !source_has_cost_counters(simulation, source, &ability.cost)? {
+        bail!("activated ability source lacks the counters its cost removes");
     }
     let mut next = simulation.clone();
     let plan = plan_mana_sources(&next, &cost, 0)?.context("activation mana became unpayable")?;
@@ -1628,6 +1732,22 @@ fn activate_goldfish_ability(
         }
     }
     pay_cost(&mut next.state, &cost, 0)?;
+    if counters > 0 {
+        let name = crate::ir::CounterType::Wish.game_counter_name();
+        let object = next.state.object_mut(source)?;
+        let remaining = object
+            .counters
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+            .checked_sub(u32::from(counters))
+            .context("activation counters became unpayable")?;
+        if remaining == 0 {
+            object.counters.remove(name);
+        } else {
+            object.counters.insert(name.to_owned(), remaining);
+        }
+    }
     if !tap_permanent(&mut next, source)? {
         bail!("activated ability source was already tapped");
     }
@@ -1663,6 +1783,32 @@ fn activate_goldfish_ability(
                     next.state
                         .move_card(next.commander, Zone::Command(GOLDFISH_PLAYER))?;
                 }
+            }
+            (
+                effect @ Effect::SearchLibraryPutInHand { filter, .. },
+                ActivationChoice::SearchToHand,
+            ) => {
+                // Choose on resolution. If no castable card remains (a payment trigger drew
+                // it), take the lowest-id matching card so an unqualified search of a
+                // nonempty library still finds a card, as the rules require.
+                let selected = match tutor_target(&next, filter)? {
+                    Some(card) => vec![card],
+                    None => next
+                        .state
+                        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                        .iter()
+                        .copied()
+                        .filter(|card| filter.matches(&next.definitions[card]))
+                        .min()
+                        .into_iter()
+                        .collect(),
+                };
+                next.state.search_library_put_in_hand(
+                    GOLDFISH_PLAYER,
+                    effect,
+                    &next.definitions,
+                    LibrarySearchChoice::Select(selected),
+                )?;
             }
             (effect, choice) => {
                 bail!("activation choice {choice:?} does not fit effect {effect:?}")
@@ -6245,9 +6391,17 @@ mod tests {
                 "abilities[0].effects[0]: activated effect ReturnFromGraveyardToHandTarget",
             ),
             (
+                // Search-to-hand has a policy (Ring of Three Wishes), but only wish counters
+                // are stored by the goldfish runtime.
                 activated_artifact(
-                    "Tutor",
-                    Cost::TapSource,
+                    "Plus Tutor",
+                    Cost::Composite(vec![
+                        Cost::TapSource,
+                        Cost::RemoveCounters {
+                            counter: crate::ir::CounterType::PlusOnePlusOne,
+                            amount: 1,
+                        },
+                    ]),
                     vec![],
                     Effect::SearchLibraryPutInHand {
                         filter: crate::ir::SearchLibraryFilter {
@@ -6258,7 +6412,33 @@ mod tests {
                         reveal: false,
                     },
                 ),
-                "abilities[0].effects[0]: activated effect SearchLibraryPutInHand",
+                "abilities[0].cost: remove-counters cost",
+            ),
+            (
+                activated_artifact(
+                    "Double Wish",
+                    Cost::Composite(vec![
+                        Cost::TapSource,
+                        Cost::RemoveCounters {
+                            counter: crate::ir::CounterType::Wish,
+                            amount: 1,
+                        },
+                        Cost::RemoveCounters {
+                            counter: crate::ir::CounterType::Wish,
+                            amount: 1,
+                        },
+                    ]),
+                    vec![],
+                    Effect::SearchLibraryPutInHand {
+                        filter: crate::ir::SearchLibraryFilter {
+                            card_types: vec![],
+                            subtypes_any: vec![],
+                            basic: None,
+                        },
+                        reveal: false,
+                    },
+                ),
+                "abilities[0].cost: activated cost",
             ),
             (
                 activated_artifact(
@@ -6522,6 +6702,234 @@ mod tests {
             .count();
         assert_eq!(lands, 1);
         simulation.state.validate_invariants().unwrap();
+    }
+
+    fn ring() -> CardDefinition {
+        crate::mutation::mana_tests::ring_of_three_wishes()
+    }
+
+    fn wish_counters(simulation: &Simulation, card: CardInstanceId) -> u32 {
+        simulation
+            .state
+            .object(card)
+            .unwrap()
+            .counters
+            .get("wish")
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// A goldfish game with Ring of Three Wishes entered from hand (through the real entry
+    /// path), five untapped Forests, and `library` in the goldfish player's library.
+    fn ring_game(
+        library: Vec<CardDefinition>,
+    ) -> (Simulation, CardInstanceId, Vec<CardInstanceId>) {
+        let mut simulation = activation_game(20);
+        for card in simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let ring = register_zone(
+            &mut simulation,
+            ring(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        simulation
+            .state
+            .enter_battlefield(
+                ring,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        for _ in 0..5 {
+            register_battlefield(&mut simulation, forest());
+        }
+        let library = library
+            .into_iter()
+            .map(|card| {
+                register_zone(
+                    &mut simulation,
+                    card,
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                )
+            })
+            .collect();
+        (simulation, ring, library)
+    }
+
+    fn untap_all(simulation: &mut Simulation) {
+        for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            simulation.state.set_tapped(card, false).unwrap();
+        }
+    }
+
+    #[test]
+    fn ring_of_three_wishes_passes_preflight_and_other_counter_entries_fail_closed() {
+        validate_runtime_capabilities(&[ring()]).unwrap();
+        let mut plus = ring();
+        plus.abilities[0].effects = vec![Effect::SelfEntry {
+            replacement: crate::ir::EntryReplacement::WithCounters {
+                counter: crate::ir::CounterType::PlusOnePlusOne,
+                amount: 3,
+            },
+        }];
+        let error = validate_runtime_capabilities(&[plus])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("unsupported self-entry replacement"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn ring_of_three_wishes_enters_with_counters_tutors_and_exhausts() {
+        let (mut simulation, ring, library) = ring_game(vec![
+            creature("Small", 2),
+            creature("Titan A", 9),
+            forest(),
+            creature("Titan B", 9),
+            creature("Medium", 6),
+        ]);
+        // The entry replacement put exactly three wish counters on the fresh object.
+        assert_eq!(wish_counters(&simulation, ring), 3);
+        assert!(!tapped(&simulation, ring));
+
+        // Highest mana value castable card; Titan A and B tie, so the lower id wins.
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(library[1]).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(wish_counters(&simulation, ring), 2);
+        assert!(tapped(&simulation, ring));
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .filter(|card| tapped(&simulation, **card))
+                .count(),
+            6
+        );
+        // Tapped: no second activation this untap.
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+
+        untap_all(&mut simulation);
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(library[3]).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(wish_counters(&simulation, ring), 1);
+        untap_all(&mut simulation);
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(library[4]).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(wish_counters(&simulation, ring), 0);
+        assert!(
+            !simulation
+                .state
+                .object(ring)
+                .unwrap()
+                .counters
+                .contains_key("wish")
+        );
+
+        // No wish counters left: untapped, funded, and a castable card in the library, but
+        // the activation is illegal and nothing changes.
+        untap_all(&mut simulation);
+        let before = simulation.clone();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before.state);
+        assert_eq!(
+            simulation.state.zone_of(library[0]).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert!(
+            activate_goldfish_ability(&mut simulation, ring, 1, ActivationChoice::SearchToHand)
+                .unwrap_err()
+                .to_string()
+                .contains("lacks the counters")
+        );
+        assert_eq!(simulation.state, before.state);
+    }
+
+    #[test]
+    fn ring_of_three_wishes_declines_without_a_castable_target_or_mana() {
+        // Only lands in the library: the policy declines and pays nothing.
+        let (mut simulation, ring, _) = ring_game(vec![forest(), forest()]);
+        let before = simulation.clone();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before.state);
+        assert_eq!(wish_counters(&simulation, ring), 3);
+
+        // Four untapped Forests cannot pay {5}.
+        let (mut simulation, ring, _) = ring_game(vec![creature("Titan", 9)]);
+        let forest_card = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .find(|card| simulation.definitions[card].name == "Forest")
+            .unwrap();
+        simulation.state.set_tapped(forest_card, true).unwrap();
+        let before = simulation.clone();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before.state);
+        assert_eq!(wish_counters(&simulation, ring), 3);
+    }
+
+    #[test]
+    fn decks_with_ring_of_three_wishes_simulate_deterministically() {
+        let mut deck = vec![commander_named(
+            "Test Commander",
+            vec![ManaSymbol::Generic(30)],
+        )];
+        for index in 0..40 {
+            deck.push(basic_land(
+                &format!("Forest {index}"),
+                Subtype::Forest,
+                ManaSymbol::Green,
+            ));
+        }
+        for index in 0..6 {
+            let mut copy = ring();
+            copy.name = format!("Ring {index}");
+            deck.push(copy);
+        }
+        for index in 0..20 {
+            deck.push(creature(&format!("Beast {index}"), 7));
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        let mut activations = 0;
+        for seed in 1..=12 {
+            let first = simulate(&deck, 0, seed, 14).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 14).unwrap());
+            let mut simulation = prepare_game(&deck, 0, seed).unwrap();
+            play_turns(&mut simulation, 14).unwrap();
+            assert_eq!(simulation.result(), first);
+            activations += simulation.policy_activations;
+            for card in simulation.state.cards_in(Zone::Battlefield) {
+                if simulation.definitions[card].name.starts_with("Ring") {
+                    assert!(wish_counters(&simulation, *card) <= 3);
+                }
+            }
+        }
+        assert!(
+            activations > 0,
+            "Ring of Three Wishes never activated in real games"
+        );
     }
 
     #[test]

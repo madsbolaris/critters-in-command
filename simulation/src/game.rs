@@ -904,6 +904,7 @@ impl GameState {
         let mut discard = None;
         let mut discard_replacement_seen = false;
         let mut destination = Zone::Battlefield;
+        let mut entry_counters: Vec<(&'static str, u32)> = Vec::new();
         for ability in &definition.abilities {
             if ability.kind == AbilityKind::Replacement
                 && (ability.effects.is_empty()
@@ -1001,6 +1002,11 @@ impl GameState {
                     }
                     // "This permanent enters tapped" (CR 614.1c): unconditional, no choice.
                     EntryReplacement::AlwaysTapped => entry_tapped = true,
+                    // "Enters with N counters" (CR 614.1c, 122.6): the counters are on the
+                    // permanent as it enters; nothing triggers and there is no choice.
+                    EntryReplacement::WithCounters { counter, amount } => {
+                        entry_counters.push((counter.game_counter_name(), u32::from(*amount)));
+                    }
                 }
             }
         }
@@ -1024,6 +1030,13 @@ impl GameState {
             let state = transaction.object_mut(card)?;
             state.controller = controller;
             state.tapped = entry_tapped;
+            // The fresh object starts with no counters (CR 400.7); add the entry counters.
+            for (name, amount) in entry_counters {
+                let current = state.counters.entry(name.to_owned()).or_default();
+                *current = current
+                    .checked_add(amount)
+                    .ok_or(GameError::ArithmeticOverflow)?;
+            }
         }
         transaction.validate_invariants()?;
         *self = transaction;

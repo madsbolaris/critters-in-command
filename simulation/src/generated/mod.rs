@@ -30,6 +30,7 @@ pub mod plateau;
 pub mod prismatic_vista;
 pub mod quicksilver_amulet;
 pub mod rampant_growth;
+pub mod ring_of_three_wishes;
 pub mod sacred_foundry;
 pub mod savannah;
 pub mod scalding_tarn;

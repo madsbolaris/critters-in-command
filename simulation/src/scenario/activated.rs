@@ -10,6 +10,7 @@
 //! coverage.
 
 use super::*;
+use crate::ir::CounterType;
 
 #[derive(Clone, Debug)]
 pub struct ActivatedEffectScenario {
@@ -34,6 +35,15 @@ pub struct ActivatedEffectScenario {
     pub target_leaves: bool,
     pub source_leaves: bool,
     pub end_turn: bool,
+    /// The source starts in player 0's hand and enters the battlefield through the real
+    /// entry path, so its self-entry replacements (entering with counters) apply. Only set
+    /// for cards that enter with counters; other cards are placed directly.
+    pub source_enters: bool,
+    /// After entry, set the source's count of the activation cost's counter kind.
+    pub source_cost_counters: Option<u32>,
+    /// Activate and resolve repeatedly (refunding mana and untapping the source between
+    /// activations) until an activation fails, to show the counter cost exhausts.
+    pub exhaust: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,17 +127,48 @@ fn cost_supported(cost: &Cost) -> bool {
         Cost::TapSource | Cost::Mana(_) => true,
         Cost::Composite(costs) => {
             !costs.is_empty()
-                && costs
-                    .iter()
-                    .all(|cost| matches!(cost, Cost::TapSource | Cost::Mana(_)))
+                && costs.iter().all(|cost| {
+                    matches!(
+                        cost,
+                        Cost::TapSource | Cost::Mana(_) | Cost::RemoveCounters { .. }
+                    )
+                })
                 && costs
                     .iter()
                     .filter(|cost| matches!(cost, Cost::TapSource))
                     .count()
                     <= 1
+                && costs
+                    .iter()
+                    .filter(|cost| matches!(cost, Cost::RemoveCounters { .. }))
+                    .count()
+                    <= 1
         }
         _ => false,
     }
+}
+
+/// The (single) remove-counters part of an activation cost.
+fn cost_counters(cost: &Cost) -> Option<(CounterType, u8)> {
+    match cost {
+        Cost::RemoveCounters { counter, amount } => Some((*counter, *amount)),
+        Cost::Composite(costs) => costs.iter().find_map(cost_counters),
+        _ => None,
+    }
+}
+
+/// The counters the card enters with, from its `WithCounters` self-entry replacements.
+fn entry_counters(card: &CardDefinition) -> Vec<(CounterType, u8)> {
+    card.abilities
+        .iter()
+        .flat_map(|ability| &ability.effects)
+        .filter_map(|effect| match effect {
+            Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::WithCounters { counter, amount },
+            } => Some((*counter, *amount)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn cost_mana(cost: &Cost) -> Vec<ManaSymbol> {
@@ -254,6 +295,9 @@ fn base(
         target_leaves: false,
         source_leaves: false,
         end_turn: false,
+        source_enters: false,
+        source_cost_counters: None,
+        exhaust: false,
     }
 }
 
@@ -286,6 +330,28 @@ fn common_cases(ability: &Ability, valid: &ActivatedEffectScenario, cases: &mut 
                 case.funding = ManaFunding::Double;
             }),
             &["cost.tap-source", "ability.stack"],
+        );
+    }
+    if let Some((_, amount)) = cost_counters(&ability.cost) {
+        push(
+            cases,
+            "no-cost-counters",
+            with(&|case| case.source_cost_counters = Some(0)),
+            &["cost.remove-counters"],
+        );
+        if amount > 1 {
+            push(
+                cases,
+                "too-few-cost-counters",
+                with(&|case| case.source_cost_counters = Some(u32::from(amount) - 1)),
+                &["cost.remove-counters"],
+            );
+        }
+        push(
+            cases,
+            "cost-counters-exhaust",
+            with(&|case| case.exhaust = true),
+            &["cost.remove-counters", "replacement.entry-counters"],
         );
     }
     let mana = cost_mana(&ability.cost);
@@ -656,6 +722,21 @@ fn hand_or_library_cases(
             &["effect.filter", "effect.optional"],
         );
     }
+    if zone == WorldZone::Library && filter.card_types.is_empty() && filter.basic.is_none() {
+        // An unqualified search finds a card of any type: a land and an instant as well as
+        // the creature and sorcery cards above.
+        for (suffix, kind) in [
+            ("select-land", CardType::Land),
+            ("select-instant", CardType::Instant),
+            ("select-artifact", CardType::Artifact),
+        ] {
+            let mut case = valid.clone();
+            case.world
+                .push(world_card("Other-type card", vec![kind], 0, zone));
+            case.choice = CardChoice::Select(vec![case.world.len() - 1]);
+            push(cases, suffix, case, &[effect_node, "effect.filter"]);
+        }
+    }
     let mut empty = valid.clone();
     empty.world = vec![world[foreign].clone()];
     push(cases, "empty-zone", empty, &["effect.optional"]);
@@ -666,11 +747,21 @@ fn hand_or_library_cases(
 /// shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut scenarios = Vec::new();
+    let entry = entry_counters(card);
     for (ability_index, ability) in card.abilities.iter().enumerate() {
         if !is_activated_family(ability) {
             continue;
         }
         let family = supported_shape(ability)?;
+        // A remove-counters cost is only exercised on a source that enters with at least
+        // that many counters of the same kind (fail closed otherwise).
+        if let Some((counter, amount)) = cost_counters(&ability.cost)
+            && !entry
+                .iter()
+                .any(|(entered, count)| *entered == counter && *count >= amount)
+        {
+            return None;
+        }
         let mut cases = Vec::new();
         let valid = match (family, &ability.effects[0]) {
             (Family::DestroyAll, _) => {
@@ -707,6 +798,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         };
         common_cases(ability, &valid, &mut cases);
         for (suffix, case, nodes) in cases {
+            let mut case = case;
+            case.source_enters = !entry.is_empty();
             scenarios.push(build_scenario(
                 card,
                 format!("ability-{ability_index}-activated-{suffix}"),
@@ -797,6 +890,70 @@ fn pool(cost: &Cost, funding: ManaFunding) -> Vec<(ColoredMana, game::Mana, u8)>
         .collect()
 }
 
+fn fund(
+    state: &mut GameState,
+    cost: &Cost,
+    funding: ManaFunding,
+    activator: usize,
+) -> Result<(), EngineError> {
+    for (color, mana, amount) in pool(cost, funding) {
+        *state.players[activator].mana.entry(color).or_default() += amount;
+        state
+            .game
+            .player_mut(game::PlayerId::new(activator as u32))
+            .map_err(EngineError::Game)?
+            .add_mana(mana, u32::from(amount))
+            .map_err(EngineError::Game)?;
+    }
+    Ok(())
+}
+
+/// Activate and resolve (first legal choice) until activation fails, untapping the source
+/// and refunding the mana cost between activations. Capped so a mutated cost that never
+/// runs out still terminates; the snapshot shows how many activations succeeded.
+fn exhaust(
+    state: &mut GameState,
+    card: &CardDefinition,
+    case: &ActivatedEffectScenario,
+    source: game::CardInstanceId,
+    cost: &Cost,
+) -> Result<Option<EngineError>, EngineError> {
+    const CAP: usize = 8;
+    for attempt in 0..CAP {
+        if attempt > 0 {
+            if state.game.zone_of(source).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                return Ok(None);
+            }
+            state
+                .game
+                .object_mut(source)
+                .map_err(EngineError::Game)?
+                .tapped = false;
+            fund(state, cost, case.funding, case.activator)?;
+            state.sync_zone_counts()?;
+        }
+        let source_id = state.legacy_object_id(source)?;
+        if let Err(error) = state.activate(
+            card,
+            case.ability_index,
+            case.activator,
+            source_id,
+            &[],
+            &[],
+            None,
+        ) {
+            return Ok(Some(error));
+        }
+        if !state.stack.is_empty()
+            && let Err(error) =
+                state.resolve_top_with_search_choice(None, LibrarySearchChoice::FirstLegal)
+        {
+            return Ok(Some(error));
+        }
+    }
+    Ok(None)
+}
+
 /// Build the world and run the activation. `Err` is a setup failure (the card under test
 /// could not even be put into the scenario's starting state); `Ok` carries the action error.
 fn run(
@@ -805,15 +962,37 @@ fn run(
     case: &ActivatedEffectScenario,
 ) -> Result<Option<EngineError>, EngineError> {
     let player = |index: usize| game::PlayerId::new(index as u32);
+    let entering = case.source_present && case.source_enters;
     let source = state.register_card(
         card.clone(),
         0,
-        if case.source_present {
+        if entering {
+            game::Zone::Hand(player(0))
+        } else if case.source_present {
             game::Zone::Battlefield
         } else {
             game::Zone::Graveyard(player(0))
         },
     )?;
+    if entering {
+        state.enter_battlefield(source, 0, game::EntryChoice::FirstLegal, false)?;
+        if let Some(count) = case.source_cost_counters {
+            let (counter, _) = card
+                .abilities
+                .get(case.ability_index)
+                .and_then(|ability| cost_counters(&ability.cost))
+                .ok_or(EngineError::UnsupportedCost)?;
+            let counters = &mut state
+                .game
+                .object_mut(source)
+                .map_err(EngineError::Game)?
+                .counters;
+            counters.remove(counter.game_counter_name());
+            if count > 0 {
+                counters.insert(counter.game_counter_name().to_owned(), count);
+            }
+        }
+    }
     if case.source_present {
         let object = state.game.object_mut(source).map_err(EngineError::Game)?;
         object.tapped = case.source_tapped;
@@ -841,17 +1020,12 @@ fn run(
         .abilities
         .get(case.ability_index)
         .map_or(Cost::None, |ability| ability.cost.clone());
-    for (color, mana, amount) in pool(&cost, case.funding) {
-        state.players[case.activator].mana.insert(color, amount);
-        state
-            .game
-            .player_mut(player(case.activator))
-            .map_err(EngineError::Game)?
-            .add_mana(mana, u32::from(amount))
-            .map_err(EngineError::Game)?;
-    }
+    fund(state, &cost, case.funding, case.activator)?;
     state.modifiers.named_activated_abilities_prohibited = case.pithing_needle;
     state.sync_zone_counts()?;
+    if case.exhaust {
+        return exhaust(state, card, case, source, &cost);
+    }
     let targets = case
         .targets
         .iter()

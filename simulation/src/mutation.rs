@@ -719,6 +719,36 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                 }
             }
         }
+        for (cost_index, cost) in costs.iter().enumerate() {
+            let Cost::RemoveCounters { counter, amount } = *cost else {
+                continue;
+            };
+            let other = match counter {
+                CounterType::Wish => CounterType::PlusOnePlusOne,
+                CounterType::PlusOnePlusOne => CounterType::Wish,
+            };
+            let mut changes = vec![
+                (
+                    "remove one more counter as a cost",
+                    counter,
+                    amount.saturating_add(1),
+                ),
+                ("change removed counter type", other, amount),
+            ];
+            if amount > 1 {
+                changes.push(("remove one fewer counter as a cost", counter, amount - 1));
+            }
+            for (description, counter, amount) in changes {
+                behavioral(&mut mutations, card, description, move |card| {
+                    let cost = &mut card.abilities[ability_index].cost;
+                    let part = match cost {
+                        Cost::Composite(costs) => &mut costs[cost_index],
+                        cost => cost,
+                    };
+                    *part = Cost::RemoveCounters { counter, amount };
+                });
+            }
+        }
         if targeted {
             behavioral(
                 &mut mutations,
@@ -940,10 +970,46 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                     },
                 );
             }
-            Effect::SearchLibraryPutInHand { filter, .. } => {
+            Effect::SearchLibraryPutInHand { filter, reveal } => {
                 hand_filter_mutations(&mut mutations, card, ability_index, filter);
                 mutate_effect!("invert search-to-hand reveal",
                     Effect::SearchLibraryPutInHand { reveal, .. } => *reveal = !*reveal);
+                let (search_filter, reveal) = (filter.clone(), *reveal);
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "search puts the card onto the battlefield instead of into hand",
+                    move |card| {
+                        card.abilities[ability_index].effects[0] = Effect::SearchLibraryPut {
+                            filter: search_filter,
+                            minimum: 0,
+                            maximum: 1,
+                            optional: false,
+                            fail_to_find: true,
+                            tapped: false,
+                            reveal,
+                            shuffle: true,
+                            library_owner: crate::ir::AffectedPlayer::Controller,
+                            destination: Zone::Battlefield,
+                            destination_controller: crate::ir::AffectedPlayer::Controller,
+                        };
+                    },
+                );
+                let filter = filter.clone();
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "replace search-to-hand with put-from-hand",
+                    move |card| {
+                        card.abilities[ability_index].effects[0] =
+                            Effect::PutFromHandOntoBattlefield {
+                                filter,
+                                optional: true,
+                                tapped: false,
+                                maximum: Some(1),
+                            };
+                    },
+                );
             }
             _ => {}
         }
@@ -1124,6 +1190,41 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                                 };
                         });
                     }
+                }
+                EntryReplacement::WithCounters { counter, amount } => {
+                    let (counter, amount) = (*counter, *amount);
+                    let mut changes = vec![(
+                        "enter with one more counter",
+                        counter,
+                        amount.saturating_add(1),
+                    )];
+                    if amount > 1 {
+                        changes.push(("enter with one fewer counter", counter, amount - 1));
+                    }
+                    let other = match counter {
+                        CounterType::Wish => CounterType::PlusOnePlusOne,
+                        CounterType::PlusOnePlusOne => CounterType::Wish,
+                    };
+                    changes.push(("change entry counter type", other, amount));
+                    for (description, counter, amount) in changes {
+                        behavioral(&mut mutations, card, description, move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::SelfEntry {
+                                    replacement: EntryReplacement::WithCounters { counter, amount },
+                                };
+                        });
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "replace entry counters with tapped entry",
+                        move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::SelfEntry {
+                                    replacement: EntryReplacement::AlwaysTapped,
+                                };
+                        },
+                    );
                 }
                 EntryReplacement::AlwaysTapped => {
                     for (description, replacement) in [
@@ -1702,6 +1803,178 @@ pub(crate) mod mana_tests {
                 );
             }
         }
+    }
+
+    /// Ring of Three Wishes, verbatim from the pinned XMage checkout
+    /// (`Mage.Sets/src/mage/cards/r/RingOfThreeWishes.java`).
+    pub(crate) const RING_OF_THREE_WISHES: &str = r#"
+package mage.cards.r;
+
+import mage.abilities.Ability;
+import mage.abilities.common.EntersBattlefieldWithCountersAbility;
+import mage.abilities.common.SimpleActivatedAbility;
+import mage.abilities.costs.common.RemoveCountersSourceCost;
+import mage.abilities.costs.common.TapSourceCost;
+import mage.abilities.costs.mana.ManaCostsImpl;
+import mage.abilities.effects.common.search.SearchLibraryPutInHandEffect;
+import mage.cards.CardImpl;
+import mage.cards.CardSetInfo;
+import mage.constants.CardType;
+import mage.counters.CounterType;
+import mage.target.common.TargetCardInLibrary;
+
+import java.util.UUID;
+
+/**
+ *
+ * @author Plopman
+ */
+public final class RingOfThreeWishes extends CardImpl {
+
+    public RingOfThreeWishes(UUID ownerId, CardSetInfo setInfo) {
+        super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{5}");
+
+        // Ring of Three Wishes enters the battlefield with three wish counters on it.
+        this.addAbility(new EntersBattlefieldWithCountersAbility(CounterType.WISH.createInstance(3)));
+        // {5}, {T}, Remove a wish counter from Ring of Three Wishes: Search your library for a card and put that card into your hand. Then shuffle your library. 
+        Ability ability = new SimpleActivatedAbility(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true), new ManaCostsImpl<>("{5}"));
+        ability.addCost(new TapSourceCost());
+        ability.addCost(new RemoveCountersSourceCost(CounterType.WISH.createInstance()));
+        this.addAbility(ability);
+    }
+
+    private RingOfThreeWishes(final RingOfThreeWishes card) {
+        super(card);
+    }
+
+    @Override
+    public RingOfThreeWishes copy() {
+        return new RingOfThreeWishes(this);
+    }
+}
+"#;
+
+    pub(crate) fn ring_of_three_wishes() -> CardDefinition {
+        extract_card(
+            RING_OF_THREE_WISHES,
+            "Ring of Three Wishes",
+            "RingOfThreeWishes",
+        )
+        .unwrap()
+        .card
+    }
+
+    #[test]
+    fn ring_of_three_wishes_scenarios_cover_entry_counters_and_counter_cost() {
+        let card = ring_of_three_wishes();
+        let scenarios = generate_scenarios(&card);
+        assert!(scenarios.len() > 1);
+        assert!(scenarios[0].expected.definition_json.is_some());
+        // Every generated scenario passes on the true card.
+        let failures = verify_scenarios(&card, &scenarios);
+        assert!(failures.is_empty(), "{failures:?}");
+        let expected = |id: &str| {
+            &scenarios
+                .iter()
+                .find(|scenario| scenario.id == id)
+                .unwrap_or_else(|| panic!("missing scenario {id}"))
+                .expected
+        };
+        // Entering applies exactly three wish counters as a replacement (no trigger).
+        let entry = expected("self-entry-ordinary-entry");
+        assert!(entry.activation_error.is_none());
+        assert!(entry.stack_depth == 0);
+        let game = entry.search_game_json.as_ref().unwrap();
+        assert!(game.contains(r#""counters":{"wish":3}"#), "{game}");
+        // A valid activation pays {5}, taps, removes one wish counter, and tutors.
+        let valid = expected("ability-1-activated-first-legal");
+        assert!(valid.activation_error.is_none(), "{valid:?}");
+        assert!(valid.mana.is_empty());
+        let game = valid.search_game_json.as_ref().unwrap();
+        assert!(game.contains(r#""counters":{"wish":2}"#), "{game}");
+        assert!(valid.events.iter().any(|event| matches!(
+            event,
+            crate::engine::Event::LibrarySearchResolved { selected, revealed, shuffled: true }
+                if selected.len() == 1 && revealed.is_empty()
+        )));
+        // Three activations (untapping between) exhaust the counters; the fourth fails.
+        let exhausted = expected("ability-1-activated-cost-counters-exhaust");
+        assert_eq!(
+            exhausted.activation_error.as_deref(),
+            Some("IllegalSelection")
+        );
+        assert_eq!(exhausted.hand_cards, 3);
+        for id in [
+            "ability-1-activated-no-cost-counters",
+            "ability-1-activated-no-mana",
+            "ability-1-activated-one-mana-short",
+            "ability-1-activated-source-tapped",
+            "ability-1-activated-repeat-while-tapped",
+            "ability-1-activated-wrong-controller",
+        ] {
+            assert!(expected(id).activation_error.is_some(), "{id}");
+        }
+        // Any card type can be found.
+        for id in [
+            "ability-1-activated-select-land",
+            "ability-1-activated-select-instant",
+            "ability-1-activated-select-artifact",
+            "ability-1-activated-select-sorcery",
+            "ability-1-activated-select-second",
+        ] {
+            assert!(expected(id).activation_error.is_none(), "{id}");
+        }
+        // An unqualified search of a nonempty library must find a card.
+        assert!(
+            expected("ability-1-activated-decline")
+                .activation_error
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn ring_of_three_wishes_mutations_are_killed_by_executed_behavior() {
+        let card = ring_of_three_wishes();
+        let scenarios = generate_scenarios(&card);
+        let behavioral_suite = &scenarios[1..];
+        let mutations = mana_permanent_mutations(&card);
+        assert!(!mutations.is_empty());
+        for required in [
+            "enter with one more counter",
+            "enter with one fewer counter",
+            "change entry counter type",
+            "remove self-entry replacement",
+            "increase activation generic cost",
+            "decrease activation generic cost",
+            "restrict card filter to artifacts",
+            "change card basic restriction",
+            "invert search-to-hand reveal",
+            "remove one more counter as a cost",
+            "change removed counter type",
+            "remove composite cost component",
+            "search puts the card onto the battlefield instead of into hand",
+            "replace search-to-hand with put-from-hand",
+        ] {
+            assert!(
+                mutations
+                    .iter()
+                    .any(|mutation| mutation.description == required),
+                "missing mutation {required}"
+            );
+        }
+        let survivors = mutations
+            .iter()
+            .filter(|mutation| {
+                let suite = if mutation.requires_behavioral_kill {
+                    behavioral_suite
+                } else {
+                    &scenarios[..]
+                };
+                verify_scenarios(&mutation.card, suite).is_empty()
+            })
+            .map(|mutation| mutation.description)
+            .collect::<Vec<_>>();
+        assert!(survivors.is_empty(), "survivors: {survivors:?}");
     }
 
     #[test]

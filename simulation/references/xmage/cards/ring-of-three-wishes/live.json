@@ -1,0 +1,77 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "07c9bc4e50df8e109044f37589ddb23305b4b30ec08c40d30bd346f18a44aa56",
+  "adapter_source_sha256": "484ef0b4e62348292e5bbfe796df4905433d076ebded88c794facbf476eecb56",
+  "prompt_sha256": "8658ec40f7efd5194919d6eb43596973eec5036d76f8a413559ddae8cd6e3788",
+  "scenarios": {
+    "enters-with-counters": {
+      "method": "castRingEntersWithThreeWishCounters",
+      "status": "passed",
+      "semantics": [
+        "five generic mana cost",
+        "enters with exactly three wish counters",
+        "enters untapped"
+      ]
+    },
+    "tutor": {
+      "method": "activateSearchesAnyCardToHand",
+      "status": "passed",
+      "semantics": [
+        "five generic mana, tap, and remove a wish counter costs",
+        "search library for any card and put it into hand",
+        "wish counters go from three to two"
+      ]
+    },
+    "tutor-land": {
+      "method": "searchCanFindLandCard",
+      "status": "passed",
+      "semantics": [
+        "search has no card-type restriction",
+        "a land card can be found and put into hand"
+      ]
+    },
+    "exhaust": {
+      "method": "threeActivationsExhaustCounters",
+      "status": "passed",
+      "semantics": [
+        "one wish counter removed per activation",
+        "three activations total",
+        "cannot activate with zero wish counters"
+      ]
+    },
+    "mana": {
+      "method": "ringCannotActivateWithoutMana",
+      "status": "passed",
+      "semantics": [
+        "five generic mana cost",
+        "unplayable without mana",
+        "no counter removed"
+      ]
+    },
+    "tapped": {
+      "method": "tappedRingCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "no second activation while tapped"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourRing",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleStopsRing",
+      "status": "passed",
+      "semantics": [
+        "named prohibition stops nonmana activated ability",
+        "no search and no counter removed"
+      ]
+    }
+  }
+}

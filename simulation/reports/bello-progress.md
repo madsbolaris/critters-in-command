@@ -6,6 +6,17 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Triggered family slice 2: Ring of Three Wishes — Bello 44/100
+
+- Enters-with-counters as replacement (`EntryReplacement::WithCounters`,
+  WISH only, fail closed otherwise); Wish counter storage in game counter
+  map; remove-counter cost enforced; search-any-card-to-hand executed.
+  48 scenarios, 24 mutations killed; goldfish tutors highest-MV castable
+  card only with idle mana (documented policy). Adapter live **8/8**
+  attempt 1. Compile **44/100**, repo extraction **80/860**. Gates green
+  (lib 272/272, Python 33/33, verify-phase1).
+- Next: Blinkmoth Urn, Ghalta, Garruk's Uprising, Inventors' Fair.
+
 ## Triggered family slice 1: Mana Vault — Bello 43/100 (Dec 12, 2026)
 
 - Claude Code slice + coordinator bundle: Mana Vault extracts completely

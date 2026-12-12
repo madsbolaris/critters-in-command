@@ -285,6 +285,24 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
+        // A counter-prevention effect would also apply to counters placed as a permanent
+        // enters (CR 122.6); that interaction is not modeled, so it fails closed.
+        if self.modifiers.prevent_counters
+            && self.definitions.get(&card).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability.effects.iter().any(|effect| {
+                        matches!(
+                            effect,
+                            Effect::SelfEntry {
+                                replacement: crate::ir::EntryReplacement::WithCounters { .. }
+                            }
+                        )
+                    })
+                })
+            })
+        {
+            return Err(EngineError::StaticEffectCannotResolve);
+        }
         let mut next = self.clone();
         next.game.turn.number = u64::from(self.turn);
         next.game.turn.active_player = game::PlayerId::new(self.active_player as u32);
@@ -548,6 +566,54 @@ impl GameState {
             .keys()
             .copied()
             .find(|card| self.legacy_object_id(*card) == Ok(id))
+    }
+
+    /// The registered card that is the battlefield permanent with this legacy id.
+    fn registered_card_on_battlefield(&self, id: ObjectId) -> Option<CardInstanceId> {
+        self.registered_permanents
+            .iter()
+            .find_map(|(card, object)| (*object == id).then_some(*card))
+            .filter(|card| self.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+    }
+
+    /// The number of `counter` counters on a registered card's current object.
+    pub fn counters_on(
+        &self,
+        card: CardInstanceId,
+        counter: CounterType,
+    ) -> Result<u32, EngineError> {
+        Ok(self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .counters
+            .get(counter.game_counter_name())
+            .copied()
+            .unwrap_or_default())
+    }
+
+    /// Remove `amount` counters from a registered card's object (a cost; never partial).
+    fn remove_game_counters(
+        &mut self,
+        card: CardInstanceId,
+        counter: CounterType,
+        amount: u8,
+    ) -> Result<(), EngineError> {
+        let object = self.game.object_mut(card).map_err(EngineError::Game)?;
+        let name = counter.game_counter_name();
+        let remaining = object
+            .counters
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+            .checked_sub(u32::from(amount))
+            .ok_or(EngineError::IllegalSelection)?;
+        if remaining == 0 {
+            object.counters.remove(name);
+        } else {
+            object.counters.insert(name.to_owned(), remaining);
+        }
+        Ok(())
     }
 
     /// Characteristics of a registered card's current object as a `Permanent`, so the
@@ -1185,9 +1251,16 @@ impl GameState {
                             return Err(EngineError::IllegalSelection);
                         }
                     }
-                    // The engine has no Wish counter storage yet (`AddCountersToSource` with
-                    // Wish cannot resolve either), so a Wish removal cost fails closed.
-                    CounterType::Wish => return Err(EngineError::UnsupportedCost),
+                    // Wish counters live only in the shared game's counter map, so the
+                    // source must be a registered card; a legacy-only source fails closed.
+                    CounterType::Wish => {
+                        let card = self
+                            .registered_card_on_battlefield(source_id)
+                            .ok_or(EngineError::UnsupportedCost)?;
+                        if self.counters_on(card, *counter)? < u32::from(*amount) {
+                            return Err(EngineError::IllegalSelection);
+                        }
+                    }
                 }
             }
             Cost::SacrificeTarget { filter } => {
@@ -1310,7 +1383,12 @@ impl GameState {
                             .checked_sub(*amount)
                             .ok_or(EngineError::IllegalSelection)?;
                     }
-                    CounterType::Wish => return Err(EngineError::UnsupportedCost),
+                    CounterType::Wish => {
+                        let card = self
+                            .registered_card_on_battlefield(source_id)
+                            .ok_or(EngineError::UnsupportedCost)?;
+                        self.remove_game_counters(card, *counter, *amount)?;
+                    }
                 }
             }
             Cost::SacrificeTarget { .. } => {
@@ -2071,20 +2149,36 @@ impl GameState {
                     }
                 }
                 Effect::AddCountersToSource { counter, amount } => {
-                    let Some(source) = self.permanents.get_mut(&source_id) else {
+                    if !self.permanents.contains_key(&source_id) {
                         continue;
-                    };
+                    }
                     if self.modifiers.prevent_counters {
                         self.events
                             .push(Event::CountersPrevented(source_id, *counter, *amount));
                     } else {
                         match counter {
                             CounterType::PlusOnePlusOne => {
+                                let source = self
+                                    .permanents
+                                    .get_mut(&source_id)
+                                    .ok_or(EngineError::UnknownPermanent)?;
                                 source.plus_one_counters += amount;
                             }
-                            // TODO(step 3): CounterType::Wish counters on permanents.
+                            // Wish counters are stored only on registered game objects; an
+                            // unregistered legacy source fails closed.
                             CounterType::Wish => {
-                                return Err(EngineError::StaticEffectCannotResolve);
+                                let card = self
+                                    .registered_card_on_battlefield(source_id)
+                                    .ok_or(EngineError::StaticEffectCannotResolve)?;
+                                let object =
+                                    self.game.object_mut(card).map_err(EngineError::Game)?;
+                                let current = object
+                                    .counters
+                                    .entry(counter.game_counter_name().to_owned())
+                                    .or_default();
+                                *current = current
+                                    .checked_add(u32::from(*amount))
+                                    .ok_or(EngineError::ArithmeticOverflow)?;
                             }
                         }
                         self.events
@@ -3945,8 +4039,125 @@ mod tests {
         assert_eq!(state, before);
     }
 
+    fn wish_ring(entry_counters: u8) -> CardDefinition {
+        CardDefinition {
+            name: "Test Wish Ring".into(),
+            mana_cost: vec![ManaSymbol::Generic(5)],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![
+                crate::ir::Ability {
+                    kind: AbilityKind::Replacement,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::SelfEntry {
+                        replacement: crate::ir::EntryReplacement::WithCounters {
+                            counter: CounterType::Wish,
+                            amount: entry_counters,
+                        },
+                    }],
+                },
+                crate::ir::Ability {
+                    kind: AbilityKind::Activated,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::Composite(vec![
+                        Cost::TapSource,
+                        Cost::RemoveCounters {
+                            counter: CounterType::Wish,
+                            amount: 1,
+                        },
+                    ]),
+                    targets: vec![],
+                    effects: vec![Effect::AddCountersToSource {
+                        counter: CounterType::Wish,
+                        amount: 2,
+                    }],
+                },
+            ],
+        }
+    }
+
     #[test]
-    fn wish_counter_removal_fails_closed() {
+    fn enters_with_wish_counters_and_pays_wish_removal_cost() {
+        let card = wish_ring(3);
+        let mut state = GameState::new(2);
+        let (source, source_id) = registered_source(&mut state, card.clone());
+        assert_eq!(state.counters_on(source, CounterType::Wish), Ok(3));
+        // The cost removes exactly one wish counter before the ability is on the stack.
+        state
+            .activate(&card, 1, 0, source_id, &[], &[], None)
+            .unwrap();
+        assert_eq!(state.counters_on(source, CounterType::Wish), Ok(2));
+        assert_eq!(state.stack.len(), 1);
+        // Resolution adds wish counters to the registered source.
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.counters_on(source, CounterType::Wish), Ok(4));
+        assert!(
+            state
+                .events
+                .contains(&Event::CountersAdded(source_id, CounterType::Wish, 2))
+        );
+        // A fresh object (CR 400.7) enters with exactly the printed counters again.
+        state.game.move_card(source, game::Zone::Exile).unwrap();
+        state.sync_zone_counts().unwrap();
+        state
+            .enter_battlefield(source, 0, game::EntryChoice::FirstLegal, false)
+            .unwrap();
+        assert_eq!(state.counters_on(source, CounterType::Wish), Ok(3));
+        assert!(!state.game.object(source).unwrap().tapped);
+    }
+
+    #[test]
+    fn wish_removal_cost_is_illegal_without_enough_counters() {
+        let card = wish_ring(1);
+        let mut state = GameState::new(2);
+        let (source, source_id) = registered_source(&mut state, card.clone());
+        state
+            .activate(&card, 1, 0, source_id, &[], &[], None)
+            .unwrap();
+        state.counter_top().unwrap();
+        assert_eq!(state.counters_on(source, CounterType::Wish), Ok(0));
+        assert!(
+            !state
+                .game
+                .object(source)
+                .unwrap()
+                .counters
+                .contains_key("wish")
+        );
+        state.game.object_mut(source).unwrap().tapped = false;
+        state.sync_zone_counts().unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.activate(&card, 1, 0, source_id, &[], &[], None),
+            Err(EngineError::IllegalSelection)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn counter_prevention_on_entry_with_counters_fails_closed() {
+        let mut state = GameState::new(2);
+        state.modifiers.prevent_counters = true;
+        let source = state
+            .register_card(wish_ring(3), 0, game::Zone::Hand(game::PlayerId::new(0)))
+            .unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.enter_battlefield(source, 0, game::EntryChoice::FirstLegal, false),
+            Err(EngineError::StaticEffectCannotResolve)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn wish_counter_removal_fails_closed_on_unregistered_source() {
         let card = activated_card(
             Cost::RemoveCounters {
                 counter: CounterType::Wish,

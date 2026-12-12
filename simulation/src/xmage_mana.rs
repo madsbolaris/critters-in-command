@@ -224,6 +224,20 @@ pub fn extract_mana_permanent(
                         replacement: EntryReplacement::AlwaysTapped,
                     }],
                 });
+            } else if constructor == "EntersBattlefieldWithCountersAbility" {
+                let (counter, amount) = parse_entry_counters(&arguments)?;
+                recognized_family = true;
+                mapped_constructors.insert(constructor);
+                abilities.push(Ability {
+                    kind: AbilityKind::Replacement,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::SelfEntry {
+                        replacement: EntryReplacement::WithCounters { counter, amount },
+                    }],
+                });
             } else if constructor.ends_with("ManaAbility") {
                 bail!("unmapped XMage mana ability constructor {constructor}");
             } else {
@@ -545,6 +559,38 @@ fn parse_step_trigger_effect(expression: &str, mapped: &mut BTreeSet<String>) ->
     };
     mapped.insert(constructor);
     Ok(effect)
+}
+
+/// The single-argument `EntersBattlefieldWithCountersAbility(CounterType.<TYPE>.createInstance(n))`
+/// (XMage wraps an `AddCountersSourceEffect` in an `EntersBattlefieldAbility`, a replacement
+/// applied as the permanent enters). Only counter kinds the engine stores and the scenario
+/// generator exercises are mapped (WISH); every other kind, the `(counter, noun)` overload,
+/// and non-literal amounts fail closed.
+fn parse_entry_counters(arguments: &str) -> Result<(CounterType, u8)> {
+    let captures = Regex::new(
+        r"^\s*CounterType\s*\.\s*([A-Z_0-9]+)\s*\.\s*createInstance\s*\(\s*(\d*)\s*\)\s*$",
+    )?
+    .captures(arguments)
+    .with_context(|| {
+        format!("unmapped EntersBattlefieldWithCountersAbility arguments: {arguments}")
+    })?;
+    let counter = match &captures[1] {
+        "WISH" => CounterType::Wish,
+        other => bail!(
+            "unmapped EntersBattlefieldWithCountersAbility counter type CounterType.{other} (only WISH is mapped)"
+        ),
+    };
+    // `createInstance()` is `createInstance(1)` in XMage.
+    let amount = match &captures[2] {
+        "" => 1,
+        amount => amount
+            .parse::<u8>()
+            .with_context(|| format!("unmapped entry counter amount {amount}"))?,
+    };
+    if amount == 0 {
+        bail!("unmapped EntersBattlefieldWithCountersAbility with zero counters");
+    }
+    Ok((counter, amount))
 }
 
 fn record_mapped_argument_constructors(
@@ -2524,7 +2570,7 @@ mod tests {
     }
 
     #[test]
-    fn unmapped_family_still_blocks_alongside_activated_abilities() {
+    fn ring_of_three_wishes_extracts_entry_counters_before_activated_search() {
         let source = r#"
             public final class RingOfThreeWishes extends CardImpl {
                 public RingOfThreeWishes(UUID ownerId, CardSetInfo setInfo) {
@@ -2538,12 +2584,113 @@ mod tests {
             }
         "#;
         let result = extract(source, "Ring of Three Wishes");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        // Source order: the entry replacement, then the activated search.
         assert_eq!(
-            result.diagnostics,
-            vec![ManaDiagnostic::UnrepresentedAbility {
-                constructor: "EntersBattlefieldWithCountersAbility".to_owned()
+            result.card.abilities[0],
+            Ability {
+                kind: AbilityKind::Replacement,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::SelfEntry {
+                    replacement: EntryReplacement::WithCounters {
+                        counter: CounterType::Wish,
+                        amount: 3,
+                    },
+                }],
+            }
+        );
+        let activated = &result.card.abilities[1];
+        assert_eq!(activated.kind, AbilityKind::Activated);
+        assert_eq!(
+            activated.cost,
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(5)]),
+                Cost::TapSource,
+                Cost::RemoveCounters {
+                    counter: CounterType::Wish,
+                    amount: 1
+                },
+            ])
+        );
+        // `textThatCard` (the third argument) only changes rules text; reveal is false and
+        // XMage always shuffles after this search.
+        assert_eq!(
+            activated.effects,
+            vec![Effect::SearchLibraryPutInHand {
+                filter: SearchLibraryFilter {
+                    card_types: vec![],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                reveal: false,
             }]
         );
+        assert_eq!(result.card.abilities.len(), 2);
+        for constructor in [
+            "EntersBattlefieldWithCountersAbility",
+            "SimpleActivatedAbility",
+            "SearchLibraryPutInHandEffect",
+            "TargetCardInLibrary",
+            "ManaCostsImpl",
+            "TapSourceCost",
+            "RemoveCountersSourceCost",
+        ] {
+            assert!(
+                result.mapped_constructors.contains(constructor),
+                "{constructor}: {:?}",
+                result.mapped_constructors
+            );
+        }
+
+        // `createInstance()` is one counter.
+        let one = extract(
+            &source.replace("WISH.createInstance(3)", "WISH.createInstance()"),
+            "Ring of One Wish",
+        );
+        assert_eq!(
+            one.card.abilities[0].effects,
+            vec![Effect::SelfEntry {
+                replacement: EntryReplacement::WithCounters {
+                    counter: CounterType::Wish,
+                    amount: 1,
+                },
+            }]
+        );
+        // Unmapped counter kinds, zero counters, the noun overload, and computed amounts
+        // fail closed.
+        for (from, to, message) in [
+            (
+                "WISH.createInstance(3)",
+                "CHARGE.createInstance(3)",
+                "CounterType.CHARGE",
+            ),
+            (
+                "WISH.createInstance(3)",
+                "P1P1.createInstance(3)",
+                "CounterType.P1P1",
+            ),
+            (
+                "WISH.createInstance(3)",
+                "WISH.createInstance(0)",
+                "zero counters",
+            ),
+            (
+                "WISH.createInstance(3))",
+                "WISH.createInstance(3), \"them\")",
+                "EntersBattlefieldWithCountersAbility arguments",
+            ),
+            (
+                "WISH.createInstance(3)",
+                "WISH.createInstance(xValue)",
+                "EntersBattlefieldWithCountersAbility arguments",
+            ),
+        ] {
+            let error = extraction_error(&source.replace(from, to));
+            assert!(error.contains(message), "{to}: {error}");
+        }
     }
 
     #[test]

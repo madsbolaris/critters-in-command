@@ -1,0 +1,12 @@
+{
+  "name": "Ring of Three Wishes",
+  "slug": "ring-of-three-wishes",
+  "xmage_class": "RingOfThreeWishes",
+  "xmage_package": "mage.cards.r",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "07c9bc4e50df8e109044f37589ddb23305b4b30ec08c40d30bd346f18a44aa56",
+  "generated_module": "ring_of_three_wishes",
+  "adapter_class": "CicGeneratedRingOfThreeWishesTest"
+}

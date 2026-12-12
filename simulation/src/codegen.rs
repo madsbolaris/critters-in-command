@@ -545,6 +545,10 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                     search_library_filter(filter)
                 ),
                 EntryReplacement::AlwaysTapped => "EntryReplacement::AlwaysTapped".into(),
+                EntryReplacement::WithCounters { counter, amount } => format!(
+                    "EntryReplacement::WithCounters {{ counter: {}, amount: {amount} }}",
+                    counter_type(*counter)
+                ),
             };
             line(
                 output,
@@ -1238,6 +1242,23 @@ mod tests {
                 replacement: crate::ir::EntryReplacement::AlwaysTapped,
             },
             &["Effect::SelfEntry { replacement: EntryReplacement::AlwaysTapped }"],
+        );
+    }
+
+    #[test]
+    fn generates_enters_with_counters_self_entry() {
+        assert_generates(
+            Cost::None,
+            0,
+            Effect::SelfEntry {
+                replacement: crate::ir::EntryReplacement::WithCounters {
+                    counter: CounterType::Wish,
+                    amount: 3,
+                },
+            },
+            &[
+                "Effect::SelfEntry { replacement: EntryReplacement::WithCounters { counter: CounterType::Wish, amount: 3 } }",
+            ],
         );
     }
 

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 43,
-  "unsupported_cards": 57,
+  "supported_cards": 44,
+  "unsupported_cards": 56,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1560,9 +1560,80 @@
     {
       "name": "Ring of Three Wishes",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldWithCountersAbility\"]",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Ring of Three Wishes",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "WithCounters": {
+                      "counter": "Wish",
+                      "amount": 3
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 5
+                    }
+                  ]
+                },
+                "TapSource",
+                {
+                  "RemoveCounters": {
+                    "counter": "Wish",
+                    "amount": 1
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": false
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Rings of Brighthearth",
