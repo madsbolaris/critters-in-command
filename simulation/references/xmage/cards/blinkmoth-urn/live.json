@@ -1,0 +1,75 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "781f8c72fef6e62f0084b66275918361b32178dc545aa692d33ae22163f1cc26",
+  "adapter_source_sha256": "dc2dfe05f8a5e7701a44bbdaa3eec178f93e274f62074688066e83682ce085c6",
+  "prompt_sha256": "8426e18747ef3657a2799a9aab8c2f873777948152b2e7867c7cf9b2d8e3c614",
+  "scenarios": {
+    "controller-main": {
+      "method": "controllerPrecombatMainAddsPerArtifact",
+      "status": "passed",
+      "semantics": [
+        "triggers at beginning of controller's precombat main phase",
+        "adds one colorless mana for each artifact that player controls",
+        "the Urn itself counts"
+      ]
+    },
+    "opponent-main": {
+      "method": "opponentPrecombatMainAddsForOpponent",
+      "status": "passed",
+      "semantics": [
+        "triggers at beginning of each player's precombat main phase, not only its controller's",
+        "the active opponent adds mana for artifacts they control",
+        "the Urn's controller adds nothing on the opponent's turn"
+      ]
+    },
+    "only-own-artifacts": {
+      "method": "countsOnlyActivePlayersArtifacts",
+      "status": "passed",
+      "semantics": [
+        "only artifacts the active player controls are counted",
+        "opponents' artifacts and nonartifact permanents do not count"
+      ]
+    },
+    "tapped-no-trigger": {
+      "method": "tappedUrnDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "intervening-if untapped condition checked when the phase begins",
+        "a tapped Urn adds no mana"
+      ]
+    },
+    "intervening-if-recheck": {
+      "method": "tappingInResponsePreventsMana",
+      "status": "passed",
+      "semantics": [
+        "intervening-if untapped condition rechecked on resolution",
+        "tapping the Urn in response prevents the mana"
+      ]
+    },
+    "resolution-count": {
+      "method": "artifactsCountedOnResolution",
+      "status": "passed",
+      "semantics": [
+        "artifact count is determined on resolution",
+        "an artifact leaving in response reduces the mana added"
+      ]
+    },
+    "two-urns": {
+      "method": "twoUrnsEachTrigger",
+      "status": "passed",
+      "semantics": [
+        "each Urn triggers separately",
+        "each adds mana for every artifact the active player controls"
+      ]
+    },
+    "every-turn": {
+      "method": "firesEveryPlayersTurnAcrossRounds",
+      "status": "passed",
+      "semantics": [
+        "fires on the controller's turn, the opponent's turn, and again the next round",
+        "adds nothing when the active player controls no artifacts"
+      ]
+    }
+  }
+}

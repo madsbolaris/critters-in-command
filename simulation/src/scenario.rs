@@ -3780,6 +3780,7 @@ mod tests {
         triggered.abilities[0].trigger = Some(Trigger {
             event: TriggerEvent::EntersBattlefield,
             condition: None,
+            scope: crate::ir::TriggerScope::Controller,
         });
         let noncreature_damage = family_card(
             Cost::TapSource,

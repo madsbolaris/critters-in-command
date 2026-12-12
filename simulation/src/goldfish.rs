@@ -383,6 +383,34 @@ fn resolve_top_ability(
                         .checked_add(i32::from(amount))
                         .context("triggered life overflow")?;
                 }
+                Effect::AddManaForEachControlledPermanent {
+                    mana,
+                    player,
+                    card_types,
+                } => {
+                    let receiver = match player {
+                        AffectedPlayer::ActivePlayer => next.state.turn.active_player,
+                        AffectedPlayer::Controller => ability.controller,
+                        _ => bail!("unsupported mana-for-each-permanent player reached runtime"),
+                    };
+                    let mana = game_mana(mana).context("generic mana reached runtime")?;
+                    if !next.state.player(receiver)?.eliminated {
+                        let mut count = 0u32;
+                        for card in next.state.cards_in(Zone::Battlefield).to_vec() {
+                            if next.state.object(card)?.controller == receiver
+                                && dynamic_characteristics(&next, card)?
+                                    .card_types
+                                    .iter()
+                                    .any(|kind| card_types.contains(kind))
+                            {
+                                count += 1;
+                            }
+                        }
+                        if count > 0 {
+                            next.state.player_mut(receiver)?.add_mana(mana, count)?;
+                        }
+                    }
+                }
                 _ => bail!("unsupported pending ability effect reached runtime"),
             }
         }
@@ -494,6 +522,66 @@ fn run_step_triggers(simulation: &mut Simulation, event: TriggerEvent) -> Result
                 intervening_if: trigger.condition.clone(),
             };
             simulation.ability_stack.push(pending);
+        }
+    }
+    resolve_pending_abilities(simulation)
+}
+
+/// Put every "at the beginning of [your|each player's] first main phase" trigger on the stack
+/// and resolve them. Called on EVERY player's precombat main phase, including the passive
+/// opponents' (their turns have a real precombat main phase in which they do nothing):
+///
+/// - `Controller`-scoped triggers fire only on their controller's turn; `EachPlayer`-scoped
+///   ones (Blinkmoth Urn) fire on every player's.
+/// - A trigger whose intervening-if is false when the phase begins is not put on the stack; a
+///   true one is rechecked on resolution. Triggers of eliminated players' or ability-less
+///   permanents do not fire.
+/// - Stack order is APNAP (CR 603.3b), each player's in battlefield order; nothing can
+///   respond in goldfish, so resolution follows immediately.
+///
+/// Policy for the resulting mana: on the goldfish player's turn it sits in their pool and the
+/// main-phase spender plans from the pool before tapping sources; it empties when the phase
+/// ends (`transition_to`). Mana given to a passive opponent is inert and likewise empties when
+/// their precombat main phase ends. There are no choices to make.
+fn run_first_main_triggers(simulation: &mut Simulation) -> Result<()> {
+    let active = simulation.state.turn.active_player;
+    let order = [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]];
+    let active_index = order
+        .iter()
+        .position(|player| *player == active)
+        .context("active player is not a goldfish seat")?;
+    for offset in 0..order.len() {
+        let controller = order[(active_index + offset) % order.len()];
+        if simulation.state.player(controller)?.eliminated {
+            continue;
+        }
+        for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            let object = simulation.state.object(card)?;
+            if object.controller != controller || object.abilities_removed {
+                continue;
+            }
+            for ability in &simulation.definitions[&card].abilities {
+                let Some(trigger) = ability.trigger.as_ref().filter(|trigger| {
+                    ability.kind == AbilityKind::Triggered
+                        && trigger.event == TriggerEvent::BeginningOfFirstMain
+                        && (trigger.scope == crate::ir::TriggerScope::EachPlayer
+                            || controller == active)
+                }) else {
+                    continue;
+                };
+                if let Some(condition) = &trigger.condition
+                    && !intervening_if_holds(simulation, card, condition)?
+                {
+                    continue;
+                }
+                let pending = PendingAbility {
+                    controller,
+                    effects: ability.effects.clone(),
+                    source: Some(card),
+                    intervening_if: trigger.condition.clone(),
+                };
+                simulation.ability_stack.push(pending);
+            }
         }
     }
     resolve_pending_abilities(simulation)
@@ -895,6 +983,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
         if matches!(trigger.event, TriggerEvent::Upkeep | TriggerEvent::Draw) {
             return validate_step_trigger(ability, path);
         }
+        if trigger.event == TriggerEvent::BeginningOfFirstMain {
+            return validate_first_main_trigger(ability, path);
+        }
         if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
             bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
         }
@@ -997,6 +1088,36 @@ fn validate_step_trigger(ability: &Ability, path: &str) -> Result<()> {
             Ok(())
         }
         _ => bail!("{path}.effects[0]: unsupported beginning-of-step trigger effect"),
+    }
+}
+
+/// "At the beginning of [your|each player's] first main phase[, if this is (un)tapped],
+/// <player> adds <mana> for each <type> permanent they control" (Blinkmoth Urn's shape) with
+/// exactly one untargeted `AddManaForEachControlledPermanent` effect for the controller or the
+/// active player. See `run_first_main_triggers` for the runtime policy.
+fn validate_first_main_trigger(ability: &Ability, path: &str) -> Result<()> {
+    let trigger = ability
+        .trigger
+        .as_ref()
+        .context("first-main trigger is missing")?;
+    if !matches!(trigger.condition, None | Some(Condition::SourceTapped(_))) {
+        bail!("{path}.trigger.condition: only a source-tapped intervening-if is supported");
+    }
+    if ability.activation_condition.is_some()
+        || ability.cost != Cost::None
+        || !ability.targets.is_empty()
+    {
+        bail!("{path}: malformed first-main trigger metadata");
+    }
+    match ability.effects.as_slice() {
+        [
+            Effect::AddManaForEachControlledPermanent {
+                mana,
+                player: AffectedPlayer::ActivePlayer | AffectedPlayer::Controller,
+                card_types,
+            },
+        ] if game_mana(*mana).is_some() && !card_types.is_empty() => Ok(()),
+        _ => bail!("{path}.effects: unsupported first-main trigger effect"),
     }
 }
 
@@ -1121,6 +1242,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
             }
         }
         Effect::AddManaAnyColor { .. } | Effect::AddManaCommanderIdentity { .. } => {}
+        // A stack-using triggered effect (validated by `validate_first_main_trigger`), never a
+        // mana-ability effect.
+        Effect::AddManaForEachControlledPermanent { .. } => {
+            bail!("{path}: mana-for-each-permanent is only supported as a first-main trigger")
+        }
         Effect::AddManaChoice { choices, .. } => {
             if choices.is_empty() {
                 bail!("{path}.choices cannot be empty");
@@ -1938,6 +2064,13 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
             simulation
                 .state
                 .perform_untap_step(&simulation.definitions)?;
+            // The passive opponent's precombat main phase: they do nothing, but "each
+            // player's first main phase" triggers still fire (see `run_first_main_triggers`).
+            transition_to(simulation, Phase::PrecombatMain, Step::Main)?;
+            run_first_main_triggers(simulation)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(());
+            }
             finish_active_turn(simulation)?;
         }
     }
@@ -2018,6 +2151,11 @@ fn precombat_main_phase(simulation: &mut Simulation) -> Result<()> {
 
 fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     transition_to(simulation, phase, Step::Main)?;
+    if phase == Phase::PrecombatMain {
+        // Triggers resolve before the goldfish player acts, after the pool was emptied by
+        // the phase change, so their mana is available to this phase's spender.
+        run_first_main_triggers(simulation)?;
+    }
 
     let mut activations = 0usize;
     loop {
@@ -3367,6 +3505,7 @@ mod tests {
                     trigger: Some(Trigger {
                         event: TriggerEvent::PermanentTapped,
                         condition: None,
+                        scope: crate::ir::TriggerScope::Controller,
                     }),
                     activation_condition: None,
                     cost: Cost::None,
@@ -5805,6 +5944,7 @@ mod tests {
             trigger: Some(Trigger {
                 event: TriggerEvent::Upkeep,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             }),
             activation_condition: None,
             cost: Cost::None,
@@ -5869,6 +6009,7 @@ mod tests {
             trigger: Some(Trigger {
                 event: TriggerEvent::PermanentTapped,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             }),
             activation_condition: None,
             cost: Cost::None,

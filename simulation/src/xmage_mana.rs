@@ -168,7 +168,7 @@ pub fn extract_mana_permanent(
             continue;
         }
 
-        if let Some((ability, mapped)) = parse_step_trigger(statement)? {
+        if let Some((ability, mapped)) = parse_step_trigger(statement, source)? {
             recognized_family = true;
             mapped_constructors.extend(mapped);
             abilities.push(ability);
@@ -421,6 +421,7 @@ fn build_tapped_trigger(arguments: &str) -> Result<Ability> {
         trigger: Some(crate::ir::Trigger {
             event: crate::ir::TriggerEvent::PermanentTapped,
             condition: None,
+            scope: crate::ir::TriggerScope::Controller,
         }),
         activation_condition: None,
         cost: Cost::None,
@@ -448,7 +449,16 @@ fn parse_does_not_untap_static(arguments: &str) -> Result<Option<Effect>> {
 /// checked both when the step begins and again on resolution (CR 603.4), matching XMage's
 /// `checkInterveningIfClause` in `checkTrigger` and `resolve`. Optional triggers, other
 /// controllers, other intervening conditions, and unmapped effects fail closed.
-fn parse_step_trigger(statement: &str) -> Result<Option<(Ability, BTreeSet<String>)>> {
+///
+/// `BeginningOfFirstMainTriggeredAbility` is mapped only in Blinkmoth Urn's exact shape (see
+/// `parse_first_main_trigger`).
+fn parse_step_trigger(
+    statement: &str,
+    source: &str,
+) -> Result<Option<(Ability, BTreeSet<String>)>> {
+    if let Some(parsed) = parse_first_main_trigger(statement, source)? {
+        return Ok(Some(parsed));
+    }
     let prefix = Regex::new(
         r"^this\.addAbility\s*\(\s*new\s+(BeginningOfUpkeepTriggeredAbility|BeginningOfDrawTriggeredAbility)\s*\(",
     )?;
@@ -488,7 +498,11 @@ fn parse_step_trigger(statement: &str) -> Result<Option<(Ability, BTreeSet<Strin
     Ok(Some((
         Ability {
             kind: AbilityKind::Triggered,
-            trigger: Some(crate::ir::Trigger { event, condition }),
+            trigger: Some(crate::ir::Trigger {
+                event,
+                condition,
+                scope: crate::ir::TriggerScope::Controller,
+            }),
             activation_condition: None,
             cost: Cost::None,
             targets: vec![],
@@ -496,6 +510,155 @@ fn parse_step_trigger(statement: &str) -> Result<Option<(Ability, BTreeSet<Strin
         },
         mapped,
     )))
+}
+
+/// The card-local effect of Blinkmoth Urn at the pinned XMage commit. Its `apply` gives the
+/// *active* player `ColorlessMana(n)`, where `n` counts the artifacts that player controls
+/// (`FilterArtifactPermanent` + `ControllerIdPredicate(activePlayerId)`; XMage's
+/// `getActivePermanents` is every phased-in permanent, and this model has no phasing), and
+/// does nothing if the source permanent is gone. The source's class must equal this text
+/// token for token (comments and whitespace aside), so any change to the effect fails closed.
+const BLINKMOTH_URN_EFFECT: &str = r#"class BlinkmothUrnEffect extends OneShotEffect {
+
+    BlinkmothUrnEffect() {
+        super(Outcome.PutManaInPool);
+        this.staticText = "that player adds {C} for each artifact they control";
+    }
+
+    private BlinkmothUrnEffect(final BlinkmothUrnEffect effect) {
+        super(effect);
+    }
+
+    @Override
+    public BlinkmothUrnEffect copy() {
+        return new BlinkmothUrnEffect(this);
+    }
+
+    @Override
+    public boolean apply(Game game, Ability source) {
+        Player player = game.getPlayer(game.getActivePlayerId());
+        FilterArtifactPermanent filter = new FilterArtifactPermanent("artifacts you control");
+        filter.add(new ControllerIdPredicate(game.getActivePlayerId()));
+        Permanent sourcePermanent = game.getPermanent(source.getSourceId());
+        if (player != null && sourcePermanent != null) {
+            player.getManaPool().addMana(Mana.ColorlessMana(
+                    game.getBattlefield().getActivePermanents(filter, source.getControllerId(), source, game).
+                    size()), game, source, false);
+            return true;
+        }
+        return false;
+    }
+}"#;
+
+/// `this.addAbility(new BeginningOfFirstMainTriggeredAbility(TargetController.EACH_PLAYER,
+/// new BlinkmothUrnEffect(), false).withInterveningIf(SourceTappedCondition.UNTAPPED))`.
+///
+/// Maps to an each-player first-main trigger with intervening-if "source untapped" (checked
+/// when the phase begins and on resolution) and the single effect "the active player adds
+/// {C} for each artifact they control". The local effect class must match
+/// `BLINKMOTH_URN_EFFECT` exactly. Every other overload, `TargetController`, optional flag,
+/// modifier, intervening-if, or effect fails closed — including Blinkmoth's effect under any
+/// other scope or condition, since "that player" is only the active player's mana under
+/// `EACH_PLAYER`. (The `sourcePermanent != null` guard in the effect is subsumed by the
+/// intervening-if, which is false for a departed source.)
+fn parse_first_main_trigger(
+    statement: &str,
+    source: &str,
+) -> Result<Option<(Ability, BTreeSet<String>)>> {
+    const CONSTRUCTOR: &str = "BeginningOfFirstMainTriggeredAbility";
+    let Some(captures) =
+        Regex::new(r"^this\.addAbility\s*\(\s*new\s+BeginningOfFirstMainTriggeredAbility\s*\(")?
+            .captures(statement)
+    else {
+        if statement.contains(CONSTRUCTOR) {
+            bail!("unmapped {CONSTRUCTOR} statement: {statement}");
+        }
+        return Ok(None);
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {CONSTRUCTOR} constructor"))?;
+    let arguments = &statement[open + 1..close];
+    let rest = statement[close + 1..].trim();
+    if !Regex::new(
+        r"^\.\s*withInterveningIf\s*\(\s*SourceTappedCondition\s*\.\s*UNTAPPED\s*\)\s*\)$",
+    )?
+    .is_match(rest)
+    {
+        bail!(
+            "unmapped {CONSTRUCTOR} modifier (only withInterveningIf(SourceTappedCondition.UNTAPPED) is mapped): {rest}"
+        );
+    }
+    let [scope, effect, optional] = split_arguments(arguments)?
+        .try_into()
+        .map_err(|parts: Vec<String>| {
+            anyhow!(
+                "unmapped {CONSTRUCTOR} overload ({} arguments; only (TargetController.EACH_PLAYER, effect, false) is mapped)",
+                parts.len()
+            )
+        })?;
+    if !Regex::new(r"^TargetController\s*\.\s*EACH_PLAYER$")?.is_match(scope.trim()) {
+        bail!("unmapped {CONSTRUCTOR} target controller {}", scope.trim());
+    }
+    if optional.trim() != "false" {
+        bail!("unmapped optional {CONSTRUCTOR}: {}", optional.trim());
+    }
+    if !Regex::new(r"^new\s+BlinkmothUrnEffect\s*\(\s*\)$")?.is_match(effect.trim()) {
+        bail!("unmapped {CONSTRUCTOR} effect {}", effect.trim());
+    }
+    verify_local_class(source, "BlinkmothUrnEffect", BLINKMOTH_URN_EFFECT)?;
+    Ok(Some((
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::BeginningOfFirstMain,
+                condition: Some(Condition::SourceTapped(false)),
+                scope: crate::ir::TriggerScope::EachPlayer,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::AddManaForEachControlledPermanent {
+                mana: ManaSymbol::Colorless,
+                player: AffectedPlayer::ActivePlayer,
+                card_types: vec![CardType::Artifact],
+            }],
+        },
+        [
+            CONSTRUCTOR,
+            "BlinkmothUrnEffect",
+            "FilterArtifactPermanent",
+            "ControllerIdPredicate",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    )))
+}
+
+/// Require exactly one top-level declaration of the card-local class `name` whose tokens
+/// equal `expected`'s.
+fn verify_local_class(source: &str, name: &str, expected: &str) -> Result<()> {
+    let source = strip_comments(source);
+    let source = source.as_str();
+    let declaration = Regex::new(&format!(
+        r"(?m)^\s*(?:final\s+)?class\s+{}\b[^{{]*\{{",
+        regex::escape(name)
+    ))?;
+    let found = declaration.find_iter(source).collect::<Vec<_>>();
+    let [found] = found.as_slice() else {
+        bail!(
+            "expected exactly one local class {name}, found {}",
+            found.len()
+        );
+    };
+    let close = matching_delimiter(source, found.end() - 1, b'{', b'}')
+        .with_context(|| format!("unterminated local class {name}"))?;
+    let actual = &source[found.start()..=close];
+    if crate::xmage::java_tokens(actual)? != crate::xmage::java_tokens(expected)? {
+        bail!("unmapped semantics in local class {name}");
+    }
+    Ok(())
 }
 
 /// The single effect of a beginning-of-step trigger: `DamageControllerEffect(n[, "it"])`,
@@ -1667,6 +1830,7 @@ mod tests {
             result.card.abilities[0].trigger,
             Some(crate::ir::Trigger {
                 event: crate::ir::TriggerEvent::PermanentTapped,
+                scope: crate::ir::TriggerScope::Controller,
                 ..
             })
         ));
@@ -1837,7 +2001,11 @@ mod tests {
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let triggered = |event, condition, effect| Ability {
             kind: AbilityKind::Triggered,
-            trigger: Some(Trigger { event, condition }),
+            trigger: Some(Trigger {
+                event,
+                condition,
+                scope: crate::ir::TriggerScope::Controller,
+            }),
             activation_condition: None,
             cost: Cost::None,
             targets: vec![],

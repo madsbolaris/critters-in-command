@@ -4,6 +4,7 @@ pub mod baylen_the_haymaker;
 pub mod bayou;
 pub mod bello_bard_of_the_brambles;
 pub mod birds_of_paradise;
+pub mod blinkmoth_urn;
 pub mod blood_crypt;
 pub mod bloodstained_mire;
 pub mod breeding_pool;

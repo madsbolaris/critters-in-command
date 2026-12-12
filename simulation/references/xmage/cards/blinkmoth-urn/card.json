@@ -1,0 +1,12 @@
+{
+  "name": "Blinkmoth Urn",
+  "slug": "blinkmoth-urn",
+  "xmage_class": "BlinkmothUrn",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "781f8c72fef6e62f0084b66275918361b32178dc545aa692d33ae22163f1cc26",
+  "generated_module": "blinkmoth_urn",
+  "adapter_class": "CicGeneratedBlinkmothUrnTest"
+}

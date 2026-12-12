@@ -85,6 +85,19 @@ pub struct Trigger {
     /// holds on resolution. Hints attached to an effect's optional-cost prompt
     /// (`withChooseHint`) are never represented here.
     pub condition: Option<Condition>,
+    /// Whose beginning-of-step/phase event triggers the ability. `Controller` is XMage's
+    /// default `TargetController.YOU` ("your upkeep"); `EachPlayer` is
+    /// `TargetController.EACH_PLAYER` ("each player's precombat main phase"). Events that are
+    /// not a beginning of a step or phase are always `Controller` (validated).
+    #[serde(default)]
+    pub scope: TriggerScope,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TriggerScope {
+    #[default]
+    Controller,
+    EachPlayer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +298,16 @@ pub enum Effect {
     },
     AddManaCommanderIdentity {
         amount: u8,
+    },
+    /// `player` adds one `mana` for each permanent they control that has any of
+    /// `card_types`, counted on resolution (Blinkmoth Urn: the active player adds {C} for
+    /// each artifact they control). The same player both counts and receives the mana; only
+    /// `Controller` and `ActivePlayer` are valid, and only as the single effect of an
+    /// untargeted triggered ability (it uses the stack; it is not a mana ability).
+    AddManaForEachControlledPermanent {
+        mana: ManaSymbol,
+        player: AffectedPlayer,
+        card_types: Vec<CardType>,
     },
     ChangeLife {
         player: AffectedPlayer,
@@ -615,6 +638,38 @@ impl CardDefinition {
                 matches!(effect, Effect::DoIfCostPaid { effect, .. } if !matches!(**effect, Effect::UntapSource))
             }) {
                 return Err("do-if-cost-paid inner effects must be untap-source".into());
+            }
+            if let Some(trigger) = &ability.trigger
+                && trigger.scope == TriggerScope::EachPlayer
+                && trigger.event != TriggerEvent::BeginningOfFirstMain
+            {
+                return Err(
+                    "each-player trigger scope is only valid for beginning-of-first-main triggers"
+                        .into(),
+                );
+            }
+            if let Some(Effect::AddManaForEachControlledPermanent {
+                mana,
+                player,
+                card_types,
+            }) = ability
+                .effects
+                .iter()
+                .find(|effect| matches!(effect, Effect::AddManaForEachControlledPermanent { .. }))
+                && (ability.kind != AbilityKind::Triggered
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_none()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1
+                    || matches!(mana, ManaSymbol::Generic(_))
+                    || !matches!(
+                        player,
+                        AffectedPlayer::Controller | AffectedPlayer::ActivePlayer
+                    )
+                    || card_types.is_empty())
+            {
+                return Err("mana-for-each-permanent requires a single-effect untargeted triggered ability, a non-generic mana symbol, the controller or active player, and at least one card type".into());
             }
             if ability.activation_condition.is_some()
                 && !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated)
@@ -1003,6 +1058,7 @@ mod tests {
         Trigger {
             event: TriggerEvent::Upkeep,
             condition: None,
+            scope: crate::ir::TriggerScope::Controller,
         }
     }
 
@@ -1012,6 +1068,7 @@ mod tests {
             Trigger {
                 event: TriggerEvent::EntersBattlefield,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::PutFromHandOntoBattlefield {
                 filter: search_filter(),
@@ -1117,6 +1174,7 @@ mod tests {
             Trigger {
                 event: TriggerEvent::EntersBattlefield,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::PutFromHandOntoBattlefield {
                 filter: search_filter(),
@@ -1136,6 +1194,7 @@ mod tests {
             Trigger {
                 event: TriggerEvent::EntersBattlefield,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::PutFromHandOntoBattlefield {
                 filter: search_filter(),

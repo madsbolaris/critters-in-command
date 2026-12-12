@@ -6,6 +6,53 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Triggered family slice 3: Blinkmoth Urn — Bello 45/100 (Dec 12, 2026)
+
+- Resumed after 12:10 UTC reset. Each-player first-main trigger
+  (`TriggerScope::EachPlayer`, validated to BeginningOfFirstMain only),
+  intervening-if SourceTapped(false) checked at trigger and resolution,
+  `AddManaForEachControlledPermanent` counted on resolution from current
+  characteristics, fail-closed extractor (exact local-class token match).
+  Goldfish runs first-main triggers on every player's turn (APNAP),
+  opponent mana inert. Adapter live **8/8** (attempt 3). Compile
+  **45/100**, repo extraction **81/860**. Gates green: fmt, clippy
+  -D warnings, cargo test, Python 33/33, verify-phase1.
+- Next: Ghalta (ETB put any number of creatures from hand), Garruk's
+  Uprising (ETB-all + ferocious + static trample), Inventors' Fair
+  (metalcraft upkeep + conditional activated search). Unwinding Clock
+  blocked/skipped, never waive its two trackerless divergences.
+
+## PAUSED on Claude Pro limit Dec 12, 2026 08:26 UTC — Blinkmoth Urn slice in flight (superseded above)
+
+- Claude hit the 5-hour limit ("resets 12:10pm (UTC)") mid-Blinkmoth-Urn
+  slice. Pause recorded in `~/workspace/claude-resume/cr.py`
+  (id `bello-coordinator`); cron auto-resumes after reset. Resume MUST
+  spawn a fresh coordinator subagent async, not run inline (1-hour cron
+  timeout fragmented the previous resume).
+- HEAD `158e35c`, Bello compile **44/100**, repo extraction **80/860**.
+  UNCOMMITTED Blinkmoth work in working tree — do not discard, do not
+  assume correct: TriggerScope + AddManaForEachControlledPermanent IR/
+  validation/codegen (pre-existing partial), plus Claude's extractor
+  (xmage_mana.rs), engine resolution, goldfish, scenarios
+  (scenario/triggered.rs +609), mutations, generated blinkmoth_urn.rs
+  registered in mod.rs, bundle dir started (only card.json + source.java;
+  NO scenarios.json/adapter-guidance.md/live.json yet). city_of_brass.rs
+  and mana_vault.rs regenerated (+scope field).
+- Coordinator-verified at pause: cargo lib tests **279/279 pass**;
+  `cargo fmt --check` has diffs (run cargo fmt). Clippy, Python tests,
+  verify-phase1, compile-deck re-measure, and live bundle NOT yet run.
+- Resume steps: (1) review the uncommitted diff for correctness
+  (fail-closed extractor negatives, EachPlayer firing on opponents'
+  first main, intervening-if recheck, resolution-time count);
+  (2) cargo fmt, clippy -D warnings, full cargo test, Python tests,
+  verify-phase1; (3) complete bundle inputs (scenarios.json,
+  adapter-guidance.md via import tooling), generate-and-verify-claude.sh
+  blinkmoth-urn live; (4) compile-deck expect 45/100, regenerate
+  reports, commit locally, update this file; (5) next: Ghalta, Garruk's
+  Uprising, Inventors' Fair, then tokens/static/spells per family map.
+  Unwinding Clock blocked/skipped, never waive its two trackerless
+  divergences.
+
 ## Triggered family slice 2: Ring of Three Wishes — Bello 44/100
 
 - Enters-with-counters as replacement (`EntryReplacement::WithCounters`,

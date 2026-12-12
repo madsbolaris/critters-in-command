@@ -1425,6 +1425,20 @@ impl GameState {
         controller: PlayerId,
         source_id: ObjectId,
     ) -> Result<(), EngineError> {
+        self.queue_scoped_source_triggers(card, event, controller, source_id, controller)
+    }
+
+    /// Queue `card`'s triggers for `event`, which happened to `event_player` (the active
+    /// player for a beginning-of-step event). A `Controller`-scoped trigger fires only for
+    /// its controller's own event; an `EachPlayer`-scoped one fires for every player's.
+    fn queue_scoped_source_triggers(
+        &mut self,
+        card: &CardDefinition,
+        event: TriggerEvent,
+        controller: PlayerId,
+        source_id: ObjectId,
+        event_player: PlayerId,
+    ) -> Result<(), EngineError> {
         if self.modifiers.source_abilities_removed
             || self.modifiers.abilities_removed_from.contains(&source_id)
         {
@@ -1435,6 +1449,9 @@ impl GameState {
                 continue;
             };
             if trigger.event != event {
+                continue;
+            }
+            if trigger.scope == crate::ir::TriggerScope::Controller && event_player != controller {
                 continue;
             }
             if let Some(condition) = &trigger.condition
@@ -1930,29 +1947,43 @@ impl GameState {
         )
     }
 
-    /// Queue the "at the beginning of your upkeep/draw step" triggers of every registered
-    /// battlefield permanent the active player controls, in card-registration order. Each
-    /// trigger's intervening-if condition is checked now and again on resolution.
+    /// Queue the "at the beginning of your upkeep/draw step / [each player's] first main
+    /// phase" triggers of every registered battlefield permanent. `Controller`-scoped triggers
+    /// fire only on their controller's turn; `EachPlayer`-scoped ones fire on every player's.
+    /// Triggers go on the stack in APNAP order (CR 603.3b: the active player's first, so the
+    /// others resolve first), each player's in card-registration order. Each trigger's
+    /// intervening-if condition is checked now and again on resolution.
     pub fn begin_step(&mut self, event: TriggerEvent) -> Result<(), EngineError> {
-        if !matches!(event, TriggerEvent::Upkeep | TriggerEvent::Draw) {
+        if !matches!(
+            event,
+            TriggerEvent::Upkeep | TriggerEvent::Draw | TriggerEvent::BeginningOfFirstMain
+        ) {
             return Err(EngineError::UnsupportedCondition);
         }
-        let active = game::PlayerId::new(self.active_player as u32);
-        let sources = self
-            .definitions
-            .iter()
-            .map(|(card, definition)| (*card, definition.clone()))
-            .collect::<Vec<_>>();
-        for (card, definition) in sources {
-            if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Battlefield {
+        let players = self.players.len();
+        let active = self.active_player;
+        let mut sources = Vec::new();
+        for (card, definition) in &self.definitions {
+            if self.game.zone_of(*card).map_err(EngineError::Game)? != game::Zone::Battlefield {
                 continue;
             }
-            let object = self.game.object(card).map_err(EngineError::Game)?;
-            if object.controller != active || object.abilities_removed {
+            let object = self.game.object(*card).map_err(EngineError::Game)?;
+            if object.abilities_removed {
                 continue;
             }
+            let controller = object.controller.get() as usize;
+            sources.push((
+                (controller + players - active) % players,
+                controller,
+                *card,
+                definition.clone(),
+            ));
+        }
+        // Stable: card-registration order within each player.
+        sources.sort_by_key(|(apnap, ..)| *apnap);
+        for (_, controller, card, definition) in sources {
             let source_id = self.legacy_object_id(card)?;
-            self.queue_source_triggers(&definition, event, self.active_player, source_id)?;
+            self.queue_scoped_source_triggers(&definition, event, controller, source_id, active)?;
         }
         Ok(())
     }
@@ -2116,6 +2147,61 @@ impl GameState {
                     *self.players[controller].mana.entry(color).or_default() += amount;
                     self.events
                         .push(Event::ManaAdded(controller, color, *amount));
+                }
+                Effect::AddManaForEachControlledPermanent {
+                    mana,
+                    player,
+                    card_types,
+                } => {
+                    let receiver = match player {
+                        crate::ir::AffectedPlayer::Controller => controller,
+                        crate::ir::AffectedPlayer::ActivePlayer => self.active_player,
+                        _ => return Err(EngineError::StaticEffectCannotResolve),
+                    };
+                    let color = ColoredMana::try_from(*mana)?;
+                    // Counted on resolution from current characteristics (type-changing
+                    // statics included). Unregistered legacy permanents have no definitions,
+                    // so their presence fails closed.
+                    if self
+                        .permanents
+                        .keys()
+                        .any(|id| self.registered_card_for(*id).is_none())
+                    {
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    let sources = self.registered_sources();
+                    let mut count = 0u8;
+                    for id in self.registered_permanents.values() {
+                        let permanent = self
+                            .permanents
+                            .get(id)
+                            .ok_or(EngineError::UnknownPermanent)?;
+                        if permanent.controller != receiver {
+                            continue;
+                        }
+                        let characteristics = self.characteristics_for(&sources, *id)?;
+                        if characteristics
+                            .card_types
+                            .iter()
+                            .any(|kind| card_types.contains(kind))
+                        {
+                            count = count
+                                .checked_add(1)
+                                .ok_or(EngineError::ArithmeticOverflow)?;
+                        }
+                    }
+                    if count == 0 {
+                        continue;
+                    }
+                    let resources_before = self.players.clone();
+                    let pool = self.players[receiver].mana.entry(color).or_default();
+                    *pool = pool
+                        .checked_add(count)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                    if !self.definitions.is_empty() {
+                        self.sync_player_resources(&resources_before)?;
+                    }
+                    self.events.push(Event::ManaAdded(receiver, color, count));
                 }
                 Effect::ChangeLife { player, amount } => {
                     self.for_each_affected_player(controller, *player, |state| {
@@ -3652,6 +3738,7 @@ mod tests {
                 trigger: Some(crate::ir::Trigger {
                     event: TriggerEvent::PermanentTapped,
                     condition: None,
+                    scope: crate::ir::TriggerScope::Controller,
                 }),
                 activation_condition: None,
                 cost: Cost::None,

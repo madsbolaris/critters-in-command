@@ -17,6 +17,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             trigger: Some(Trigger {
                 event: TriggerEvent::PermanentTapped,
                 condition: None,
+                scope: TriggerScope::Controller,
             }),
             activation_condition: None,
             cost: Cost::None,

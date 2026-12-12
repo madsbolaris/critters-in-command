@@ -381,13 +381,14 @@ fn trigger_expression(trigger: Option<&crate::ir::Trigger>) -> String {
         || "None".into(),
         |trigger| {
             format!(
-                "Some(Trigger {{ event: {}, condition: {} }})",
+                "Some(Trigger {{ event: {}, condition: {}, scope: TriggerScope::{:?} }})",
                 trigger_event(trigger.event),
                 trigger
                     .condition
                     .as_ref()
                     .map(condition_expression)
-                    .map_or_else(|| "None".into(), |value| format!("Some({value})"))
+                    .map_or_else(|| "None".into(), |value| format!("Some({value})")),
+                trigger.scope
             )
         },
     )
@@ -674,6 +675,24 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             output,
             indent,
             &format!("Effect::AddManaCommanderIdentity {{ amount: {amount} }},"),
+        ),
+        Effect::AddManaForEachControlledPermanent {
+            mana,
+            player,
+            card_types,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddManaForEachControlledPermanent {{ mana: {}, player: {}, card_types: vec![{}] }},",
+                mana_symbol(*mana),
+                affected_player(*player),
+                card_types
+                    .iter()
+                    .map(|kind| format!("CardType::{kind:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         ),
         Effect::ChangeLife { player, amount } => line(
             output,
@@ -1328,10 +1347,12 @@ mod tests {
             Trigger {
                 event: TriggerEvent::Upkeep,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::UntapSource,
             &[
-                "trigger: Some(Trigger { event: TriggerEvent::Upkeep, condition: None })",
+                "trigger: Some(Trigger { event: TriggerEvent::Upkeep, condition: None, \
+                 scope: TriggerScope::Controller })",
                 "effects: vec![Effect::UntapSource]",
             ],
         );
@@ -1339,6 +1360,7 @@ mod tests {
             Trigger {
                 event: TriggerEvent::Upkeep,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::DoIfCostPaid {
                 cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
@@ -1353,6 +1375,7 @@ mod tests {
             Trigger {
                 event: TriggerEvent::EntersBattlefield,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::PutFromHandOntoBattlefield {
                 filter: fixture_search_filter(),
@@ -1362,7 +1385,7 @@ mod tests {
             },
             &[
                 "trigger: Some(Trigger { event: TriggerEvent::EntersBattlefield, \
-                 condition: None })",
+                 condition: None, scope: TriggerScope::Controller })",
                 "maximum: None",
             ],
         );
@@ -1370,15 +1393,18 @@ mod tests {
             Trigger {
                 event: TriggerEvent::Draw,
                 condition: Some(Condition::SourceTapped(true)),
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::DrawCards { amount: 1 },
             &["trigger: Some(Trigger { event: TriggerEvent::Draw, \
-                 condition: Some(Condition::SourceTapped(true)) })"],
+                 condition: Some(Condition::SourceTapped(true)), \
+                 scope: TriggerScope::Controller })"],
         );
         assert_generates_triggered(
             Trigger {
                 event: TriggerEvent::EntersBattlefield,
                 condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4)),
+                scope: crate::ir::TriggerScope::Controller,
             },
             Effect::DrawCards { amount: 1 },
             &["condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4))"],
@@ -1387,9 +1413,21 @@ mod tests {
             Trigger {
                 event: TriggerEvent::BeginningOfFirstMain,
                 condition: Some(Condition::SourceTapped(false)),
+                scope: crate::ir::TriggerScope::EachPlayer,
             },
-            Effect::DrawCards { amount: 1 },
-            &["event: TriggerEvent::BeginningOfFirstMain"],
+            Effect::AddManaForEachControlledPermanent {
+                mana: ManaSymbol::Colorless,
+                player: crate::ir::AffectedPlayer::ActivePlayer,
+                card_types: vec![CardType::Artifact],
+            },
+            &[
+                "trigger: Some(Trigger { event: TriggerEvent::BeginningOfFirstMain, \
+                 condition: Some(Condition::SourceTapped(false)), \
+                 scope: TriggerScope::EachPlayer })",
+                "effects: vec![Effect::AddManaForEachControlledPermanent { \
+                 mana: ManaSymbol::Colorless, player: AffectedPlayer::ActivePlayer, \
+                 card_types: vec![CardType::Artifact] }]",
+            ],
         );
     }
 

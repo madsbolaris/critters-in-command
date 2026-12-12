@@ -466,7 +466,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
 /// mana payment, untap and damage effects) and the "doesn't untap during your untap step"
 /// restriction. Every one is behavioral: the triggered-step scenarios execute real steps.
 pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
-    use crate::ir::{AffectedPlayer, Condition, Trigger};
+    use crate::ir::{AffectedPlayer, Condition, Trigger, TriggerScope};
     fn trigger_mut(card: &mut CardDefinition, ability_index: usize) -> &mut Trigger {
         card.abilities[ability_index]
             .trigger
@@ -488,25 +488,59 @@ pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
         let Some(trigger) = &ability.trigger else {
             continue;
         };
-        let other_step = match trigger.event {
-            TriggerEvent::Upkeep => TriggerEvent::Draw,
-            TriggerEvent::Draw => TriggerEvent::Upkeep,
+        match trigger.event {
+            TriggerEvent::Upkeep | TriggerEvent::Draw => {
+                let other_step = if trigger.event == TriggerEvent::Upkeep {
+                    TriggerEvent::Draw
+                } else {
+                    TriggerEvent::Upkeep
+                };
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "trigger at the other beginning-phase step",
+                    move |card| trigger_mut(card, ability_index).event = other_step,
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "remove beginning-of-step trigger",
+                    move |card| {
+                        card.abilities.remove(ability_index);
+                    },
+                );
+            }
+            TriggerEvent::BeginningOfFirstMain => {
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "trigger at upkeep instead of first main phase",
+                    move |card| trigger_mut(card, ability_index).event = TriggerEvent::Upkeep,
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "remove first-main trigger",
+                    move |card| {
+                        card.abilities.remove(ability_index);
+                    },
+                );
+                let (description, scope) = match trigger.scope {
+                    TriggerScope::EachPlayer => (
+                        "first-main trigger only on its controller's turn",
+                        TriggerScope::Controller,
+                    ),
+                    TriggerScope::Controller => (
+                        "first-main trigger on every player's turn",
+                        TriggerScope::EachPlayer,
+                    ),
+                };
+                behavioral(&mut mutations, card, description, move |card| {
+                    trigger_mut(card, ability_index).scope = scope;
+                });
+            }
             _ => continue,
-        };
-        behavioral(
-            &mut mutations,
-            card,
-            "trigger at the other beginning-phase step",
-            move |card| trigger_mut(card, ability_index).event = other_step,
-        );
-        behavioral(
-            &mut mutations,
-            card,
-            "remove beginning-of-step trigger",
-            move |card| {
-                card.abilities.remove(ability_index);
-            },
-        );
+        }
         match &trigger.condition {
             Some(Condition::SourceTapped(tapped)) => {
                 let tapped = *tapped;
@@ -625,6 +659,88 @@ pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
                                 };
                         });
                     }
+                }
+                Effect::AddManaForEachControlledPermanent {
+                    mana,
+                    player,
+                    card_types,
+                } => {
+                    let (mana, player, card_types) = (*mana, *player, card_types.clone());
+                    let with =
+                        |mana: ManaSymbol, player: AffectedPlayer, card_types: Vec<CardType>| {
+                            move |card: &mut CardDefinition| {
+                                card.abilities[ability_index].effects[effect_index] =
+                                    Effect::AddManaForEachControlledPermanent {
+                                        mana,
+                                        player,
+                                        card_types,
+                                    };
+                            }
+                        };
+                    let other_player = if player == AffectedPlayer::ActivePlayer {
+                        AffectedPlayer::Controller
+                    } else {
+                        AffectedPlayer::ActivePlayer
+                    };
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "per-permanent mana goes to the other player",
+                        with(mana, other_player, card_types.clone()),
+                    );
+                    let other_mana = if mana == ManaSymbol::Colorless {
+                        ManaSymbol::Green
+                    } else {
+                        ManaSymbol::Colorless
+                    };
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "per-permanent mana has another color",
+                        with(other_mana, player, card_types.clone()),
+                    );
+                    for (description, replacement) in [
+                        (
+                            "per-permanent mana counts creatures instead",
+                            CardType::Creature,
+                        ),
+                        ("per-permanent mana counts lands instead", CardType::Land),
+                        (
+                            "per-permanent mana counts artifacts instead",
+                            CardType::Artifact,
+                        ),
+                    ] {
+                        if card_types != [replacement] {
+                            behavioral(
+                                &mut mutations,
+                                card,
+                                description,
+                                with(mana, player, vec![replacement]),
+                            );
+                        }
+                    }
+                    if !card_types.contains(&CardType::Creature) {
+                        let mut widened = card_types.clone();
+                        widened.push(CardType::Creature);
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "per-permanent mana also counts creatures",
+                            with(mana, player, widened),
+                        );
+                    }
+                    // Off by one: the IR count has no offset, so an extra fixed mana of the
+                    // same kind stands in for "one more than the count".
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "per-permanent mana adds one extra",
+                        move |card| {
+                            card.abilities[ability_index]
+                                .effects
+                                .push(Effect::AddMana { mana, amount: 1 });
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -1095,6 +1211,7 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                     card.abilities[ability_index].trigger = Some(crate::ir::Trigger {
                         event: crate::ir::TriggerEvent::EntersBattlefield,
                         condition: None,
+                        scope: crate::ir::TriggerScope::Controller,
                     });
                 },
             );

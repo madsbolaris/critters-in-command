@@ -299,7 +299,7 @@ pub fn extract_card(
     })
 }
 
-fn java_tokens(source: &str) -> Result<Vec<String>> {
+pub(crate) fn java_tokens(source: &str) -> Result<Vec<String>> {
     let tokens = Regex::new(
         r#"(?s)"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/|\s+|[A-Za-z_$][A-Za-z0-9_$]*|[0-9]+|."#,
     )?;
@@ -1938,6 +1938,7 @@ mod tests {
             Some(crate::ir::Trigger {
                 event: crate::ir::TriggerEvent::Draw,
                 condition: None,
+                scope: crate::ir::TriggerScope::Controller,
             })
         );
 

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 44,
-  "unsupported_cards": 56,
+  "supported_cards": 45,
+  "unsupported_cards": 55,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -221,9 +221,49 @@
     {
       "name": "Blinkmoth Urn",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Blinkmoth Urn",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "BeginningOfFirstMain",
+              "condition": {
+                "SourceTapped": false
+              },
+              "scope": "EachPlayer"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaForEachControlledPermanent": {
+                  "mana": "Colorless",
+                  "player": "ActivePlayer",
+                  "card_types": [
+                    "Artifact"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Bloodstained Mire",
@@ -340,7 +380,8 @@
             "kind": "Triggered",
             "trigger": {
               "event": "PermanentTapped",
-              "condition": null
+              "condition": null,
+              "scope": "Controller"
             },
             "activation_condition": null,
             "cost": "None",
@@ -1008,7 +1049,8 @@
             "kind": "Triggered",
             "trigger": {
               "event": "Upkeep",
-              "condition": null
+              "condition": null,
+              "scope": "Controller"
             },
             "activation_condition": null,
             "cost": "None",
@@ -1034,7 +1076,8 @@
               "event": "Draw",
               "condition": {
                 "SourceTapped": true
-              }
+              },
+              "scope": "Controller"
             },
             "activation_condition": null,
             "cost": "None",
