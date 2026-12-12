@@ -32,6 +32,31 @@ Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 - Next: tokens/static/spells per family map. Unwinding Clock blocked, never
   waive.
 
+## PAUSED on Claude Pro limit Dec 12, 2026 18:09 UTC — tokens slice in flight; Bello 48/100
+
+- Claude hit the 5-hour limit ("resets 10:10pm (UTC)") ~22 min into the
+  tokens slice (Trading Post + Hammer of Purphoros). Pause recorded in
+  runstate (bello-run.json) + cr.py (`bello-coordinator`); cron reports
+  READY after 22:10 UTC, main chat spawns next coordinator with
+  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
+  runstate shows running.
+- This window: orchestration hardening DONE (see below, commit 6f97168),
+  Inventors' Fair DONE (b190cd8, Bello 48/100, extraction 84/860, live
+  10/10, gates coordinator-verified). A runtime restart killed the first
+  Inventors' Claude call mid-slice; state preserved, resumed cleanly —
+  hardened system working as designed.
+- PARTIAL tokens work uncommitted (slice_base_head b190cd8; do not discard,
+  do not assume correct, gates NOT verified): 10 modified src files
+  (+1549/-84: codegen/engine/game/goldfish/ir/mutation/scenario/
+  scenario/activated/xmage_mana/generated/mod), new scenario/tokens.rs,
+  generated trading_post.rs + hammer_of_purphoros.rs, bundle dirs with
+  card.json + source.java only (no scenarios.json/adapter-guidance/live).
+  Resume: review diff, finish scenarios/mutations/bundles/live, gates,
+  expect Bello 50/100 extraction 86/860, commit, slice-done. Then static
+  GainAbilityControlled (Akroma's Memorial compound abilities, Bootleggers'
+  Stash treasure), ETB draw (Coveted Jewel combat trigger, Mightstone modal
+  + conditional mana), spells. Unwinding Clock blocked, never waive.
+
 ## Orchestration hardening DONE Dec 12, 2026 — Bello 47/100, Inventors' Fair next
 
 - Claude Code built the hardened orchestration (spec
