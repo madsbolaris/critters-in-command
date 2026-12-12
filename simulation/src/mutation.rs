@@ -460,6 +460,126 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(activated_effect_mutations(card));
     mutations.extend(triggered_step_mutations(card));
     mutations.extend(uprising_mutations(card));
+    mutations.extend(metalcraft_mutations(card));
+    mutations
+}
+
+/// Mutations for Inventors' Fair's metalcraft shapes: the upkeep life gain (threshold both
+/// ways, intervening-if removal, trigger scope, life amount and sign, life recipient) and the
+/// tutor's activation restriction (threshold both ways, a different condition). Restriction
+/// removal, event, cost, and search mutations come from the generic families. Every one is
+/// behavioral.
+pub fn metalcraft_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, Condition, TriggerScope};
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        if let Some(trigger) = &ability.trigger
+            && let Some(Condition::ControlsArtifactsAtLeast(count)) = trigger.condition
+            && let [Effect::ChangeLife { amount, .. }] = ability.effects.as_slice()
+        {
+            let amount = *amount;
+            let with_condition = |condition: Option<Condition>| {
+                move |card: &mut CardDefinition| {
+                    card.abilities[ability_index]
+                        .trigger
+                        .as_mut()
+                        .expect("mutation source has a trigger")
+                        .condition = condition;
+                }
+            };
+            if count > 1 {
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "lower metalcraft upkeep threshold",
+                    with_condition(Some(Condition::ControlsArtifactsAtLeast(count - 1))),
+                );
+            }
+            behavioral(
+                &mut mutations,
+                card,
+                "raise metalcraft upkeep threshold",
+                with_condition(Some(Condition::ControlsArtifactsAtLeast(
+                    count.saturating_add(1),
+                ))),
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "remove metalcraft intervening-if",
+                with_condition(None),
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "metalcraft upkeep triggers on every player's upkeep",
+                move |card| {
+                    card.abilities[ability_index]
+                        .trigger
+                        .as_mut()
+                        .expect("mutation source has a trigger")
+                        .scope = TriggerScope::EachPlayer;
+                },
+            );
+            for (description, player, changed) in [
+                (
+                    "metalcraft upkeep gains more life",
+                    AffectedPlayer::Controller,
+                    amount.saturating_add(1),
+                ),
+                (
+                    "metalcraft upkeep loses life instead",
+                    AffectedPlayer::Controller,
+                    -amount,
+                ),
+                (
+                    "metalcraft upkeep gives life to opponents",
+                    AffectedPlayer::EachOpponent,
+                    amount,
+                ),
+            ] {
+                behavioral(&mut mutations, card, description, move |card| {
+                    card.abilities[ability_index].effects[0] = Effect::ChangeLife {
+                        player,
+                        amount: changed,
+                    };
+                });
+            }
+        }
+        if ability.kind == AbilityKind::Activated
+            && let Some(Condition::ControlsArtifactsAtLeast(count)) = ability.activation_condition
+        {
+            let with_count = |count: u8| {
+                move |card: &mut CardDefinition| {
+                    card.abilities[ability_index].activation_condition =
+                        Some(Condition::ControlsArtifactsAtLeast(count));
+                }
+            };
+            if count > 1 {
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "lower metalcraft activation threshold",
+                    with_count(count - 1),
+                );
+            }
+            behavioral(
+                &mut mutations,
+                card,
+                "raise metalcraft activation threshold",
+                with_count(count.saturating_add(1)),
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "metalcraft restriction becomes ferocious",
+                move |card| {
+                    card.abilities[ability_index].activation_condition =
+                        Some(Condition::ControlsCreatureWithPowerAtLeast(1));
+                },
+            );
+        }
+    }
     mutations
 }
 

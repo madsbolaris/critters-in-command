@@ -686,6 +686,12 @@ mod tests {
                 "nevinyrrals-disk",
                 include_str!("../references/xmage/cards/nevinyrrals-disk/source.java"),
             ),
+            (
+                "Inventors' Fair",
+                "InventorsFair",
+                "inventors-fair",
+                include_str!("../references/xmage/cards/inventors-fair/source.java"),
+            ),
         ] {
             assert_eq!(slugify(name), slug);
             let card = extract_card(source, name, class).unwrap().card;

@@ -433,6 +433,9 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
         Condition::ControlsCreatureWithPowerAtLeast(power) => {
             format!("Condition::ControlsCreatureWithPowerAtLeast({power})")
         }
+        Condition::ControlsArtifactsAtLeast(count) => {
+            format!("Condition::ControlsArtifactsAtLeast({count})")
+        }
         Condition::ManaValueAtLeast(value) => format!("Condition::ManaValueAtLeast({value})"),
         Condition::XAtLeast(value) => format!("Condition::XAtLeast({value})"),
         Condition::And(conditions) => format!(
@@ -1425,6 +1428,18 @@ mod tests {
             },
             Effect::DrawCards { amount: 1 },
             &["condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4))"],
+        );
+        assert_generates_triggered(
+            Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: Some(Condition::ControlsArtifactsAtLeast(3)),
+                scope: crate::ir::TriggerScope::Controller,
+            },
+            Effect::ChangeLife {
+                player: crate::ir::AffectedPlayer::Controller,
+                amount: 1,
+            },
+            &["condition: Some(Condition::ControlsArtifactsAtLeast(3))"],
         );
         assert_generates_triggered(
             Trigger {

@@ -1,0 +1,12 @@
+{
+  "name": "Inventors' Fair",
+  "slug": "inventors-fair",
+  "xmage_class": "InventorsFair",
+  "xmage_package": "mage.cards.i",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "28cdd37db6583b89ca637a8b374e75b98e4d0a24b9abc7288546f26707e26beb",
+  "generated_module": "inventors_fair",
+  "adapter_class": "CicGeneratedInventorsFairTest"
+}

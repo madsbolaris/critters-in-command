@@ -1,0 +1,87 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "28cdd37db6583b89ca637a8b374e75b98e4d0a24b9abc7288546f26707e26beb",
+  "adapter_source_sha256": "b599aeccaa9516c1ca0e6199799066f6f4205b4ba99f734d0c54e710d87df74b",
+  "prompt_sha256": "8784416a4da285db01bb9c5d36f4c5217833521f4fe1edb9cb175f846e1eeb6d",
+  "scenarios": {
+    "metalcraft-upkeep-gain": {
+      "method": "metalcraftUpkeepGainsOneLife",
+      "status": "passed",
+      "semantics": [
+        "at the beginning of your upkeep, if you control three or more artifacts, you gain 1 life",
+        "an artifact creature counts as an artifact"
+      ]
+    },
+    "no-metalcraft-no-gain": {
+      "method": "noMetalcraftNoLifeGain",
+      "status": "passed",
+      "semantics": [
+        "with two artifacts the upkeep trigger does not trigger",
+        "nonartifact permanents do not count toward metalcraft"
+      ]
+    },
+    "opponent-artifacts": {
+      "method": "opponentArtifactsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "only artifacts you control count toward metalcraft",
+        "opponent's artifacts do not enable the life gain"
+      ]
+    },
+    "opponent-upkeep": {
+      "method": "opponentUpkeepNoLifeGain",
+      "status": "passed",
+      "semantics": [
+        "the trigger fires only at the beginning of your upkeep, not an opponent's"
+      ]
+    },
+    "metalcraft-lost-before-resolution": {
+      "method": "artifactDestroyedInResponseNoLifeGain",
+      "status": "passed",
+      "semantics": [
+        "intervening-if is rechecked on resolution",
+        "destroying an artifact in response so fewer than three remain means no life is gained"
+      ]
+    },
+    "colorless-mana": {
+      "method": "tapsForColorless",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {C} pays a generic mana cost"
+      ]
+    },
+    "tutor-finds-artifact": {
+      "method": "tutorFindsArtifactWithMetalcraft",
+      "status": "passed",
+      "semantics": [
+        "{4}, {T}, sacrifice: search your library for an artifact card and put it into your hand",
+        "Inventors' Fair is sacrificed as a cost",
+        "activation requires three or more artifacts and succeeds with exactly three"
+      ]
+    },
+    "tutor-without-metalcraft": {
+      "method": "tutorUnavailableWithoutMetalcraft",
+      "status": "passed",
+      "semantics": [
+        "the tutor cannot be activated while you control fewer than three artifacts",
+        "nonartifact permanents do not count toward the activation restriction"
+      ]
+    },
+    "tutor-opponent-artifacts": {
+      "method": "tutorIgnoresOpponentArtifacts",
+      "status": "passed",
+      "semantics": [
+        "opponent's artifacts do not satisfy the activation restriction"
+      ]
+    },
+    "tutor-restriction-on-activation-only": {
+      "method": "tutorResolvesAfterArtifactLeaves",
+      "status": "passed",
+      "semantics": [
+        "the activation restriction is checked only on activation",
+        "the search still resolves after an artifact is destroyed in response"
+      ]
+    }
+  }
+}

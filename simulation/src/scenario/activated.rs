@@ -756,7 +756,11 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     for (ability_index, ability) in card.abilities.iter().enumerate() {
         // ETB triggers (even with a family effect such as put-from-hand) belong to
         // `entered`, which fails closed on its own unsupported shapes.
-        if !is_activated_family(ability) || super::entered::is_enters_family(ability) {
+        // Metalcraft-restricted abilities (Inventors' Fair) belong to `metalcraft`.
+        if !is_activated_family(ability)
+            || super::entered::is_enters_family(ability)
+            || super::metalcraft::is_metalcraft_family(ability)
+        {
             continue;
         }
         let family = supported_shape(ability)?;

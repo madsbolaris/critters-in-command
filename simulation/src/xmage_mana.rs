@@ -85,8 +85,61 @@ pub fn extract_mana_permanent(
         r"^this\.addAbility\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\.getInstance\s*\(\s*\)\s*\)$",
     )?;
 
+    // Inventors' Fair's metalcraft family: pending tutor variables awaiting their hinted
+    // `addAbility`, and whether any metalcraft statement was seen.
+    let mut metalcraft_pending = BTreeSet::<String>::new();
+    let mut metalcraft_seen = false;
+
     for statement in statements {
         let statement = statement.trim();
+        // Every statement naming metalcraft (or the conditional activated ability) is routed
+        // to the exact Inventors' Fair shapes first, so any other shape fails closed.
+        if statement.contains(METALCRAFT_CONDITION)
+            || statement.contains(METALCRAFT_HINT)
+            || statement.contains(ACTIVATE_IF_CONDITION)
+        {
+            recognized_family = true;
+            metalcraft_seen = true;
+            match parse_metalcraft_statement(statement)? {
+                MetalcraftStatement::Trigger(ability, mapped) => {
+                    mapped_constructors.extend(mapped);
+                    abilities.push(ability);
+                }
+                MetalcraftStatement::Tutor(variable, ability, mapped) => {
+                    if pending.contains_key(&variable) {
+                        bail!("duplicate pending ability variable {variable}");
+                    }
+                    mapped_constructors.extend(mapped);
+                    pending.insert(variable.clone(), PendingAbility { ability });
+                    metalcraft_pending.insert(variable);
+                }
+                MetalcraftStatement::AddWithHint(variable) => {
+                    if !metalcraft_pending.remove(&variable) {
+                        bail!(
+                            "{METALCRAFT_HINT} is only mapped on a pending metalcraft tutor, not {variable}"
+                        );
+                    }
+                    let parsed = pending.remove(&variable).with_context(|| {
+                        format!("addAbility called with unknown ability variable {variable}")
+                    })?;
+                    mapped_constructors.insert(METALCRAFT_HINT.to_owned());
+                    abilities.push(parsed.ability);
+                }
+            }
+            continue;
+        }
+        if let Some(variable) = metalcraft_pending.iter().find(|variable| {
+            statement.contains(variable.as_str())
+                && !Regex::new(&format!(
+                    r"^{}\s*\.\s*addCost\s*\(\s*new\s+(?:TapSourceCost|SacrificeSourceCost)\s*\(\s*\)\s*\)$",
+                    regex::escape(variable)
+                ))
+                .is_ok_and(|cost| cost.is_match(statement))
+        }) {
+            bail!(
+                "unmapped statement on the metalcraft tutor {variable} (only addCost(new TapSourceCost()) and addCost(new SacrificeSourceCost()) are mapped): {statement}"
+            );
+        }
         // Every statement naming the ETB trigger constructor is routed here first, so any
         // shape other than Ghalta's exact one (assignments included) fails closed with a
         // precise error instead of a generic unrepresented-ability diagnostic.
@@ -339,6 +392,9 @@ pub fn extract_mana_permanent(
     }
     if abilities.is_empty() {
         bail!("recognized XMage mana family produced no abilities");
+    }
+    if metalcraft_seen {
+        verify_inventors_fair_shape(characteristics, &abilities)?;
     }
 
     let mut card = characteristics.clone();
@@ -1011,6 +1067,253 @@ fn parse_controlled_keyword_grant(statement: &str) -> Result<(Ability, BTreeSet<
             .map(str::to_owned)
             .collect(),
     ))
+}
+
+const METALCRAFT_CONDITION: &str = "MetalcraftCondition";
+const METALCRAFT_HINT: &str = "MetalcraftHint";
+const ACTIVATE_IF_CONDITION: &str = "ActivateIfConditionActivatedAbility";
+
+/// XMage's `MetalcraftCondition.apply`: `containsControlled(filter, source, game, 3)` over
+/// `FILTER_CONTROLLED_PERMANENT_ARTIFACT`, i.e. the source's controller controls three or
+/// more artifact permanents (current characteristics; the source counts only if it is an
+/// artifact).
+const METALCRAFT_ARTIFACTS: u8 = 3;
+
+/// One statement of Inventors' Fair's metalcraft family (see `parse_metalcraft_statement`).
+enum MetalcraftStatement {
+    /// The upkeep life-gain trigger, added directly.
+    Trigger(Ability, BTreeSet<String>),
+    /// `Ability <variable> = new ActivateIfConditionActivatedAbility(...)`: the tutor, still
+    /// pending its `{T}` and sacrifice costs.
+    Tutor(String, Ability, BTreeSet<String>),
+    /// `this.addAbility(<variable>.addHint(MetalcraftHint.instance))`.
+    AddWithHint(String),
+}
+
+/// Route every statement naming `MetalcraftCondition`, `MetalcraftHint`, or
+/// `ActivateIfConditionActivatedAbility` (Inventors' Fair, pinned):
+///
+/// - `this.addAbility(new BeginningOfUpkeepTriggeredAbility(new GainLifeEffect(1))
+///   .withInterveningIf(MetalcraftCondition.instance))`: XMage's one-argument upkeep trigger
+///   is controller-scoped (`TargetController.YOU`) and not optional; `withInterveningIf`
+///   checks the condition in `checkInterveningIfClause` when the upkeep begins and again on
+///   resolution (CR 603.4). Maps to an upkeep trigger with intervening-if
+///   `ControlsArtifactsAtLeast(3)` and the single effect `ChangeLife { Controller, 1 }`.
+/// - `Ability ability = new ActivateIfConditionActivatedAbility(new
+///   SearchLibraryPutInHandEffect(new TargetCardInLibrary(StaticFilters.FILTER_CARD_ARTIFACT),
+///   true), new GenericManaCost(4), MetalcraftCondition.instance)`: the three-argument overload
+///   (battlefield zone). `canActivate` checks the condition only when activating (CR 602.5b);
+///   the ability resolves even if it no longer holds. The two-argument search effect reveals
+///   (`true`), never uses "that card" text, and always shuffles; the target is one artifact
+///   card (`FilterArtifactCard`) with minimum 0, so failing to find is legal. Maps to an
+///   activated ability with activation condition `ControlsArtifactsAtLeast(3)`, mana cost
+///   `{4}`, and the single effect `SearchLibraryPutInHand { artifact, reveal: true }`; the
+///   `{T}` and sacrifice costs come from the following `addCost` statements.
+/// - `this.addAbility(ability.addHint(MetalcraftHint.instance))`: adds the pending tutor; the
+///   hint only annotates the client UI and is not represented, but it must be present.
+///
+/// Every other shape fails closed: other amounts, costs, conditions, filters, reveal flags,
+/// overloads, modifiers, hints, and assignments.
+fn parse_metalcraft_statement(statement: &str) -> Result<MetalcraftStatement> {
+    let mapped = |names: &[&str]| -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    };
+    if let Some(captures) = Regex::new(
+        r"^this\.addAbility\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*\.\s*addHint\s*\(\s*MetalcraftHint\s*\.\s*instance\s*\)\s*\)$",
+    )?
+    .captures(statement)
+    {
+        return Ok(MetalcraftStatement::AddWithHint(captures[1].to_owned()));
+    }
+    if let Some(captures) =
+        Regex::new(r"^this\.addAbility\s*\(\s*new\s+BeginningOfUpkeepTriggeredAbility\s*\(")?
+            .captures(statement)
+    {
+        let open = captures.get(0).expect("capture zero").end() - 1;
+        let close = matching_delimiter(statement, open, b'(', b')')
+            .context("unterminated BeginningOfUpkeepTriggeredAbility constructor")?;
+        let rest = statement[close + 1..].trim();
+        if !Regex::new(
+            r"^\.\s*withInterveningIf\s*\(\s*MetalcraftCondition\s*\.\s*instance\s*\)\s*\)$",
+        )?
+        .is_match(rest)
+        {
+            bail!(
+                "unmapped metalcraft upkeep trigger modifier (only .withInterveningIf(MetalcraftCondition.instance) is mapped): {rest}"
+            );
+        }
+        let arguments = statement[open + 1..close].trim();
+        if !Regex::new(r"^new\s+GainLifeEffect\s*\(\s*1\s*\)$")?.is_match(arguments) {
+            bail!(
+                "unmapped metalcraft upkeep trigger arguments (only new GainLifeEffect(1) is mapped): {arguments}"
+            );
+        }
+        return Ok(MetalcraftStatement::Trigger(
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(crate::ir::Trigger {
+                    event: crate::ir::TriggerEvent::Upkeep,
+                    condition: Some(Condition::ControlsArtifactsAtLeast(METALCRAFT_ARTIFACTS)),
+                    scope: crate::ir::TriggerScope::Controller,
+                }),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 1,
+                }],
+            },
+            mapped(&[
+                "BeginningOfUpkeepTriggeredAbility",
+                "GainLifeEffect",
+                METALCRAFT_CONDITION,
+            ]),
+        ));
+    }
+    if let Some(captures) = Regex::new(
+        r"^Ability\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*new\s+ActivateIfConditionActivatedAbility\s*\(",
+    )?
+    .captures(statement)
+    {
+        let variable = captures[1].to_owned();
+        let open = captures.get(0).expect("capture zero").end() - 1;
+        let close = matching_delimiter(statement, open, b'(', b')')
+            .with_context(|| format!("unterminated {ACTIVATE_IF_CONDITION} constructor"))?;
+        if !statement[close + 1..].trim().is_empty() {
+            bail!(
+                "unmapped {ACTIVATE_IF_CONDITION} modifier: {}",
+                statement[close + 1..].trim()
+            );
+        }
+        let [effect, cost, condition] = split_arguments(&statement[open + 1..close])?
+            .try_into()
+            .map_err(|parts: Vec<String>| {
+                anyhow!(
+                    "unmapped {ACTIVATE_IF_CONDITION} overload ({} arguments; only (effect, cost, condition) is mapped)",
+                    parts.len()
+                )
+            })?;
+        if !Regex::new(
+            r"^new\s+SearchLibraryPutInHandEffect\s*\(\s*new\s+TargetCardInLibrary\s*\(\s*StaticFilters\s*\.\s*FILTER_CARD_ARTIFACT\s*\)\s*,\s*true\s*\)$",
+        )?
+        .is_match(effect.trim())
+        {
+            bail!(
+                "unmapped {ACTIVATE_IF_CONDITION} effect (only a revealed artifact search to hand is mapped): {}",
+                effect.trim()
+            );
+        }
+        if !Regex::new(r"^new\s+GenericManaCost\s*\(\s*4\s*\)$")?.is_match(cost.trim()) {
+            bail!(
+                "unmapped {ACTIVATE_IF_CONDITION} cost (only new GenericManaCost(4) is mapped): {}",
+                cost.trim()
+            );
+        }
+        if !Regex::new(r"^MetalcraftCondition\s*\.\s*instance$")?.is_match(condition.trim()) {
+            bail!(
+                "unmapped {ACTIVATE_IF_CONDITION} condition (only MetalcraftCondition.instance is mapped): {}",
+                condition.trim()
+            );
+        }
+        return Ok(MetalcraftStatement::Tutor(
+            variable,
+            Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: Some(Condition::ControlsArtifactsAtLeast(
+                    METALCRAFT_ARTIFACTS,
+                )),
+                cost: Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                targets: vec![],
+                effects: vec![Effect::SearchLibraryPutInHand {
+                    filter: SearchLibraryFilter {
+                        card_types: vec![CardType::Artifact],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                }],
+            },
+            mapped(&[
+                ACTIVATE_IF_CONDITION,
+                "SearchLibraryPutInHandEffect",
+                "TargetCardInLibrary",
+                "GenericManaCost",
+                METALCRAFT_CONDITION,
+            ]),
+        ));
+    }
+    bail!("unmapped metalcraft statement: {statement}")
+}
+
+/// Inventors' Fair's complete card at the pinned commit: a legendary land with no mana cost
+/// whose abilities are exactly, in order, the metalcraft upkeep life gain, `{T}: Add {C}`,
+/// and the metalcraft tutor costing `{4}, {T}, sacrifice this`. Any other combination (a
+/// missing or extra ability, another card type or supertype) fails closed.
+fn verify_inventors_fair_shape(
+    characteristics: &CardDefinition,
+    abilities: &[Ability],
+) -> Result<()> {
+    if characteristics.card_types != [CardType::Land]
+        || characteristics.supertypes != [crate::ir::Supertype::Legendary]
+        || !characteristics.subtypes.is_empty()
+        || !characteristics.mana_cost.is_empty()
+    {
+        bail!(
+            "metalcraft abilities are only mapped on a legendary land with no mana cost (Inventors' Fair)"
+        );
+    }
+    let expected = [
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::Upkeep,
+                condition: Some(Condition::ControlsArtifactsAtLeast(METALCRAFT_ARTIFACTS)),
+                scope: crate::ir::TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount: 1,
+            }],
+        },
+        Ability {
+            kind: AbilityKind::Mana,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::TapSource,
+            targets: vec![],
+            effects: vec![fixed_mana(ManaSymbol::Colorless, 1)],
+        },
+        Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: Some(Condition::ControlsArtifactsAtLeast(METALCRAFT_ARTIFACTS)),
+            cost: Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                Cost::TapSource,
+                Cost::SacrificeSource,
+            ]),
+            targets: vec![],
+            effects: vec![Effect::SearchLibraryPutInHand {
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Artifact],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                reveal: true,
+            }],
+        },
+    ];
+    if abilities != expected {
+        bail!(
+            "metalcraft abilities are only mapped as Inventors' Fair's exact ability list (upkeep life gain, {{T}}: Add {{C}}, {{4}}, {{T}}, sacrifice: artifact tutor)"
+        );
+    }
+    Ok(())
 }
 
 /// Require exactly one top-level declaration of the card-local class `name` whose tokens
@@ -3621,6 +3924,106 @@ mod tests {
             assert!(
                 error.contains("local class GhaltaStampedeTyrantEffect"),
                 "{error}"
+            );
+        }
+    }
+
+    const FAIR_SOURCE: &str = include_str!("../references/xmage/cards/inventors-fair/source.java");
+
+    fn extract_fair(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Inventors' Fair", "InventorsFair")
+    }
+
+    #[test]
+    fn inventors_fair_extracts_metalcraft_trigger_mana_and_tutor() {
+        let extraction = extract_fair(FAIR_SOURCE).unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::inventors_fair::definition()
+        );
+        let card = &extraction.card;
+        assert_eq!(card.card_types, [CardType::Land]);
+        assert_eq!(card.supertypes, [crate::ir::Supertype::Legendary]);
+        assert_eq!(
+            card.abilities[0].trigger.as_ref().unwrap().condition,
+            Some(Condition::ControlsArtifactsAtLeast(3))
+        );
+        assert_eq!(
+            card.abilities[2].activation_condition,
+            Some(Condition::ControlsArtifactsAtLeast(3))
+        );
+        for constructor in [
+            "BeginningOfUpkeepTriggeredAbility",
+            "GainLifeEffect",
+            "MetalcraftCondition",
+            "MetalcraftHint",
+            "ColorlessManaAbility",
+            "ActivateIfConditionActivatedAbility",
+            "SearchLibraryPutInHandEffect",
+            "TargetCardInLibrary",
+            "GenericManaCost",
+            "TapSourceCost",
+            "SacrificeSourceCost",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_inventors_fair_shapes_fail_closed() {
+        let with = |from: &str, to: &str| {
+            assert!(FAIR_SOURCE.contains(from), "{from}");
+            FAIR_SOURCE.replace(from, to)
+        };
+        let cases = [
+            // Trigger: other effect amount, other condition, missing intervening-if.
+            with("new GainLifeEffect(1)", "new GainLifeEffect(2)"),
+            with(
+                ".withInterveningIf(MetalcraftCondition.instance));",
+                ".withInterveningIf(FerociousCondition.instance));",
+            ),
+            with(
+                "this.addAbility(new BeginningOfUpkeepTriggeredAbility(new GainLifeEffect(1))\n                .withInterveningIf(MetalcraftCondition.instance));",
+                "this.addAbility(new BeginningOfUpkeepTriggeredAbility(new GainLifeEffect(1)));",
+            ),
+            // Tutor: other filter, no reveal, other cost, missing or extra cost, no hint.
+            with(
+                "StaticFilters.FILTER_CARD_ARTIFACT",
+                "StaticFilters.FILTER_CARD_CREATURE",
+            ),
+            with(
+                "StaticFilters.FILTER_CARD_ARTIFACT), true",
+                "StaticFilters.FILTER_CARD_ARTIFACT), false",
+            ),
+            with("new GenericManaCost(4)", "new ManaCostsImpl<>(\"{G}\")"),
+            with("        ability.addCost(new SacrificeSourceCost());\n", ""),
+            with(
+                "        ability.addCost(new TapSourceCost());\n",
+                "        ability.addCost(new TapSourceCost());\n        ability.addCost(new TapSourceCost());\n",
+            ),
+            with(
+                "this.addAbility(ability.addHint(MetalcraftHint.instance));",
+                "this.addAbility(ability);",
+            ),
+            with(
+                "), new GenericManaCost(4), MetalcraftCondition.instance);",
+                "), new GenericManaCost(4), FerociousCondition.instance);",
+            ),
+            // Not a legendary land.
+            with("        this.supertype.add(SuperType.LEGENDARY);\n", ""),
+        ];
+        for (index, source) in cases.iter().enumerate() {
+            assert_ne!(
+                source, FAIR_SOURCE,
+                "case {index} did not change the source"
+            );
+            assert!(
+                extract_fair(source).is_err(),
+                "case {index} must fail closed: {:?}",
+                extract_fair(source).map(|extraction| extraction.card)
             );
         }
     }

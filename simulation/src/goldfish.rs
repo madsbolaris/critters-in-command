@@ -334,6 +334,9 @@ fn resolve_top_ability(
         (Some(Condition::ControlsCreatureWithPowerAtLeast(power)), Some(_)) => {
             controls_creature_with_power_at_least(&next, ability.controller, *power)?
         }
+        (Some(Condition::ControlsArtifactsAtLeast(count)), Some(_)) => {
+            controls_artifacts_at_least(&next, ability.controller, *count)?
+        }
         (Some(condition), Some(source)) => intervening_if_holds(&next, source, condition)?,
         (Some(_), None) => bail!("intervening-if trigger has no source"),
     };
@@ -1240,6 +1243,26 @@ fn validate_step_trigger(ability: &Ability, path: &str) -> Result<()> {
         .trigger
         .as_ref()
         .context("step trigger is missing")?;
+    if let Some(Condition::ControlsArtifactsAtLeast(count)) = trigger.condition {
+        // Inventors' Fair: "at the beginning of your upkeep, if you control N or more
+        // artifacts, you gain M life", checked when the upkeep begins and on resolution.
+        if trigger.event != TriggerEvent::Upkeep
+            || trigger.scope != crate::ir::TriggerScope::Controller
+            || count == 0
+            || ability.activation_condition.is_some()
+            || ability.cost != Cost::None
+            || !ability.targets.is_empty()
+            || !matches!(
+                ability.effects.as_slice(),
+                [Effect::ChangeLife { player: AffectedPlayer::Controller, amount }] if *amount > 0
+            )
+        {
+            bail!(
+                "{path}: a controls-artifacts intervening-if is only supported on a controller upkeep life-gain trigger"
+            );
+        }
+        return Ok(());
+    }
     if !matches!(trigger.condition, None | Some(Condition::SourceTapped(_))) {
         bail!("{path}.trigger.condition: only a source-tapped intervening-if is supported");
     }
@@ -1503,7 +1526,10 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
             Ok(())
         }
         Condition::Not(condition) => validate_runtime_condition(condition, &format!("{path}.not")),
-        Condition::Threshold { .. } | Condition::ManaValueAtLeast(_) | Condition::XAtLeast(_) => {
+        Condition::Threshold { .. }
+        | Condition::ControlsArtifactsAtLeast(_)
+        | Condition::ManaValueAtLeast(_)
+        | Condition::XAtLeast(_) => {
             bail!("{path}: condition {condition:?} is unsupported")
         }
     }
@@ -1607,6 +1633,9 @@ enum GoldfishActivation {
     PutFromHand,
     DestroyAll,
     SearchToHand,
+    /// Inventors' Fair: `{N}, {T}, Sacrifice this: search for an artifact card, reveal it,
+    /// put it into your hand`, activate only with metalcraft. See `choose_metalcraft_tutor`.
+    MetalcraftTutor,
 }
 
 /// Preflight for non-mana activated abilities: only shapes with an executable goldfish policy
@@ -1622,6 +1651,9 @@ fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishAct
         bail!("{path}.trigger: activated abilities cannot have runtime triggers");
     }
     if ability.activation_condition.is_some() {
+        if metalcraft_tutor_mana_cost(ability).is_some() {
+            return Ok(GoldfishActivation::MetalcraftTutor);
+        }
         bail!(
             "{path}.activation_condition: conditional activated abilities have no goldfish policy"
         );
@@ -1677,6 +1709,169 @@ fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishAct
             bail!("{effect_path}: activated effect {other:?} has no goldfish activation policy")
         }
     }
+}
+
+/// The generic mana cost of Inventors' Fair's exact tutor shape, or `None` for any other
+/// ability: an untargeted activated ability, activate only if you control N >= 1 artifacts
+/// (the restriction alone), cost exactly `[{generic}, {T}, sacrifice this]`, and the single
+/// effect "search your library for an artifact card, reveal it, put it into your hand".
+fn metalcraft_tutor_mana_cost(ability: &Ability) -> Option<Vec<ManaSymbol>> {
+    let Cost::Composite(costs) = &ability.cost else {
+        return None;
+    };
+    let [Cost::Mana(symbols), Cost::TapSource, Cost::SacrificeSource] = costs.as_slice() else {
+        return None;
+    };
+    let supported = ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.targets.is_empty()
+        && matches!(ability.activation_condition, Some(Condition::ControlsArtifactsAtLeast(count)) if count > 0)
+        && !symbols.is_empty()
+        && symbols
+            .iter()
+            .all(|symbol| matches!(symbol, ManaSymbol::Generic(_)))
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::SearchLibraryPutInHand {
+                filter: crate::ir::SearchLibraryFilter { card_types, subtypes_any, basic: None },
+                reveal: true,
+            }] if card_types.as_slice() == [CardType::Artifact] && subtypes_any.is_empty()
+        );
+    supported.then(|| symbols.clone())
+}
+
+/// Inventors' Fair tutor policy. Runs only where every other policy activation runs: after
+/// the main phase can cast nothing more, so the mana it spends is otherwise idle. Activates
+/// only if all of these hold, and returns the artifact it will fetch:
+///
+/// - metalcraft holds now (the activation restriction; CR 602.5b);
+/// - the source can pay `{T}`, may be sacrificed, and is not named by a Pithing Needle effect;
+/// - the generic cost can be paid by mana sources other than the source itself;
+/// - the library holds an artifact card the goldfish can cast whose mana value is at most the
+///   plain `{T}` mana the player's OTHER permanents produce (tapped or not) — so the land is
+///   never sacrificed for a card the remaining mana base cannot cast in a single turn. Among
+///   those, the highest mana value, ties broken by the lowest card instance id.
+///
+/// Otherwise the Fair stays on the battlefield as a land.
+fn choose_metalcraft_tutor(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    ability: &Ability,
+) -> Result<Option<CardInstanceId>> {
+    let Some(cost) = metalcraft_tutor_mana_cost(ability) else {
+        bail!("metalcraft tutor policy reached a different ability shape");
+    };
+    let definition = &simulation.definitions[&source];
+    if !activation_condition_holds(simulation, source, ability.activation_condition.as_ref())?
+        || !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)?
+        || simulation.state.prohibited_sacrifices.contains(&source)
+        || simulation
+            .state
+            .prohibited_activated_names
+            .contains(&definition.name)
+    {
+        return Ok(None);
+    }
+    if plan_mana_sources_excluding(simulation, &cost, 0, Some(source))?.is_none() {
+        return Ok(None);
+    }
+    let mut budget = 0u32;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if *card != source && simulation.state.object(*card)?.controller == GOLDFISH_PLAYER {
+            budget = budget
+                .checked_add(plain_tap_mana_yield(simulation, *card)?)
+                .context("mana budget overflow")?;
+        }
+    }
+    let [Effect::SearchLibraryPutInHand { filter, .. }] = ability.effects.as_slice() else {
+        bail!("metalcraft tutor policy reached a different effect");
+    };
+    let mut best: Option<(u32, CardInstanceId)> = None;
+    for card in simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)) {
+        let candidate = &simulation.definitions[card];
+        if !filter.matches(candidate) || !is_castable_card(candidate) {
+            continue;
+        }
+        let value = mana_value(&candidate.mana_cost)?;
+        if value <= budget
+            && best.is_none_or(|(best_value, best_card)| {
+                value > best_value || (value == best_value && *card < best_card)
+            })
+        {
+            best = Some((value, *card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
+/// Pay the Fair's costs (generic mana from other sources, `{T}`, sacrifice) and resolve the
+/// search: the card chosen before payment if it is still in the library, otherwise the
+/// lowest-id artifact card left (a search of a library with an artifact must find one under
+/// this policy), otherwise nothing (fail to find). The library is shuffled either way.
+fn activate_metalcraft_tutor(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    chosen: CardInstanceId,
+) -> Result<()> {
+    let ability = simulation.definitions[&source].abilities[ability_index].clone();
+    let cost =
+        metalcraft_tutor_mana_cost(&ability).context("metalcraft tutor shape is unsupported")?;
+    let mut next = simulation.clone();
+    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source))?
+        .context("activation mana became unpayable")?;
+    for (mana_source, mana_ability) in plan {
+        if mana_source == source {
+            bail!("metalcraft tutor would pay with its own source");
+        }
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated activation mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(());
+        }
+    }
+    pay_cost(&mut next.state, &cost, 0)?;
+    if !tap_permanent(&mut next, source)? {
+        bail!("metalcraft tutor source was already tapped");
+    }
+    let owner = next.state.card(source)?.owner;
+    next.state.move_card(source, Zone::Graveyard(owner))?;
+    resolve_pending_abilities(&mut next)?;
+    if next.outcome == GoldfishOutcome::TurnLimit {
+        let effect = &ability.effects[0];
+        let Effect::SearchLibraryPutInHand { filter, .. } = effect else {
+            bail!("metalcraft tutor reached a different effect");
+        };
+        let library = next.state.cards_in(Zone::Library(GOLDFISH_PLAYER));
+        let selected = if library.contains(&chosen) && filter.matches(&next.definitions[&chosen]) {
+            Some(chosen)
+        } else {
+            library
+                .iter()
+                .copied()
+                .filter(|card| filter.matches(&next.definitions[card]))
+                .min()
+        };
+        next.state.search_library_put_in_hand(
+            GOLDFISH_PLAYER,
+            effect,
+            &next.definitions,
+            LibrarySearchChoice::Select(selected.into_iter().collect()),
+        )?;
+    }
+    next.state.validate_invariants()?;
+    #[cfg(test)]
+    {
+        next.policy_activations += 1;
+    }
+    *simulation = next;
+    Ok(())
 }
 
 /// The mana part of an activated cost made of exactly one `{T}` and at most one mana cost.
@@ -2049,6 +2244,9 @@ fn choose_activation(
             // Declines (no activation, nothing paid) when no castable card can be tutored.
             Ok(tutor_target(simulation, filter)?.map(|_| ActivationChoice::SearchToHand))
         }
+        GoldfishActivation::MetalcraftTutor => {
+            bail!("metalcraft tutor is chosen by choose_metalcraft_tutor")
+        }
     }
 }
 
@@ -2075,6 +2273,13 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         let ability = &definition.abilities[index];
         {
             let kind = goldfish_activation_kind(ability, "runtime activation")?;
+            if kind == GoldfishActivation::MetalcraftTutor {
+                if let Some(chosen) = choose_metalcraft_tutor(simulation, source, ability)? {
+                    activate_metalcraft_tutor(simulation, source, index, chosen)?;
+                    return Ok(true);
+                }
+                continue;
+            }
             if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)?
                 || simulation
                     .state
@@ -2119,7 +2324,8 @@ fn activate_goldfish_ability(
         bail!("activated ability source lacks the counters its cost removes");
     }
     let mut next = simulation.clone();
-    let plan = plan_mana_sources(&next, &cost, 0)?.context("activation mana became unpayable")?;
+    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source))?
+        .context("activation mana became unpayable")?;
     for (mana_source, mana_ability) in plan {
         if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
             bail!("validated activation mana plan became unpayable");
@@ -2701,6 +2907,17 @@ fn plan_mana_sources(
     cost: &[ManaSymbol],
     tax: u32,
 ) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
+    plan_mana_sources_excluding(simulation, cost, tax, None)
+}
+
+/// `plan_mana_sources` that never taps `excluded` (a source whose own `{T}` is part of the
+/// cost being paid, such as Inventors' Fair's tutor).
+fn plan_mana_sources_excluding(
+    simulation: &Simulation,
+    cost: &[ManaSymbol],
+    tax: u32,
+    excluded: Option<CardInstanceId>,
+) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
     let mut pool = simulation.state.player(GOLDFISH_PLAYER)?.mana_pool.clone();
     if mana_pool_can_pay(&pool, cost, tax)? {
         return Ok(Some(Vec::new()));
@@ -2708,7 +2925,7 @@ fn plan_mana_sources(
     let mut remaining_life = simulation.state.player(GOLDFISH_PLAYER)?.life;
     let mut plan = Vec::new();
     for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
-        if !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
+        if Some(card) == excluded || !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
             continue;
         }
         let definition = &simulation.definitions[&card];
@@ -2950,6 +3167,26 @@ fn controls_creature_with_power_at_least(
     Ok(false)
 }
 
+/// Whether `player` controls at least `count` artifacts (Metalcraft), from current
+/// characteristics, as XMage's `MetalcraftCondition` counts controlled artifact permanents.
+fn controls_artifacts_at_least(
+    simulation: &Simulation,
+    player: PlayerId,
+    count: u8,
+) -> Result<bool> {
+    let mut artifacts = 0usize;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller == player
+            && dynamic_characteristics(simulation, *card)?
+                .card_types
+                .contains(&CardType::Artifact)
+        {
+            artifacts += 1;
+        }
+    }
+    Ok(artifacts >= usize::from(count))
+}
+
 fn activation_condition_holds(
     simulation: &Simulation,
     source: CardInstanceId,
@@ -2977,6 +3214,11 @@ fn activation_condition_holds(
                 *power,
             )
         }
+        Condition::ControlsArtifactsAtLeast(count) => controls_artifacts_at_least(
+            simulation,
+            simulation.state.object(source)?.controller,
+            *count,
+        ),
         Condition::CommanderControlled => Ok(simulation.state.zone_of(simulation.commander)?
             == Zone::Battlefield
             && simulation.state.object(simulation.commander)?.controller == GOLDFISH_PLAYER),
@@ -8079,5 +8321,168 @@ mod tests {
             .abilities_removed = false;
         simulation.state.move_card(uprising, Zone::Exile).unwrap();
         assert!(!trample(&simulation, own));
+    }
+
+    fn inventors_fair() -> CardDefinition {
+        crate::generated::inventors_fair::definition().clone()
+    }
+
+    /// The goldfish player's next turn with only Inventors' Fair, `rocks` untapped {1}
+    /// artifacts ("Rock N", {T}: Add {C}), and `forests` Forests on the battlefield, and the
+    /// library replaced by `library`.
+    fn fair_game(
+        rocks: usize,
+        forests: usize,
+        library: Vec<CardDefinition>,
+    ) -> (Simulation, CardInstanceId, Vec<CardInstanceId>) {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+        for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        for _ in 0..4 {
+            finish_active_turn(&mut simulation).unwrap();
+        }
+        assert_eq!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+        for card in simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let fair = register_battlefield(&mut simulation, inventors_fair());
+        for index in 0..rocks {
+            register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
+        }
+        for _ in 0..forests {
+            register_battlefield(&mut simulation, forest());
+        }
+        let library = library
+            .into_iter()
+            .map(|card| {
+                register_zone(
+                    &mut simulation,
+                    card,
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                )
+            })
+            .collect();
+        (simulation, fair, library)
+    }
+
+    #[test]
+    fn inventors_fair_passes_preflight_and_other_metalcraft_shapes_fail_closed() {
+        validate_runtime_capabilities(&[inventors_fair()]).unwrap();
+        for (index, mutate) in [
+            (|card: &mut CardDefinition| {
+                card.abilities[0].trigger.as_mut().unwrap().event = TriggerEvent::Draw
+            }) as fn(&mut CardDefinition),
+            |card| {
+                card.abilities[0].effects = vec![Effect::ChangeLife {
+                    player: AffectedPlayer::EachOpponent,
+                    amount: 1,
+                }]
+            },
+            |card| {
+                card.abilities[0].trigger.as_mut().unwrap().condition =
+                    Some(Condition::ControlsArtifactsAtLeast(0))
+            },
+            |card| {
+                card.abilities[2].effects = vec![Effect::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Creature],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                }]
+            },
+            |card| card.abilities[2].cost = Cost::Mana(vec![ManaSymbol::Generic(4)]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut card = inventors_fair();
+            mutate(&mut card);
+            assert!(
+                validate_runtime_capabilities(&[card]).is_err(),
+                "shape {index} must fail closed"
+            );
+        }
+    }
+
+    #[test]
+    fn inventors_fair_upkeep_gains_life_only_with_metalcraft() {
+        for (rocks, gained) in [(2, 0), (3, 1), (5, 1)] {
+            let (mut simulation, _, _) = fair_game(rocks, 0, vec![creature("Filler", 2)]);
+            let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+            assert!(beginning_phase(&mut simulation).unwrap());
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                life + gained,
+                "{rocks} artifacts"
+            );
+        }
+    }
+
+    #[test]
+    fn inventors_fair_tutors_the_best_affordable_artifact_with_metalcraft() {
+        // Budget from the other permanents: 3 rocks + 4 Forests = 7. The {9} artifact is
+        // unaffordable, the creature is not an artifact; the {5} artifact wins over {3}.
+        let (mut simulation, fair, library) = fair_game(
+            3,
+            4,
+            vec![
+                mana_rock("Cheap artifact", 3),
+                mana_rock("Huge artifact", 9),
+                creature("Big creature", 6),
+                mana_rock("Mid artifact", 5),
+            ],
+        );
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(library[3]).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(fair).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        for card in [library[0], library[1], library[2]] {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+        }
+        // Exactly {4} was paid by tapping other permanents.
+        let tapped_sources = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| tapped(&simulation, **card))
+            .count();
+        assert_eq!(tapped_sources, 4);
+        // The Fair is gone: nothing more to activate.
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn inventors_fair_declines_without_metalcraft_mana_or_a_worthwhile_artifact() {
+        let declines = |rocks: usize, forests: usize, library: Vec<CardDefinition>| {
+            let (mut simulation, fair, _) = fair_game(rocks, forests, library);
+            let before = simulation.clone();
+            assert!(!activate_next_ability(&mut simulation).unwrap());
+            assert_eq!(simulation.state, before.state);
+            assert_eq!(simulation.state.zone_of(fair).unwrap(), Zone::Battlefield);
+        };
+        // Two artifacts: no metalcraft, even with plenty of mana.
+        declines(2, 6, vec![mana_rock("Target", 3)]);
+        // Metalcraft but only three other mana sources for {4}.
+        declines(3, 0, vec![mana_rock("Target", 2)]);
+        // Metalcraft and mana, but no artifact in the library.
+        declines(3, 4, vec![creature("Big creature", 3), forest()]);
+        // Metalcraft and mana, but the only artifact costs more than the remaining base.
+        declines(3, 4, vec![mana_rock("Huge artifact", 8)]);
     }
 }

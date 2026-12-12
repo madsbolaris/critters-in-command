@@ -6,6 +6,32 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Inventors' Fair end to end Dec 12, 2026 — Bello 48/100, extraction 84/860
+
+- Finished the partial slice after a runtime restart killed the first Claude
+  call (the earlier IR/engine/goldfish/extractor work was kept after review).
+  Kept: `Condition::ControlsArtifactsAtLeast` (Metalcraft) with IR validators
+  restricted to the two Fair shapes, engine + goldfish condition checks,
+  goldfish `MetalcraftTutor` policy, xmage_mana extractor, generated module.
+- Added: `scenario/metalcraft.rs` (34 registered-world scenarios: threshold
+  both ways, artifact-creature counts, nonartifacts/opponent artifacts do not,
+  opponent upkeep, intervening-if recheck, restriction checked on activation
+  only, every cost component, filter/reveal/decline/fail-to-find, twice,
+  abilities removed); activated/triggered generators skip metalcraft
+  abilities; `metalcraft_mutations` (10) — all 34 mutations killed.
+- Fixed a goldfish bug in the partial work: the tutor's mana plan could pick
+  the Fair's own {T}: Add {C} and then decline; added
+  `plan_mana_sources_excluding` so it never taps the source.
+- Tests: extractor (exact + 11 fail-closed variants), IR validators, goldfish
+  preflight/upkeep/tutor/declines, metalcraft scenario tests, importer
+  pending→full bundle. Bundle: scenarios.json (10 required, no waivers),
+  adapter-guidance.md, live XMage 10/10 passed attempt 1, no AUTO_SERVER
+  warning.
+- Gates: fmt, clippy -D warnings, cargo test (all green), Python adapter 33
+  OK, verify-phase1 OK, compile-deck 48/100, audit-decks 84 supported.
+- Next: tokens/static/spells per family map. Unwinding Clock blocked, never
+  waive.
+
 ## Orchestration hardening DONE Dec 12, 2026 — Bello 47/100, Inventors' Fair next
 
 - Claude Code built the hardened orchestration (spec

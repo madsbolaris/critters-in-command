@@ -12,11 +12,13 @@ use crate::{
 
 mod activated;
 mod entered;
+mod metalcraft;
 mod triggered;
 mod uprising;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
+pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
@@ -143,6 +145,11 @@ pub enum ScenarioAction {
     /// controlled creature keyword grant in a registered world.
     Uprising {
         case: UprisingScenario,
+    },
+    /// Inventors' Fair's metalcraft upkeep life gain and metalcraft artifact tutor in a
+    /// registered world.
+    Metalcraft {
+        case: MetalcraftScenario,
     },
     Definition,
 }
@@ -361,10 +368,14 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(uprising) = uprising::generate(card) else {
         return scenarios;
     };
+    let Some(metalcraft) = metalcraft::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
     scenarios.extend(uprising);
+    scenarios.extend(metalcraft);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1094,6 +1105,9 @@ pub fn execute(
     }
     if let ScenarioAction::Uprising { case } = action {
         return uprising::execute(card, case);
+    }
+    if let ScenarioAction::Metalcraft { case } = action {
+        return metalcraft::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

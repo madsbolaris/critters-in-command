@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 47,
-  "unsupported_cards": 53,
+  "supported_cards": 48,
+  "unsupported_cards": 52,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -989,9 +989,94 @@
     {
       "name": "Inventors' Fair",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped BeginningOfUpkeepTriggeredAbility modifier: .withInterveningIf(MetalcraftCondition.instance))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Inventors' Fair",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Upkeep",
+              "condition": {
+                "ControlsArtifactsAtLeast": 3
+              },
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ChangeLife": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": {
+              "ControlsArtifactsAtLeast": 3
+            },
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 4
+                    }
+                  ]
+                },
+                "TapSource",
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [
+                      "Artifact"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": true
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Karplusan Forest",

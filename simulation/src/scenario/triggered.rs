@@ -498,7 +498,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut any = false;
     let mut restricted = false;
     for ability in &card.abilities {
-        if !is_triggered_step_family(ability) {
+        // Metalcraft intervening-ifs (Inventors' Fair) belong to `metalcraft`.
+        if !is_triggered_step_family(ability) || super::metalcraft::is_metalcraft_family(ability) {
             continue;
         }
         any = true;

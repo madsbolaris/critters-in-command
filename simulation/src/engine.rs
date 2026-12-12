@@ -1610,6 +1610,24 @@ impl GameState {
                 }
                 Ok(false)
             }
+            // Metalcraft (XMage `MetalcraftCondition`, `containsControlled`): artifact
+            // permanents the controller controls right now, read from current characteristics
+            // (animation keeps the artifact type); the source counts only if it is one.
+            Condition::ControlsArtifactsAtLeast(count) => {
+                let sources = self.registered_sources();
+                let mut artifacts = 0usize;
+                for permanent in self.permanents.values() {
+                    if permanent.controller == controller
+                        && self
+                            .characteristics_for(&sources, permanent.id)?
+                            .card_types
+                            .contains(&CardType::Artifact)
+                    {
+                        artifacts += 1;
+                    }
+                }
+                Ok(artifacts >= usize::from(*count))
+            }
             Condition::SourceTapped(tapped) => {
                 let Some(source_id) = source_id else {
                     return Err(EngineError::UnsupportedCondition);

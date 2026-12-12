@@ -19,6 +19,7 @@ pub mod ghalta_stampede_tyrant;
 pub mod godless_shrine;
 pub mod grove_of_the_burnwillows;
 pub mod hallowed_fountain;
+pub mod inventors_fair;
 pub mod karplusan_forest;
 pub mod lotus_petal;
 pub mod mana_confluence;

@@ -226,6 +226,14 @@ pub enum Condition {
     SourceTapped(bool),
     /// You control a creature with at least this much power (Ferocious).
     ControlsCreatureWithPowerAtLeast(u8),
+    /// You control at least this many artifacts (Metalcraft: XMage `MetalcraftCondition`,
+    /// `containsControlled(artifact filter, source, game, 3)`), counted from the battlefield
+    /// at check time over every permanent you control whose current card types include
+    /// artifact (tokens and animated artifacts included; the source itself counts only if
+    /// it is an artifact). Validated to exactly two shapes (Inventors' Fair): the
+    /// intervening-if of a controller-scoped upkeep life-gain trigger, and the activation
+    /// restriction of a `{N}, {T}, sacrifice this` search-for-an-artifact-to-hand ability.
+    ControlsArtifactsAtLeast(u8),
     ManaValueAtLeast(u8),
     XAtLeast(u8),
     And(Vec<Condition>),
@@ -586,6 +594,27 @@ impl CardDefinition {
             {
                 return Err("controlled-creature-enters triggers require an unconditional controller-scoped targetless trigger whose single effect draws at least one card".into());
             }
+            let metalcraft_trigger = ability.trigger.as_ref().is_some_and(|trigger| {
+                condition_mentions_artifact_count(trigger.condition.as_ref())
+            });
+            let metalcraft_activation =
+                condition_mentions_artifact_count(ability.activation_condition.as_ref());
+            if ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::SelfEntry {
+                        replacement: EntryReplacement::TappedUnless { condition }
+                    } if condition_mentions_artifact_count(Some(condition))
+                )
+            }) {
+                return Err("controls-artifacts conditions are not valid entry conditions".into());
+            }
+            if metalcraft_trigger && !is_metalcraft_upkeep_life_gain(ability) {
+                return Err("controls-artifacts intervening-if requires a controller-scoped upkeep trigger with no cost or targets whose single effect is gaining at least 1 life".into());
+            }
+            if metalcraft_activation && !is_metalcraft_tutor(ability) {
+                return Err("controls-artifacts activation conditions require an untargeted activated ability costing {N}, {T}, and sacrificing the source whose single effect searches for an artifact card to hand".into());
+            }
             if matches!(ability.kind, AbilityKind::Triggered) != ability.trigger.is_some() {
                 return Err("triggered abilities must have exactly one trigger".into());
             }
@@ -648,7 +677,7 @@ impl CardDefinition {
                 && !((ability.kind == AbilityKind::Activated
                     && ability.cost != Cost::None
                     && ability.trigger.is_none()
-                    && ability.activation_condition.is_none()
+                    && (ability.activation_condition.is_none() || metalcraft_activation)
                     && ability.targets.is_empty()
                     && ability.effects.len() == 1)
                     || triggered_put_from_hand)
@@ -765,6 +794,65 @@ impl CardDefinition {
         }
         Ok(())
     }
+}
+
+/// True if the condition is, or contains, `ControlsArtifactsAtLeast`.
+fn condition_mentions_artifact_count(condition: Option<&Condition>) -> bool {
+    match condition {
+        Some(Condition::ControlsArtifactsAtLeast(_)) => true,
+        Some(Condition::And(conditions) | Condition::Or(conditions)) => conditions
+            .iter()
+            .any(|condition| condition_mentions_artifact_count(Some(condition))),
+        Some(Condition::Not(condition)) => condition_mentions_artifact_count(Some(condition)),
+        _ => false,
+    }
+}
+
+/// "At the beginning of your upkeep, if you control N or more artifacts, you gain M life"
+/// (Inventors' Fair): the metalcraft intervening-if stands alone (never nested), N >= 1.
+fn is_metalcraft_upkeep_life_gain(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger.as_ref().is_some_and(|trigger| {
+            trigger.event == TriggerEvent::Upkeep
+                && trigger.scope == TriggerScope::Controller
+                && matches!(trigger.condition, Some(Condition::ControlsArtifactsAtLeast(count)) if count > 0)
+        })
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::ChangeLife { player: AffectedPlayer::Controller, amount }] if *amount > 0
+        )
+}
+
+/// "{N}, {T}, Sacrifice this: Search your library for an artifact card, reveal it, put it into
+/// your hand, then shuffle. Activate only if you control M or more artifacts" (Inventors'
+/// Fair): exactly that cost order with generic-only mana, the restriction stands alone
+/// (never nested), M >= 1. The restriction is checked on activation only (CR 602.5b); the
+/// ability resolves even if the artifact count drops in response.
+fn is_metalcraft_tutor(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.targets.is_empty()
+        && matches!(ability.activation_condition, Some(Condition::ControlsArtifactsAtLeast(count)) if count > 0)
+        && matches!(
+            &ability.cost,
+            Cost::Composite(costs)
+                if matches!(
+                    costs.as_slice(),
+                    [Cost::Mana(symbols), Cost::TapSource, Cost::SacrificeSource]
+                        if !symbols.is_empty()
+                            && symbols.iter().all(|symbol| matches!(symbol, ManaSymbol::Generic(_)))
+                )
+        )
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::SearchLibraryPutInHand {
+                filter: SearchLibraryFilter { card_types, subtypes_any, basic: None },
+                reveal: true,
+            }] if card_types.as_slice() == [CardType::Artifact] && subtypes_any.is_empty()
+        )
 }
 
 #[cfg(test)]
@@ -1299,6 +1387,92 @@ mod tests {
             grant(&|ability| ability.effects.push(Effect::DrawCards { amount: 1 })),
         ] {
             assert!(rejected(&card, GRANT), "{:?}", card.abilities[1]);
+        }
+    }
+
+    #[test]
+    fn validates_inventors_fair_metalcraft_shapes_only() {
+        let fair = crate::generated::inventors_fair::definition();
+        fair.validate().unwrap();
+        let change = |index: usize, change: &dyn Fn(&mut Ability)| {
+            let mut card = fair.clone();
+            change(&mut card.abilities[index]);
+            card
+        };
+        for card in [
+            // Upkeep trigger: other event, scope, effect, amount, threshold, nesting, extras.
+            change(0, &|ability| {
+                ability.trigger.as_mut().unwrap().event = TriggerEvent::Draw
+            }),
+            change(0, &|ability| {
+                ability.trigger.as_mut().unwrap().scope = TriggerScope::EachPlayer
+            }),
+            change(0, &|ability| {
+                ability.effects = vec![Effect::DrawCards { amount: 1 }]
+            }),
+            change(0, &|ability| {
+                ability.effects = vec![Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 0,
+                }]
+            }),
+            change(0, &|ability| {
+                ability.trigger.as_mut().unwrap().condition =
+                    Some(Condition::ControlsArtifactsAtLeast(0))
+            }),
+            change(0, &|ability| {
+                ability.trigger.as_mut().unwrap().condition = Some(Condition::Not(Box::new(
+                    Condition::ControlsArtifactsAtLeast(3),
+                )))
+            }),
+            change(0, &|ability| ability.targets = vec![target()]),
+            // Tutor: cost order and components, non-generic mana, filter, reveal, threshold.
+            change(2, &|ability| {
+                ability.cost = Cost::Composite(vec![
+                    Cost::TapSource,
+                    Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                    Cost::SacrificeSource,
+                ])
+            }),
+            change(2, &|ability| {
+                ability.cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                    Cost::TapSource,
+                ])
+            }),
+            change(2, &|ability| {
+                ability.cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Green]),
+                    Cost::TapSource,
+                    Cost::SacrificeSource,
+                ])
+            }),
+            change(2, &|ability| {
+                ability.effects = vec![Effect::SearchLibraryPutInHand {
+                    filter: SearchLibraryFilter {
+                        card_types: vec![CardType::Creature],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                }]
+            }),
+            change(2, &|ability| {
+                ability.effects = vec![Effect::SearchLibraryPutInHand {
+                    filter: SearchLibraryFilter {
+                        card_types: vec![CardType::Artifact],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: false,
+                }]
+            }),
+            change(2, &|ability| {
+                ability.activation_condition = Some(Condition::ControlsArtifactsAtLeast(0))
+            }),
+            change(2, &|ability| ability.targets = vec![target()]),
+        ] {
+            assert!(card.validate().is_err(), "{:?}", card.abilities);
         }
     }
 }
