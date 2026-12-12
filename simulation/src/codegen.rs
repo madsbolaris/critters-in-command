@@ -460,9 +460,14 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
     }
 }
 
-fn trigger_event(event: crate::ir::TriggerEvent) -> &'static str {
+fn trigger_event(event: crate::ir::TriggerEvent) -> String {
     use crate::ir::TriggerEvent;
     match event {
+        TriggerEvent::ControlledCreatureEnters { minimum_power } => {
+            return format!(
+                "TriggerEvent::ControlledCreatureEnters {{ minimum_power: {minimum_power} }}"
+            );
+        }
         TriggerEvent::EntersBattlefield => "TriggerEvent::EntersBattlefield",
         TriggerEvent::Dies => "TriggerEvent::Dies",
         TriggerEvent::Upkeep => "TriggerEvent::Upkeep",
@@ -477,6 +482,7 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> &'static str {
         TriggerEvent::SpellCast => "TriggerEvent::SpellCast",
         TriggerEvent::AbilityActivated => "TriggerEvent::AbilityActivated",
     }
+    .into()
 }
 
 fn zone_name(zone: crate::ir::Zone) -> &'static str {
@@ -735,6 +741,17 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 "Effect::GrantKeywordToSource {{ keyword: {}, duration: {} }},",
                 keyword_name(*keyword),
                 duration_name(*duration)
+            ),
+        ),
+        Effect::GrantKeywordToCreatures {
+            keyword,
+            controller,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::GrantKeywordToCreatures {{ keyword: {}, controller: ControllerPredicate::{controller:?} }},",
+                keyword_name(*keyword),
             ),
         ),
         Effect::GainAbilityTarget { keyword, duration } => line(

@@ -330,6 +330,10 @@ fn resolve_top_ability(
     let before = battlefield_objects(&next)?;
     let condition_holds = match (&ability.intervening_if, ability.source) {
         (None, _) => true,
+        // The ability's controller (fixed when it triggered), even if the source has left.
+        (Some(Condition::ControlsCreatureWithPowerAtLeast(power)), Some(_)) => {
+            controls_creature_with_power_at_least(&next, ability.controller, *power)?
+        }
         (Some(condition), Some(source)) => intervening_if_holds(&next, source, condition)?,
         (Some(_), None) => bail!("intervening-if trigger has no source"),
     };
@@ -422,6 +426,17 @@ fn resolve_top_ability(
                     }
                     put_all_from_hand(&mut next, &effect)?;
                 }
+                // Garruk's Uprising's draws; an empty library ends the game like every other
+                // goldfish draw.
+                Effect::DrawCards { amount } => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("draw trigger of a passive opponent reached runtime");
+                    }
+                    draw_cards(&mut next, amount)?;
+                    if next.outcome != GoldfishOutcome::TurnLimit {
+                        break;
+                    }
+                }
                 _ => bail!("unsupported pending ability effect reached runtime"),
             }
         }
@@ -432,6 +447,27 @@ fn resolve_top_ability(
     check_player_defeat(&mut next, ability.controller)?;
     next.state.validate_invariants()?;
     *simulation = next;
+    Ok(())
+}
+
+/// The goldfish player draws `amount` cards; drawing from an empty library ends the game with
+/// `EmptyLibrary`.
+fn draw_cards(simulation: &mut Simulation, amount: u8) -> Result<()> {
+    for _ in 0..amount {
+        if simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .is_empty()
+        {
+            simulation.outcome = GoldfishOutcome::EmptyLibrary;
+            break;
+        }
+        simulation.state.draw_card(GOLDFISH_PLAYER)?;
+        simulation.cards_drawn = simulation
+            .cards_drawn
+            .checked_add(1)
+            .context("cards-drawn counter overflow")?;
+    }
     Ok(())
 }
 
@@ -460,41 +496,86 @@ fn battlefield_objects(simulation: &Simulation) -> Result<BTreeMap<CardInstanceI
         .collect()
 }
 
-/// Put the "when this enters" triggers (`TriggerEvent::EntersBattlefield`; validated to the
-/// Ghalta shape by `validate_enters_trigger`) of every permanent that entered since `before`
-/// (a new card, or a new object for the same card) on the pending stack, in battlefield
-/// order, under the permanent's controller. Callers resolve them with
-/// `resolve_pending_abilities`. Ability-less permanents and eliminated players' permanents do
-/// not trigger.
+/// Put the entry triggers of every permanent that entered since `before` (a new card, or a
+/// new object for the same card) on the pending stack, entering permanents in battlefield
+/// order, mirroring the engine's `queue_entry_triggers`: for each entering permanent, first
+/// its own "when this enters" triggers (`TriggerEvent::EntersBattlefield`; validated by
+/// `validate_enters_trigger`), whose creature-power intervening-if is checked now and again on
+/// resolution, then one "whenever a creature with power N or greater you control enters"
+/// trigger (`TriggerEvent::ControlledCreatureEnters`) per battlefield source with abilities
+/// controlled by the entering creature's controller (sources that entered at the same time
+/// included), with the creature's power read from its current characteristics. Callers
+/// resolve them with `resolve_pending_abilities`. Ability-less permanents and eliminated
+/// players' permanents do not trigger.
 fn queue_entry_triggers(
     simulation: &mut Simulation,
     before: &BTreeMap<CardInstanceId, u64>,
 ) -> Result<()> {
-    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+    let battlefield = simulation.state.cards_in(Zone::Battlefield).to_vec();
+    for card in battlefield.iter().copied() {
         let object = simulation.state.object(card)?;
         if before.get(&card) == Some(&simulation.state.card(card)?.object_id.get())
-            || object.abilities_removed
             || simulation.state.player(object.controller)?.eliminated
         {
             continue;
         }
         let controller = object.controller;
-        for ability in &simulation.definitions[&card].abilities {
-            let Some(trigger) = ability.trigger.as_ref().filter(|trigger| {
-                ability.kind == AbilityKind::Triggered
-                    && trigger.event == TriggerEvent::EntersBattlefield
-            }) else {
-                continue;
-            };
-            if trigger.condition.is_some() {
-                bail!("conditional ETB trigger reached runtime");
+        if !object.abilities_removed {
+            for ability in &simulation.definitions[&card].abilities {
+                let Some(trigger) = ability.trigger.as_ref().filter(|trigger| {
+                    ability.kind == AbilityKind::Triggered
+                        && trigger.event == TriggerEvent::EntersBattlefield
+                }) else {
+                    continue;
+                };
+                // The creature-power intervening-if is checked now and again on resolution.
+                let holds = match &trigger.condition {
+                    None => true,
+                    Some(condition @ Condition::ControlsCreatureWithPowerAtLeast(_)) => {
+                        activation_condition_holds(simulation, card, Some(condition))?
+                    }
+                    Some(_) => bail!("unsupported conditional ETB trigger reached runtime"),
+                };
+                if !holds {
+                    continue;
+                }
+                simulation.ability_stack.push(PendingAbility {
+                    controller,
+                    effects: ability.effects.clone(),
+                    source: Some(card),
+                    intervening_if: trigger.condition.clone(),
+                });
             }
-            simulation.ability_stack.push(PendingAbility {
-                controller,
-                effects: ability.effects.clone(),
-                source: Some(card),
-                intervening_if: None,
-            });
+        }
+        let entering = dynamic_characteristics(simulation, card)?;
+        if !entering.card_types.contains(&CardType::Creature) {
+            continue;
+        }
+        for watcher in battlefield.iter().copied() {
+            let watcher_object = simulation.state.object(watcher)?;
+            if watcher_object.abilities_removed || watcher_object.controller != controller {
+                continue;
+            }
+            for ability in &simulation.definitions[&watcher].abilities {
+                let Some(trigger) = &ability.trigger else {
+                    continue;
+                };
+                let TriggerEvent::ControlledCreatureEnters { minimum_power } = trigger.event else {
+                    continue;
+                };
+                if ability.kind != AbilityKind::Triggered || trigger.condition.is_some() {
+                    bail!("unsupported creature-enters trigger reached runtime");
+                }
+                if entering.power < i32::from(minimum_power) {
+                    continue;
+                }
+                simulation.ability_stack.push(PendingAbility {
+                    controller,
+                    effects: ability.effects.clone(),
+                    source: Some(watcher),
+                    intervening_if: None,
+                });
+            }
         }
     }
     Ok(())
@@ -1085,6 +1166,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
         if trigger.event == TriggerEvent::EntersBattlefield {
             return validate_enters_trigger(ability, path);
         }
+        if matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. }) {
+            return validate_creature_enters_trigger(ability, path);
+        }
         if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
             bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
         }
@@ -1220,18 +1304,23 @@ fn validate_first_main_trigger(ability: &Ability, path: &str) -> Result<()> {
     }
 }
 
-/// "When this enters, put any number of <type> cards from your hand onto the battlefield"
-/// (Ghalta's shape): an unconditional controller ETB trigger whose single untargeted effect is
-/// an optional put-from-hand with no maximum and a nonland permanent-type filter. See
-/// `put_all_from_hand` for the runtime policy. Every other ETB trigger has no goldfish
+/// "When this enters" triggers in exactly two shapes; every other ETB trigger has no goldfish
 /// support and fails here, so a card's ETB trigger can never be silently skipped.
+///
+/// - Ghalta's: "put any number of <type> cards from your hand onto the battlefield", an
+///   unconditional controller ETB trigger whose single untargeted effect is an optional
+///   put-from-hand with no maximum and a nonland permanent-type filter. See
+///   `put_all_from_hand` for the runtime policy.
+/// - Garruk's Uprising's: "when this enters, if you control a creature with power N or
+///   greater, draw M cards", a controller ETB trigger with exactly the
+///   `ControlsCreatureWithPowerAtLeast` intervening-if and a single `DrawCards` effect.
 fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
     let trigger = ability
         .trigger
         .as_ref()
         .context("enters trigger is missing")?;
-    if trigger.condition.is_some() || trigger.scope != crate::ir::TriggerScope::Controller {
-        bail!("{path}.trigger: only an unconditional controller ETB trigger is supported");
+    if trigger.scope != crate::ir::TriggerScope::Controller {
+        bail!("{path}.trigger: only a controller ETB trigger is supported");
     }
     if ability.activation_condition.is_some()
         || ability.cost != Cost::None
@@ -1239,19 +1328,59 @@ fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
     {
         bail!("{path}: malformed ETB trigger metadata");
     }
-    match ability.effects.as_slice() {
-        [
-            Effect::PutFromHandOntoBattlefield {
-                filter,
-                optional: true,
-                maximum: None,
-                ..
-            },
-        ] if !filter.card_types.is_empty() && !filter.card_types.contains(&CardType::Land) => {
+    match (&trigger.condition, ability.effects.as_slice()) {
+        (Some(Condition::ControlsCreatureWithPowerAtLeast(_)), [Effect::DrawCards { amount }])
+            if *amount > 0 =>
+        {
             Ok(())
         }
-        _ => bail!(
+        (Some(_), _) => bail!(
+            "{path}.trigger: only an unconditional ETB trigger or a creature-power intervening-if draw is supported"
+        ),
+        (
+            None,
+            [
+                Effect::PutFromHandOntoBattlefield {
+                    filter,
+                    optional: true,
+                    maximum: None,
+                    ..
+                },
+            ],
+        ) if !filter.card_types.is_empty() && !filter.card_types.contains(&CardType::Land) => {
+            Ok(())
+        }
+        (None, _) => bail!(
             "{path}.effects: only an optional any-number nonland put-from-hand ETB effect is supported"
+        ),
+    }
+}
+
+/// "Whenever a creature with power N or greater you control enters, draw M cards" (Garruk's
+/// Uprising): an unconditional controller-scoped trigger with a single `DrawCards` effect.
+/// It fires for the goldfish player's creatures entering by any route (`queue_entry_triggers`
+/// runs after every cast, put, search, and land play); opponents are passive and control no
+/// sources, so their entries never draw for the goldfish player.
+fn validate_creature_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
+    let trigger = ability
+        .trigger
+        .as_ref()
+        .context("creature-enters trigger is missing")?;
+    if trigger.condition.is_some() || trigger.scope != crate::ir::TriggerScope::Controller {
+        bail!(
+            "{path}.trigger: only an unconditional controller creature-enters trigger is supported"
+        );
+    }
+    if ability.activation_condition.is_some()
+        || ability.cost != Cost::None
+        || !ability.targets.is_empty()
+    {
+        bail!("{path}: malformed creature-enters trigger metadata");
+    }
+    match ability.effects.as_slice() {
+        [Effect::DrawCards { amount }] if *amount > 0 => Ok(()),
+        _ => bail!(
+            "{path}.effects: only a single draw effect is supported on a creature-enters trigger"
         ),
     }
 }
@@ -1305,6 +1434,17 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
             | Effect::UntapDuringUntapStep { .. }
             | Effect::DoesNotUntapDuringControllersUntapStep
     ) {
+        return Ok(());
+    }
+    // Creatures you control have trample (Garruk's Uprising). The goldfish never blocks and
+    // its passive opponents control no creatures, so all combat damage goes to the defending
+    // player and trample changes nothing; the grant is still computed by
+    // `dynamic_characteristics`. Other keywords and other controllers have no goldfish policy.
+    if let Effect::GrantKeywordToCreatures {
+        keyword: Keyword::Trample,
+        controller: ControllerPredicate::You,
+    } = effect
+    {
         return Ok(());
     }
     if let Effect::StaticSourceKeyword { keyword } = effect
@@ -1421,6 +1561,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::StaticSourceKeyword { .. }
         | Effect::SearchLibraryPut { .. }
         | Effect::GrantKeywordToSource { .. }
+        | Effect::GrantKeywordToCreatures { .. }
         | Effect::AnimatePermanents { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
@@ -2787,6 +2928,28 @@ fn supported_mana_ability(ability: &Ability) -> bool {
         })
 }
 
+/// Whether `player` controls a creature whose current power is at least `power` (Ferocious),
+/// from current characteristics (animation, counters), as XMage's `PowerPredicate` reads
+/// current power.
+fn controls_creature_with_power_at_least(
+    simulation: &Simulation,
+    player: PlayerId,
+    power: u8,
+) -> Result<bool> {
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller != player {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if characteristics.card_types.contains(&CardType::Creature)
+            && characteristics.power >= i32::from(power)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn activation_condition_holds(
     simulation: &Simulation,
     source: CardInstanceId,
@@ -2805,19 +2968,14 @@ fn activation_condition_holds(
             Ok(simulation.state.zone_of(source)? == Zone::Battlefield)
         }
         Condition::SourceTapped(tapped) => Ok(simulation.state.object(source)?.tapped == *tapped),
+        // Current characteristics (animation, counters) of the source controller's
+        // creatures, as XMage's `PowerPredicate` reads current power.
         Condition::ControlsCreatureWithPowerAtLeast(power) => {
-            Ok(simulation.definitions.iter().any(|(id, definition)| {
-                definition.card_types.contains(&CardType::Creature)
-                    && definition.power >= i32::from(*power)
-                    && simulation
-                        .state
-                        .zone_of(*id)
-                        .is_ok_and(|zone| zone == Zone::Battlefield)
-                    && simulation
-                        .state
-                        .object(*id)
-                        .is_ok_and(|object| object.controller == GOLDFISH_PLAYER)
-            }))
+            controls_creature_with_power_at_least(
+                simulation,
+                simulation.state.object(source)?.controller,
+                *power,
+            )
         }
         Condition::CommanderControlled => Ok(simulation.state.zone_of(simulation.commander)?
             == Zone::Battlefield
@@ -3273,6 +3431,19 @@ fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
     }
 }
 
+impl DynamicCharacteristics {
+    fn add_keyword(&mut self, keyword: Keyword) {
+        match keyword {
+            Keyword::Flying => self.flying = true,
+            Keyword::Reach => self.reach = true,
+            Keyword::Trample => self.trample = true,
+            Keyword::Indestructible => self.indestructible = true,
+            Keyword::Haste => self.haste = true,
+            Keyword::FirstStrike => self.first_strike = true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DynamicCharacteristics {
     card_types: Vec<CardType>,
@@ -3307,6 +3478,8 @@ fn dynamic_characteristics(
         combat_damage_draw: 0,
     };
     let target_object = simulation.state.object(card)?;
+    // Keyword grants to creatures (layer 6) apply after animation (layer 4).
+    let mut creature_grants = Vec::new();
 
     for source in simulation.state.cards_in(Zone::Battlefield) {
         let source_definition = &simulation.definitions[source];
@@ -3322,14 +3495,24 @@ fn dynamic_characteristics(
             for effect in &ability.effects {
                 if let Effect::StaticSourceKeyword { keyword } = effect {
                     if *source == card {
-                        match keyword {
-                            Keyword::Flying => result.flying = true,
-                            Keyword::Reach => result.reach = true,
-                            Keyword::Trample => result.trample = true,
-                            Keyword::Indestructible => result.indestructible = true,
-                            Keyword::Haste => result.haste = true,
-                            Keyword::FirstStrike => result.first_strike = true,
+                        result.add_keyword(*keyword);
+                    }
+                    continue;
+                }
+                if let Effect::GrantKeywordToCreatures {
+                    keyword,
+                    controller,
+                } = effect
+                {
+                    let controller_matches = match controller {
+                        ControllerPredicate::You => target_object.controller == source_controller,
+                        ControllerPredicate::Opponent => {
+                            target_object.controller != source_controller
                         }
+                        ControllerPredicate::Any => true,
+                    };
+                    if controller_matches {
+                        creature_grants.push(*keyword);
                     }
                     continue;
                 }
@@ -3397,15 +3580,13 @@ fn dynamic_characteristics(
         }
     }
 
-    for keyword in &target_object.granted_keywords {
-        match keyword {
-            Keyword::Flying => result.flying = true,
-            Keyword::Reach => result.reach = true,
-            Keyword::Trample => result.trample = true,
-            Keyword::Indestructible => result.indestructible = true,
-            Keyword::Haste => result.haste = true,
-            Keyword::FirstStrike => result.first_strike = true,
+    if result.card_types.contains(&CardType::Creature) {
+        for keyword in creature_grants {
+            result.add_keyword(keyword);
         }
+    }
+    for keyword in &target_object.granted_keywords {
+        result.add_keyword(*keyword);
     }
     let counters = target_object
         .counters
@@ -7627,5 +7808,276 @@ mod tests {
         assert_eq!(simulation.state.zone_of(tyrant).unwrap(), Zone::Battlefield);
         assert_eq!(simulation.state.zone_of(bear).unwrap(), Zone::Battlefield);
         assert!(simulation.ability_stack.is_empty());
+    }
+
+    fn garruk() -> CardDefinition {
+        crate::generated::garruks_uprising::definition().clone()
+    }
+
+    fn big(name: &str, power: i32) -> CardDefinition {
+        let mut card = creature(name, 2);
+        card.power = power;
+        card.toughness = power;
+        card
+    }
+
+    /// A game whose goldfish library holds `cards` forests, so draws are observable.
+    fn uprising_game(cards: usize) -> Simulation {
+        let mut simulation = activation_game(20);
+        for index in 0..cards {
+            let mut land = forest();
+            land.name = format!("Library Forest {index}");
+            register_zone(
+                &mut simulation,
+                land,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+        }
+        simulation
+    }
+
+    fn library_size(simulation: &Simulation) -> usize {
+        simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .len()
+    }
+
+    fn add_green(simulation: &mut Simulation, amount: u32) {
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, amount)
+            .unwrap();
+    }
+
+    #[test]
+    fn garruk_preflight_accepts_only_its_exact_shapes() {
+        validate_runtime_capabilities(&[garruk()]).unwrap();
+        let with = |index: usize, change: &dyn Fn(&mut Ability)| {
+            let mut card = garruk();
+            change(&mut card.abilities[index]);
+            card
+        };
+        for (card, expected) in [
+            (
+                with(0, &|ability| {
+                    ability.trigger.as_mut().unwrap().condition = Some(Condition::YourTurn)
+                }),
+                "abilities[0].trigger",
+            ),
+            (
+                with(0, &|ability| {
+                    ability.effects = vec![Effect::DrawCards { amount: 0 }]
+                }),
+                "abilities[0]",
+            ),
+            (
+                with(0, &|ability| {
+                    ability.effects.push(Effect::DrawCards { amount: 1 })
+                }),
+                "abilities[0]",
+            ),
+            (
+                with(2, &|ability| {
+                    ability.trigger.as_mut().unwrap().condition =
+                        Some(Condition::ControlsCreatureWithPowerAtLeast(4))
+                }),
+                "cards[0]",
+            ),
+            (
+                with(2, &|ability| {
+                    ability.trigger.as_mut().unwrap().scope = crate::ir::TriggerScope::EachPlayer
+                }),
+                "cards[0]",
+            ),
+            (
+                with(2, &|ability| ability.effects = vec![Effect::UntapSource]),
+                "cards[0]",
+            ),
+            (
+                with(1, &|ability| {
+                    ability.effects = vec![Effect::GrantKeywordToCreatures {
+                        keyword: Keyword::Flying,
+                        controller: ControllerPredicate::You,
+                    }]
+                }),
+                "abilities[1]",
+            ),
+            (
+                with(1, &|ability| {
+                    ability.effects = vec![Effect::GrantKeywordToCreatures {
+                        keyword: Keyword::Trample,
+                        controller: ControllerPredicate::Any,
+                    }]
+                }),
+                "abilities[1]",
+            ),
+        ] {
+            let error = format!("{:#}", validate_runtime_capabilities(&[card]).unwrap_err());
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    #[test]
+    fn garruk_ferocious_etb_draws_only_with_a_big_creature() {
+        for (power, expected) in [(4, 1), (3, 0)] {
+            let mut simulation = uprising_game(5);
+            register_battlefield(&mut simulation, big("Own Creature", power));
+            let uprising = hand_card(&mut simulation, garruk());
+            add_green(&mut simulation, 3);
+            assert!(cast_next_permanent(&mut simulation).unwrap());
+            assert_eq!(
+                simulation.state.zone_of(uprising).unwrap(),
+                Zone::Battlefield
+            );
+            assert!(simulation.ability_stack.is_empty());
+            assert_eq!(simulation.cards_drawn, expected, "power {power}");
+            assert_eq!(library_size(&simulation), 5 - expected);
+        }
+        // Opponents' big creatures do not count.
+        let mut simulation = uprising_game(5);
+        let rival = register_battlefield(&mut simulation, big("Rival", 6));
+        simulation.state.object_mut(rival).unwrap().controller = OPPONENTS[0];
+        hand_card(&mut simulation, garruk());
+        add_green(&mut simulation, 3);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.cards_drawn, 0);
+    }
+
+    #[test]
+    fn garruk_ferocious_etb_rechecks_on_resolution() {
+        let mut simulation = uprising_game(5);
+        let titan = register_battlefield(&mut simulation, big("Titan", 5));
+        let uprising = hand_card(&mut simulation, garruk());
+        let before = battlefield_objects(&simulation).unwrap();
+        simulation
+            .state
+            .move_card(uprising, Zone::Battlefield)
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        assert_eq!(simulation.ability_stack.len(), 1);
+        simulation.state.move_card(titan, Zone::Exile).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.cards_drawn, 0);
+
+        // The source leaving does not matter while its controller is still ferocious.
+        let mut simulation = uprising_game(5);
+        register_battlefield(&mut simulation, big("Titan", 5));
+        let uprising = hand_card(&mut simulation, garruk());
+        let before = battlefield_objects(&simulation).unwrap();
+        simulation
+            .state
+            .move_card(uprising, Zone::Battlefield)
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        simulation.state.move_card(uprising, Zone::Exile).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.cards_drawn, 1);
+    }
+
+    #[test]
+    fn garruk_draws_for_each_big_creature_entering_by_any_route() {
+        // Ghalta (12 power) is cast and puts Titan (5) and Bear (3) at once: two draws.
+        let mut simulation = uprising_game(5);
+        register_battlefield(&mut simulation, garruk());
+        hand_card(&mut simulation, ghalta());
+        hand_card(&mut simulation, big("Titan", 5));
+        hand_card(&mut simulation, big("Bear", 3));
+        add_green(&mut simulation, 8);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert!(simulation.ability_stack.is_empty());
+        assert_eq!(simulation.cards_drawn, 2);
+
+        // Two copies double it.
+        let mut simulation = uprising_game(5);
+        register_battlefield(&mut simulation, garruk());
+        let mut second = garruk();
+        second.name = "Garruk's Uprising 2".into();
+        register_battlefield(&mut simulation, second);
+        hand_card(&mut simulation, big("Titan", 5));
+        add_green(&mut simulation, 2);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.cards_drawn, 2);
+
+        // A small creature draws nothing; an empty library ends the game.
+        let mut simulation = uprising_game(0);
+        register_battlefield(&mut simulation, garruk());
+        hand_card(&mut simulation, big("Bear", 3));
+        add_green(&mut simulation, 2);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+        let mut simulation = uprising_game(0);
+        register_battlefield(&mut simulation, garruk());
+        hand_card(&mut simulation, big("Titan", 5));
+        add_green(&mut simulation, 2);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.outcome, GoldfishOutcome::EmptyLibrary);
+    }
+
+    #[test]
+    fn garruk_ignores_opponent_entries_and_removed_abilities() {
+        let mut simulation = uprising_game(5);
+        let uprising = register_battlefield(&mut simulation, garruk());
+        let rival = register_zone(
+            &mut simulation,
+            big("Rival", 6),
+            OPPONENTS[0],
+            Zone::Hand(OPPONENTS[0]),
+        );
+        let before = battlefield_objects(&simulation).unwrap();
+        simulation
+            .state
+            .move_card(rival, Zone::Battlefield)
+            .unwrap();
+        simulation.state.object_mut(rival).unwrap().controller = OPPONENTS[0];
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        assert!(simulation.ability_stack.is_empty());
+
+        simulation
+            .state
+            .object_mut(uprising)
+            .unwrap()
+            .abilities_removed = true;
+        let titan = hand_card(&mut simulation, big("Titan", 5));
+        let before = battlefield_objects(&simulation).unwrap();
+        simulation
+            .state
+            .move_card(titan, Zone::Battlefield)
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    /// Goldfish combat never has blockers, so the granted trample cannot change damage; the
+    /// grant is still computed for the controller's creatures only.
+    #[test]
+    fn garruk_grants_trample_to_controlled_creatures_only() {
+        let mut simulation = uprising_game(0);
+        let uprising = register_battlefield(&mut simulation, garruk());
+        let own = register_battlefield(&mut simulation, big("Own", 2));
+        let rival = register_battlefield(&mut simulation, big("Rival", 2));
+        simulation.state.object_mut(rival).unwrap().controller = OPPONENTS[0];
+        let trample = |simulation: &Simulation, card| {
+            dynamic_characteristics(simulation, card).unwrap().trample
+        };
+        assert!(trample(&simulation, own));
+        assert!(!trample(&simulation, rival));
+        assert!(!trample(&simulation, uprising));
+        simulation
+            .state
+            .object_mut(uprising)
+            .unwrap()
+            .abilities_removed = true;
+        assert!(!trample(&simulation, own));
+        simulation
+            .state
+            .object_mut(uprising)
+            .unwrap()
+            .abilities_removed = false;
+        simulation.state.move_card(uprising, Zone::Exile).unwrap();
+        assert!(!trample(&simulation, own));
     }
 }

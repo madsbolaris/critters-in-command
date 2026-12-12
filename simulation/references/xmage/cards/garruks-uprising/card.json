@@ -1,0 +1,12 @@
+{
+  "name": "Garruk's Uprising",
+  "slug": "garruks-uprising",
+  "xmage_class": "GarruksUprising",
+  "xmage_package": "mage.cards.g",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "1cb79c7c51d780467b035a6fb09fe563dd5ecdc2b53cbfd5d8050a928a0a0288",
+  "generated_module": "garruks_uprising",
+  "adapter_class": "CicGeneratedGarruksUprisingTest"
+}

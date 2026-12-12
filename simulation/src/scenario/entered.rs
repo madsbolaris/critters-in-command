@@ -335,7 +335,8 @@ fn cases(ability_index: usize, eligible: CardType) -> Vec<Case> {
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut scenarios = Vec::new();
     for (ability_index, ability) in card.abilities.iter().enumerate() {
-        if !is_enters_family(ability) {
+        // Garruk's Uprising's ferocious ETB draw belongs to the `uprising` family.
+        if !is_enters_family(ability) || super::uprising::is_uprising_family(ability) {
             continue;
         }
         let eligible = supported_shape(ability)?;

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 82,
-  "unsupported_cards": 773,
+  "supported_cards": 83,
+  "unsupported_cards": 772,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -466,7 +466,7 @@
     "DrawCardAllEffect": 7,
     "DrawCardControllerTriggeredAbility": 3,
     "DrawCardOpponentTriggeredAbility": 1,
-    "DrawCardSourceControllerEffect": 71,
+    "DrawCardSourceControllerEffect": 70,
     "DrawCardTargetControllerEffect": 1,
     "DrawCardTargetEffect": 9,
     "DrawDiscardControllerEffect": 4,
@@ -515,7 +515,7 @@
     "EnlightenedTutor": 1,
     "EnterUntappedAllEffect": 1,
     "EntersBattlefieldAbility": 12,
-    "EntersBattlefieldAllTriggeredAbility": 10,
+    "EntersBattlefieldAllTriggeredAbility": 9,
     "EntersBattlefieldAttachToTarget": 1,
     "EntersBattlefieldControlledTriggeredAbility": 10,
     "EntersBattlefieldEffect": 1,
@@ -527,7 +527,7 @@
     "EntersBattlefieldTappedAbility": 12,
     "EntersBattlefieldTappedUnlessAbility": 28,
     "EntersBattlefieldThisOrAnotherTriggeredAbility": 4,
-    "EntersBattlefieldTriggeredAbility": 97,
+    "EntersBattlefieldTriggeredAbility": 96,
     "EntersBattlefieldWithCountersAbility": 3,
     "EntersBattlefieldWithXCountersEffect": 8,
     "EntersPreparedAbility": 1,
@@ -600,7 +600,7 @@
     "FilterAttackingCreature": 1,
     "FilterCard": 45,
     "FilterControlledArtifactPermanent": 8,
-    "FilterControlledCreaturePermanent": 29,
+    "FilterControlledCreaturePermanent": 28,
     "FilterControlledLandPermanent": 2,
     "FilterControlledPermanent": 64,
     "FilterCoverOfDarkness": 1,
@@ -669,7 +669,7 @@
     "GaeasCradle": 1,
     "GainAbilityAllEffect": 12,
     "GainAbilityAttachedEffect": 7,
-    "GainAbilityControlledEffect": 39,
+    "GainAbilityControlledEffect": 38,
     "GainAbilityControlledSpellsEffect": 2,
     "GainAbilityControllerEffect": 3,
     "GainAbilitySourceEffect": 5,
@@ -686,7 +686,6 @@
     "GainLifeTargetEffect": 2,
     "GainPlusOneLifeReplacementEffect": 2,
     "Gamble": 1,
-    "GarruksUprising": 1,
     "GatherThePack": 1,
     "GavonyTownship": 1,
     "GeierReachSanitarium": 1,
@@ -1126,7 +1125,7 @@
     "PopulateEffect": 2,
     "PotionOfHealing": 1,
     "PowerConduit": 1,
-    "PowerPredicate": 5,
+    "PowerPredicate": 4,
     "PreventAllDamageByAllPermanentsEffect": 1,
     "PreventDamageByTargetEffect": 1,
     "PreventDamageToControllerEffect": 1,
@@ -1336,7 +1335,7 @@
     "SimpleActivatedAbility": 133,
     "SimpleEvasionAbility": 1,
     "SimpleManaAbility": 31,
-    "SimpleStaticAbility": 165,
+    "SimpleStaticAbility": 164,
     "SimulacrumShaper": 1,
     "Skeleton21Token": 1,
     "SkipDrawStepEffect": 1,
@@ -1863,7 +1862,7 @@
       "status": "unsupported",
       "xmage_class": "AkromasMemorial",
       "source": "Mage.Sets/src/mage/cards/a/AkromasMemorial.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability compoundAbilities (only TrampleAbility is mapped)",
       "constructors": [
         "AkromasMemorial",
         "CompoundAbility",
@@ -2306,7 +2305,7 @@
       "status": "unsupported",
       "xmage_class": "BastionProtector",
       "source": "Mage.Sets/src/mage/cards/b/BastionProtector.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped GainAbilityControlledEffect statement: Effect effect = new GainAbilityControlledEffect(IndestructibleAbility.getInstance(), Duration.WhileOnBattlefield, filter)",
       "constructors": [
         "BastionProtector",
         "BoostControlledEffect",
@@ -2883,7 +2882,7 @@
       "status": "unsupported",
       "xmage_class": "BootleggersStash",
       "source": "Mage.Sets/src/mage/cards/b/BootleggersStash.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability new SimpleActivatedAbility(\n                        new CreateTokenEffect(new TreasureToken()), new TapSourceCost()\n                ) (only TrampleAbility is mapped)",
       "constructors": [
         "BootleggersStash",
         "CreateTokenEffect",
@@ -2966,7 +2965,7 @@
       "status": "unsupported",
       "xmage_class": "BrambleSovereign",
       "source": "Mage.Sets/src/mage/cards/b/BrambleSovereign.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (5 arguments; only (zone, effect, filter, optional) is mapped)",
       "constructors": [
         "BrambleSovereign",
         "BrambleSovereignEffect",
@@ -3244,7 +3243,7 @@
       "status": "unsupported",
       "xmage_class": "CamelliaTheSeedmiser",
       "source": "Mage.Sets/src/mage/cards/c/CamelliaTheSeedmiser.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor AddCountersAllEffect",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "constructors": [
         "AddCountersAllEffect",
         "CamelliaTheSeedmiser",
@@ -3283,7 +3282,7 @@
       "status": "unsupported",
       "xmage_class": "CaptainOfTheWatch",
       "source": "Mage.Sets/src/mage/cards/c/CaptainOfTheWatch.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                VigilanceAbility.getInstance(), Duration.WhileOnBattlefield, filter, true\n        ).setText(\"and have vigilance\"))",
       "constructors": [
         "BoostControlledEffect",
         "CaptainOfTheWatch",
@@ -3596,7 +3595,7 @@
       "status": "unsupported",
       "xmage_class": "ChromeMox",
       "source": "Mage.Sets/src/mage/cards/c/ChromeMox.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .setAbilityWord(AbilityWord.IMPRINT))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "ChoiceColor",
         "ChromeMox",
@@ -3909,7 +3908,7 @@
       "status": "unsupported",
       "xmage_class": "CoppercoatVanguard",
       "source": "Mage.Sets/src/mage/cards/c/CoppercoatVanguard.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                new WardAbility(new GenericManaCost(1), false),\n                Duration.WhileOnBattlefield, filter2, true\n        ).setText(\"and has ward {1}. <i>(Whenever it becomes the target \" +\n                \"of a spell or ability an opponent controls, counter it unless that player pays {1}.)</i>\"))",
       "constructors": [
         "BoostControlledEffect",
         "CoppercoatVanguard",
@@ -4107,7 +4106,7 @@
       "status": "unsupported",
       "xmage_class": "CryptolithRite",
       "source": "Mage.Sets/src/mage/cards/c/CryptolithRite.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "constructors": [
         "AnyColorManaAbility",
         "CryptolithRite",
@@ -4219,7 +4218,7 @@
       "status": "unsupported",
       "xmage_class": "DawnsTruce",
       "source": "Mage.Sets/src/mage/cards/d/DawnsTruce.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(\n                HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_PERMANENTS\n        ).concatBy(\"and\"))",
       "constructors": [
         "AddContinuousEffectToGame",
         "ConditionalOneShotEffect",
@@ -4802,7 +4801,7 @@
       "status": "unsupported",
       "xmage_class": "ElspethStormSlayer",
       "source": "Mage.Sets/src/mage/cards/e/ElspethStormSlayer.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                FlyingAbility.getInstance(), Duration.UntilYourNextTurn,\n                StaticFilters.FILTER_CONTROLLED_CREATURE\n        ).setText(\"those creatures gain flying until your next turn\"))",
       "constructors": [
         "AddCountersAllEffect",
         "CreateTokenEffect",
@@ -4903,7 +4902,7 @@
       "status": "unsupported",
       "xmage_class": "EnduringVitality",
       "source": "Mage.Sets/src/mage/cards/e/EnduringVitality.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability new AnyColorManaAbility() (only TrampleAbility is mapped)",
       "constructors": [
         "AnyColorManaAbility",
         "EnduringGlimmerTriggeredAbility",
@@ -5419,7 +5418,7 @@
       "status": "unsupported",
       "xmage_class": "FlamecacheGecko",
       "source": "Mage.Sets/src/mage/cards/f/FlamecacheGecko.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(OpponentsLostLifeCondition.instance))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .withInterveningIf(OpponentsLostLifeCondition.instance))",
       "constructors": [
         "BasicManaEffect",
         "DiscardCardCost",
@@ -5738,10 +5737,10 @@
     },
     {
       "name": "Garruk's Uprising",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "GarruksUprising",
       "source": "Mage.Sets/src/mage/cards/g/GarruksUprising.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(FerociousCondition.instance)\n                .addHint(FerociousHint.instance))",
+      "detail": null,
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldAllTriggeredAbility",
@@ -5849,7 +5848,7 @@
       "status": "unsupported",
       "xmage_class": "GenesisChamber",
       "source": "Mage.Sets/src/mage/cards/g/GenesisChamber.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(SourceTappedCondition.UNTAPPED))",
       "constructors": [
         "EntersBattlefieldAllTriggeredAbility",
         "GenesisChamber",
@@ -6185,7 +6184,7 @@
       "status": "unsupported",
       "xmage_class": "GreaterAuramancy",
       "source": "Mage.Sets/src/mage/cards/g/GreaterAuramancy.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "constructors": [
         "FilterPermanent",
         "GainAbilityControlledEffect",
@@ -6456,7 +6455,7 @@
       "status": "unsupported",
       "xmage_class": "HammerOfPurphoros",
       "source": "Mage.Sets/src/mage/cards/h/HammerOfPurphoros.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
+      "detail": "unmapped GainAbilityControlledEffect ability HasteAbility.getInstance() (only TrampleAbility is mapped)",
       "constructors": [
         "CreateTokenEffect",
         "GainAbilityControlledEffect",
@@ -6509,7 +6508,7 @@
       "status": "unsupported",
       "xmage_class": "HarbinVanguardAviator",
       "source": "Mage.Sets/src/mage/cards/h/HarbinVanguardAviator.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                FlyingAbility.getInstance(), Duration.EndOfTurn,\n                StaticFilters.FILTER_CONTROLLED_CREATURES\n        ).setText(\"and gain flying until end of turn\"))",
       "constructors": [
         "AttacksWithCreaturesTriggeredAbility",
         "BoostControlledEffect",
@@ -6523,7 +6522,7 @@
       "status": "unsupported",
       "xmage_class": "HareApparent",
       "source": "Mage.Sets/src/mage/cards/h/HareApparent.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .addHint(hint))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .addHint(hint))",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6747,7 +6746,7 @@
       "status": "unsupported",
       "xmage_class": "HellspurPosseBoss",
       "source": "Mage.Sets/src/mage/cards/h/HellspurPosseBoss.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new MercenaryToken(), 2)",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6817,7 +6816,7 @@
       "status": "unsupported",
       "xmage_class": "HexingSquelcher",
       "source": "Mage.Sets/src/mage/cards/h/HexingSquelcher.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect static ability shape or modifier: .withForceQuotes()))",
       "constructors": [
         "CantBeCounteredControlledEffect",
         "CantBeCounteredSourceAbility",
@@ -6883,7 +6882,7 @@
       "status": "unsupported",
       "xmage_class": "HinterlandSanctifier",
       "source": "Mage.Sets/src/mage/cards/h/HinterlandSanctifier.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (2 arguments; only (zone, effect, filter, optional) is mapped)",
       "constructors": [
         "EntersBattlefieldAllTriggeredAbility",
         "GainLifeEffect",
@@ -6911,7 +6910,7 @@
       "status": "unsupported",
       "xmage_class": "HonoredDreyleader",
       "source": "Mage.Sets/src/mage/cards/h/HonoredDreyleader.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .addHint(hint))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .addHint(hint))",
       "constructors": [
         "AddCountersSourceEffect",
         "EntersBattlefieldControlledTriggeredAbility",
@@ -7219,7 +7218,7 @@
       "status": "unsupported",
       "xmage_class": "InspiringCall",
       "source": "Mage.Sets/src/mage/cards/i/InspiringCall.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect statement: Effect effect = new GainAbilityControlledEffect(\n                IndestructibleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURE_P1P1)",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GainAbilityControlledEffect",
@@ -7351,7 +7350,7 @@
       "status": "unsupported",
       "xmage_class": "JaheiraFriendOfTheForest",
       "source": "Mage.Sets/src/mage/cards/j/JaheiraFriendOfTheForest.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability new GreenManaAbility() (only TrampleAbility is mapped)",
       "constructors": [
         "FilterPermanent",
         "GainAbilityControlledEffect",
@@ -8098,7 +8097,7 @@
       "status": "unsupported",
       "xmage_class": "ManaEchoes",
       "source": "Mage.Sets/src/mage/cards/m/ManaEchoes.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (5 arguments; only (zone, effect, filter, optional) is mapped)",
       "constructors": [
         "EntersBattlefieldAllTriggeredAbility",
         "ManaEchoes",
@@ -8218,7 +8217,7 @@
       "status": "unsupported",
       "xmage_class": "MariTheKillingQuill",
       "source": "Mage.Sets/src/mage/cards/m/MariTheKillingQuill.java",
-      "detail": "addAbility called with unknown ability variable mainAbility",
+      "detail": "unmapped GainAbilityControlledEffect statement: GainAbilityControlledEffect gainDeathTouchEffect = new GainAbilityControlledEffect(DeathtouchAbility.getInstance(), Duration.WhileOnBattlefield, filter)",
       "constructors": [
         "CastFromZonePredicate",
         "CreateTokenEffect",
@@ -8634,7 +8633,7 @@
       "status": "unsupported",
       "xmage_class": "MoonBlessedCleric",
       "source": "Mage.Sets/src/mage/cards/m/MoonBlessedCleric.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withFlavorWord(\"Divine Intervention\"))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterEnchantmentCard",
@@ -8840,7 +8839,7 @@
       "status": "unsupported",
       "xmage_class": "Murmuration",
       "source": "Mage.Sets/src/mage/cards/m/Murmuration.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                VigilanceAbility.getInstance(), Duration.WhileOnBattlefield, filter2\n        ).setText(\"and have vigilance\"))",
       "constructors": [
         "BeginningOfEndStepTriggeredAbility",
         "BoostControlledEffect",
@@ -9592,7 +9591,7 @@
       "status": "unsupported",
       "xmage_class": "OverwhelmingStampede",
       "source": "Mage.Sets/src/mage/cards/o/OverwhelmingStampede.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(\n                TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURES\n        ).setText(\"Until end of turn, creatures you control gain trample\"))",
       "constructors": [
         "BoostControlledEffect",
         "GainAbilityControlledEffect",
@@ -9995,7 +9994,7 @@
       "status": "unsupported",
       "xmage_class": "PotionOfHealing",
       "source": "Mage.Sets/src/mage/cards/p/PotionOfHealing.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(1)",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier for the draw effect (only .withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance) is mapped): )",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -11704,7 +11703,7 @@
       "status": "unsupported",
       "xmage_class": "SkyhunterStrikeForce",
       "source": "Mage.Sets/src/mage/cards/s/SkyhunterStrikeForce.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: this.addAbility(new SimpleStaticAbility(new ConditionalContinuousEffect(\n                new GainAbilityControlledEffect(\n                        new MeleeAbility(), Duration.WhileOnBattlefield,\n                        StaticFilters.FILTER_CONTROLLED_CREATURES, true\n                ), ControlYourCommanderCondition.instance, \"as long as you control your commander, \" +\n                \"other creatures you control have melee\"\n        )).setAbilityWord(AbilityWord.LIEUTENANT))",
       "constructors": [
         "ConditionalContinuousEffect",
         "GainAbilityControlledEffect",
@@ -11820,7 +11819,7 @@
       "status": "unsupported",
       "xmage_class": "SoulsAttendant",
       "source": "Mage.Sets/src/mage/cards/s/SoulsAttendant.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility optional flag true (only false is mapped)",
       "constructors": [
         "EntersBattlefieldAllTriggeredAbility",
         "FilterCreaturePermanent",
@@ -12068,7 +12067,7 @@
       "status": "unsupported",
       "xmage_class": "SterlingGrove",
       "source": "Mage.Sets/src/mage/cards/s/SterlingGrove.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor SearchLibraryPutOnLibraryEffect",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "constructors": [
         "FilterEnchantmentCard",
         "FilterEnchantmentPermanent",
@@ -13000,7 +12999,7 @@
       "status": "unsupported",
       "xmage_class": "TheOneRing",
       "source": "Mage.Sets/src/mage/cards/t/TheOneRing.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
       "constructors": [
         "AddCountersSourceEffect",
         "BeginningOfUpkeepTriggeredAbility",
@@ -13036,7 +13035,7 @@
       "status": "unsupported",
       "xmage_class": "TheSackvilleBagginses",
       "source": "Mage.Sets/src/mage/cards/t/TheSackvilleBagginses.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .setTriggerPhrase(\"When {this} enter, \"))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .setTriggerPhrase(\"When {this} enter, \"))",
       "constructors": [
         "CreateTokenEffect",
         "DoIfCostPaid",
@@ -13508,7 +13507,7 @@
       "status": "unsupported",
       "xmage_class": "TriumphOfTheHordes",
       "source": "Mage.Sets/src/mage/cards/t/TriumphOfTheHordes.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(TrampleAbility.getInstance(),\n                Duration.EndOfTurn, StaticFilters.FILTER_PERMANENT_CREATURES).setText(\"and gain trample\"))",
       "constructors": [
         "BoostControlledEffect",
         "GainAbilityControlledEffect",
@@ -13635,7 +13634,7 @@
       "status": "unsupported",
       "xmage_class": "UncivilUnrest",
       "source": "Mage.Sets/src/mage/cards/u/UncivilUnrest.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                new RiotAbility(), Duration.WhileOnBattlefield,\n                StaticFilters.FILTER_CONTROLLED_CREATURE_NON_TOKEN\n        ).setText(\"\"))",
       "constructors": [
         "FixedTarget",
         "GainAbilityControlledEffect",
@@ -13665,7 +13664,7 @@
       "status": "unsupported",
       "xmage_class": "UnderhandedDesigns",
       "source": "Mage.Sets/src/mage/cards/u/UnderhandedDesigns.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (2 arguments; only (zone, effect, filter, optional) is mapped)",
       "constructors": [
         "ActivateIfConditionActivatedAbility",
         "DestroyTargetEffect",
@@ -14185,7 +14184,7 @@
       "status": "unsupported",
       "xmage_class": "WatcherOfTheSpheres",
       "source": "Mage.Sets/src/mage/cards/w/WatcherOfTheSpheres.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"SimpleStaticAbility\", \"EntersBattlefieldAllTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (2 arguments; only (zone, effect, filter, optional) is mapped)",
       "constructors": [
         "AbilityPredicate",
         "BoostSourceEffect",

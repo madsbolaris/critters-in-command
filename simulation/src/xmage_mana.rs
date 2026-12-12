@@ -90,8 +90,17 @@ pub fn extract_mana_permanent(
         // Every statement naming the ETB trigger constructor is routed here first, so any
         // shape other than Ghalta's exact one (assignments included) fails closed with a
         // precise error instead of a generic unrepresented-ability diagnostic.
-        if statement.contains(ETB_TRIGGER) {
-            let (ability, mapped) = parse_enters_trigger(statement, source)?;
+        // The same holds for Garruk's Uprising's ETB-all trigger and controlled keyword grant.
+        let routed = if statement.contains(ETB_TRIGGER) {
+            Some(parse_enters_trigger(statement, source)?)
+        } else if statement.contains(ETB_ALL_TRIGGER) {
+            Some(parse_creature_enters_all_trigger(statement, source)?)
+        } else if statement.contains(CONTROLLED_GRANT) {
+            Some(parse_controlled_keyword_grant(statement)?)
+        } else {
+            None
+        };
+        if let Some((ability, mapped)) = routed {
             recognized_family = true;
             mapped_constructors.extend(mapped);
             abilities.push(ability);
@@ -685,17 +694,28 @@ const GHALTA_STAMPEDE_TYRANT_EFFECT: &str = r#"class GhaltaStampedeTyrantEffect 
     }
 }"#;
 
-/// `this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()))`.
+/// `this.addAbility(new EntersBattlefieldTriggeredAbility(<effect>)<modifiers>)` in exactly
+/// two shapes:
 ///
-/// Maps to an unconditional, controller-scoped, non-optional ETB trigger whose single effect
-/// is "put any number of creature cards from your hand onto the battlefield":
-/// `PutFromHandOntoBattlefield { creature filter, optional: true (the target minimum is 0),
-/// tapped: false, maximum: None }`. The one-argument overload is not optional (XMage's
-/// `optional` defaults to false); the effect's own zero-minimum choice is what makes putting
-/// nothing legal. The local effect class must match `GHALTA_STAMPEDE_TYRANT_EFFECT` exactly.
-/// Every other statement mentioning the constructor fails closed: variable assignments,
-/// other overloads (optional flag, text, trigger-on-copy), modifiers (intervening-if,
-/// `setTriggerPhrase`, ...), and every other effect.
+/// - Ghalta, Stampede Tyrant: `(new GhaltaStampedeTyrantEffect())` with no modifiers. Maps to
+///   an unconditional, controller-scoped, non-optional ETB trigger whose single effect is "put
+///   any number of creature cards from your hand onto the battlefield":
+///   `PutFromHandOntoBattlefield { creature filter, optional: true (the target minimum is 0),
+///   tapped: false, maximum: None }`. The one-argument overload is not optional (XMage's
+///   `optional` defaults to false); the effect's own zero-minimum choice is what makes putting
+///   nothing legal. The local effect class must match `GHALTA_STAMPEDE_TYRANT_EFFECT` exactly.
+/// - Garruk's Uprising: `(new DrawCardSourceControllerEffect(1))
+///   .withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance)`. Maps to
+///   a controller ETB trigger with the intervening-if `ControlsCreatureWithPowerAtLeast(4)`
+///   (`FerociousCondition` counts creatures with `PowerPredicate(OR_GREATER, 4)` the source's
+///   controller controls; XMage checks it in `checkTrigger` and again on `resolve`, CR 603.4)
+///   and the single effect `DrawCards { amount: 1 }` for the source's controller. The hint
+///   only annotates the client UI and is not represented, but it must be present exactly as
+///   pinned (no other hint, no missing hint, no other order).
+///
+/// Every other statement mentioning the constructor fails closed: variable assignments, other
+/// overloads (optional flag, text, trigger-on-copy), other modifiers (other conditions,
+/// `setTriggerPhrase`, ...), other draw amounts, and every other effect.
 fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTreeSet<String>)> {
     let Some(captures) =
         Regex::new(r"^this\.addAbility\s*\(\s*new\s+EntersBattlefieldTriggeredAbility\s*\(")?
@@ -708,9 +728,6 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
         .with_context(|| format!("unterminated {ETB_TRIGGER} constructor"))?;
     let arguments = &statement[open + 1..close];
     let rest = statement[close + 1..].trim();
-    if !Regex::new(r"^\)$")?.is_match(rest) {
-        bail!("unmapped {ETB_TRIGGER} modifier (no modifiers are mapped): {rest}");
-    }
     let [effect] = split_arguments(arguments)?
         .try_into()
         .map_err(|parts: Vec<String>| {
@@ -719,8 +736,49 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
                 parts.len()
             )
         })?;
-    if !Regex::new(r"^new\s+GhaltaStampedeTyrantEffect\s*\(\s*\)$")?.is_match(effect.trim()) {
-        bail!("unmapped {ETB_TRIGGER} effect {}", effect.trim());
+    let effect = effect.trim();
+    let trigger = |condition| {
+        Some(crate::ir::Trigger {
+            event: crate::ir::TriggerEvent::EntersBattlefield,
+            condition,
+            scope: crate::ir::TriggerScope::Controller,
+        })
+    };
+    if Regex::new(r"^new\s+DrawCardSourceControllerEffect\s*\(\s*1\s*\)$")?.is_match(effect) {
+        if !Regex::new(
+            r"^\.\s*withInterveningIf\s*\(\s*FerociousCondition\s*\.\s*instance\s*\)\s*\.\s*addHint\s*\(\s*FerociousHint\s*\.\s*instance\s*\)\s*\)$",
+        )?
+        .is_match(rest)
+        {
+            bail!(
+                "unmapped {ETB_TRIGGER} modifier for the draw effect (only .withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance) is mapped): {rest}"
+            );
+        }
+        return Ok((
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: trigger(Some(Condition::ControlsCreatureWithPowerAtLeast(4))),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::DrawCards { amount: 1 }],
+            },
+            [
+                ETB_TRIGGER,
+                "DrawCardSourceControllerEffect",
+                "FerociousCondition",
+                "FerociousHint",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        ));
+    }
+    if !Regex::new(r"^\)$")?.is_match(rest) {
+        bail!("unmapped {ETB_TRIGGER} modifier (no modifiers are mapped for this effect): {rest}");
+    }
+    if !Regex::new(r"^new\s+GhaltaStampedeTyrantEffect\s*\(\s*\)$")?.is_match(effect) {
+        bail!("unmapped {ETB_TRIGGER} effect {effect}");
     }
     verify_local_class(
         source,
@@ -730,11 +788,7 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
     Ok((
         Ability {
             kind: AbilityKind::Triggered,
-            trigger: Some(crate::ir::Trigger {
-                event: crate::ir::TriggerEvent::EntersBattlefield,
-                condition: None,
-                scope: crate::ir::TriggerScope::Controller,
-            }),
+            trigger: trigger(None),
             activation_condition: None,
             cost: Cost::None,
             targets: vec![],
@@ -761,6 +815,201 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
         .into_iter()
         .map(str::to_owned)
         .collect(),
+    ))
+}
+
+const ETB_ALL_TRIGGER: &str = "EntersBattlefieldAllTriggeredAbility";
+
+/// Garruk's Uprising's card-local filter at the pinned XMage commit: a
+/// `FilterControlledCreaturePermanent` (creature permanents controlled by the ability's
+/// controller) restricted by `PowerPredicate(ComparisonType.MORE_THAN, 3)`, i.e. power 4 or
+/// greater as `IntComparePredicate` reads the permanent's current power. The source's field
+/// declaration and static initializer must equal this text token for token, the source may
+/// have no other static initializer, and `filter` may be referenced nowhere else except as
+/// the trigger's filter argument, so any other comparison, threshold, filter class, or added
+/// predicate fails closed.
+const GARRUKS_UPRISING_FILTER: &str = r#"private static final FilterPermanent filter = new FilterControlledCreaturePermanent("a creature you control with power 4 or greater");
+
+    static {
+        filter.add(new PowerPredicate(ComparisonType.MORE_THAN, 3));
+    }"#;
+
+/// Verify Garruk's Uprising's `filter` field (see `GARRUKS_UPRISING_FILTER`) and return the
+/// minimum power it admits.
+fn verify_controlled_power_filter(source: &str, variable: &str) -> Result<u8> {
+    let unmappable = || {
+        anyhow!(
+            "unmapped {ETB_ALL_TRIGGER} filter {variable} (only Garruk's Uprising's controlled-creature power-4-or-greater filter is mapped)"
+        )
+    };
+    if variable != "filter" {
+        return Err(unmappable());
+    }
+    let tokens = crate::xmage::java_tokens(&strip_comments(source))?;
+    let expected = crate::xmage::java_tokens(GARRUKS_UPRISING_FILTER)?;
+    let occurrences = tokens
+        .windows(expected.len())
+        .filter(|window| *window == expected.as_slice())
+        .count();
+    let static_blocks = tokens
+        .windows(2)
+        .filter(|window| window[0] == "static" && window[1] == "{")
+        .count();
+    // Unqualified references (`mage.filter.FilterPermanent` imports are qualified): the
+    // declaration, the static initializer, and the trigger argument.
+    let references = tokens
+        .iter()
+        .enumerate()
+        .filter(|(index, token)| {
+            token.as_str() == variable && (*index == 0 || tokens[index - 1] != ".")
+        })
+        .count();
+    if occurrences != 1 || static_blocks != 1 || references != 3 {
+        return Err(unmappable());
+    }
+    Ok(4)
+}
+
+/// `this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD,
+/// new DrawCardSourceControllerEffect(1), filter, false))` with Garruk's Uprising's exact
+/// `filter` (see `verify_controlled_power_filter`).
+///
+/// XMage's four-argument constructor uses `SetTargetPointer.NONE`; `checkTrigger` matches the
+/// entering permanent (after it entered, so with its current characteristics) against the
+/// filter relative to the ability's controller, once per `ENTERS_THE_BATTLEFIELD` event,
+/// hence once per entering creature. It has no intervening-if, so the draw happens even if
+/// the source or the creature has left by resolution. Maps to
+/// `TriggerEvent::ControlledCreatureEnters { minimum_power: 4 }` with the single effect
+/// `DrawCards { amount: 1 }`. Every other statement mentioning the constructor fails closed:
+/// assignments, other overloads, other zones, optional triggers, other effects or amounts,
+/// other filters, and modifiers.
+fn parse_creature_enters_all_trigger(
+    statement: &str,
+    source: &str,
+) -> Result<(Ability, BTreeSet<String>)> {
+    let Some(captures) =
+        Regex::new(r"^this\.addAbility\s*\(\s*new\s+EntersBattlefieldAllTriggeredAbility\s*\(")?
+            .captures(statement)
+    else {
+        bail!("unmapped {ETB_ALL_TRIGGER} statement: {statement}");
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {ETB_ALL_TRIGGER} constructor"))?;
+    let rest = statement[close + 1..].trim();
+    if rest != ")" {
+        bail!("unmapped {ETB_ALL_TRIGGER} modifier (no modifiers are mapped): {rest}");
+    }
+    let [zone, effect, filter, optional] = split_arguments(&statement[open + 1..close])?
+        .try_into()
+        .map_err(|parts: Vec<String>| {
+            anyhow!(
+                "unmapped {ETB_ALL_TRIGGER} overload ({} arguments; only (zone, effect, filter, optional) is mapped)",
+                parts.len()
+            )
+        })?;
+    if !Regex::new(r"^Zone\s*\.\s*BATTLEFIELD$")?.is_match(zone.trim()) {
+        bail!("unmapped {ETB_ALL_TRIGGER} zone {}", zone.trim());
+    }
+    if parse_bool(&optional) != Some(false) {
+        bail!(
+            "unmapped {ETB_ALL_TRIGGER} optional flag {} (only false is mapped)",
+            optional.trim()
+        );
+    }
+    if !Regex::new(r"^new\s+DrawCardSourceControllerEffect\s*\(\s*1\s*\)$")?.is_match(effect.trim())
+    {
+        bail!("unmapped {ETB_ALL_TRIGGER} effect {}", effect.trim());
+    }
+    let minimum_power = verify_controlled_power_filter(source, filter.trim())?;
+    Ok((
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::ControlledCreatureEnters { minimum_power },
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::DrawCards { amount: 1 }],
+        },
+        [
+            ETB_ALL_TRIGGER,
+            "DrawCardSourceControllerEffect",
+            "FilterControlledCreaturePermanent",
+            "PowerPredicate",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    ))
+}
+
+const CONTROLLED_GRANT: &str = "GainAbilityControlledEffect";
+
+/// `this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(
+/// TrampleAbility.getInstance(), Duration.WhileOnBattlefield,
+/// StaticFilters.FILTER_PERMANENT_CREATURES)))`: "Creatures you control have trample".
+///
+/// The three-argument constructor does not exclude the source; a static ability's effect
+/// re-evaluates every creature permanent (`FILTER_PERMANENT_CREATURES` = `new
+/// FilterCreaturePermanent("creatures")`) controlled by the source's controller continuously
+/// (layer 6) while the source is on the battlefield with its abilities. Maps to
+/// `GrantKeywordToCreatures { keyword: Trample, controller: You }`. Every other statement
+/// mentioning the effect fails closed: other keywords, durations, filters, the
+/// `excludeSource` overload, assignments, other enclosing abilities, and modifiers.
+fn parse_controlled_keyword_grant(statement: &str) -> Result<(Ability, BTreeSet<String>)> {
+    let Some(captures) = Regex::new(
+        r"^this\.addAbility\s*\(\s*new\s+SimpleStaticAbility\s*\(\s*new\s+GainAbilityControlledEffect\s*\(",
+    )?
+    .captures(statement) else {
+        bail!("unmapped {CONTROLLED_GRANT} statement: {statement}");
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {CONTROLLED_GRANT} constructor"))?;
+    let rest = statement[close + 1..].trim();
+    if !Regex::new(r"^\)\s*\)$")?.is_match(rest) {
+        bail!("unmapped {CONTROLLED_GRANT} static ability shape or modifier: {rest}");
+    }
+    let [ability, duration, filter] = split_arguments(&statement[open + 1..close])?
+        .try_into()
+        .map_err(|parts: Vec<String>| {
+            anyhow!(
+                "unmapped {CONTROLLED_GRANT} overload ({} arguments; only (ability, duration, filter) is mapped)",
+                parts.len()
+            )
+        })?;
+    if !Regex::new(r"^TrampleAbility\s*\.\s*getInstance\s*\(\s*\)$")?.is_match(ability.trim()) {
+        bail!(
+            "unmapped {CONTROLLED_GRANT} ability {} (only TrampleAbility is mapped)",
+            ability.trim()
+        );
+    }
+    if !Regex::new(r"^Duration\s*\.\s*WhileOnBattlefield$")?.is_match(duration.trim()) {
+        bail!("unmapped {CONTROLLED_GRANT} duration {}", duration.trim());
+    }
+    if !Regex::new(r"^StaticFilters\s*\.\s*FILTER_PERMANENT_CREATURES$")?.is_match(filter.trim()) {
+        bail!("unmapped {CONTROLLED_GRANT} filter {}", filter.trim());
+    }
+    Ok((
+        Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::GrantKeywordToCreatures {
+                keyword: Keyword::Trample,
+                controller: ControllerPredicate::You,
+            }],
+        },
+        ["SimpleStaticAbility", CONTROLLED_GRANT, "TrampleAbility"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
     ))
 }
 
@@ -3373,6 +3622,270 @@ mod tests {
                 error.contains("local class GhaltaStampedeTyrantEffect"),
                 "{error}"
             );
+        }
+    }
+
+    const GARRUK_SOURCE: &str =
+        include_str!("../references/xmage/cards/garruks-uprising/source.java");
+    const GARRUK_ETB: &str = "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1))
+                .withInterveningIf(FerociousCondition.instance)
+                .addHint(FerociousHint.instance));";
+    const GARRUK_GRANT: &str =
+        "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(
+                TrampleAbility.getInstance(), Duration.WhileOnBattlefield,
+                StaticFilters.FILTER_PERMANENT_CREATURES
+        )));";
+    const GARRUK_ETB_ALL: &str = "this.addAbility(new EntersBattlefieldAllTriggeredAbility(
+                Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(1), filter, false
+        ));";
+
+    fn extract_garruk(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Garruk's Uprising", "GarruksUprising")
+    }
+
+    #[test]
+    fn garruks_uprising_extracts_all_three_abilities() {
+        let extraction = extract_garruk(GARRUK_SOURCE).unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::garruks_uprising::definition()
+        );
+        let card = &extraction.card;
+        assert_eq!(card.card_types, [CardType::Enchantment]);
+        assert_eq!(
+            card.abilities[0].trigger,
+            Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::EntersBattlefield,
+                condition: Some(Condition::ControlsCreatureWithPowerAtLeast(4)),
+                scope: crate::ir::TriggerScope::Controller,
+            })
+        );
+        assert_eq!(card.abilities[0].effects, [Effect::DrawCards { amount: 1 }]);
+        assert_eq!(card.abilities[1].kind, AbilityKind::Static);
+        assert_eq!(
+            card.abilities[1].effects,
+            [Effect::GrantKeywordToCreatures {
+                keyword: Keyword::Trample,
+                controller: ControllerPredicate::You,
+            }]
+        );
+        assert_eq!(
+            card.abilities[2].trigger,
+            Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::ControlledCreatureEnters { minimum_power: 4 },
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            })
+        );
+        assert_eq!(card.abilities[2].effects, [Effect::DrawCards { amount: 1 }]);
+        for ability in &card.abilities {
+            assert_eq!(ability.cost, Cost::None);
+            assert!(ability.targets.is_empty() && ability.activation_condition.is_none());
+        }
+        for constructor in [
+            "EntersBattlefieldTriggeredAbility",
+            "EntersBattlefieldAllTriggeredAbility",
+            "DrawCardSourceControllerEffect",
+            "FerociousCondition",
+            "FerociousHint",
+            "SimpleStaticAbility",
+            "GainAbilityControlledEffect",
+            "TrampleAbility",
+            "FilterControlledCreaturePermanent",
+            "PowerPredicate",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_garruk_shapes_fail_closed() {
+        for statement in [GARRUK_ETB, GARRUK_GRANT, GARRUK_ETB_ALL] {
+            assert!(GARRUK_SOURCE.contains(statement), "{statement}");
+        }
+        let with = |from: &str, to: &str| GARRUK_SOURCE.replace(from, to);
+        let etb = |to: &str| with(GARRUK_ETB, to);
+        let grant = |to: &str| with(GARRUK_GRANT, to);
+        let all = |to: &str| with(GARRUK_ETB_ALL, to);
+        let cases = [
+            // Ferocious ETB: hint missing, extra, reordered; other conditions and amounts.
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)).withInterveningIf(FerociousCondition.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)).withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance).addHint(FerociousHint.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)).addHint(FerociousHint.instance).withInterveningIf(FerociousCondition.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)).withInterveningIf(MetalcraftCondition.instance).addHint(FerociousHint.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2)).withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1), true).withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                etb(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            // Keyword grant: keyword, duration, filter, excludeSource overload, enclosing ability.
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(FlyingAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURES)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_PERMANENT_CREATURES)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURE_TOKENS)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURES, true)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.WhileOnBattlefield)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(Zone.BATTLEFIELD, new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURES)));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                grant(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(TrampleAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURES)).setRuleAtTheTop(true));",
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            // ETB-all: zone, optional, effect, amount, filter, overloads, modifiers.
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.GRAVEYARD, new DrawCardSourceControllerEffect(1), filter, false));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(1), filter, true));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(2), filter, false));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new GainLifeEffect(1), filter, false));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(1), StaticFilters.FILTER_PERMANENT_CREATURE, false));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(new DrawCardSourceControllerEffect(1), filter));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "this.addAbility(new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(1), filter, false).withInterveningIf(FerociousCondition.instance));",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            (
+                all(
+                    "Ability ability = new EntersBattlefieldAllTriggeredAbility(Zone.BATTLEFIELD, new DrawCardSourceControllerEffect(1), filter, false); this.addAbility(ability);",
+                ),
+                "EntersBattlefieldAllTriggeredAbility",
+            ),
+            // Filter field: comparison and threshold variants, filter class, extra predicate.
+            (
+                with(
+                    "new PowerPredicate(ComparisonType.MORE_THAN, 3)",
+                    "new PowerPredicate(ComparisonType.OR_GREATER, 4)",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "new PowerPredicate(ComparisonType.MORE_THAN, 3)",
+                    "new PowerPredicate(ComparisonType.MORE_THAN, 2)",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "new PowerPredicate(ComparisonType.MORE_THAN, 3)",
+                    "new PowerPredicate(ComparisonType.FEWER_THAN, 3)",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "new FilterControlledCreaturePermanent(",
+                    "new FilterCreaturePermanent(",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "filter.add(new PowerPredicate(ComparisonType.MORE_THAN, 3));",
+                    "filter.add(new PowerPredicate(ComparisonType.MORE_THAN, 3));\n        filter.add(TokenPredicate.FALSE);",
+                ),
+                "filter",
+            ),
+        ];
+        for (changed, expected) in cases {
+            let error = extract_garruk(&changed).unwrap_err().to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
         }
     }
 }

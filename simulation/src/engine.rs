@@ -379,47 +379,82 @@ impl GameState {
         Ok(result)
     }
 
-    /// Put the "when this enters" triggers (`TriggerEvent::EntersBattlefield`, the entering
-    /// permanent's own abilities only) of every registered permanent that entered the
-    /// battlefield since `before` (the `registered_permanents` snapshot taken before the
-    /// zone change; a card whose battlefield object changed is a new object, CR 400.7) on the
-    /// stack, in battlefield order, under the permanent's controller. Triggers of other
-    /// permanents for something else entering ("whenever a creature enters") are not part of
-    /// the IR. Intervening-if conditions are checked here and again on resolution; an
-    /// unsupported condition fails closed. Callers must have synced zone counts.
+    /// Put the entry triggers for every registered permanent that entered the battlefield
+    /// since `before` (the `registered_permanents` snapshot taken before the zone change; a
+    /// card whose battlefield object changed is a new object, CR 400.7) on the stack, under
+    /// each trigger's controller, entering permanents in battlefield order. For each entering
+    /// permanent, first its own "when this enters" triggers (`TriggerEvent::EntersBattlefield`),
+    /// then the "whenever a creature with power N or greater you control enters" triggers
+    /// (`TriggerEvent::ControlledCreatureEnters`) of every battlefield permanent with
+    /// abilities controlled by the entering creature's controller, in battlefield order —
+    /// including permanents that entered at the same time (CR 603.6a), and once per entering
+    /// creature. The entering creature's power is read from its characteristics right after
+    /// it entered (continuous effects and counters included). Intervening-if conditions are
+    /// checked here and again on resolution; an unsupported condition fails closed. Callers
+    /// must have synced zone counts.
     fn queue_entry_triggers(
         &mut self,
         before: &BTreeMap<CardInstanceId, ObjectId>,
     ) -> Result<(), EngineError> {
-        let entered: Vec<_> = self
+        let battlefield: Vec<_> = self
             .game
             .cards_in(game::Zone::Battlefield)
             .iter()
             .copied()
-            .filter(|card| {
-                self.registered_permanents
-                    .get(card)
-                    .is_some_and(|id| before.get(card) != Some(id))
-            })
+            .filter(|card| self.registered_permanents.contains_key(card))
+            .collect();
+        let entered: Vec<_> = battlefield
+            .iter()
+            .copied()
+            .filter(|card| before.get(card) != self.registered_permanents.get(card))
             .collect();
         for card in entered {
-            let Some(definition) = self.definitions.get(&card).cloned() else {
-                continue;
-            };
             let object = self.game.object(card).map_err(EngineError::Game)?;
-            if object.abilities_removed {
-                continue;
-            }
             let controller = object.controller.get() as usize;
-            let source_id = self.legacy_object_id(card)?;
-            self.queue_source_triggers(
-                &definition,
-                TriggerEvent::EntersBattlefield,
-                controller,
-                source_id,
-            )?;
+            let abilities_removed = object.abilities_removed;
+            let entered_id = self.legacy_object_id(card)?;
+            if !abilities_removed && let Some(definition) = self.definitions.get(&card).cloned() {
+                self.queue_source_triggers(
+                    &definition,
+                    TriggerEvent::EntersBattlefield,
+                    controller,
+                    entered_id,
+                )?;
+            }
+            for watcher in &battlefield {
+                let Some(definition) = self.definitions.get(watcher).cloned() else {
+                    continue;
+                };
+                let object = self.game.object(*watcher).map_err(EngineError::Game)?;
+                if object.abilities_removed || object.controller.get() as usize != controller {
+                    continue;
+                }
+                let watcher_id = self.legacy_object_id(*watcher)?;
+                for minimum_power in controlled_creature_enters_thresholds(&definition) {
+                    if self.is_creature_with_power_at_least(entered_id, minimum_power)? {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::ControlledCreatureEnters { minimum_power },
+                            controller,
+                            watcher_id,
+                        )?;
+                    }
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Whether a battlefield permanent is currently a creature with at least `power` power,
+    /// from its characteristics under every registered continuous effect.
+    fn is_creature_with_power_at_least(
+        &self,
+        permanent_id: ObjectId,
+        power: u8,
+    ) -> Result<bool, EngineError> {
+        let characteristics = self.characteristics_for(&self.registered_sources(), permanent_id)?;
+        Ok(characteristics.card_types.contains(&CardType::Creature)
+            && characteristics.power >= i32::from(power))
     }
 
     pub fn perform_untap_step(&mut self) -> Result<Vec<CardInstanceId>, EngineError> {
@@ -1563,12 +1598,17 @@ impl GameState {
                 .filter(|permanent| matches_object_filter(permanent, controller, filter))
                 .count()
                 >= *count),
+            // Read from current characteristics (animation, counters), as XMage's
+            // `PowerPredicate` reads the permanent's current power.
             Condition::ControlsCreatureWithPowerAtLeast(power) => {
-                Ok(self.permanents.values().any(|permanent| {
-                    permanent.controller == controller
-                        && permanent.card_types.contains(&CardType::Creature)
-                        && permanent.power >= i32::from(*power)
-                }))
+                for permanent in self.permanents.values() {
+                    if permanent.controller == controller
+                        && self.is_creature_with_power_at_least(permanent.id, *power)?
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
             Condition::SourceTapped(tapped) => {
                 let Some(source_id) = source_id else {
@@ -1763,6 +1803,9 @@ impl GameState {
             trample: permanent.trample_until_turn == Some(self.turn),
             combat_damage_draw: 0,
         };
+        // Keyword grants to creatures (layer 6) apply after every type-changing effect
+        // (layer 4), so a permanent animated into a creature also gains them.
+        let mut creature_grants = Vec::new();
         for (source_id, card) in sources {
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
@@ -1778,6 +1821,28 @@ impl GameState {
                     if let Effect::StaticSourceKeyword { keyword } = effect {
                         if *source_id == permanent_id {
                             result.add_keyword(*keyword);
+                        }
+                        continue;
+                    }
+                    if let Effect::GrantKeywordToCreatures {
+                        keyword,
+                        controller,
+                    } = effect
+                    {
+                        // A registered source that lost all its abilities grants nothing.
+                        let removed = self
+                            .registered_card_on_battlefield(*source_id)
+                            .and_then(|card| self.game.object(card).ok())
+                            .is_some_and(|object| object.abilities_removed);
+                        let controller_matches = match controller {
+                            ControllerPredicate::You => permanent.controller == source.controller,
+                            ControllerPredicate::Opponent => {
+                                permanent.controller != source.controller
+                            }
+                            ControllerPredicate::Any => true,
+                        };
+                        if !removed && controller_matches {
+                            creature_grants.push(*keyword);
                         }
                         continue;
                     }
@@ -1811,6 +1876,11 @@ impl GameState {
                     }
                     result.combat_damage_draw = *combat_damage_draw;
                 }
+            }
+        }
+        if result.card_types.contains(&CardType::Creature) {
+            for keyword in creature_grants {
+                result.add_keyword(keyword);
             }
         }
         // Keywords granted until end of turn live on the registered card's current object.
@@ -2097,7 +2167,7 @@ impl GameState {
     }
 
     /// Every registered battlefield permanent as a characteristics source.
-    fn registered_sources(&self) -> Vec<(ObjectId, &CardDefinition)> {
+    pub(crate) fn registered_sources(&self) -> Vec<(ObjectId, &CardDefinition)> {
         self.registered_permanents
             .iter()
             .filter_map(|(card, id)| {
@@ -2378,6 +2448,7 @@ impl GameState {
                 | Effect::ReduceSpellGenericCost { .. }
                 | Effect::UntapDuringUntapStep { .. }
                 | Effect::DoesNotUntapDuringControllersUntapStep
+                | Effect::GrantKeywordToCreatures { .. }
                 | Effect::AnimatePermanents { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
@@ -2617,6 +2688,23 @@ impl GameState {
         }
         Ok(())
     }
+}
+
+/// The distinct power thresholds of a card's controlled-creature-enters triggers, in ability
+/// order; `queue_source_triggers` then queues every ability with that exact event.
+fn controlled_creature_enters_thresholds(card: &CardDefinition) -> Vec<u8> {
+    let mut thresholds = Vec::new();
+    for ability in &card.abilities {
+        if let Some(crate::ir::Trigger {
+            event: TriggerEvent::ControlledCreatureEnters { minimum_power },
+            ..
+        }) = ability.trigger
+            && !thresholds.contains(&minimum_power)
+        {
+            thresholds.push(minimum_power);
+        }
+    }
+    thresholds
 }
 
 /// Effects that act on the stack object's captured target.

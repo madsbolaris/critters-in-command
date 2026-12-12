@@ -13,12 +13,14 @@ use crate::{
 mod activated;
 mod entered;
 mod triggered;
+mod uprising;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
+pub use uprising::{UprisingCard, UprisingProbe, UprisingRole, UprisingScenario, UprisingStep};
 
 #[derive(Clone, Debug)]
 pub struct Scenario {
@@ -136,6 +138,11 @@ pub enum ScenarioAction {
     /// An ETB put-from-hand trigger (Ghalta's shape) in a registered world.
     EntersTrigger {
         case: EntersTriggerScenario,
+    },
+    /// Garruk's Uprising's ferocious ETB draw, controlled creature-enters draw, and
+    /// controlled creature keyword grant in a registered world.
+    Uprising {
+        case: UprisingScenario,
     },
     Definition,
 }
@@ -351,9 +358,13 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(entered) = entered::generate(card) else {
         return scenarios;
     };
+    let Some(uprising) = uprising::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
+    scenarios.extend(uprising);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1080,6 +1091,9 @@ pub fn execute(
     }
     if let ScenarioAction::EntersTrigger { case } = action {
         return entered::execute(card, case);
+    }
+    if let ScenarioAction::Uprising { case } = action {
+        return uprising::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

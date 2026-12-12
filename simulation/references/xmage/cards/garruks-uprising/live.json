@@ -1,0 +1,77 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "1cb79c7c51d780467b035a6fb09fe563dd5ecdc2b53cbfd5d8050a928a0a0288",
+  "adapter_source_sha256": "e4aaab6957158ff2dbdcf02befe188035739ec763151feb492097e12f226a0df",
+  "prompt_sha256": "4ce034b681aa2370f7ce82902707066e7ea2522368b70d576635cd9c08656eae",
+  "scenarios": {
+    "ferocious-draw": {
+      "method": "ferociousEtbDraws",
+      "status": "passed",
+      "semantics": [
+        "enters-the-battlefield trigger draws a card when controller controls a creature with power 4 or greater"
+      ]
+    },
+    "no-ferocious": {
+      "method": "noFerociousNoDraw",
+      "status": "passed",
+      "semantics": [
+        "no draw when controller's biggest creature has power 3 or less",
+        "intervening-if prevents the trigger"
+      ]
+    },
+    "ferocious-lost": {
+      "method": "ferociousLostBeforeResolutionNoDraw",
+      "status": "passed",
+      "semantics": [
+        "intervening-if is rechecked on resolution",
+        "destroying the power-4 creature in response means no card is drawn"
+      ]
+    },
+    "big-enters": {
+      "method": "bigCreatureEntersDraws",
+      "status": "passed",
+      "semantics": [
+        "whenever a creature with power 4 or greater you control enters, draw a card"
+      ]
+    },
+    "small-enters": {
+      "method": "smallCreatureEntersNoDraw",
+      "status": "passed",
+      "semantics": [
+        "a creature with power 3 entering does not trigger the draw"
+      ]
+    },
+    "opponent-big": {
+      "method": "opponentsBigCreatureNoDraw",
+      "status": "passed",
+      "semantics": [
+        "an opponent's power-4 creature entering does not draw a card for Garruk's controller"
+      ]
+    },
+    "two-big": {
+      "method": "twoBigCreaturesDrawTwo",
+      "status": "passed",
+      "semantics": [
+        "each qualifying creature entering triggers separately",
+        "two power-4 creatures entering draw two cards total"
+      ]
+    },
+    "trample-grant": {
+      "method": "creaturesYouControlHaveTrample",
+      "status": "passed",
+      "semantics": [
+        "creatures you control have trample",
+        "opponent's creatures do not gain trample",
+        "Garruk's Uprising itself is not a creature and does not gain trample"
+      ]
+    },
+    "trample-ends": {
+      "method": "trampleEndsWhenGarrukLeaves",
+      "status": "passed",
+      "semantics": [
+        "the trample grant ends when Garruk's Uprising leaves the battlefield"
+      ]
+    }
+  }
+}

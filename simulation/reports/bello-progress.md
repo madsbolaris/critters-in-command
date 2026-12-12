@@ -6,6 +6,34 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Triggered family slice 5: Garruk's Uprising — Bello 47/100 (Dec 12, 2026)
+
+- Resumed from partial slice (coherent scaffolding kept; generated module,
+  scenarios, mutations completed). New IR: `ControlledCreatureEnters
+  {minimum_power}` trigger (validated: unconditional, controller-scoped,
+  single DrawCards effect) and `GrantKeywordToCreatures` static (single
+  effect, targetless); ferocious ETB reuses ControlsCreatureWithPowerAtLeast(4)
+  with intervening-if checked at trigger and resolution. Extractor exact-shape
+  only, 27 negatives. Engine: per-creature/per-Garruk ETB-all triggers, power
+  from current characteristics incl. animation/counters, grants after
+  animation. Goldfish: exact shapes only, trample inert (no blockers) but
+  validated/computed with test. 42 scenarios, 24 mutations killed. Adapter
+  live **9/9** (attempt 2). Compile **47/100**, extraction **83/860**. Gates
+  green: fmt, clippy, lib 308/308, Python 33/33, verify-phase1.
+- Pacing advice from Claude (apply in briefs): biggest waste is re-reading
+  frameworks (~40% of a run) — coordinator should paste a pattern pack (exact
+  helper names, gate commands, deck path) and point to the most recent similar
+  commit instead of repeating the pattern; precompute XMage semantics/expected
+  IR coordinator-side; Sonnet for pattern slices, Opus for new semantics;
+  batch 2-3 same-family cards per brief, full cargo test once per batch,
+  targeted tests while iterating; one-line progress markers per step for
+  checkpointing.
+- Next: Inventors' Fair, then tokens/static/spells per family map. NOTE:
+  Matthew directed the NEXT Claude budget window goes to orchestration
+  hardening (~/workspace/claude-resume/INFRA-HARDENING.md) before further
+  slices; the pause record must queue that first. Unwinding Clock blocked,
+  never waive.
+
 ## Triggered family slice 4: Ghalta, Stampede Tyrant — Bello 46/100 (Dec 12, 2026)
 
 - ETB trigger queueing implemented in engine (`queue_entry_triggers`:

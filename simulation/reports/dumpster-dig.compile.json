@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 46,
-  "unsupported_cards": 54,
+  "supported_cards": 47,
+  "unsupported_cards": 53,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -88,7 +88,7 @@
       "name": "Akroma's Memorial",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability compoundAbilities (only TrampleAbility is mapped)",
       "definition": null
     },
     {
@@ -336,7 +336,7 @@
       "name": "Bootleggers' Stash",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability new SimpleActivatedAbility(\n                        new CreateTokenEffect(new TreasureToken()), new TapSourceCost()\n                ) (only TrampleAbility is mapped)",
       "definition": null
     },
     {
@@ -728,9 +728,83 @@
     {
       "name": "Garruk's Uprising",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(FerociousCondition.instance)\n                .addHint(FerociousHint.instance))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Garruk's Uprising",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": {
+                "ControlsCreatureWithPowerAtLeast": 4
+              },
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Trample",
+                  "controller": "You"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "ControlledCreatureEnters": {
+                  "minimum_power": 4
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Ghalta, Stampede Tyrant",
@@ -888,7 +962,7 @@
       "name": "Hammer of Purphoros",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
+      "detail": "unmapped GainAbilityControlledEffect ability HasteAbility.getInstance() (only TrampleAbility is mapped)",
       "definition": null
     },
     {
@@ -2114,7 +2188,7 @@
       "name": "The One Ring",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
       "definition": null
     },
     {

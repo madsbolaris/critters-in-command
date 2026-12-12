@@ -115,6 +115,16 @@ pub enum TriggerEvent {
     PermanentTappedForMana,
     SpellCast,
     AbilityActivated,
+    /// "Whenever a creature with power `minimum_power` or greater you control enters" (XMage
+    /// `EntersBattlefieldAllTriggeredAbility` with a controlled-creature power filter, Garruk's
+    /// Uprising). Triggers once per qualifying creature that enters under the source's
+    /// controller's control, including creatures entering simultaneously with the source; power
+    /// is read from the creature's characteristics right after it enters. Validated to an
+    /// unconditional, controller-scoped, untargeted, cost-free trigger whose single effect is
+    /// `DrawCards`.
+    ControlledCreatureEnters {
+        minimum_power: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,6 +348,15 @@ pub enum Effect {
         keyword: Keyword,
         duration: Duration,
     },
+    /// "Creatures [you control] have <keyword>" (XMage `GainAbilityControlledEffect` /
+    /// `GainAbilityAllEffect` with `Duration.WhileOnBattlefield`): a static grant to every
+    /// creature whose controller matches `controller` relative to the source's controller,
+    /// for as long as the source is on the battlefield with its abilities. Validated to a
+    /// single-effect, unconditional, targetless static ability with no cost.
+    GrantKeywordToCreatures {
+        keyword: Keyword,
+        controller: ControllerPredicate,
+    },
     AnimatePermanents {
         condition: TurnCondition,
         filter: PermanentFilter,
@@ -541,6 +560,31 @@ impl CardDefinition {
                     || ability.effects.len() != 1)
             {
                 return Err("does-not-untap requires an unconditional targetless static ability with no cost".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::GrantKeywordToCreatures { .. }))
+                && (ability.kind != AbilityKind::Static
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || ability.effects.len() != 1)
+            {
+                return Err("creature keyword grants require an unconditional targetless static ability with no cost and exactly one effect".into());
+            }
+            if let Some(trigger) = &ability.trigger
+                && matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. })
+                && (ability.kind != AbilityKind::Triggered
+                    || ability.cost != Cost::None
+                    || trigger.condition.is_some()
+                    || trigger.scope != TriggerScope::Controller
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || !matches!(ability.effects.as_slice(), [Effect::DrawCards { amount }] if *amount > 0))
+            {
+                return Err("controlled-creature-enters triggers require an unconditional controller-scoped targetless trigger whose single effect draws at least one card".into());
             }
             if matches!(ability.kind, AbilityKind::Triggered) != ability.trigger.is_some() {
                 return Err("triggered abilities must have exactly one trigger".into());
@@ -1208,5 +1252,53 @@ mod tests {
         );
         with_target.targets = vec![target()];
         assert!(rejected(&card(with_target), TARGETLESS));
+    }
+
+    #[test]
+    fn validates_garruks_uprising_creature_enters_trigger_and_keyword_grant() {
+        let garruk = crate::generated::garruks_uprising::definition();
+        garruk.validate().unwrap();
+        let enters = |change: &dyn Fn(&mut Ability)| {
+            let mut card = garruk.clone();
+            change(&mut card.abilities[2]);
+            card
+        };
+        const ENTERS: &str = "controlled-creature-enters triggers";
+        for card in [
+            enters(&|ability| {
+                ability.trigger.as_mut().unwrap().condition = Some(Condition::YourTurn)
+            }),
+            enters(&|ability| ability.trigger.as_mut().unwrap().scope = TriggerScope::EachPlayer),
+            enters(&|ability| ability.targets = vec![target()]),
+            enters(&|ability| ability.activation_condition = Some(Condition::YourTurn)),
+            enters(&|ability| ability.effects = vec![Effect::DrawCards { amount: 0 }]),
+            enters(&|ability| ability.effects.push(Effect::DrawCards { amount: 1 })),
+            enters(&|ability| ability.effects = vec![Effect::UntapSource]),
+            enters(&|ability| {
+                ability.kind = AbilityKind::Activated;
+                ability.cost = Cost::TapSource;
+            }),
+        ] {
+            let error = card.validate().unwrap_err();
+            assert!(
+                error.contains(ENTERS) || error.contains("trigger"),
+                "{error}"
+            );
+        }
+        const GRANT: &str = "creature keyword grants";
+        let grant = |change: &dyn Fn(&mut Ability)| {
+            let mut card = garruk.clone();
+            change(&mut card.abilities[1]);
+            card
+        };
+        for card in [
+            grant(&|ability| ability.kind = AbilityKind::Triggered),
+            grant(&|ability| ability.cost = Cost::TapSource),
+            grant(&|ability| ability.activation_condition = Some(Condition::YourTurn)),
+            grant(&|ability| ability.targets = vec![target()]),
+            grant(&|ability| ability.effects.push(Effect::DrawCards { amount: 1 })),
+        ] {
+            assert!(rejected(&card, GRANT), "{:?}", card.abilities[1]);
+        }
     }
 }

@@ -459,6 +459,218 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(self_entry_mutations(card));
     mutations.extend(activated_effect_mutations(card));
     mutations.extend(triggered_step_mutations(card));
+    mutations.extend(uprising_mutations(card));
+    mutations
+}
+
+/// Mutations for Garruk's Uprising's shapes: the ferocious ETB draw (threshold, intervening-if,
+/// amount, event), the controlled creature-enters draw (threshold, amount, event, an added
+/// intervening-if, removal), and the controlled creature keyword grant (keyword, controller,
+/// kind, removal). The generic ETB event swaps and removal come from
+/// `triggered_step_mutations`. Every one is behavioral.
+pub fn uprising_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Condition, ControllerPredicate};
+    fn draw_amount_mut(card: &mut CardDefinition, ability_index: usize) -> &mut u8 {
+        match &mut card.abilities[ability_index].effects[0] {
+            Effect::DrawCards { amount } => amount,
+            _ => unreachable!("mutation source draws"),
+        }
+    }
+    fn trigger_mut(card: &mut CardDefinition, ability_index: usize) -> &mut crate::ir::Trigger {
+        card.abilities[ability_index]
+            .trigger
+            .as_mut()
+            .expect("mutation source has a trigger")
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let draws = matches!(ability.effects.as_slice(), [Effect::DrawCards { .. }]);
+        if let Some(trigger) = &ability.trigger
+            && draws
+        {
+            match (trigger.event, &trigger.condition) {
+                (
+                    TriggerEvent::EntersBattlefield,
+                    Some(Condition::ControlsCreatureWithPowerAtLeast(power)),
+                ) => {
+                    let power = *power;
+                    if power > 1 {
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "lower ferocious threshold",
+                            move |card| {
+                                trigger_mut(card, ability_index).condition =
+                                    Some(Condition::ControlsCreatureWithPowerAtLeast(power - 1));
+                            },
+                        );
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "raise ferocious threshold",
+                        move |card| {
+                            trigger_mut(card, ability_index).condition =
+                                Some(Condition::ControlsCreatureWithPowerAtLeast(
+                                    power.saturating_add(1),
+                                ));
+                        },
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "remove ferocious intervening-if",
+                        move |card| trigger_mut(card, ability_index).condition = None,
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "ferocious ETB draws more",
+                        move |card| *draw_amount_mut(card, ability_index) += 1,
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "ferocious ETB becomes creature-enters trigger",
+                        move |card| {
+                            let trigger = trigger_mut(card, ability_index);
+                            trigger.event = TriggerEvent::ControlledCreatureEnters {
+                                minimum_power: power,
+                            };
+                            trigger.condition = None;
+                        },
+                    );
+                }
+                (TriggerEvent::ControlledCreatureEnters { minimum_power }, None) => {
+                    let with_power = |power: u8| {
+                        move |card: &mut CardDefinition| {
+                            trigger_mut(card, ability_index).event =
+                                TriggerEvent::ControlledCreatureEnters {
+                                    minimum_power: power,
+                                };
+                        }
+                    };
+                    if minimum_power > 1 {
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "lower creature-enters threshold",
+                            with_power(minimum_power - 1),
+                        );
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "raise creature-enters threshold",
+                        with_power(minimum_power.saturating_add(1)),
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "creature-enters draws more",
+                        move |card| *draw_amount_mut(card, ability_index) += 1,
+                    );
+                    for (description, event) in [
+                        (
+                            "creature-enters becomes an ETB trigger",
+                            TriggerEvent::EntersBattlefield,
+                        ),
+                        (
+                            "creature-enters fires at upkeep instead",
+                            TriggerEvent::Upkeep,
+                        ),
+                    ] {
+                        behavioral(&mut mutations, card, description, move |card| {
+                            trigger_mut(card, ability_index).event = event;
+                        });
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "creature-enters gains a ferocious intervening-if",
+                        move |card| {
+                            trigger_mut(card, ability_index).condition =
+                                Some(Condition::ControlsCreatureWithPowerAtLeast(minimum_power));
+                        },
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "remove creature-enters trigger",
+                        move |card| {
+                            card.abilities.remove(ability_index);
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let [
+            Effect::GrantKeywordToCreatures {
+                keyword,
+                controller,
+            },
+        ] = ability.effects.as_slice()
+        {
+            let (keyword, controller) = (*keyword, *controller);
+            let with = |keyword: Keyword, controller: ControllerPredicate| {
+                move |card: &mut CardDefinition| {
+                    card.abilities[ability_index].effects[0] = Effect::GrantKeywordToCreatures {
+                        keyword,
+                        controller,
+                    };
+                }
+            };
+            let other_keyword = if keyword == Keyword::Trample {
+                Keyword::Flying
+            } else {
+                Keyword::Trample
+            };
+            behavioral(
+                &mut mutations,
+                card,
+                "change granted keyword",
+                with(other_keyword, controller),
+            );
+            for (description, replacement) in [
+                ("grant keyword to every creature", ControllerPredicate::Any),
+                (
+                    "grant keyword to opponents' creatures",
+                    ControllerPredicate::Opponent,
+                ),
+                (
+                    "grant keyword to your creatures only",
+                    ControllerPredicate::You,
+                ),
+            ] {
+                if replacement != controller {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        description,
+                        with(keyword, replacement),
+                    );
+                }
+            }
+            behavioral(
+                &mut mutations,
+                card,
+                "remove creature keyword grant",
+                move |card| {
+                    card.abilities.remove(ability_index);
+                },
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "make creature keyword grant activated",
+                move |card| {
+                    card.abilities[ability_index].kind = AbilityKind::Activated;
+                    card.abilities[ability_index].cost = Cost::TapSource;
+                },
+            );
+        }
+    }
     mutations
 }
 
