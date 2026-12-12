@@ -6,7 +6,31 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## PAUSED on Claude Pro limit Dec 12, 2026 13:57 UTC — Inventors' Fair slice in flight; INFRA HARDENING FIRST next window
+## Orchestration hardening DONE Dec 12, 2026 — Bello 47/100, Inventors' Fair next
+
+- Claude Code built the hardened orchestration (spec
+  ~/workspace/claude-resume/INFRA-HARDENING.md): `runstate.py` +
+  `bello-run.json` heartbeat state (running/paused/done/escalated, slice,
+  counts, HEAD, 45-min lease, last activity, next step), liveness watchdog
+  (pure local, zero quota; STALLED exit 4 on missing/stale/corrupt state,
+  expired lease, or paused-with-no-cr.py-item), `keepalive` wrapper for long
+  Claude calls, `envcheck` for VM-replacement tool loss,
+  `COORDINATOR-BRIEF.md` standing brief. Tests: test_runstate.py 23/23,
+  test_cr.py 22/22, coordinator-verified; watchdog OK live.
+- Cron `claude-resume-check` body updated + verified: runs cr.py check +
+  watchdog, never spawns/clears, reports READY/STALLED to side chat; main
+  chat spawns coordinator (fresh owner token) and clears cr.py item only
+  after runstate shows running. ~/AGENTS.md + cr.py README updated.
+- Remaining risks: STALLED repeat-suppression depends on cron seeing its
+  previous message (else every 15 min); watchdog counts any cr.py item as a
+  valid pause; claude/rustup reinstall commands untested (claude needs
+  Matthew login); keepalive may delay STALLED up to --max-minutes (2h) if
+  coordinator cancelled mid-call.
+- Bello resumes under hardened system: finish partial Inventors' Fair
+  (uncommitted simulation/src/{codegen,engine,goldfish,ir}.rs, gates not
+  run), then tokens/static/spells. Unwinding Clock blocked, never waive.
+
+## PAUSED on Claude Pro limit Dec 12, 2026 13:57 UTC — Inventors' Fair slice in flight; INFRA HARDENING FIRST next window (superseded above)
 
 - Claude hit the 5-hour limit ("resets 5:10pm (UTC)") ~4.5 min into the
   Inventors' Fair slice. Pause recorded in cr.py (`bello-coordinator`);
