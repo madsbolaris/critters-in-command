@@ -18,9 +18,17 @@ Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 - Committed locally (not pushed): `74eb496` five original duals + Needle
   funding fix; activated slice (Voltaic Key, Quicksilver Amulet,
   Nevinyrral's Disk) in the following commit.
-- Next: fix 16 dual/shock bundles lacking generated Rust modules, then
-  triggered extractor/runtime family. Unwinding Clock stays blocked/skipped
-  (two trackerless divergences, never waive without Matthew's decision).
+- Known gap fixed Dec 12: generated Rust modules for the 16 dual/shock
+  bundles that lacked them (Badlands, Bayou, Blood Crypt, Breeding Pool,
+  Godless Shrine, Hallowed Fountain, Overgrown Tomb, Plateau, Sacred
+  Foundry, Savannah, Scrubland, Steam Vents, Temple Garden, Tropical
+  Island, Tundra, Volcanic Island) via `import-xmage-card` (bundles
+  unchanged) and registered in `generated/mod.rs`. Verified: an 18-card
+  deck of all duals/shocks compiles 18/18; gates green again (fmt, clippy,
+  cargo lib 248/248, Python 33/33, verify-phase1).
+- Next: triggered extractor/runtime family. Unwinding Clock stays
+  blocked/skipped (two trackerless divergences, never waive without
+  Matthew's decision).
 
 ## Paused on Claude Pro limit (Dec 11, 2026 21:02 MST / Dec 12 04:02 UTC) — superseded above
 
