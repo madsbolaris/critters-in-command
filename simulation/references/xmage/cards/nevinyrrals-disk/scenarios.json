@@ -1,0 +1,13 @@
+{
+  "card": "Nevinyrral's Disk",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "enters-tapped", "method": "castDiskEntersTappedAndUntapsNormally", "semantics": ["enters the battlefield tapped", "cannot activate the turn it enters", "untaps in controller's untap step"]},
+    {"id": "destroy", "method": "destroysAllArtifactsCreaturesAndEnchantments", "semantics": ["one generic mana and tap costs", "destroys artifacts, creatures, and enchantments", "both controllers' permanents", "disk destroys itself"]},
+    {"id": "survivors", "method": "landsPlaneswalkersAndIndestructibleSurvive", "semantics": ["lands are not destroyed", "planeswalkers are not destroyed", "indestructible permanents survive"]},
+    {"id": "regenerate", "method": "regenerationShieldSavesCreature", "semantics": ["destruction allows regeneration", "regenerated creature stays tapped on battlefield"]},
+    {"id": "mana", "method": "diskCannotActivateWithoutMana", "semantics": ["one generic mana cost", "unplayable without mana"]},
+    {"id": "control", "method": "opponentCannotActivateYourDisk", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleStopsDisk", "semantics": ["named prohibition stops nonmana activated ability", "nothing destroyed"]}
+  ]
+}

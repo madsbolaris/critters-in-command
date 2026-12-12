@@ -10,6 +10,10 @@ use crate::{
     },
 };
 
+mod activated;
+
+pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
+
 #[derive(Clone, Debug)]
 pub struct Scenario {
     pub id: String,
@@ -114,6 +118,10 @@ pub enum ScenarioAction {
     },
     CheckStaticAnimation {
         case: StaticAnimationCase,
+    },
+    /// A `SimpleActivatedAbility`-family activation in a registered world.
+    ActivatedEffect {
+        case: ActivatedEffectScenario,
     },
     Definition,
 }
@@ -316,6 +324,12 @@ type ScenarioVariation = (&'static str, fn(&mut ScenarioSetup), &'static str);
 pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let mut scenarios = Vec::new();
     scenarios.push(definition_scenario(card));
+    // Fail closed: an activated-family ability with an unsupported shape leaves the card
+    // with only the definition scenario, which the importer rejects.
+    let Some(activated) = activated::generate(card) else {
+        return scenarios;
+    };
+    scenarios.extend(activated);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -484,6 +498,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             .effects
             .iter()
             .any(|effect| matches!(effect, Effect::SearchLibraryPut { .. }))
+            || activated::is_activated_family(ability)
         {
             continue;
         }
@@ -1031,6 +1046,9 @@ pub fn execute(
     }
     if let ScenarioAction::CheckSourceKeyword { case } = action {
         return execute_source_keyword(card, *case);
+    }
+    if let ScenarioAction::ActivatedEffect { case } = action {
+        return activated::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -3556,5 +3574,297 @@ mod tests {
                 "missing scenario coverage for {node}"
             );
         }
+    }
+
+    fn family_card(
+        cost: Cost,
+        targets: Vec<crate::ir::TargetSpec>,
+        effect: Effect,
+    ) -> CardDefinition {
+        CardDefinition {
+            name: "Activated Family Test".into(),
+            mana_cost: vec![ManaSymbol::Generic(2)],
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            power: 0,
+            toughness: 0,
+            abilities: vec![Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: None,
+                cost,
+                targets,
+                effects: vec![effect],
+            }],
+        }
+    }
+
+    fn family_target(zone: crate::ir::Zone, card_types: Vec<CardType>) -> crate::ir::TargetSpec {
+        crate::ir::TargetSpec {
+            zones: vec![zone],
+            filter: crate::ir::ObjectFilter {
+                controller: None,
+                owner: None,
+                card_types,
+                subtypes: vec![],
+                excluded_card_types: vec![],
+                excluded_subtypes: vec![],
+                token: None,
+                basic: None,
+                minimum_mana_value: None,
+                maximum_mana_value: None,
+            },
+            minimum: 1,
+            maximum: 1,
+        }
+    }
+
+    fn family_cards() -> Vec<CardDefinition> {
+        use crate::ir::{Duration, SearchLibraryFilter, Zone};
+        let cost = || {
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                Cost::TapSource,
+            ])
+        };
+        let filter = |card_types| SearchLibraryFilter {
+            card_types,
+            subtypes_any: vec![],
+            basic: None,
+        };
+        vec![
+            family_card(
+                cost(),
+                vec![family_target(
+                    Zone::Battlefield,
+                    vec![CardType::Artifact, CardType::Creature],
+                )],
+                Effect::UntapTarget,
+            ),
+            family_card(
+                Cost::TapSource,
+                vec![family_target(Zone::Battlefield, vec![CardType::Creature])],
+                Effect::GainAbilityTarget {
+                    keyword: Keyword::Flying,
+                    duration: Duration::EndOfTurn,
+                },
+            ),
+            family_card(
+                cost(),
+                vec![family_target(
+                    Zone::Battlefield,
+                    vec![CardType::Creature, CardType::Planeswalker],
+                )],
+                Effect::DealDamageToTarget { amount: 2 },
+            ),
+            family_card(
+                cost(),
+                vec![family_target(Zone::Graveyard, vec![CardType::Creature])],
+                Effect::ReturnFromGraveyardToHandTarget,
+            ),
+            family_card(
+                Cost::Mana(vec![ManaSymbol::Generic(1), ManaSymbol::Green]),
+                vec![],
+                Effect::SearchLibraryPutInHand {
+                    filter: filter(vec![CardType::Creature]),
+                    reveal: true,
+                },
+            ),
+            family_card(
+                cost(),
+                vec![],
+                Effect::PutFromHandOntoBattlefield {
+                    filter: filter(vec![CardType::Artifact]),
+                    optional: false,
+                    tapped: true,
+                    maximum: Some(1),
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn activated_family_scenarios_are_observable_and_kill_every_family_mutation() {
+        let mut cards = family_cards();
+        cards.extend(crate::mutation::mana_tests::pinned_activated_cards());
+        for card in cards {
+            card.validate().unwrap();
+            let scenarios = generate_scenarios(&card);
+            let activated = scenarios
+                .iter()
+                .filter(|scenario| {
+                    matches!(scenario.action, ScenarioAction::ActivatedEffect { .. })
+                })
+                .collect::<Vec<_>>();
+            assert!(activated.len() >= 12, "{}", card.name);
+            for scenario in &activated {
+                // Every scenario observes an outcome: a rejection, or executed events, with
+                // the registered world snapshotted in full.
+                assert!(
+                    scenario.expected.activation_error.is_some()
+                        || !scenario.expected.events.is_empty(),
+                    "{}: {}",
+                    card.name,
+                    scenario.id
+                );
+                assert!(
+                    scenario.expected.search_game_json.is_some(),
+                    "{}",
+                    scenario.id
+                );
+                assert!(scenario.expected.definition_json.is_none());
+            }
+            let positive = activated
+                .iter()
+                .filter(|scenario| {
+                    scenario.expected.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            Event::PermanentUntapped(_)
+                                | Event::KeywordGranted(..)
+                                | Event::DamageDealt(..)
+                                | Event::CardReturnedToHand(_)
+                                | Event::PermanentDestroyed(_)
+                                | Event::LibrarySearchResolved { .. }
+                        ) || matches!(event, Event::CardsPutOntoBattlefield(cards) if !cards.is_empty())
+                    })
+                })
+                .count();
+            let negative = activated
+                .iter()
+                .filter(|scenario| scenario.expected.activation_error.is_some())
+                .count();
+            assert!(
+                positive >= 3 && negative >= 5,
+                "{}: +{positive} -{negative}",
+                card.name
+            );
+            let survivors = crate::mutation::activated_effect_mutations(&card)
+                .into_iter()
+                .filter(|mutation| mutation.requires_behavioral_kill)
+                .filter(|mutation| {
+                    crate::verifier::verify_scenarios(&mutation.card, &scenarios[1..]).is_empty()
+                })
+                .map(|mutation| mutation.description)
+                .collect::<Vec<_>>();
+            assert!(survivors.is_empty(), "{}: {survivors:?}", card.name);
+        }
+    }
+
+    #[test]
+    fn unsupported_activated_family_shapes_fail_closed_to_the_definition_only() {
+        use crate::ir::{Trigger, TriggerEvent, Zone};
+        let mut life_cost = family_cards().remove(0);
+        life_cost.abilities[0].cost = Cost::Composite(vec![Cost::PayLife(1), Cost::TapSource]);
+        let mut two_targets = family_cards().remove(0);
+        two_targets.abilities[0].targets[0].maximum = 2;
+        let mut triggered = family_cards().remove(5);
+        triggered.abilities[0].kind = AbilityKind::Triggered;
+        triggered.abilities[0].cost = Cost::None;
+        triggered.abilities[0].trigger = Some(Trigger {
+            event: TriggerEvent::EntersBattlefield,
+            condition: None,
+        });
+        let noncreature_damage = family_card(
+            Cost::TapSource,
+            vec![family_target(
+                Zone::Battlefield,
+                vec![CardType::Planeswalker],
+            )],
+            Effect::DealDamageToTarget { amount: 1 },
+        );
+        for card in [life_cost, two_targets, triggered, noncreature_damage] {
+            let scenarios = generate_scenarios(&card);
+            assert_eq!(scenarios.len(), 1, "{:?}", card.abilities[0]);
+            assert!(scenarios[0].expected.definition_json.is_some());
+        }
+    }
+
+    #[test]
+    fn pinned_activated_cards_have_exact_executed_outcomes() {
+        let cards = crate::mutation::mana_tests::pinned_activated_cards();
+        let find = |card: &CardDefinition, id: &str| {
+            generate_scenarios(card)
+                .into_iter()
+                .find(|scenario| scenario.id == id)
+                .unwrap_or_else(|| panic!("{} lacks {id}", card.name))
+                .expected
+        };
+        let key = &cards[0];
+        // {1},{T}: the cost is paid, only the captured artifact untaps.
+        let valid = find(key, "ability-0-activated-valid");
+        assert_eq!(
+            valid.events,
+            vec![
+                Event::PermanentTapped(100_001),
+                Event::AbilityPutOnStack(0),
+                Event::PermanentUntapped(100_002),
+            ]
+        );
+        assert!(valid.mana.is_empty());
+        assert_eq!(
+            find(key, "ability-0-activated-wrong-type-target").activation_error,
+            Some("IllegalSelection".into())
+        );
+        assert_eq!(
+            find(key, "ability-0-activated-target-left-before-resolution")
+                .events
+                .last(),
+            Some(&Event::AbilityFizzled)
+        );
+        assert_eq!(
+            find(key, "ability-0-activated-extra-mana-remains").mana,
+            vec![(ColoredMana::Colorless, 1)]
+        );
+
+        let amulet = &cards[1];
+        let put = find(amulet, "ability-0-activated-first-legal");
+        assert!(matches!(
+            put.events.last(),
+            Some(Event::CardsPutOntoBattlefield(cards)) if cards.len() == 1
+        ));
+        assert_eq!(
+            find(amulet, "ability-0-activated-one-mana-short").activation_error,
+            Some("CannotPayMana".into())
+        );
+        assert_eq!(
+            find(amulet, "ability-0-activated-decline").events.last(),
+            Some(&Event::CardsPutOntoBattlefield(vec![]))
+        );
+
+        let disk = &cards[2];
+        let destroyed = |snapshot: &ScenarioSnapshot| {
+            snapshot
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::PermanentDestroyed(id) => Some(*id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // The Disk itself, both creatures, artifacts (tapped, zero-value, Equipment,
+        // artifact creature), and enchantments die; lands, the planeswalker, and the
+        // indestructible creature survive.
+        assert_eq!(
+            destroyed(&find(disk, "ability-1-activated-valid")),
+            vec![
+                100_001, 100_002, 100_003, 100_004, 100_005, 100_006, 100_007, 100_012, 100_013,
+                100_014
+            ]
+        );
+        assert_eq!(
+            destroyed(&find(
+                disk,
+                "ability-1-activated-source-left-before-resolution"
+            ))
+            .len(),
+            9
+        );
+        let entry = find(disk, "self-entry-ordinary-entry");
+        assert_eq!(entry.activation_error, None);
+        assert!(entry.source_present);
+        assert_eq!(entry.tapped_count, 1);
     }
 }

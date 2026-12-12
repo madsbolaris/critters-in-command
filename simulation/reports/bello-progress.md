@@ -6,6 +6,65 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Resumed Dec 12, 2026 — Bello 42/100 compile
+
+- Nevinyrral's Disk adapter generated and live-verified **7/7** (attempt 1,
+  no AUTO_SERVER warning). Targeted `pending_activated_bundles` test passes.
+- `compile-deck`: **42/100 supported, 58 unsupported**. Audit: repo
+  extraction **78/860** (777 unsupported, 5 missing); Bello extraction 43/100.
+- Gates all green: fmt, clippy `-D warnings`, cargo test (lib 248/248,
+  native_self_entry 16/16, 1 pre-existing ignored), Python xmage-adapter
+  33/33, verify-phase1 exit 0.
+- Committed locally (not pushed): `74eb496` five original duals + Needle
+  funding fix; activated slice (Voltaic Key, Quicksilver Amulet,
+  Nevinyrral's Disk) in the following commit.
+- Next: fix 16 dual/shock bundles lacking generated Rust modules, then
+  triggered extractor/runtime family. Unwinding Clock stays blocked/skipped
+  (two trackerless divergences, never waive without Matthew's decision).
+
+## Paused on Claude Pro limit (Dec 11, 2026 21:02 MST / Dec 12 04:02 UTC) — superseded above
+
+- Claude Pro limit hit during Nevinyrral's Disk adapter generation;
+  `cr.py probe` reported LIMITED, resetting **2026-12-12T07:00:00Z**.
+  Pause recorded in `~/workspace/claude-resume/cr.py` for auto-resume.
+- HEAD remains `fe878fa`; the slice below is **uncommitted in the working
+  tree**. Do not discard it.
+- Five original duals now all pass live 8/8 with `live.json`: Savannah,
+  Scrubland, Tropical Island, Tundra, Volcanic Island. Root cause of the
+  blue-dual Needle failures: XMage `activateManaAbility` taps the first
+  permanent whose ability text matches, so Island funding tapped the dual.
+  `generate_dual_land_bundles.py` now funds Needle with a basic whose color
+  the dual cannot produce (Swamp for blue duals); Volcanic Island was also
+  regenerated and rerun because its old passing test did not actually
+  exercise {U} under Needle. Regression tests:
+  `simulation/xmage-adapter/test_dual_land_generator.py`.
+- Activated scenario/mutation support landed in the working tree for all
+  seven effects plus AlwaysTapped. Voltaic Key adapter/live pass 8/8
+  (generation attempt 2); Quicksilver Amulet adapter/live pass 8/8
+  (attempt 1). Nevinyrral's Disk bundle inputs are ready (card/source/
+  generated Rust/scenarios/guidance) but adapter generation hit the limit;
+  no Disk adapter or `live.json` exists.
+- Re-measured Bello compile: **41/100** (Voltaic Key and Quicksilver
+  Amulet now supported; Disk fails only on missing `live.json`).
+  Extraction remains 43/100. Gates before adapter generation: fmt,
+  clippy, full cargo test (lib 248/248; native_self_entry 16/16; one
+  pre-existing ignored test), Python tests 33/33, verify-phase1 exit 0.
+  Targeted pending-bundle test passes after Voltaic/Quicksilver live.
+- Resume steps: (1) run Disk adapter generation with
+  `MAVEN_OPTS=-Xmx2048m CIC_MAVEN=$HOME/workspace/mage-offline-populate/mvn-offline.sh simulation/copilot/generate-and-verify-claude.sh nevinyrrals-disk ~/workspace/mage`;
+  (2) rerun targeted pending test, compile-deck (expect 42/100), audit,
+  and all gates; (3) commit the dual-land slice and activated slice
+  locally (separate commits preferred), update this file; (4) continue
+  with triggered extractor/runtime family. No catalog entries are needed
+  for compile-deck; it verifies filesystem bundles.
+- Known repo gap found while verifying duals: 16 dual/shock bundles
+  (all except Taiga/Stomping Ground) have live verification but no
+  generated Rust module, so compile-deck would reject those cards in
+  other decks on the missing generated file. Fix by importing/generating
+  Rust for those 16 and registering modules, then verify a deck
+  containing e.g. Plateau/Volcanic Island; do not claim those cards
+  compile until then. This does not affect Bello's count.
+
 ## Coordinator resume (Dec 11, 2026 evening PST)
 
 - Approval-card blocker fixed (H2 AUTO_SERVER URL remap in

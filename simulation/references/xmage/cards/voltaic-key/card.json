@@ -1,0 +1,12 @@
+{
+  "name": "Voltaic Key",
+  "slug": "voltaic-key",
+  "xmage_class": "VoltaicKey",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b078c48d0cdc7e5738dab103ff31f07f73b3b8f9bf78e8c0970657872db562f0",
+  "generated_module": "voltaic_key",
+  "adapter_class": "CicGeneratedVoltaicKeyTest"
+}

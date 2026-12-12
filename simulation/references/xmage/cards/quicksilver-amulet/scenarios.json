@@ -1,0 +1,14 @@
+{
+  "card": "Quicksilver Amulet",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "put", "method": "putsCreatureFromHandOntoBattlefield", "semantics": ["four generic mana and tap costs", "creature card moves from hand to battlefield", "not cast", "enters untapped under controller", "summoning sick"]},
+    {"id": "one-card", "method": "putsExactlyOneChosenCreature", "semantics": ["controller chooses the creature", "exactly one card per activation", "other creature stays in hand"]},
+    {"id": "decline", "method": "declineLeavesCreatureInHand", "semantics": ["you may: optional put", "costs paid when declined", "creature stays in hand"]},
+    {"id": "noncreature", "method": "noncreatureCardsCannotBePut", "semantics": ["creature-only card filter", "noncreature permanent card stays in hand", "activation legal without eligible card"]},
+    {"id": "tapped", "method": "tappedAmuletCannotActivateAgain", "semantics": ["tap cost", "no second activation while tapped"]},
+    {"id": "mana", "method": "amuletNeedsFourMana", "semantics": ["four generic mana cost", "unplayable with three mana"]},
+    {"id": "control", "method": "opponentCannotActivateYourAmulet", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleStopsAmulet", "semantics": ["named prohibition stops nonmana activated ability", "creature stays in hand"]}
+  ]
+}

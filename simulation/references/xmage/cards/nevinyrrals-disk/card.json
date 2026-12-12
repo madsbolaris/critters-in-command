@@ -1,0 +1,12 @@
+{
+  "name": "Nevinyrral's Disk",
+  "slug": "nevinyrrals-disk",
+  "xmage_class": "NevinyrralsDisk",
+  "xmage_package": "mage.cards.n",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "de561c78a0fa6a29029256c6a872b1f05ed98155c53d4f9829dc493f05d0ef25",
+  "generated_module": "nevinyrrals_disk",
+  "adapter_class": "CicGeneratedNevinyrralsDiskTest"
+}

@@ -457,7 +457,379 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     }
     mutations.extend(library_search_mutations(card));
     mutations.extend(self_entry_mutations(card));
+    mutations.extend(activated_effect_mutations(card));
     mutations
+}
+
+/// Mutations for the `SimpleActivatedAbility` family (targeted untap, keyword grant, damage,
+/// graveyard return; destroy-all, put-from-hand, search-to-hand): ability kind, activation
+/// cost, effect identity and parameters, and target restrictions. Every one is behavioral;
+/// `DestroyAll::no_regen` is structural only because regeneration shields are not modeled,
+/// so no executed scenario can distinguish it.
+pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{ControllerPredicate, Zone};
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let [effect] = ability.effects.as_slice() else {
+            continue;
+        };
+        let targeted = matches!(
+            effect,
+            Effect::UntapTarget
+                | Effect::GainAbilityTarget { .. }
+                | Effect::DealDamageToTarget { .. }
+                | Effect::ReturnFromGraveyardToHandTarget
+        );
+        let targetless = matches!(
+            effect,
+            Effect::DestroyAll { .. }
+                | Effect::PutFromHandOntoBattlefield { .. }
+                | Effect::SearchLibraryPutInHand { .. }
+        );
+        if ability.kind != AbilityKind::Activated || !(targeted || targetless) {
+            continue;
+        }
+        macro_rules! mutate_effect {
+            ($description:expr, $pattern:pat => $change:expr) => {
+                behavioral(&mut mutations, card, $description, move |card| {
+                    let $pattern = &mut card.abilities[ability_index].effects[0] else {
+                        unreachable!("mutation source has this effect");
+                    };
+                    $change;
+                });
+            };
+        }
+        for (description, kind) in [
+            ("make activated effect a mana ability", AbilityKind::Mana),
+            ("make activated effect static", AbilityKind::Static),
+        ] {
+            behavioral(&mut mutations, card, description, move |card| {
+                card.abilities[ability_index].kind = kind;
+            });
+        }
+        behavioral(
+            &mut mutations,
+            card,
+            "remove activated effect",
+            move |card| {
+                card.abilities[ability_index].effects.clear();
+            },
+        );
+        let costs = match &ability.cost {
+            Cost::Composite(costs) => costs.clone(),
+            cost => vec![cost.clone()],
+        };
+        for (cost_index, cost) in costs.iter().enumerate() {
+            let Cost::Mana(symbols) = cost else {
+                continue;
+            };
+            for (symbol_index, symbol) in symbols.iter().enumerate() {
+                let ManaSymbol::Generic(amount) = *symbol else {
+                    continue;
+                };
+                let mut changes =
+                    vec![("increase activation generic cost", amount.saturating_add(1))];
+                if amount > 0 {
+                    changes.push(("decrease activation generic cost", amount - 1));
+                }
+                for (description, value) in changes {
+                    behavioral(&mut mutations, card, description, move |card| {
+                        let cost = &mut card.abilities[ability_index].cost;
+                        let mana = match cost {
+                            Cost::Composite(costs) => &mut costs[cost_index],
+                            cost => cost,
+                        };
+                        let Cost::Mana(symbols) = mana else {
+                            unreachable!("mutation source has a mana cost");
+                        };
+                        symbols[symbol_index] = ManaSymbol::Generic(value);
+                    });
+                }
+            }
+        }
+        if targeted {
+            behavioral(
+                &mut mutations,
+                card,
+                "remove activation target",
+                move |card| {
+                    card.abilities[ability_index].targets.clear();
+                },
+            );
+            for (description, replacement) in [
+                ("replace effect with untap target", Effect::UntapTarget),
+                (
+                    "replace effect with keyword grant",
+                    Effect::GainAbilityTarget {
+                        keyword: Keyword::Haste,
+                        duration: Duration::EndOfTurn,
+                    },
+                ),
+                (
+                    "replace effect with targeted damage",
+                    Effect::DealDamageToTarget { amount: 1 },
+                ),
+                (
+                    "replace effect with graveyard return",
+                    Effect::ReturnFromGraveyardToHandTarget,
+                ),
+            ] {
+                if std::mem::discriminant(&replacement) == std::mem::discriminant(effect) {
+                    continue;
+                }
+                behavioral(&mut mutations, card, description, move |card| {
+                    card.abilities[ability_index].effects[0] = replacement;
+                });
+            }
+            for (target_index, spec) in ability.targets.iter().enumerate() {
+                macro_rules! mutate_target {
+                    ($description:expr, |$spec:ident| $change:expr) => {
+                        behavioral(&mut mutations, card, $description, move |card| {
+                            let $spec = &mut card.abilities[ability_index].targets[target_index];
+                            $change;
+                        });
+                    };
+                }
+                if spec.filter.card_types.is_empty() {
+                    mutate_target!("restrict target to artifacts", |spec| spec
+                        .filter
+                        .card_types =
+                        vec![CardType::Artifact]);
+                } else {
+                    mutate_target!("remove target card-type restriction", |spec| spec
+                        .filter
+                        .card_types
+                        .clear());
+                    for type_index in 0..spec.filter.card_types.len() {
+                        let replacement = if spec.filter.card_types[type_index] == CardType::Land {
+                            CardType::Enchantment
+                        } else {
+                            CardType::Land
+                        };
+                        mutate_target!("change target card type", |spec| spec.filter.card_types
+                            [type_index] =
+                            replacement);
+                    }
+                }
+                match spec.filter.controller {
+                    None => {
+                        mutate_target!("restrict target to your permanents", |spec| spec
+                            .filter
+                            .controller =
+                            Some(ControllerPredicate::You));
+                        mutate_target!("restrict target to opponents' permanents", |spec| spec
+                            .filter
+                            .controller =
+                            Some(ControllerPredicate::Opponent));
+                    }
+                    Some(_) => {
+                        mutate_target!("remove target controller restriction", |spec| spec
+                            .filter
+                            .controller =
+                            None);
+                    }
+                }
+                let other_zone = if spec.zones.contains(&Zone::Battlefield) {
+                    Zone::Graveyard
+                } else {
+                    Zone::Battlefield
+                };
+                mutate_target!("change target zone", |spec| spec.zones = vec![other_zone]);
+                mutate_target!("allow zero targets", |spec| spec.minimum = 0);
+                mutate_target!("allow two targets", |spec| spec.maximum = 2);
+            }
+        }
+        match effect {
+            Effect::GainAbilityTarget { keyword, .. } => {
+                let changed = if *keyword == Keyword::Flying {
+                    Keyword::Haste
+                } else {
+                    Keyword::Flying
+                };
+                mutate_effect!("change granted keyword",
+                    Effect::GainAbilityTarget { keyword, .. } => *keyword = changed);
+            }
+            Effect::DealDamageToTarget { amount } => {
+                mutate_effect!("increase targeted damage",
+                    Effect::DealDamageToTarget { amount } => *amount += 1);
+                if *amount > 0 {
+                    mutate_effect!("decrease targeted damage",
+                        Effect::DealDamageToTarget { amount } => *amount -= 1);
+                }
+            }
+            Effect::DestroyAll { filter, .. } => {
+                for type_index in 0..filter.card_types.len() {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "remove destroyed card type",
+                        move |card| {
+                            let Effect::DestroyAll { filter, .. } =
+                                &mut card.abilities[ability_index].effects[0]
+                            else {
+                                unreachable!("mutation source destroys all");
+                            };
+                            filter.card_types.remove(type_index);
+                        },
+                    );
+                }
+                for (description, kind) in [
+                    ("also destroy lands", CardType::Land),
+                    ("also destroy planeswalkers", CardType::Planeswalker),
+                ] {
+                    if !filter.card_types.is_empty() && !filter.card_types.contains(&kind) {
+                        mutate_effect!(description,
+                            Effect::DestroyAll { filter, .. } => filter.card_types.push(kind));
+                    }
+                }
+                if filter.card_types.is_empty() {
+                    mutate_effect!("restrict destruction to creatures",
+                        Effect::DestroyAll { filter, .. } => filter.card_types = vec![CardType::Creature]);
+                }
+                for (description, predicate) in [
+                    ("destroy only your permanents", ControllerPredicate::You),
+                    (
+                        "destroy only opponents' permanents",
+                        ControllerPredicate::Opponent,
+                    ),
+                    (
+                        "destroy every controller's permanents",
+                        ControllerPredicate::Any,
+                    ),
+                ] {
+                    if filter.controller != predicate {
+                        mutate_effect!(description,
+                            Effect::DestroyAll { filter, .. } => filter.controller = predicate);
+                    }
+                }
+                let token = !filter.token;
+                mutate_effect!("invert destroyed token restriction",
+                    Effect::DestroyAll { filter, .. } => filter.token = token);
+                let untapped = !filter.untapped;
+                mutate_effect!("invert destroyed untapped restriction",
+                    Effect::DestroyAll { filter, .. } => filter.untapped = untapped);
+                let minimum = if filter.minimum_mana_value.is_some() {
+                    None
+                } else {
+                    Some(1)
+                };
+                mutate_effect!("change destroyed mana-value restriction",
+                    Effect::DestroyAll { filter, .. } => filter.minimum_mana_value = minimum);
+                if filter.excluded_subtypes.is_empty() {
+                    mutate_effect!("exclude Equipment from destruction",
+                        Effect::DestroyAll { filter, .. } => filter.excluded_subtypes = vec![Subtype::Equipment]);
+                } else {
+                    mutate_effect!("remove destruction subtype exclusion",
+                        Effect::DestroyAll { filter, .. } => filter.excluded_subtypes.clear());
+                }
+                // Regeneration shields are not modeled, so this is only definition-visible.
+                structural(
+                    &mut mutations,
+                    card,
+                    "invert no-regeneration",
+                    move |card| {
+                        let Effect::DestroyAll { no_regen, .. } =
+                            &mut card.abilities[ability_index].effects[0]
+                        else {
+                            unreachable!("mutation source destroys all");
+                        };
+                        *no_regen = !*no_regen;
+                    },
+                );
+            }
+            Effect::PutFromHandOntoBattlefield {
+                filter, maximum, ..
+            } => {
+                hand_filter_mutations(&mut mutations, card, ability_index, filter);
+                mutate_effect!("invert put-from-hand optional",
+                    Effect::PutFromHandOntoBattlefield { optional, .. } => *optional = !*optional);
+                mutate_effect!("invert put-from-hand tapped",
+                    Effect::PutFromHandOntoBattlefield { tapped, .. } => *tapped = !*tapped);
+                let changed = match maximum {
+                    Some(1) => Some(2),
+                    _ => Some(1),
+                };
+                mutate_effect!("change put-from-hand maximum",
+                    Effect::PutFromHandOntoBattlefield { maximum, .. } => *maximum = changed);
+                if maximum.is_some() {
+                    mutate_effect!("put any number from hand",
+                        Effect::PutFromHandOntoBattlefield { maximum, .. } => *maximum = None);
+                }
+                let filter = filter.clone();
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "replace put-from-hand with search-to-hand",
+                    move |card| {
+                        card.abilities[ability_index].effects[0] = Effect::SearchLibraryPutInHand {
+                            filter,
+                            reveal: true,
+                        };
+                    },
+                );
+            }
+            Effect::SearchLibraryPutInHand { filter, .. } => {
+                hand_filter_mutations(&mut mutations, card, ability_index, filter);
+                mutate_effect!("invert search-to-hand reveal",
+                    Effect::SearchLibraryPutInHand { reveal, .. } => *reveal = !*reveal);
+            }
+            _ => {}
+        }
+    }
+    mutations
+}
+
+/// Filter mutations shared by put-from-hand and search-to-hand.
+fn hand_filter_mutations(
+    mutations: &mut Vec<SemanticMutation>,
+    card: &CardDefinition,
+    ability_index: usize,
+    filter: &crate::ir::SearchLibraryFilter,
+) {
+    fn filter_mut(effect: &mut Effect) -> &mut crate::ir::SearchLibraryFilter {
+        match effect {
+            Effect::PutFromHandOntoBattlefield { filter, .. }
+            | Effect::SearchLibraryPutInHand { filter, .. } => filter,
+            _ => unreachable!("mutation source has a card filter"),
+        }
+    }
+    if filter.card_types.is_empty() {
+        behavioral(
+            mutations,
+            card,
+            "restrict card filter to artifacts",
+            move |card| {
+                filter_mut(&mut card.abilities[ability_index].effects[0]).card_types =
+                    vec![CardType::Artifact];
+            },
+        );
+    } else {
+        behavioral(mutations, card, "remove card-type filter", move |card| {
+            filter_mut(&mut card.abilities[ability_index].effects[0])
+                .card_types
+                .clear();
+        });
+        let changed = if filter.card_types.contains(&CardType::Artifact) {
+            CardType::Enchantment
+        } else {
+            CardType::Artifact
+        };
+        behavioral(mutations, card, "change card-type filter", move |card| {
+            filter_mut(&mut card.abilities[ability_index].effects[0]).card_types = vec![changed];
+        });
+    }
+    let basic = match filter.basic {
+        None => Some(true),
+        Some(_) => None,
+    };
+    behavioral(
+        mutations,
+        card,
+        "change card basic restriction",
+        move |card| {
+            filter_mut(&mut card.abilities[ability_index].effects[0]).basic = basic;
+        },
+    );
 }
 
 pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
@@ -581,8 +953,25 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                         });
                     }
                 }
-                // TODO(step 3): AlwaysTapped-specific mutations (generic ones above still apply).
-                EntryReplacement::AlwaysTapped => {}
+                EntryReplacement::AlwaysTapped => {
+                    for (description, replacement) in [
+                        (
+                            "replace always-tapped entry with pay-life choice",
+                            EntryReplacement::TappedUnlessPaysLife { amount: 2 },
+                        ),
+                        (
+                            "make always-tapped entry conditional",
+                            EntryReplacement::TappedUnless {
+                                condition: Condition::ActiveOpponentsAtLeast(2),
+                            },
+                        ),
+                    ] {
+                        behavioral(&mut mutations, card, description, move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::SelfEntry { replacement };
+                        });
+                    }
+                }
             }
         }
     }
@@ -882,7 +1271,7 @@ fn mutate(
 }
 
 #[cfg(test)]
-mod mana_tests {
+pub(crate) mod mana_tests {
     use super::*;
     use crate::{scenario::generate_scenarios, verifier::verify_scenarios, xmage::extract_card};
 
@@ -1066,6 +1455,80 @@ mod mana_tests {
                 .map(|mutation| mutation.description)
                 .collect::<Vec<_>>();
             assert!(survivors.is_empty(), "{}: {survivors:?}", card.name);
+        }
+    }
+
+    /// Voltaic Key, Quicksilver Amulet, and Nevinyrral's Disk extracted from their pinned
+    /// XMage sources (the same `source.java` bytes the importer verifies).
+    pub(crate) fn pinned_activated_cards() -> Vec<CardDefinition> {
+        [
+            (
+                "Voltaic Key",
+                "VoltaicKey",
+                include_str!("../references/xmage/cards/voltaic-key/source.java"),
+            ),
+            (
+                "Quicksilver Amulet",
+                "QuicksilverAmulet",
+                include_str!("../references/xmage/cards/quicksilver-amulet/source.java"),
+            ),
+            (
+                "Nevinyrral's Disk",
+                "NevinyrralsDisk",
+                include_str!("../references/xmage/cards/nevinyrrals-disk/source.java"),
+            ),
+        ]
+        .into_iter()
+        .map(|(name, class, source)| {
+            let extraction = extract_card(source, name, class).unwrap();
+            extraction.card
+        })
+        .collect()
+    }
+
+    #[test]
+    fn activated_family_mutations_are_killed_by_executed_behavior() {
+        for card in pinned_activated_cards() {
+            let scenarios = generate_scenarios(&card);
+            assert!(scenarios.len() > 1, "{}", card.name);
+            // Mirror importer::verify_import_bundle: behavioral mutations must die without
+            // the definition scenario (always scenarios[0]).
+            assert!(scenarios[0].expected.definition_json.is_some());
+            let behavioral_suite = &scenarios[1..];
+            assert!(
+                behavioral_suite
+                    .iter()
+                    .all(|scenario| scenario.expected.definition_json.is_none())
+            );
+            let mutations = mana_permanent_mutations(&card);
+            let behavioral = mutations
+                .iter()
+                .filter(|mutation| mutation.requires_behavioral_kill)
+                .collect::<Vec<_>>();
+            assert!(
+                behavioral.len() >= 15,
+                "{}: {}",
+                card.name,
+                behavioral.len()
+            );
+            let survivors = behavioral
+                .iter()
+                .filter(|mutation| verify_scenarios(&mutation.card, behavioral_suite).is_empty())
+                .map(|mutation| mutation.description)
+                .collect::<Vec<_>>();
+            assert!(
+                survivors.is_empty(),
+                "{} survivors: {survivors:?}",
+                card.name
+            );
+            for mutation in mutations.iter().filter(|m| !m.requires_behavioral_kill) {
+                assert!(
+                    !verify_scenarios(&mutation.card, &scenarios).is_empty(),
+                    "{}: structural mutation survived: {}",
+                    card.name,
+                    mutation.description
+                );
+            }
         }
     }
 

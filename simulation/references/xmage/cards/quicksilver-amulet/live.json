@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "049ec7c7fb04623c39930beef8fd5131e97d05458481d8d14076d76b938bc2dc",
+  "adapter_source_sha256": "29846d94a1925ef5f2fed6d21e7cf18cb9829d9cca51fc6d2b215a4136b967b2",
+  "prompt_sha256": "5a850d451ca577794b45f704c2d80dbe879bfa014f747bd14f942a84ff21b380",
+  "scenarios": {
+    "put": {
+      "method": "putsCreatureFromHandOntoBattlefield",
+      "status": "passed",
+      "semantics": [
+        "four generic mana and tap costs",
+        "creature card moves from hand to battlefield",
+        "not cast",
+        "enters untapped under controller",
+        "summoning sick"
+      ]
+    },
+    "one-card": {
+      "method": "putsExactlyOneChosenCreature",
+      "status": "passed",
+      "semantics": [
+        "controller chooses the creature",
+        "exactly one card per activation",
+        "other creature stays in hand"
+      ]
+    },
+    "decline": {
+      "method": "declineLeavesCreatureInHand",
+      "status": "passed",
+      "semantics": [
+        "you may: optional put",
+        "costs paid when declined",
+        "creature stays in hand"
+      ]
+    },
+    "noncreature": {
+      "method": "noncreatureCardsCannotBePut",
+      "status": "passed",
+      "semantics": [
+        "creature-only card filter",
+        "noncreature permanent card stays in hand",
+        "activation legal without eligible card"
+      ]
+    },
+    "tapped": {
+      "method": "tappedAmuletCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "no second activation while tapped"
+      ]
+    },
+    "mana": {
+      "method": "amuletNeedsFourMana",
+      "status": "passed",
+      "semantics": [
+        "four generic mana cost",
+        "unplayable with three mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourAmulet",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleStopsAmulet",
+      "status": "passed",
+      "semantics": [
+        "named prohibition stops nonmana activated ability",
+        "creature stays in hand"
+      ]
+    }
+  }
+}

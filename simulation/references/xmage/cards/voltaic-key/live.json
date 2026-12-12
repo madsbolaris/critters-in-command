@@ -1,0 +1,78 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b078c48d0cdc7e5738dab103ff31f07f73b3b8f9bf78e8c0970657872db562f0",
+  "adapter_source_sha256": "2490d9f2db3f53507bbd972ced423f5658b5ecbcd20b3134b17472b66e9294a4",
+  "prompt_sha256": "fc0a60c17114c86e4c39e78c5a570646e9c11524659245d2a4e3095e6822aa84",
+  "scenarios": {
+    "untap": {
+      "method": "untapsTappedArtifactForOneGeneric",
+      "status": "passed",
+      "semantics": [
+        "one generic mana and tap costs",
+        "target artifact untapped on resolution",
+        "untapped artifact can be used again",
+        "key stays tapped"
+      ]
+    },
+    "opponent-artifact": {
+      "method": "untapsOpponentsArtifact",
+      "status": "passed",
+      "semantics": [
+        "artifact of any controller is a legal target",
+        "opponent's artifact untapped",
+        "key controller pays the cost"
+      ]
+    },
+    "artifact-only": {
+      "method": "nonartifactPermanentsAreNotLegalTargets",
+      "status": "passed",
+      "semantics": [
+        "artifact-only target restriction",
+        "creature and land are not legal targets",
+        "own and opponent artifacts are legal targets"
+      ]
+    },
+    "already-untapped": {
+      "method": "untappedArtifactIsLegalTargetAndCostsStillPaid",
+      "status": "passed",
+      "semantics": [
+        "untapped artifact is a legal target",
+        "target stays untapped",
+        "costs paid anyway"
+      ]
+    },
+    "tapped": {
+      "method": "tappedKeyCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "no second activation while tapped"
+      ]
+    },
+    "mana": {
+      "method": "keyCannotActivateWithoutMana",
+      "status": "passed",
+      "semantics": [
+        "one generic mana cost",
+        "unplayable without mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourKey",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleStopsKey",
+      "status": "passed",
+      "semantics": [
+        "named prohibition stops nonmana activated ability",
+        "target artifact stays tapped"
+      ]
+    }
+  }
+}

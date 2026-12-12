@@ -1,0 +1,12 @@
+{
+  "name": "Quicksilver Amulet",
+  "slug": "quicksilver-amulet",
+  "xmage_class": "QuicksilverAmulet",
+  "xmage_package": "mage.cards.q",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "049ec7c7fb04623c39930beef8fd5131e97d05458481d8d14076d76b938bc2dc",
+  "generated_module": "quicksilver_amulet",
+  "adapter_class": "CicGeneratedQuicksilverAmuletTest"
+}

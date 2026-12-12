@@ -271,13 +271,71 @@ fn verify_import_bundle(
     source: &str,
     xmage_class: &str,
 ) -> Result<()> {
+    use crate::verifier::{XmageLiveReference, XmageVerification, verify_definition};
+
+    let pending = verify_pending_import_bundle(card, source, xmage_class)?;
+    let simulation = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |name: &str| {
+        fs::read_to_string(pending.directory.join(name))
+            .with_context(|| format!("{} requires verification artifact {name}", card.name))
+    };
+    let live: XmageLiveReference = serde_json::from_str(&read("live.json")?)?;
+    let adapter_path = simulation
+        .join("xmage-adapter/src")
+        .join(format!("{}.java", pending.metadata.adapter_class));
+    let adapter = fs::read_to_string(&adapter_path)
+        .with_context(|| format!("read {}", adapter_path.display()))?;
+    let prompt = format!(
+        "{}\n{}",
+        fs::read_to_string(simulation.join("copilot/prompt.md"))?,
+        read("adapter-guidance.md")?
+    );
+    let report = verify_definition(
+        card,
+        card,
+        &XmageVerification {
+            live_reference: &live,
+            manifest: &pending.manifest,
+            adapter_source: &adapter,
+            prompt_source: &prompt,
+            expected_commit: &pending.metadata.xmage_commit,
+            expected_source_sha256: &pending.metadata.source_sha256,
+        },
+        &pending.scenarios,
+    );
+    if !report.is_success() {
+        bail!(
+            "{} verification failed: {}",
+            card.name,
+            serde_json::to_string(&report.failures)?
+        );
+    }
+    Ok(())
+}
+
+/// The parts of a verification bundle that exist before the XMage adapter and live
+/// reference are generated: pinned metadata and source, reproducible native Rust, a valid
+/// manifest with adapter guidance, more than the definition scenario, and nonempty semantic
+/// mutations that the generated scenarios all kill (behavioral ones without the definition
+/// scenario).
+struct PendingImportBundle {
+    directory: PathBuf,
+    metadata: CardMetadata,
+    manifest: crate::verifier::XmageScenarioManifest,
+    scenarios: Vec<crate::scenario::Scenario>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    mutation_count: usize,
+}
+
+fn verify_pending_import_bundle(
+    card: &crate::ir::CardDefinition,
+    source: &str,
+    xmage_class: &str,
+) -> Result<PendingImportBundle> {
     use crate::{
         mutation::{baylen_mutations, bello_mutations, mana_permanent_mutations},
         scenario::generate_scenarios,
-        verifier::{
-            XmageLiveReference, XmageScenarioManifest, XmageVerification, verify_definition,
-            verify_scenarios,
-        },
+        verifier::{XmageScenarioManifest, verify_scenarios},
     };
 
     let simulation = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -312,40 +370,18 @@ fn verify_import_bundle(
         bail!("{} native Rust definition is not reproducible", card.name);
     }
     let manifest: XmageScenarioManifest = serde_json::from_str(&read("scenarios.json")?)?;
-    let live: XmageLiveReference = serde_json::from_str(&read("live.json")?)?;
-    let adapter_path = simulation
-        .join("xmage-adapter/src")
-        .join(format!("{}.java", metadata.adapter_class));
-    let adapter = fs::read_to_string(&adapter_path)
-        .with_context(|| format!("read {}", adapter_path.display()))?;
-    let prompt = format!(
-        "{}\n{}",
-        fs::read_to_string(simulation.join("copilot/prompt.md"))?,
-        read("adapter-guidance.md")?
-    );
+    if manifest.card != card.name || manifest.xmage_commit != metadata.xmage_commit {
+        bail!("{} scenario manifest differs from metadata", card.name);
+    }
+    manifest
+        .validate()
+        .map_err(|error| anyhow::anyhow!("{} scenario manifest: {error}", card.name))?;
+    if read("adapter-guidance.md")?.trim().is_empty() {
+        bail!("{} adapter guidance is empty", card.name);
+    }
     let scenarios = generate_scenarios(card);
     if scenarios.len() <= 1 {
         bail!("{} has no generated behavioral scenarios", card.name);
-    }
-    let report = verify_definition(
-        card,
-        card,
-        &XmageVerification {
-            live_reference: &live,
-            manifest: &manifest,
-            adapter_source: &adapter,
-            prompt_source: &prompt,
-            expected_commit: &metadata.xmage_commit,
-            expected_source_sha256: &metadata.source_sha256,
-        },
-        &scenarios,
-    );
-    if !report.is_success() {
-        bail!(
-            "{} verification failed: {}",
-            card.name,
-            serde_json::to_string(&report.failures)?
-        );
     }
     let mutations = match xmage_class {
         "BaylenTheHaymaker" => baylen_mutations(card),
@@ -355,7 +391,7 @@ fn verify_import_bundle(
     if mutations.is_empty() {
         bail!("{} has no semantic mutation coverage", card.name);
     }
-    for mutation in mutations {
+    for mutation in &mutations {
         let suite = if mutation.requires_behavioral_kill {
             &scenarios[1..]
         } else {
@@ -369,7 +405,13 @@ fn verify_import_bundle(
             );
         }
     }
-    Ok(())
+    Ok(PendingImportBundle {
+        directory,
+        metadata,
+        manifest,
+        scenarios,
+        mutation_count: mutations.len(),
+    })
 }
 
 fn audit_card(name: &str, path: &Path, xmage: &Path) -> Result<CardAudit> {
@@ -621,6 +663,60 @@ mod tests {
             slugify("Bello, Bard of the Brambles"),
             "bello-bard-of-the-brambles"
         );
+    }
+
+    #[test]
+    fn pending_activated_bundles_pass_every_gate_except_adapter_and_live() {
+        for (name, class, slug, source) in [
+            (
+                "Voltaic Key",
+                "VoltaicKey",
+                "voltaic-key",
+                include_str!("../references/xmage/cards/voltaic-key/source.java"),
+            ),
+            (
+                "Quicksilver Amulet",
+                "QuicksilverAmulet",
+                "quicksilver-amulet",
+                include_str!("../references/xmage/cards/quicksilver-amulet/source.java"),
+            ),
+            (
+                "Nevinyrral's Disk",
+                "NevinyrralsDisk",
+                "nevinyrrals-disk",
+                include_str!("../references/xmage/cards/nevinyrrals-disk/source.java"),
+            ),
+        ] {
+            assert_eq!(slugify(name), slug);
+            let card = extract_card(source, name, class).unwrap().card;
+            let pending = verify_pending_import_bundle(&card, source, class)
+                .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+            assert!(pending.manifest.waived_scenarios.is_empty(), "{name}");
+            assert!(pending.manifest.required_scenarios.len() >= 7, "{name}");
+            assert!(pending.scenarios.len() > 1, "{name}");
+            assert!(pending.mutation_count > 0, "{name}");
+            let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("references/xmage/cards")
+                .join(slug);
+            let adapter = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("xmage-adapter/src")
+                .join(format!("{}.java", pending.metadata.adapter_class));
+            if directory.join("live.json").exists() && adapter.exists() {
+                // Once the coordinator generates the adapter and live reference, the
+                // full gate must pass.
+                verify_import_bundle(&card, source, class)
+                    .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+            } else {
+                // Until then the only missing piece is the live XMage evidence.
+                let error = verify_import_bundle(&card, source, class).unwrap_err();
+                let message = format!("{error:#}");
+                assert!(
+                    message.contains("requires verification artifact live.json")
+                        || message.contains(&format!("{}.java", pending.metadata.adapter_class)),
+                    "{name}: {message}"
+                );
+            }
+        }
     }
 
     #[test]

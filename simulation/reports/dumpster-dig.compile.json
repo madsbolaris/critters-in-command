@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 39,
-  "unsupported_cards": 61,
+  "supported_cards": 42,
+  "unsupported_cards": 58,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1226,9 +1226,76 @@
     {
       "name": "Nevinyrral's Disk",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Nevinyrral's Disk requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Nevinyrral's Disk",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": "AlwaysTapped"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DestroyAll": {
+                  "filter": {
+                    "controller": "Any",
+                    "token": false,
+                    "untapped": false,
+                    "card_types": [
+                      "Artifact",
+                      "Creature",
+                      "Enchantment"
+                    ],
+                    "excluded_subtypes": [],
+                    "minimum_mana_value": null
+                  },
+                  "no_regen": false
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Prismatic Vista",
@@ -1290,9 +1357,59 @@
     {
       "name": "Quicksilver Amulet",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Quicksilver Amulet requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Quicksilver Amulet",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 4
+                    }
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "PutFromHandOntoBattlefield": {
+                  "filter": {
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "optional": true,
+                  "tapped": false,
+                  "maximum": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Rampant Growth",
@@ -1959,9 +2076,68 @@
     {
       "name": "Voltaic Key",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Voltaic Key requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Voltaic Key",
+        "mana_cost": [
+          {
+            "Generic": 1
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Artifact"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "UntapTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Wild Growth",

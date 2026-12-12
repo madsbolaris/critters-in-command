@@ -1,0 +1,14 @@
+{
+  "card": "Voltaic Key",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "untap", "method": "untapsTappedArtifactForOneGeneric", "semantics": ["one generic mana and tap costs", "target artifact untapped on resolution", "untapped artifact can be used again", "key stays tapped"]},
+    {"id": "opponent-artifact", "method": "untapsOpponentsArtifact", "semantics": ["artifact of any controller is a legal target", "opponent's artifact untapped", "key controller pays the cost"]},
+    {"id": "artifact-only", "method": "nonartifactPermanentsAreNotLegalTargets", "semantics": ["artifact-only target restriction", "creature and land are not legal targets", "own and opponent artifacts are legal targets"]},
+    {"id": "already-untapped", "method": "untappedArtifactIsLegalTargetAndCostsStillPaid", "semantics": ["untapped artifact is a legal target", "target stays untapped", "costs paid anyway"]},
+    {"id": "tapped", "method": "tappedKeyCannotActivateAgain", "semantics": ["tap cost", "no second activation while tapped"]},
+    {"id": "mana", "method": "keyCannotActivateWithoutMana", "semantics": ["one generic mana cost", "unplayable without mana"]},
+    {"id": "control", "method": "opponentCannotActivateYourKey", "semantics": ["controller restriction", "opponent has no playable ability"]},
+    {"id": "needle", "method": "pithingNeedleStopsKey", "semantics": ["named prohibition stops nonmana activated ability", "target artifact stays tapped"]}
+  ]
+}

@@ -483,7 +483,7 @@ impl GameState {
         Ok(())
     }
 
-    fn sync_zone_counts(&mut self) -> Result<(), EngineError> {
+    pub fn sync_zone_counts(&mut self) -> Result<(), EngineError> {
         for (index, player) in self.players.iter_mut().enumerate() {
             let id = game::PlayerId::new(index as u32);
             player.library_cards = self.game.cards_in(game::Zone::Library(id)).len();
@@ -517,7 +517,7 @@ impl GameState {
     /// The legacy `ObjectId` of a registered card's current object, in any zone. Battlefield
     /// permanents use the same id in `permanents`; cards in other zones (hand, graveyard,
     /// library) are addressed by the same scheme for discard selections and targets.
-    fn legacy_object_id(&self, card: CardInstanceId) -> Result<ObjectId, EngineError> {
+    pub fn legacy_object_id(&self, card: CardInstanceId) -> Result<ObjectId, EngineError> {
         u32::try_from(
             self.game
                 .card(card)

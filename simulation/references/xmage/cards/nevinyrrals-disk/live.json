@@ -1,0 +1,69 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "de561c78a0fa6a29029256c6a872b1f05ed98155c53d4f9829dc493f05d0ef25",
+  "adapter_source_sha256": "3185338a6f528efe52866772ee4db16ff0a478d1e6a56a2a4dc3cbe8fae8f2ad",
+  "prompt_sha256": "614383d1890bf99d8e0d48e9457a1b5b457147343aa593910082e2a849ad4d95",
+  "scenarios": {
+    "enters-tapped": {
+      "method": "castDiskEntersTappedAndUntapsNormally",
+      "status": "passed",
+      "semantics": [
+        "enters the battlefield tapped",
+        "cannot activate the turn it enters",
+        "untaps in controller's untap step"
+      ]
+    },
+    "destroy": {
+      "method": "destroysAllArtifactsCreaturesAndEnchantments",
+      "status": "passed",
+      "semantics": [
+        "one generic mana and tap costs",
+        "destroys artifacts, creatures, and enchantments",
+        "both controllers' permanents",
+        "disk destroys itself"
+      ]
+    },
+    "survivors": {
+      "method": "landsPlaneswalkersAndIndestructibleSurvive",
+      "status": "passed",
+      "semantics": [
+        "lands are not destroyed",
+        "planeswalkers are not destroyed",
+        "indestructible permanents survive"
+      ]
+    },
+    "regenerate": {
+      "method": "regenerationShieldSavesCreature",
+      "status": "passed",
+      "semantics": [
+        "destruction allows regeneration",
+        "regenerated creature stays tapped on battlefield"
+      ]
+    },
+    "mana": {
+      "method": "diskCannotActivateWithoutMana",
+      "status": "passed",
+      "semantics": [
+        "one generic mana cost",
+        "unplayable without mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourDisk",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleStopsDisk",
+      "status": "passed",
+      "semantics": [
+        "named prohibition stops nonmana activated ability",
+        "nothing destroyed"
+      ]
+    }
+  }
+}
