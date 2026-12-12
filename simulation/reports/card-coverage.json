@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 81,
-  "unsupported_cards": 774,
+  "supported_cards": 82,
+  "unsupported_cards": 773,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -223,7 +223,7 @@
     "CaptainOfTheWatch": 1,
     "CardIdPredicate": 1,
     "CardsDrawnDuringDrawStepWatcher": 2,
-    "CardsImpl": 26,
+    "CardsImpl": 25,
     "CardsInAllGraveyardsCount": 1,
     "CardsInHandCondition": 1,
     "CardsPutIntoGraveyardWatcher": 2,
@@ -527,7 +527,7 @@
     "EntersBattlefieldTappedAbility": 12,
     "EntersBattlefieldTappedUnlessAbility": 28,
     "EntersBattlefieldThisOrAnotherTriggeredAbility": 4,
-    "EntersBattlefieldTriggeredAbility": 98,
+    "EntersBattlefieldTriggeredAbility": 97,
     "EntersBattlefieldWithCountersAbility": 3,
     "EntersBattlefieldWithXCountersEffect": 8,
     "EntersPreparedAbility": 1,
@@ -705,8 +705,6 @@
     "GetLost": 1,
     "GevScaledScorch": 1,
     "GevScaledScorchEntersEffect": 1,
-    "GhaltaStampedeTyrant": 1,
-    "GhaltaStampedeTyrantEffect": 1,
     "GhostlyPrison": 1,
     "GiftAbility": 3,
     "GildedGoose": 1,
@@ -1460,7 +1458,7 @@
     "TargetCard": 9,
     "TargetCardInExile": 1,
     "TargetCardInGraveyard": 9,
-    "TargetCardInHand": 9,
+    "TargetCardInHand": 8,
     "TargetCardInLibrary": 56,
     "TargetCardInTargetPlayersGraveyard": 2,
     "TargetCardInYourGraveyard": 27,
@@ -1791,7 +1789,7 @@
       "status": "unsupported",
       "xmage_class": "AerialExtortionist",
       "source": "Mage.Sets/src/mage/cards/a/AerialExtortionist.java",
-      "detail": "addTarget called on unknown ability variable exileAbility",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability exileAbility = new OrTriggeredAbility(\n                Zone.BATTLEFIELD,\n                new AerialExtortionistExileEffect(),\n                false,\n                \"Whenever {this} enters the battlefield or deals combat damage to a player, \",\n                new EntersBattlefieldTriggeredAbility(null, false),\n                new DealsCombatDamageToAPlayerTriggeredAbility(null, false)\n        )",
       "constructors": [
         "AerialExtortionist",
         "AerialExtortionistExileEffect",
@@ -2046,7 +2044,7 @@
       "status": "unsupported",
       "xmage_class": "AridArchway",
       "source": "Mage.Sets/src/mage/cards/a/AridArchway.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new AridArchwayEffect()",
       "constructors": [
         "AridArchway",
         "AridArchwayEffect",
@@ -2148,7 +2146,7 @@
       "status": "unsupported",
       "xmage_class": "AvenInterrupter",
       "source": "Mage.Sets/src/mage/cards/a/AvenInterrupter.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new AvenInterrupterEffect())",
       "constructors": [
         "AvenInterrupter",
         "AvenInterrupterEffect",
@@ -2201,7 +2199,7 @@
       "status": "unsupported",
       "xmage_class": "BagEndBanquet",
       "source": "Mage.Sets/src/mage/cards/b/BagEndBanquet.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken(), 3)",
       "constructors": [
         "BagEndBanquet",
         "CreateTokenEffect",
@@ -2246,7 +2244,7 @@
       "status": "unsupported",
       "xmage_class": "BanditsTalent",
       "source": "Mage.Sets/src/mage/cards/b/BanditsTalent.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new BanditsTalentDiscardEffect()",
       "constructors": [
         "BanditsTalent",
         "BanditsTalentDiscardEffect",
@@ -2322,7 +2320,7 @@
       "status": "unsupported",
       "xmage_class": "BastionOfRemembrance",
       "source": "Mage.Sets/src/mage/cards/b/BastionOfRemembrance.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HumanSoldierToken())",
       "constructors": [
         "BastionOfRemembrance",
         "CreateTokenEffect",
@@ -2529,7 +2527,7 @@
       "status": "unsupported",
       "xmage_class": "BioengineeredFuture",
       "source": "Mage.Sets/src/mage/cards/b/BioengineeredFuture.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new LanderToken())",
       "constructors": [
         "BioengineeredFuture",
         "BioengineeredFutureEffect",
@@ -2545,7 +2543,7 @@
       "status": "unsupported",
       "xmage_class": "BiogenicOoze",
       "source": "Mage.Sets/src/mage/cards/b/BiogenicOoze.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new BiogenicOozeToken())",
       "constructors": [
         "AddCountersAllEffect",
         "BeginningOfEndStepTriggeredAbility",
@@ -3061,7 +3059,7 @@
       "status": "unsupported",
       "xmage_class": "BristlebudFarmer",
       "source": "Mage.Sets/src/mage/cards/b/BristlebudFarmer.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"AttacksTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken(), 2)",
       "constructors": [
         "AttacksTriggeredAbility",
         "BristlebudFarmer",
@@ -3150,7 +3148,7 @@
       "status": "unsupported",
       "xmage_class": "ByrkeLongEarOfTheLaw",
       "source": "Mage.Sets/src/mage/cards/b/ByrkeLongEarOfTheLaw.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new AddCountersTargetEffect(CounterType.P1P1.createInstance())\n                .setText(\"put a +1/+1 counter on each of up to two target creatures\")\n        )",
       "constructors": [
         "AddCountersTargetEffect",
         "AttacksCreatureYouControlTriggeredAbility",
@@ -3323,7 +3321,7 @@
       "status": "unsupported",
       "xmage_class": "CarrotCake",
       "source": "Mage.Sets/src/mage/cards/c/CarrotCake.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new OrTriggeredAbility(\n                Zone.ALL,\n                new CreateTokenEffect(new RabbitToken()),\n                new EntersBattlefieldTriggeredAbility(null),\n                new SacrificeSourceTriggeredAbility(null)\n        ).setTriggerPhrase(\"When {this} enters and when you sacrifice it, \")",
       "constructors": [
         "CarrotCake",
         "CreateTokenEffect",
@@ -3340,7 +3338,7 @@
       "status": "unsupported",
       "xmage_class": "CaseFileAuditor",
       "source": "Mage.Sets/src/mage/cards/c/CaseFileAuditor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: this.addAbility(new OrTriggeredAbility(Zone.BATTLEFIELD,\n                new LookLibraryAndPickControllerEffect(6, 1, filter, PutCards.HAND, PutCards.BOTTOM_RANDOM),\n                false, \"When {this} enters and whenever you solve a Case, \",\n                new EntersBattlefieldTriggeredAbility(null),\n                new CaseFileAuditorTriggeredAbility()))",
       "constructors": [
         "CaseFileAuditor",
         "CaseFileAuditorManaEffect",
@@ -3357,7 +3355,7 @@
       "status": "unsupported",
       "xmage_class": "CaseOfTheStashedSkeleton",
       "source": "Mage.Sets/src/mage/cards/c/CaseOfTheStashedSkeleton.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability initialAbility = new EntersBattlefieldTriggeredAbility(\n                new CaseOfTheStashedSkeletonEffect())",
       "constructors": [
         "ActivateIfConditionActivatedAbility",
         "CaseAbility",
@@ -3598,7 +3596,7 @@
       "status": "unsupported",
       "xmage_class": "ChromeMox",
       "source": "Mage.Sets/src/mage/cards/c/ChromeMox.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .setAbilityWord(AbilityWord.IMPRINT))",
       "constructors": [
         "ChoiceColor",
         "ChromeMox",
@@ -3971,7 +3969,7 @@
       "status": "unsupported",
       "xmage_class": "CourierBat",
       "source": "Mage.Sets/src/mage/cards/c/CourierBat.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new ReturnFromGraveyardToHandTargetEffect()).withInterveningIf(condition)",
       "constructors": [
         "CourierBat",
         "EntersBattlefieldTriggeredAbility",
@@ -4000,7 +3998,7 @@
       "status": "unsupported",
       "xmage_class": "CovetedJewel",
       "source": "Mage.Sets/src/mage/cards/c/CovetedJewel.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"CovetedJewelTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(3)",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "CovetedJewel",
@@ -4032,7 +4030,7 @@
       "status": "unsupported",
       "xmage_class": "CraterhoofBehemoth",
       "source": "Mage.Sets/src/mage/cards/c/CraterhoofBehemoth.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new GainAbilityControlledEffect(\n                TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURES\n        ).setText(\"creatures you control gain trample\"))",
       "constructors": [
         "BoostControlledEffect",
         "CraterhoofBehemoth",
@@ -4187,7 +4185,7 @@
       "status": "unsupported",
       "xmage_class": "DauntlessScrapbot",
       "source": "Mage.Sets/src/mage/cards/d/DauntlessScrapbot.java",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n                new ExileGraveyardAllPlayersEffect(StaticFilters.FILTER_CARD, TargetController.OPPONENT)\n                        .setText(\"exile each opponent's graveyard\")\n        )",
       "constructors": [
         "CreateTokenEffect",
         "DauntlessScrapbot",
@@ -4318,7 +4316,7 @@
       "status": "unsupported",
       "xmage_class": "DeepCavernBat",
       "source": "Mage.Sets/src/mage/cards/d/DeepCavernBat.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DeepCaverBatEffect())",
       "constructors": [
         "CardsImpl",
         "DeepCaverBatEffect",
@@ -4551,7 +4549,7 @@
       "status": "unsupported",
       "xmage_class": "DoombotHarbinger",
       "source": "Mage.Sets/src/mage/cards/d/DoombotHarbinger.java",
-      "detail": "addTarget called on unknown ability variable reflexiveAbility",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "DiesSourceTriggeredAbility",
         "DoWhenCostPaid",
@@ -5090,7 +5088,7 @@
       "status": "unsupported",
       "xmage_class": "ExperimentalConfectioner",
       "source": "Mage.Sets/src/mage/cards/e/ExperimentalConfectioner.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -5421,7 +5419,7 @@
       "status": "unsupported",
       "xmage_class": "FlamecacheGecko",
       "source": "Mage.Sets/src/mage/cards/f/FlamecacheGecko.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(OpponentsLostLifeCondition.instance))",
       "constructors": [
         "BasicManaEffect",
         "DiscardCardCost",
@@ -5743,7 +5741,7 @@
       "status": "unsupported",
       "xmage_class": "GarruksUprising",
       "source": "Mage.Sets/src/mage/cards/g/GarruksUprising.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(FerociousCondition.instance)\n                .addHint(FerociousHint.instance))",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldAllTriggeredAbility",
@@ -5926,10 +5924,10 @@
     },
     {
       "name": "Ghalta, Stampede Tyrant",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "GhaltaStampedeTyrant",
       "source": "Mage.Sets/src/mage/cards/g/GhaltaStampedeTyrant.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": null,
       "constructors": [
         "CardsImpl",
         "EntersBattlefieldTriggeredAbility",
@@ -5955,7 +5953,7 @@
       "status": "unsupported",
       "xmage_class": "GildedGoose",
       "source": "Mage.Sets/src/mage/cards/g/GildedGoose.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "AnyColorManaAbility",
         "CreateTokenEffect",
@@ -5972,7 +5970,7 @@
       "status": "unsupported",
       "xmage_class": "GlacialChasm",
       "source": "Mage.Sets/src/mage/cards/g/GlacialChasm.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new SacrificeControllerEffect(StaticFilters.FILTER_LAND, 1, \"\")",
       "constructors": [
         "CantAttackAllEffect",
         "CumulativeUpkeepAbility",
@@ -6214,7 +6212,7 @@
       "status": "unsupported",
       "xmage_class": "GreenSlime",
       "source": "Mage.Sets/src/mage/cards/g/GreenSlime.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new GreenSlimeEffect())",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterStackObject",
@@ -6242,7 +6240,7 @@
       "status": "unsupported",
       "xmage_class": "GretaSweettoothScourge",
       "source": "Mage.Sets/src/mage/cards/g/GretaSweettoothScourge.java",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "AddCountersTargetEffect",
@@ -6525,7 +6523,7 @@
       "status": "unsupported",
       "xmage_class": "HareApparent",
       "source": "Mage.Sets/src/mage/cards/h/HareApparent.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .addHint(hint))",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6543,7 +6541,7 @@
       "status": "unsupported",
       "xmage_class": "HarrierStrix",
       "source": "Mage.Sets/src/mage/cards/h/HarrierStrix.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new TapTargetEffect())",
       "constructors": [
         "DrawDiscardControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6699,7 +6697,7 @@
       "status": "unsupported",
       "xmage_class": "HedgeMaze",
       "source": "Mage.Sets/src/mage/cards/h/HedgeMaze.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new SurveilEffect(1, false)",
       "constructors": [
         "BlueManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -6749,7 +6747,7 @@
       "status": "unsupported",
       "xmage_class": "HellspurPosseBoss",
       "source": "Mage.Sets/src/mage/cards/h/HellspurPosseBoss.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new MercenaryToken(), 2)",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6913,7 +6911,7 @@
       "status": "unsupported",
       "xmage_class": "HonoredDreyleader",
       "source": "Mage.Sets/src/mage/cards/h/HonoredDreyleader.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .addHint(hint))",
       "constructors": [
         "AddCountersSourceEffect",
         "EntersBattlefieldControlledTriggeredAbility",
@@ -6977,7 +6975,7 @@
       "status": "unsupported",
       "xmage_class": "HornOfGondor",
       "source": "Mage.Sets/src/mage/cards/h/HornOfGondor.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after CreateTokenEffect constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HumanSoldierToken())",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7200,7 +7198,7 @@
       "status": "unsupported",
       "xmage_class": "InsatiableFrugivore",
       "source": "Mage.Sets/src/mage/cards/i/InsatiableFrugivore.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after BoostControlledEffect constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new InsatiableFrugivoreEffect()",
       "constructors": [
         "BoostControlledEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7559,7 +7557,7 @@
       "status": "unsupported",
       "xmage_class": "KeldonFirebombers",
       "source": "Mage.Sets/src/mage/cards/k/KeldonFirebombers.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new KeldonFirebombersEffect()",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "KeldonFirebombers",
@@ -7572,7 +7570,7 @@
       "status": "unsupported",
       "xmage_class": "KillerService",
       "source": "Mage.Sets/src/mage/cards/k/KillerService.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(\n                new FoodToken(), OpponentsCount.instance\n        ).setText(\"create a number of Food tokens equal to the number of opponents you have\")",
       "constructors": [
         "BeginningOfEndStepTriggeredAbility",
         "CompositeCost",
@@ -7677,7 +7675,7 @@
       "status": "unsupported",
       "xmage_class": "KitesailLarcenist",
       "source": "Mage.Sets/src/mage/cards/k/KitesailLarcenist.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new BecomesCreatureTargetEffect(\n                new TreasureToken(), true, false,\n                Duration.UntilSourceLeavesBattlefield,\n                false, false, true\n        ).setTargetPointer(new EachTargetPointer()).setText(\"for each player, choose up to one other \" +\n                \"target artifact or creature that player controls. For as long as {this} \" +\n                \"remains on the battlefield, the chosen permanents become Treasure artifacts with \" +\n                \"\\\"{T}, Sacrifice this artifact: Add one mana of any color\\\" and lose all other abilities\"))",
       "constructors": [
         "BecomesCreatureTargetEffect",
         "EachTargetPointer",
@@ -7824,7 +7822,7 @@
       "status": "unsupported",
       "xmage_class": "Lembas",
       "source": "Mage.Sets/src/mage/cards/l/Lembas.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new ScryEffect(1, false))",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7962,7 +7960,7 @@
       "status": "unsupported",
       "xmage_class": "LotusField",
       "source": "Mage.Sets/src/mage/cards/l/LotusField.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"HexproofAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new SacrificeControllerEffect(StaticFilters.FILTER_LANDS, 2, \"\")",
       "constructors": [
         "AddManaOfAnyColorEffect",
         "EntersBattlefieldTappedAbility",
@@ -7990,7 +7988,7 @@
       "status": "unsupported",
       "xmage_class": "LumraBellowOfTheWoods",
       "source": "Mage.Sets/src/mage/cards/l/LumraBellowOfTheWoods.java",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new MillCardsControllerEffect(4))",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "LumraBellowOfTheWoods",
@@ -8344,7 +8342,7 @@
       "status": "unsupported",
       "xmage_class": "MeticulousArchive",
       "source": "Mage.Sets/src/mage/cards/m/MeticulousArchive.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new SurveilEffect(1, false)",
       "constructors": [
         "BlueManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -8636,7 +8634,7 @@
       "status": "unsupported",
       "xmage_class": "MoonBlessedCleric",
       "source": "Mage.Sets/src/mage/cards/m/MoonBlessedCleric.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withFlavorWord(\"Divine Intervention\"))",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterEnchantmentCard",
@@ -8861,7 +8859,7 @@
       "status": "unsupported",
       "xmage_class": "MutableExplorer",
       "source": "Mage.Sets/src/mage/cards/m/MutableExplorer.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new MutavaultToken(), 1, true)",
       "constructors": [
         "ChangelingAbility",
         "CreateTokenEffect",
@@ -8920,7 +8918,7 @@
       "status": "unsupported",
       "xmage_class": "MyrBattlesphere",
       "source": "Mage.Sets/src/mage/cards/m/MyrBattlesphere.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "BoostSourceEffect",
         "CreateTokenEffect",
@@ -9179,7 +9177,7 @@
       "status": "unsupported",
       "xmage_class": "NightNurseHealerOfHeroes",
       "source": "Mage.Sets/src/mage/cards/n/NightNurseHealerOfHeroes.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n            new ReturnFromGraveyardToHandTargetEffect()\n                .setText(\"choose target permanent card in your graveyard that was put there from anywhere this turn. Return it to your hand\")\n        )",
       "constructors": [
         "CardsPutIntoGraveyardWatcher",
         "EntersBattlefieldTriggeredAbility",
@@ -9194,7 +9192,7 @@
       "status": "unsupported",
       "xmage_class": "NightOfTheSweetsRevenge",
       "source": "Mage.Sets/src/mage/cards/n/NightOfTheSweetsRevenge.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "BoostControlledEffect",
@@ -9530,7 +9528,7 @@
       "status": "unsupported",
       "xmage_class": "Overencumbered",
       "source": "Mage.Sets/src/mage/cards/o/Overencumbered.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new OverencumberedTokenEffect()",
       "constructors": [
         "AttachEffect",
         "BeginningOfCombatTriggeredAbility",
@@ -9848,7 +9846,7 @@
       "status": "unsupported",
       "xmage_class": "PitOfOfferings",
       "source": "Mage.Sets/src/mage/cards/p/PitOfOfferings.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new PitOfOfferingsEffect(), false)",
       "constructors": [
         "CardsImpl",
         "ChoiceColor",
@@ -9958,7 +9956,7 @@
       "status": "unsupported",
       "xmage_class": "PlumecreedEscort",
       "source": "Mage.Sets/src/mage/cards/p/PlumecreedEscort.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new GainAbilityTargetEffect(HexproofAbility.getInstance()))",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "GainAbilityTargetEffect",
@@ -9997,7 +9995,7 @@
       "status": "unsupported",
       "xmage_class": "PotionOfHealing",
       "source": "Mage.Sets/src/mage/cards/p/PotionOfHealing.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(1)",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -10132,7 +10130,7 @@
       "status": "unsupported",
       "xmage_class": "ProvisionsMerchant",
       "source": "Mage.Sets/src/mage/cards/p/ProvisionsMerchant.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "AttacksTriggeredAbility",
         "BoostAllEffect",
@@ -10347,7 +10345,7 @@
       "status": "unsupported",
       "xmage_class": "RangerCaptainOfEos",
       "source": "Mage.Sets/src/mage/cards/r/RangerCaptainOfEos.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterCreatureCard",
@@ -10505,7 +10503,7 @@
       "status": "unsupported",
       "xmage_class": "RecruiterOfTheGuard",
       "source": "Mage.Sets/src/mage/cards/r/RecruiterOfTheGuard.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterCreatureCard",
@@ -10615,7 +10613,7 @@
       "status": "unsupported",
       "xmage_class": "ResoluteReinforcements",
       "source": "Mage.Sets/src/mage/cards/r/ResoluteReinforcements.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new SoldierToken())",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -10774,7 +10772,7 @@
       "status": "unsupported",
       "xmage_class": "RishkarPeemaRenegade",
       "source": "Mage.Sets/src/mage/cards/r/RishkarPeemaRenegade.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(effect, false)",
       "constructors": [
         "AddCountersTargetEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -11276,7 +11274,7 @@
       "status": "unsupported",
       "xmage_class": "Scrapshooter",
       "source": "Mage.Sets/src/mage/cards/s/Scrapshooter.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DestroyTargetEffect()).withInterveningIf(GiftWasPromisedCondition.TRUE)",
       "constructors": [
         "DestroyTargetEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -11512,7 +11510,7 @@
       "status": "unsupported",
       "xmage_class": "ShadowyBackstreet",
       "source": "Mage.Sets/src/mage/cards/s/ShadowyBackstreet.java",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new SurveilEffect(1, false)",
       "constructors": [
         "BlackManaAbility",
         "EntersBattlefieldTappedAbility",
@@ -11862,7 +11860,7 @@
       "status": "unsupported",
       "xmage_class": "Spelunking",
       "source": "Mage.Sets/src/mage/cards/s/Spelunking.java",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1))",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "EnterUntappedAllEffect",
@@ -12331,7 +12329,7 @@
       "status": "unsupported",
       "xmage_class": "SunscorchedDesert",
       "source": "Mage.Sets/src/mage/cards/s/SunscorchedDesert.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DamageTargetEffect(1, \"it\"))",
       "constructors": [
         "ColorlessManaAbility",
         "DamageTargetEffect",
@@ -12651,7 +12649,7 @@
       "status": "unsupported",
       "xmage_class": "TalonGatesOfMadara",
       "source": "Mage.Sets/src/mage/cards/t/TalonGatesOfMadara.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new PhaseOutTargetEffect())",
       "constructors": [
         "AnyColorManaAbility",
         "ColorlessManaAbility",
@@ -12670,7 +12668,7 @@
       "status": "unsupported",
       "xmage_class": "TanazirQuandrix",
       "source": "Mage.Sets/src/mage/cards/t/TanazirQuandrix.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DoubleCountersTargetEffect(CounterType.P1P1))",
       "constructors": [
         "AttacksTriggeredAbility",
         "DoubleCountersTargetEffect",
@@ -12698,7 +12696,7 @@
       "status": "unsupported",
       "xmage_class": "TaxCollector",
       "source": "Mage.Sets/src/mage/cards/t/TaxCollector.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n                new SpellsCostIncreasingAllEffect(1, filter, TargetController.OPPONENT)\n                        .setText(\"until your next turn, spells your opponents cast cost {1} more to cast\")\n                        .setDuration(Duration.UntilYourNextTurn)\n        )",
       "constructors": [
         "DetainTargetEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -12752,7 +12750,7 @@
       "status": "unsupported",
       "xmage_class": "TeferisTutelage",
       "source": "Mage.Sets/src/mage/cards/t/TeferisTutelage.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawDiscardControllerEffect(1, 1)",
       "constructors": [
         "DrawCardControllerTriggeredAbility",
         "DrawDiscardControllerEffect",
@@ -12892,7 +12890,7 @@
       "status": "unsupported",
       "xmage_class": "ThaliasLieutenant",
       "source": "Mage.Sets/src/mage/cards/t/ThaliasLieutenant.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "AddCountersAllEffect",
         "AddCountersSourceEffect",
@@ -12942,7 +12940,7 @@
       "status": "unsupported",
       "xmage_class": "TheMightstoneAndWeakstone",
       "source": "Mage.Sets/src/mage/cards/t/TheMightstoneAndWeakstone.java",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2))",
       "constructors": [
         "BoostTargetEffect",
         "ConditionalColorlessManaAbility",
@@ -13002,7 +13000,7 @@
       "status": "unsupported",
       "xmage_class": "TheOneRing",
       "source": "Mage.Sets/src/mage/cards/t/TheOneRing.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
       "constructors": [
         "AddCountersSourceEffect",
         "BeginningOfUpkeepTriggeredAbility",
@@ -13038,7 +13036,7 @@
       "status": "unsupported",
       "xmage_class": "TheSackvilleBagginses",
       "source": "Mage.Sets/src/mage/cards/t/TheSackvilleBagginses.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .setTriggerPhrase(\"When {this} enter, \"))",
       "constructors": [
         "CreateTokenEffect",
         "DoIfCostPaid",
@@ -13095,7 +13093,7 @@
       "status": "unsupported",
       "xmage_class": "ThoughtStalkerWarlock",
       "source": "Mage.Sets/src/mage/cards/t/ThoughtStalkerWarlock.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new ConditionalOneShotEffect(\n                new DiscardCardYouChooseTargetEffect(StaticFilters.FILTER_CARD_NON_LAND),\n                new DiscardTargetEffect(1), ThoughtStalkerWarlockCondition.instance, \"choose \" +\n                \"target opponent. If they lost life this turn, they reveal their hand, you choose \" +\n                \"a nonland card from it, and they discard that card. Otherwise, they discard a card\"\n        ))",
       "constructors": [
         "ConditionalOneShotEffect",
         "DiscardCardYouChooseTargetEffect",
@@ -13355,7 +13353,7 @@
       "status": "unsupported",
       "xmage_class": "ToughCookie",
       "source": "Mage.Sets/src/mage/cards/t/ToughCookie.java",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after AddCardTypeTargetEffect constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "AddCardTypeTargetEffect",
         "CreateTokenEffect",
@@ -13410,7 +13408,7 @@
       "status": "unsupported",
       "xmage_class": "TrailOfCrumbs",
       "source": "Mage.Sets/src/mage/cards/t/TrailOfCrumbs.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
       "constructors": [
         "CreateTokenEffect",
         "DoIfCostPaid",
@@ -13495,7 +13493,7 @@
       "status": "unsupported",
       "xmage_class": "TrinketMage",
       "source": "Mage.Sets/src/mage/cards/t/TrinketMage.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterCard",
@@ -13549,7 +13547,7 @@
       "status": "unsupported",
       "xmage_class": "TrumpetingCarnosaur",
       "source": "Mage.Sets/src/mage/cards/t/TrumpetingCarnosaur.java",
-      "detail": "failed to parse SimpleActivatedAbility: unsupported activation zone Zone.HAND (only the default battlefield zone is mapped)",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DiscoverEffect(5)",
       "constructors": [
         "DamageTargetEffect",
         "DiscardSourceCost",
@@ -14037,7 +14035,7 @@
       "status": "unsupported",
       "xmage_class": "WakandanShieldGuard",
       "source": "Mage.Sets/src/mage/cards/w/WakandanShieldGuard.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new SoldierToken())",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -14230,7 +14228,7 @@
       "status": "unsupported",
       "xmage_class": "WeddingRing",
       "source": "Mage.Sets/src/mage/cards/w/WeddingRing.java",
-      "detail": "unmapped expression after ability constructor",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new WeddingRingEffect())\n                .withInterveningIf(CastFromEverywhereSourceCondition.instance)",
       "constructors": [
         "CreateTokenCopyTargetEffect",
         "DrawCardSourceControllerEffect",
@@ -14288,7 +14286,7 @@
       "status": "unsupported",
       "xmage_class": "WickedWolf",
       "source": "Mage.Sets/src/mage/cards/w/WickedWolf.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n                new FightTargetSourceEffect().setText(\"it fights up to one target creature you don't control\")\n        )",
       "constructors": [
         "AddCountersSourceEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -14530,7 +14528,7 @@
       "status": "unsupported",
       "xmage_class": "ZephyrSentinel",
       "source": "Mage.Sets/src/mage/cards/z/ZephyrSentinel.java",
-      "detail": "addTarget called on unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new ZephyrSentinelEffect())",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "TargetPermanent",

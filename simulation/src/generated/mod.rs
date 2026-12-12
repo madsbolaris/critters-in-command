@@ -14,6 +14,7 @@ pub mod exploration;
 pub mod farseek;
 pub mod forest;
 pub mod foundry_inspector;
+pub mod ghalta_stampede_tyrant;
 pub mod godless_shrine;
 pub mod grove_of_the_burnwillows;
 pub mod hallowed_fountain;

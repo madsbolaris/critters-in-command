@@ -462,9 +462,11 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations
 }
 
-/// Mutations for beginning-of-upkeep/draw triggers (step, intervening-if condition, optional
-/// mana payment, untap and damage effects) and the "doesn't untap during your untap step"
-/// restriction. Every one is behavioral: the triggered-step scenarios execute real steps.
+/// Mutations for beginning-of-upkeep/draw/first-main triggers (step, intervening-if
+/// condition, optional mana payment, untap, damage, and mana effects), ETB put-from-hand
+/// triggers (event, removal, count, optionality, tapped, filter), and the "doesn't untap
+/// during your untap step" restriction. Every one is behavioral: the triggered-step and ETB
+/// scenarios execute real steps and entries.
 pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     use crate::ir::{AffectedPlayer, Condition, Trigger, TriggerScope};
     fn trigger_mut(card: &mut CardDefinition, ability_index: usize) -> &mut Trigger {
@@ -537,6 +539,23 @@ pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
                 };
                 behavioral(&mut mutations, card, description, move |card| {
                     trigger_mut(card, ability_index).scope = scope;
+                });
+            }
+            TriggerEvent::EntersBattlefield => {
+                for (description, event) in [
+                    ("ETB trigger fires at upkeep instead", TriggerEvent::Upkeep),
+                    (
+                        "ETB trigger fires at first main phase instead",
+                        TriggerEvent::BeginningOfFirstMain,
+                    ),
+                    ("ETB trigger fires on death instead", TriggerEvent::Dies),
+                ] {
+                    behavioral(&mut mutations, card, description, move |card| {
+                        trigger_mut(card, ability_index).event = event;
+                    });
+                }
+                behavioral(&mut mutations, card, "remove ETB trigger", move |card| {
+                    card.abilities.remove(ability_index);
                 });
             }
             _ => continue,
@@ -739,6 +758,110 @@ pub fn triggered_step_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
                             card.abilities[ability_index]
                                 .effects
                                 .push(Effect::AddMana { mana, amount: 1 });
+                        },
+                    );
+                }
+                // Ghalta's "put any number of <type> cards from your hand": count,
+                // optionality, tapped state, and the card filter.
+                Effect::PutFromHandOntoBattlefield {
+                    filter,
+                    optional,
+                    tapped,
+                    maximum,
+                } => {
+                    let (filter, optional, tapped, maximum) =
+                        (filter.clone(), *optional, *tapped, *maximum);
+                    let with = |filter: crate::ir::SearchLibraryFilter,
+                                optional: bool,
+                                tapped: bool,
+                                maximum: Option<usize>| {
+                        move |card: &mut CardDefinition| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::PutFromHandOntoBattlefield {
+                                    filter,
+                                    optional,
+                                    tapped,
+                                    maximum,
+                                };
+                        }
+                    };
+                    let one_or_two = if maximum == Some(1) { Some(2) } else { Some(1) };
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "put-from-hand trigger puts a bounded number",
+                        with(filter.clone(), optional, tapped, one_or_two),
+                    );
+                    if maximum.is_some() {
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "put-from-hand trigger puts any number",
+                            with(filter.clone(), optional, tapped, None),
+                        );
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "invert put-from-hand trigger optionality",
+                        with(filter.clone(), !optional, tapped, maximum),
+                    );
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "invert put-from-hand trigger tapped",
+                        with(filter.clone(), optional, !tapped, maximum),
+                    );
+                    let mut unrestricted = filter.clone();
+                    unrestricted.card_types.clear();
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "remove put-from-hand trigger card-type filter",
+                        with(unrestricted, optional, tapped, maximum),
+                    );
+                    for replacement in [CardType::Artifact, CardType::Creature, CardType::Land] {
+                        if filter.card_types != [replacement] {
+                            let mut changed = filter.clone();
+                            changed.card_types = vec![replacement];
+                            behavioral(
+                                &mut mutations,
+                                card,
+                                "change put-from-hand trigger card type",
+                                with(changed, optional, tapped, maximum),
+                            );
+                        }
+                        if !filter.card_types.contains(&replacement) {
+                            let mut widened = filter.clone();
+                            widened.card_types.push(replacement);
+                            behavioral(
+                                &mut mutations,
+                                card,
+                                "widen put-from-hand trigger card types",
+                                with(widened, optional, tapped, maximum),
+                            );
+                        }
+                    }
+                    if filter.basic.is_none() {
+                        let mut basic_only = filter.clone();
+                        basic_only.basic = Some(true);
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "restrict put-from-hand trigger to basic cards",
+                            with(basic_only, optional, tapped, maximum),
+                        );
+                    }
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "replace put-from-hand trigger with search-to-hand",
+                        move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::SearchLibraryPutInHand {
+                                    filter,
+                                    reveal: true,
+                                };
                         },
                     );
                 }

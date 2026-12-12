@@ -410,13 +410,6 @@ pub fn is_permanent_card(definition: &crate::ir::CardDefinition) -> bool {
             .all(|kind| !matches!(kind, CardType::Instant | CardType::Sorcery))
 }
 
-fn effect_puts_any_number(effect: &crate::ir::Effect) -> bool {
-    matches!(
-        effect,
-        crate::ir::Effect::PutFromHandOntoBattlefield { maximum: None, .. }
-    )
-}
-
 impl crate::ir::SearchLibraryFilter {
     pub fn matches(&self, card: &crate::ir::CardDefinition) -> bool {
         (self.card_types.is_empty()
@@ -1533,8 +1526,9 @@ impl GameState {
             Some(maximum) => *maximum,
             None => legal.len(),
         };
-        // "Put a card" must put one if able; "may put" and "any number" can put none.
-        let required = if *optional || effect_puts_any_number(effect) {
+        // "Put a card" must put one if able and "may put" / "any number" (`optional`) can put
+        // none. A non-optional put with no maximum must put every eligible card ("put all").
+        let required = if *optional {
             0
         } else {
             maximum.min(legal.len())

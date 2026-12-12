@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 45,
-  "unsupported_cards": 55,
+  "supported_cards": 46,
+  "unsupported_cards": 54,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -484,7 +484,7 @@
       "name": "Coveted Jewel",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\", \"CovetedJewelTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(3)",
       "definition": null
     },
     {
@@ -729,15 +729,84 @@
       "name": "Garruk's Uprising",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(FerociousCondition.instance)\n                .addHint(FerociousHint.instance))",
       "definition": null
     },
     {
       "name": "Ghalta, Stampede Tyrant",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Ghalta, Stampede Tyrant",
+        "mana_cost": [
+          {
+            "Generic": 5
+          },
+          "Green",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "ELDER"
+          },
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 12,
+        "toughness": 12,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "PutFromHandOntoBattlefield": {
+                  "filter": {
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "optional": true,
+                  "tapped": false,
+                  "maximum": null
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Grove of the Burnwillows",
@@ -2038,14 +2107,14 @@
       "name": "The Mightstone and Weakstone",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2))",
       "definition": null
     },
     {
       "name": "The One Ring",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
       "definition": null
     },
     {
@@ -2160,7 +2229,7 @@
       "name": "Trumpeting Carnosaur",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unsupported activation zone Zone.HAND (only the default battlefield zone is mapped)",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DiscoverEffect(5)",
       "definition": null
     },
     {

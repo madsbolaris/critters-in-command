@@ -327,6 +327,7 @@ fn resolve_top_ability(
         .clone();
     let mut next = simulation.clone();
     next.ability_stack.pop();
+    let before = battlefield_objects(&next)?;
     let condition_holds = match (&ability.intervening_if, ability.source) {
         (None, _) => true,
         (Some(condition), Some(source)) => intervening_if_holds(&next, source, condition)?,
@@ -411,10 +412,23 @@ fn resolve_top_ability(
                         }
                     }
                 }
+                Effect::PutFromHandOntoBattlefield {
+                    optional: true,
+                    maximum: None,
+                    ..
+                } => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("put-from-hand trigger of a passive opponent reached runtime");
+                    }
+                    put_all_from_hand(&mut next, &effect)?;
+                }
                 _ => bail!("unsupported pending ability effect reached runtime"),
             }
         }
     }
+    // Permanents put onto the battlefield by this ability trigger in turn; their triggers
+    // go above everything still pending and resolve next.
+    queue_entry_triggers(&mut next, &before)?;
     check_player_defeat(&mut next, ability.controller)?;
     next.state.validate_invariants()?;
     *simulation = next;
@@ -434,6 +448,88 @@ fn intervening_if_holds(
         return Ok(false);
     }
     activation_condition_holds(simulation, source, Some(condition))
+}
+
+/// Every battlefield card with its current object, to detect what entered across a step.
+fn battlefield_objects(simulation: &Simulation) -> Result<BTreeMap<CardInstanceId, u64>> {
+    simulation
+        .state
+        .cards_in(Zone::Battlefield)
+        .iter()
+        .map(|card| Ok((*card, simulation.state.card(*card)?.object_id.get())))
+        .collect()
+}
+
+/// Put the "when this enters" triggers (`TriggerEvent::EntersBattlefield`; validated to the
+/// Ghalta shape by `validate_enters_trigger`) of every permanent that entered since `before`
+/// (a new card, or a new object for the same card) on the pending stack, in battlefield
+/// order, under the permanent's controller. Callers resolve them with
+/// `resolve_pending_abilities`. Ability-less permanents and eliminated players' permanents do
+/// not trigger.
+fn queue_entry_triggers(
+    simulation: &mut Simulation,
+    before: &BTreeMap<CardInstanceId, u64>,
+) -> Result<()> {
+    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let object = simulation.state.object(card)?;
+        if before.get(&card) == Some(&simulation.state.card(card)?.object_id.get())
+            || object.abilities_removed
+            || simulation.state.player(object.controller)?.eliminated
+        {
+            continue;
+        }
+        let controller = object.controller;
+        for ability in &simulation.definitions[&card].abilities {
+            let Some(trigger) = ability.trigger.as_ref().filter(|trigger| {
+                ability.kind == AbilityKind::Triggered
+                    && trigger.event == TriggerEvent::EntersBattlefield
+            }) else {
+                continue;
+            };
+            if trigger.condition.is_some() {
+                bail!("conditional ETB trigger reached runtime");
+            }
+            simulation.ability_stack.push(PendingAbility {
+                controller,
+                effects: ability.effects.clone(),
+                source: Some(card),
+                intervening_if: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Deterministic goldfish policy for "put any number of <type> cards from your hand onto the
+/// battlefield" (Ghalta's ETB trigger): put EVERY eligible card — each card in the goldfish
+/// player's hand that matches the filter and is a permanent card — at once. Putting a
+/// permanent for free never costs the goldfish anything it could otherwise use, so all is the
+/// best choice. The cards enter through the shared entry path (entry replacements apply;
+/// untapped unless the effect says tapped) and are summoning sick as usual. Their own ETB
+/// triggers are queued by the caller (`resolve_top_ability`) and resolve next; a card with an
+/// ETB trigger the goldfish cannot run was already rejected by `validate_enters_trigger`.
+fn put_all_from_hand(simulation: &mut Simulation, effect: &Effect) -> Result<()> {
+    let Effect::PutFromHandOntoBattlefield { filter, .. } = effect else {
+        bail!("put-all policy reached a different effect");
+    };
+    let selected: Vec<CardInstanceId> = simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .iter()
+        .copied()
+        .filter(|card| {
+            let definition = &simulation.definitions[card];
+            filter.matches(definition) && crate::game::is_permanent_card(definition)
+        })
+        .collect();
+    simulation.state.put_from_hand_onto_battlefield(
+        GOLDFISH_PLAYER,
+        effect,
+        &simulation.definitions,
+        LibrarySearchChoice::Select(selected),
+        EntryChoice::FirstLegal,
+    )?;
+    check_player_defeat(simulation, GOLDFISH_PLAYER)
 }
 
 /// Deterministic goldfish policy for "you may pay {N}. If you do, untap this" (Mana Vault's
@@ -986,6 +1082,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
         if trigger.event == TriggerEvent::BeginningOfFirstMain {
             return validate_first_main_trigger(ability, path);
         }
+        if trigger.event == TriggerEvent::EntersBattlefield {
+            return validate_enters_trigger(ability, path);
+        }
         if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
             bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
         }
@@ -1118,6 +1217,42 @@ fn validate_first_main_trigger(ability: &Ability, path: &str) -> Result<()> {
             },
         ] if game_mana(*mana).is_some() && !card_types.is_empty() => Ok(()),
         _ => bail!("{path}.effects: unsupported first-main trigger effect"),
+    }
+}
+
+/// "When this enters, put any number of <type> cards from your hand onto the battlefield"
+/// (Ghalta's shape): an unconditional controller ETB trigger whose single untargeted effect is
+/// an optional put-from-hand with no maximum and a nonland permanent-type filter. See
+/// `put_all_from_hand` for the runtime policy. Every other ETB trigger has no goldfish
+/// support and fails here, so a card's ETB trigger can never be silently skipped.
+fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
+    let trigger = ability
+        .trigger
+        .as_ref()
+        .context("enters trigger is missing")?;
+    if trigger.condition.is_some() || trigger.scope != crate::ir::TriggerScope::Controller {
+        bail!("{path}.trigger: only an unconditional controller ETB trigger is supported");
+    }
+    if ability.activation_condition.is_some()
+        || ability.cost != Cost::None
+        || !ability.targets.is_empty()
+    {
+        bail!("{path}: malformed ETB trigger metadata");
+    }
+    match ability.effects.as_slice() {
+        [
+            Effect::PutFromHandOntoBattlefield {
+                filter,
+                optional: true,
+                maximum: None,
+                ..
+            },
+        ] if !filter.card_types.is_empty() && !filter.card_types.contains(&CardType::Land) => {
+            Ok(())
+        }
+        _ => bail!(
+            "{path}.effects: only an optional any-number nonland put-from-hand ETB effect is supported"
+        ),
     }
 }
 
@@ -1891,6 +2026,7 @@ fn activate_goldfish_ability(
                 }
             }
             (effect @ Effect::PutFromHandOntoBattlefield { .. }, ActivationChoice::Put(card)) => {
+                let before = battlefield_objects(&next)?;
                 next.state.put_from_hand_onto_battlefield(
                     GOLDFISH_PLAYER,
                     effect,
@@ -1899,6 +2035,8 @@ fn activate_goldfish_ability(
                     EntryChoice::FirstLegal,
                 )?;
                 check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+                queue_entry_triggers(&mut next, &before)?;
+                resolve_pending_abilities(&mut next)?;
             }
             (Effect::DestroyAll { filter, .. }, ActivationChoice::DestroyAll) => {
                 let victims = destroy_all_victims(&next, GOLDFISH_PLAYER, filter)?;
@@ -2206,6 +2344,7 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
             break;
         };
         let entry = EntryChoice::ConserveLife;
+        let before = battlefield_objects(simulation)?;
         simulation.state.play_land(
             land,
             GOLDFISH_PLAYER,
@@ -2214,6 +2353,8 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
             simulation.ability_stack.is_empty(),
         )?;
         check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+        queue_entry_triggers(simulation, &before)?;
+        resolve_pending_abilities(simulation)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
@@ -2916,6 +3057,7 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
             simulation
                 .state
                 .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
+            let before = battlefield_objects(simulation)?;
             simulation.state.enter_battlefield(
                 simulation.commander,
                 GOLDFISH_PLAYER,
@@ -2924,6 +3066,8 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
                 false,
             )?;
             simulation.permanents_cast += 1;
+            queue_entry_triggers(simulation, &before)?;
+            resolve_pending_abilities(simulation)?;
             return Ok(true);
         }
     }
@@ -2965,18 +3109,23 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     };
     simulation.state.move_card(card, Zone::Stack)?;
     simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+    let before = battlefield_objects(simulation)?;
     if is_spell {
         resolve_search_spell(simulation, card, GOLDFISH_PLAYER, &effects, false)?;
-        return Ok(true);
+    } else {
+        simulation.state.enter_battlefield(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            EntryChoice::FirstLegal,
+            false,
+        )?;
+        simulation.permanents_cast += 1;
     }
-    simulation.state.enter_battlefield(
-        card,
-        GOLDFISH_PLAYER,
-        &simulation.definitions,
-        EntryChoice::FirstLegal,
-        false,
-    )?;
-    simulation.permanents_cast += 1;
+    // A resolved permanent spell (or a search spell's found cards) triggers on entry; the
+    // triggers resolve before the goldfish player casts anything else.
+    queue_entry_triggers(simulation, &before)?;
+    resolve_pending_abilities(simulation)?;
     Ok(true)
 }
 
@@ -7281,5 +7430,202 @@ mod tests {
             payments += simulation.optional_payments;
         }
         assert!(payments > 0, "the payment policy never paid in real games");
+    }
+
+    fn ghalta() -> CardDefinition {
+        crate::generated::ghalta_stampede_tyrant::definition().clone()
+    }
+
+    /// A nonlegendary creature with Ghalta's ETB trigger for `card_types` cards.
+    fn etb_putter(name: &str, cost: u8, card_types: Vec<CardType>) -> CardDefinition {
+        let mut card = creature(name, cost);
+        let mut trigger = ghalta().abilities[1].clone();
+        let Effect::PutFromHandOntoBattlefield { filter, .. } = &mut trigger.effects[0] else {
+            unreachable!("Ghalta's ETB puts from hand");
+        };
+        filter.card_types = card_types;
+        card.abilities.push(trigger);
+        card
+    }
+
+    fn hand_card(simulation: &mut Simulation, card: CardDefinition) -> CardInstanceId {
+        register_zone(
+            simulation,
+            card,
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        )
+    }
+
+    #[test]
+    fn enters_trigger_preflight_accepts_only_the_any_number_put_shape() {
+        validate_runtime_capabilities(&[ghalta()]).unwrap();
+        let with = |change: &dyn Fn(&mut Ability)| {
+            let mut card = ghalta();
+            change(&mut card.abilities[1]);
+            card
+        };
+        let effect =
+            |change: &dyn Fn(&mut Effect)| with(&|ability| change(&mut ability.effects[0]));
+        for (card, expected) in [
+            (
+                effect(&|effect| {
+                    if let Effect::PutFromHandOntoBattlefield { maximum, .. } = effect {
+                        *maximum = Some(1);
+                    }
+                }),
+                "abilities[1].effects",
+            ),
+            (
+                effect(&|effect| {
+                    if let Effect::PutFromHandOntoBattlefield { optional, .. } = effect {
+                        *optional = false;
+                    }
+                }),
+                "abilities[1].effects",
+            ),
+            (
+                effect(&|effect| {
+                    if let Effect::PutFromHandOntoBattlefield { filter, .. } = effect {
+                        filter.card_types = vec![CardType::Land];
+                    }
+                }),
+                "abilities[1].effects",
+            ),
+            (
+                effect(&|effect| {
+                    if let Effect::PutFromHandOntoBattlefield { filter, .. } = effect {
+                        filter.card_types.clear();
+                    }
+                }),
+                "abilities[1].effects",
+            ),
+            (
+                effect(&|effect| *effect = Effect::DrawCards { amount: 1 }),
+                "abilities[1].effects",
+            ),
+            (
+                with(&|ability| {
+                    ability.trigger.as_mut().unwrap().condition =
+                        Some(Condition::SourceTapped(false));
+                }),
+                "abilities[1].trigger",
+            ),
+        ] {
+            let error = format!("{:#}", validate_runtime_capabilities(&[card]).unwrap_err());
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    #[test]
+    fn casting_ghalta_puts_every_creature_card_from_hand_untapped() {
+        let mut simulation = activation_game(20);
+        let tyrant = hand_card(&mut simulation, ghalta());
+        let bear = hand_card(&mut simulation, creature("Bear", 2));
+        let titan = hand_card(&mut simulation, creature("Titan", 9));
+        let relic = hand_card(&mut simulation, mana_rock("Big Relic", 12));
+        let land = hand_card(&mut simulation, forest());
+        let opponent_creature = register_zone(
+            &mut simulation,
+            creature("Rival", 2),
+            OPPONENTS[0],
+            Zone::Hand(OPPONENTS[0]),
+        );
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 8)
+            .unwrap();
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert!(simulation.ability_stack.is_empty());
+        for card in [tyrant, bear, titan] {
+            assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Battlefield);
+            let object = simulation.state.object(card).unwrap();
+            assert_eq!(object.controller, GOLDFISH_PLAYER);
+            assert!(!object.tapped);
+            assert!(object.summoning_sick);
+        }
+        for card in [relic, land] {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(
+            simulation.state.zone_of(opponent_creature).unwrap(),
+            Zone::Hand(OPPONENTS[0])
+        );
+        // Only Ghalta was cast; the others were put onto the battlefield.
+        assert_eq!(simulation.permanents_cast, 1);
+        simulation.state.validate_invariants().unwrap();
+
+        // Nothing eligible: the trigger resolves and puts nothing.
+        let mut simulation = activation_game(20);
+        let tyrant = hand_card(&mut simulation, ghalta());
+        let relic = hand_card(&mut simulation, mana_rock("Big Relic", 12));
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 8)
+            .unwrap();
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(tyrant).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(relic).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    #[test]
+    fn cards_put_by_ghalta_run_their_own_etb_triggers() {
+        let mut simulation = activation_game(20);
+        let tyrant = hand_card(&mut simulation, ghalta());
+        // Put by Ghalta, it then puts the artifact Ghalta could not.
+        let putter = hand_card(
+            &mut simulation,
+            etb_putter("Artifact Herald", 9, vec![CardType::Artifact]),
+        );
+        let relic = hand_card(&mut simulation, mana_rock("Big Relic", 12));
+        let land = hand_card(&mut simulation, forest());
+        validate_runtime_capabilities(&[
+            simulation.definitions[&tyrant].clone(),
+            simulation.definitions[&putter].clone(),
+        ])
+        .unwrap();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 8)
+            .unwrap();
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        for card in [tyrant, putter, relic] {
+            assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Battlefield);
+        }
+        assert_eq!(
+            simulation.state.zone_of(land).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    #[test]
+    fn ghalta_put_by_quicksilver_amulet_still_triggers() {
+        let mut simulation = activation_game(20);
+        register_battlefield(&mut simulation, quicksilver_amulet());
+        for index in 0..4 {
+            register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
+        }
+        let tyrant = hand_card(&mut simulation, ghalta());
+        // Bear is castable from the rocks, so the Amulet skips it and puts Ghalta (not
+        // castable from colorless mana); Ghalta's trigger then puts Bear.
+        let bear = hand_card(&mut simulation, creature("Bear", 2));
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(tyrant).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.state.zone_of(bear).unwrap(), Zone::Battlefield);
+        assert!(simulation.ability_stack.is_empty());
     }
 }

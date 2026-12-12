@@ -6,6 +6,24 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Triggered family slice 4: Ghalta, Stampede Tyrant — Bello 46/100 (Dec 12, 2026)
+
+- ETB trigger queueing implemented in engine (`queue_entry_triggers`:
+  battlefield diff after stack resolution / enter_battlefield / land
+  play; setup-registered permanents don't trigger; cards put by Ghalta
+  trigger in turn). Extractor maps only exact Ghalta shape with
+  token-exact local effect class; all other
+  EntersBattlefieldTriggeredAbility shapes fail closed. `optional`
+  semantics clarified: true = any number incl. zero, false+no maximum =
+  put every eligible card. Goldfish policy: put ALL eligible creatures
+  from hand (untapped, sick, not cast); other ETB shapes fail
+  validation. 38 scenarios, 21 mutations killed. Adapter live **8/8**
+  (attempt 2; put-zero and source-leaves confirmed). Compile **46/100**,
+  extraction **82/860**. Gates: fmt, clippy, lib 293/293 (full cargo
+  test green per Claude), Python 33/33, verify-phase1.
+- Next: Garruk's Uprising, Inventors' Fair, then tokens/static/spells
+  per family map. Unwinding Clock blocked, never waive.
+
 ## Triggered family slice 3: Blinkmoth Urn — Bello 45/100 (Dec 12, 2026)
 
 - Resumed after 12:10 UTC reset. Each-player first-main trigger

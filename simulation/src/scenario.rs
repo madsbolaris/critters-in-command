@@ -11,9 +11,11 @@ use crate::{
 };
 
 mod activated;
+mod entered;
 mod triggered;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
+pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
@@ -130,6 +132,10 @@ pub enum ScenarioAction {
     /// Beginning-of-step triggers and the does-not-untap restriction over real steps.
     TriggeredStep {
         case: TriggeredStepScenario,
+    },
+    /// An ETB put-from-hand trigger (Ghalta's shape) in a registered world.
+    EntersTrigger {
+        case: EntersTriggerScenario,
     },
     Definition,
 }
@@ -321,6 +327,8 @@ pub struct ScenarioSnapshot {
     pub permanent_haste: Option<bool>,
     pub permanent_flying: Option<bool>,
     pub permanent_reach: Option<bool>,
+    #[serde(default)]
+    pub permanent_trample: Option<bool>,
     pub blocking_legal: Option<bool>,
     pub permanent_combat_damage_draw: Option<u8>,
     #[serde(default)]
@@ -340,8 +348,12 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(triggered) = triggered::generate(card) else {
         return scenarios;
     };
+    let Some(entered) = entered::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
+    scenarios.extend(entered);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1006,6 +1018,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_haste: None,
             permanent_flying: None,
             permanent_reach: None,
+            permanent_trample: None,
             blocking_legal: None,
             permanent_combat_damage_draw: None,
             search_game_json: None,
@@ -1064,6 +1077,9 @@ pub fn execute(
     }
     if let ScenarioAction::TriggeredStep { case } = action {
         return triggered::execute(card, case);
+    }
+    if let ScenarioAction::EntersTrigger { case } = action {
+        return entered::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -1365,6 +1381,7 @@ fn snapshot(
         permanent_haste: characteristics.map(|value| value.haste),
         permanent_flying: characteristics.map(|value| value.flying),
         permanent_reach: characteristics.map(|value| value.reach),
+        permanent_trample: characteristics.map(|value| value.trample),
         blocking_legal: None,
         permanent_combat_damage_draw: characteristics.map(|value| value.combat_damage_draw),
         search_game_json: (!state.definitions.is_empty()).then(|| search_game_snapshot(state)),

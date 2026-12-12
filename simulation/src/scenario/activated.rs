@@ -255,7 +255,12 @@ fn other_type(card_types: &[CardType]) -> Option<CardType> {
         .find(|kind| !card_types.contains(kind))
 }
 
-fn world_card(name: &str, card_types: Vec<CardType>, owner: usize, zone: WorldZone) -> WorldCard {
+pub(super) fn world_card(
+    name: &str,
+    card_types: Vec<CardType>,
+    owner: usize,
+    zone: WorldZone,
+) -> WorldCard {
     WorldCard {
         name: name.into(),
         card_types,
@@ -749,7 +754,9 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut scenarios = Vec::new();
     let entry = entry_counters(card);
     for (ability_index, ability) in card.abilities.iter().enumerate() {
-        if !is_activated_family(ability) {
+        // ETB triggers (even with a family effect such as put-from-hand) belong to
+        // `entered`, which fails closed on its own unsupported shapes.
+        if !is_activated_family(ability) || super::entered::is_enters_family(ability) {
             continue;
         }
         let family = supported_shape(ability)?;
@@ -812,7 +819,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     Some(scenarios)
 }
 
-fn world_definition(card: &WorldCard) -> CardDefinition {
+pub(super) fn world_definition(card: &WorldCard) -> CardDefinition {
     CardDefinition {
         name: card.name.clone(),
         mana_cost: if card.mana_value > 0 {

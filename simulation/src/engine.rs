@@ -275,7 +275,24 @@ impl GameState {
         Ok(id)
     }
 
+    /// Move a registered card onto the battlefield through the shared entry path (entry
+    /// replacements apply), then put the entering permanent's own ETB triggers on the stack.
     pub fn enter_battlefield(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        choice: game::EntryChoice,
+        tapped: bool,
+    ) -> Result<game::EntryResult, EngineError> {
+        let before = self.registered_permanents.clone();
+        let mut next = self.clone();
+        let result = next.enter_battlefield_without_triggers(card, controller, choice, tapped)?;
+        next.queue_entry_triggers(&before)?;
+        *self = next;
+        Ok(result)
+    }
+
+    fn enter_battlefield_without_triggers(
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
@@ -357,8 +374,52 @@ impl GameState {
             .map_err(EngineError::Game)?;
         next.players[controller].life = next.game.player(player).map_err(EngineError::Game)?.life;
         next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
         *self = next;
         Ok(result)
+    }
+
+    /// Put the "when this enters" triggers (`TriggerEvent::EntersBattlefield`, the entering
+    /// permanent's own abilities only) of every registered permanent that entered the
+    /// battlefield since `before` (the `registered_permanents` snapshot taken before the
+    /// zone change; a card whose battlefield object changed is a new object, CR 400.7) on the
+    /// stack, in battlefield order, under the permanent's controller. Triggers of other
+    /// permanents for something else entering ("whenever a creature enters") are not part of
+    /// the IR. Intervening-if conditions are checked here and again on resolution; an
+    /// unsupported condition fails closed. Callers must have synced zone counts.
+    fn queue_entry_triggers(
+        &mut self,
+        before: &BTreeMap<CardInstanceId, ObjectId>,
+    ) -> Result<(), EngineError> {
+        let entered: Vec<_> = self
+            .game
+            .cards_in(game::Zone::Battlefield)
+            .iter()
+            .copied()
+            .filter(|card| {
+                self.registered_permanents
+                    .get(card)
+                    .is_some_and(|id| before.get(card) != Some(id))
+            })
+            .collect();
+        for card in entered {
+            let Some(definition) = self.definitions.get(&card).cloned() else {
+                continue;
+            };
+            let object = self.game.object(card).map_err(EngineError::Game)?;
+            if object.abilities_removed {
+                continue;
+            }
+            let controller = object.controller.get() as usize;
+            let source_id = self.legacy_object_id(card)?;
+            self.queue_source_triggers(
+                &definition,
+                TriggerEvent::EntersBattlefield,
+                controller,
+                source_id,
+            )?;
+        }
+        Ok(())
     }
 
     pub fn perform_untap_step(&mut self) -> Result<Vec<CardInstanceId>, EngineError> {
@@ -1607,7 +1668,12 @@ impl GameState {
                 .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
         {
             if next.game.zone_of(spell).map_err(EngineError::Game)? == game::Zone::Stack {
-                next.enter_battlefield(spell, object.controller, entry_choice, false)?;
+                next.enter_battlefield_without_triggers(
+                    spell,
+                    object.controller,
+                    entry_choice,
+                    false,
+                )?;
             }
         } else {
             next.resolve_ability_object(
@@ -1619,6 +1685,11 @@ impl GameState {
             )?;
         }
         next.finish_spell(object.spell_card)?;
+        // Permanents that entered while the object resolved (a resolving permanent spell,
+        // or cards put onto the battlefield by its effects) trigger now; their triggers go
+        // on the stack once the resolved object has left it.
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
         *self = next;
         Ok(())
     }
@@ -5223,5 +5294,69 @@ mod activated_resolution_tests {
         state.stack[0].targets = vec![5];
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         assert_eq!(state.stack.len(), 1);
+    }
+
+    /// Ghalta with a free mana cost, so the test interpreter can cast it.
+    fn free_ghalta() -> CardDefinition {
+        let mut card = crate::generated::ghalta_stampede_tyrant::definition().clone();
+        card.mana_cost = vec![];
+        card
+    }
+
+    #[test]
+    fn etb_trigger_fires_on_spell_resolution_and_on_cards_it_puts() {
+        let mut state = GameState::new(2);
+        let ghalta = state
+            .register_card(free_ghalta(), 0, game::Zone::Hand(gp(0)))
+            .unwrap();
+        // A nonlegendary creature with the same trigger restricted to artifacts.
+        let mut herald = free_ghalta();
+        herald.name = "Artifact Herald".into();
+        herald.supertypes.clear();
+        let Effect::PutFromHandOntoBattlefield { filter, .. } = &mut herald.abilities[1].effects[0]
+        else {
+            unreachable!()
+        };
+        filter.card_types = vec![CardType::Artifact];
+        let herald = state
+            .register_card(herald, 0, game::Zone::Hand(gp(0)))
+            .unwrap();
+        let relic = hand(&mut state, "Relic", vec![CardType::Artifact]);
+        let land = hand(&mut state, "Land", vec![CardType::Land]);
+        state.cast_permanent(ghalta, 0).unwrap();
+        // The spell resolves; Ghalta's trigger goes on the stack.
+        state.resolve_top(None).unwrap();
+        assert_eq!(state.game.zone_of(ghalta).unwrap(), game::Zone::Battlefield);
+        assert_eq!(state.stack.len(), 1);
+        // An illegal choice changes nothing.
+        let before = state.clone();
+        assert!(matches!(
+            state.resolve_top_with_search_choice(None, LibrarySearchChoice::Select(vec![relic])),
+            Err(EngineError::Game(game::GameError::InvalidEffectChoice(_)))
+        ));
+        assert_eq!(state, before);
+        // Ghalta puts the Herald; the Herald's own trigger then puts the Relic.
+        state
+            .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(vec![herald]))
+            .unwrap();
+        assert_eq!(state.game.zone_of(herald).unwrap(), game::Zone::Battlefield);
+        assert_eq!(state.stack.len(), 1);
+        state.resolve_top(None).unwrap();
+        assert!(state.stack.is_empty());
+        assert_eq!(state.game.zone_of(relic).unwrap(), game::Zone::Battlefield);
+        assert_eq!(state.game.zone_of(land).unwrap(), game::Zone::Hand(gp(0)));
+        for card in [ghalta, herald, relic] {
+            assert!(!state.game.object(card).unwrap().tapped);
+        }
+        // A card registered directly on the battlefield did not enter: no trigger.
+        let mut state = GameState::new(2);
+        state
+            .register_card(free_ghalta(), 0, game::Zone::Battlefield)
+            .unwrap();
+        state.begin_step(TriggerEvent::Upkeep).unwrap();
+        state
+            .begin_step(TriggerEvent::BeginningOfFirstMain)
+            .unwrap();
+        assert!(state.stack.is_empty());
     }
 }

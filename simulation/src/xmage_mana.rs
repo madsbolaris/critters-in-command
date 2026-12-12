@@ -87,6 +87,16 @@ pub fn extract_mana_permanent(
 
     for statement in statements {
         let statement = statement.trim();
+        // Every statement naming the ETB trigger constructor is routed here first, so any
+        // shape other than Ghalta's exact one (assignments included) fails closed with a
+        // precise error instead of a generic unrepresented-ability diagnostic.
+        if statement.contains(ETB_TRIGGER) {
+            let (ability, mapped) = parse_enters_trigger(statement, source)?;
+            recognized_family = true;
+            mapped_constructors.extend(mapped);
+            abilities.push(ability);
+            continue;
+        }
         if let Some((constructor, keyword)) = parse_static_keyword(statement)? {
             recognized_family = true;
             mapped_constructors.insert(constructor);
@@ -634,6 +644,124 @@ fn parse_first_main_trigger(
         .map(str::to_owned)
         .collect(),
     )))
+}
+
+const ETB_TRIGGER: &str = "EntersBattlefieldTriggeredAbility";
+
+/// The card-local effect of Ghalta, Stampede Tyrant at the pinned XMage commit. Its `apply`
+/// has the controller choose any number (`TargetCardInHand(0, Integer.MAX_VALUE, ...)`, so
+/// zero is allowed) of creature cards (`StaticFilters.FILTER_CARD_CREATURES`, a plain
+/// `FilterCreatureCard`) from their own hand and moves them all to the battlefield with the
+/// plain four-argument `moveCards` (untapped, under the controller's control). It needs no
+/// source permanent, so it works even if Ghalta left the battlefield. The source's class
+/// must equal this text token for token (comments and whitespace aside), so any change to the
+/// count, filter, zone, or destination fails closed.
+const GHALTA_STAMPEDE_TYRANT_EFFECT: &str = r#"class GhaltaStampedeTyrantEffect extends OneShotEffect {
+
+    GhaltaStampedeTyrantEffect() {
+        super(Outcome.PutCreatureInPlay);
+        staticText = "put any number of creature cards from your hand onto the battlefield";
+    }
+
+    private GhaltaStampedeTyrantEffect(final GhaltaStampedeTyrantEffect effect) {
+        super(effect);
+    }
+
+    @Override
+    public GhaltaStampedeTyrantEffect copy() {
+        return new GhaltaStampedeTyrantEffect(this);
+    }
+
+    @Override
+    public boolean apply(Game game, Ability source) {
+        Player player = game.getPlayer(source.getControllerId());
+        if (player == null) {
+            return false;
+        }
+        TargetCard target = new TargetCardInHand(0, Integer.MAX_VALUE, StaticFilters.FILTER_CARD_CREATURES);
+        player.choose(outcome, target, source, game);
+        player.moveCards(new CardsImpl(target.getTargets()), Zone.BATTLEFIELD, source, game);
+        return true;
+    }
+}"#;
+
+/// `this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()))`.
+///
+/// Maps to an unconditional, controller-scoped, non-optional ETB trigger whose single effect
+/// is "put any number of creature cards from your hand onto the battlefield":
+/// `PutFromHandOntoBattlefield { creature filter, optional: true (the target minimum is 0),
+/// tapped: false, maximum: None }`. The one-argument overload is not optional (XMage's
+/// `optional` defaults to false); the effect's own zero-minimum choice is what makes putting
+/// nothing legal. The local effect class must match `GHALTA_STAMPEDE_TYRANT_EFFECT` exactly.
+/// Every other statement mentioning the constructor fails closed: variable assignments,
+/// other overloads (optional flag, text, trigger-on-copy), modifiers (intervening-if,
+/// `setTriggerPhrase`, ...), and every other effect.
+fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTreeSet<String>)> {
+    let Some(captures) =
+        Regex::new(r"^this\.addAbility\s*\(\s*new\s+EntersBattlefieldTriggeredAbility\s*\(")?
+            .captures(statement)
+    else {
+        bail!("unmapped {ETB_TRIGGER} statement: {statement}");
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {ETB_TRIGGER} constructor"))?;
+    let arguments = &statement[open + 1..close];
+    let rest = statement[close + 1..].trim();
+    if !Regex::new(r"^\)$")?.is_match(rest) {
+        bail!("unmapped {ETB_TRIGGER} modifier (no modifiers are mapped): {rest}");
+    }
+    let [effect] = split_arguments(arguments)?
+        .try_into()
+        .map_err(|parts: Vec<String>| {
+            anyhow!(
+                "unmapped {ETB_TRIGGER} overload ({} arguments; only (effect) is mapped)",
+                parts.len()
+            )
+        })?;
+    if !Regex::new(r"^new\s+GhaltaStampedeTyrantEffect\s*\(\s*\)$")?.is_match(effect.trim()) {
+        bail!("unmapped {ETB_TRIGGER} effect {}", effect.trim());
+    }
+    verify_local_class(
+        source,
+        "GhaltaStampedeTyrantEffect",
+        GHALTA_STAMPEDE_TYRANT_EFFECT,
+    )?;
+    Ok((
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::PutFromHandOntoBattlefield {
+                // StaticFilters.FILTER_CARD_CREATURES = new FilterCreatureCard("creature
+                // cards"): a card-type predicate only. Fixed by the token-exact class check,
+                // so it is not added to the general `static_filter` table.
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Creature],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                optional: true,
+                tapped: false,
+                maximum: None,
+            }],
+        },
+        [
+            ETB_TRIGGER,
+            "GhaltaStampedeTyrantEffect",
+            "TargetCardInHand",
+            "CardsImpl",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    ))
 }
 
 /// Require exactly one top-level declaration of the card-local class `name` whose tokens
@@ -3050,5 +3178,201 @@ mod tests {
                 duration: Duration::EndOfTurn
             }
         );
+    }
+
+    const GHALTA_SOURCE: &str =
+        include_str!("../references/xmage/cards/ghalta-stampede-tyrant/source.java");
+    const GHALTA_STATEMENT: &str =
+        "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()));";
+
+    fn extract_ghalta(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Ghalta, Stampede Tyrant", "GhaltaStampedeTyrant")
+    }
+
+    #[test]
+    fn ghalta_extracts_trample_and_any_number_etb_put_from_hand() {
+        let extraction = extract_ghalta(GHALTA_SOURCE).unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::ghalta_stampede_tyrant::definition()
+        );
+        let card = &extraction.card;
+        assert_eq!(card.power, 12);
+        assert_eq!(card.toughness, 12);
+        assert_eq!(card.supertypes, [Supertype::Legendary]);
+        assert_eq!(
+            card.abilities[0].effects,
+            [Effect::StaticSourceKeyword {
+                keyword: Keyword::Trample
+            }]
+        );
+        let etb = &card.abilities[1];
+        assert_eq!(etb.kind, AbilityKind::Triggered);
+        assert_eq!(
+            etb.trigger,
+            Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            })
+        );
+        assert_eq!(etb.cost, Cost::None);
+        assert!(etb.targets.is_empty() && etb.activation_condition.is_none());
+        assert_eq!(
+            etb.effects,
+            [Effect::PutFromHandOntoBattlefield {
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Creature],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                optional: true,
+                tapped: false,
+                maximum: None,
+            }]
+        );
+        for constructor in [
+            "EntersBattlefieldTriggeredAbility",
+            "GhaltaStampedeTyrantEffect",
+            "TargetCardInHand",
+            "CardsImpl",
+            "TrampleAbility",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_etb_trigger_statements_fail_closed() {
+        assert!(GHALTA_SOURCE.contains(GHALTA_STATEMENT));
+        let statement = |replacement: &str| GHALTA_SOURCE.replace(GHALTA_STATEMENT, replacement);
+        for (changed, expected) in [
+            // Optional-flag overloads, true or false, and other overloads.
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect(), true));",
+                ),
+                "overload",
+            ),
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect(), false));",
+                ),
+                "overload",
+            ),
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect(), false, true));",
+                ),
+                "overload",
+            ),
+            // Intervening-if and other modifiers.
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()).withInterveningIf(SourceTappedCondition.UNTAPPED));",
+                ),
+                "modifier",
+            ),
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()).setTriggerPhrase(\"When\"));",
+                ),
+                "modifier",
+            ),
+            // Other effects.
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)));",
+                ),
+                "effect",
+            ),
+            (
+                statement(
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect(1)));",
+                ),
+                "effect",
+            ),
+            // Variable assignment form.
+            (
+                statement(
+                    "Ability ability = new EntersBattlefieldTriggeredAbility(new GhaltaStampedeTyrantEffect()); this.addAbility(ability);",
+                ),
+                "statement",
+            ),
+        ] {
+            let error = extract_ghalta(&changed).unwrap_err().to_string();
+            assert!(
+                error.contains("EntersBattlefieldTriggeredAbility") && error.contains(expected),
+                "{expected}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn mutated_ghalta_local_effect_fails_closed() {
+        let mutated = [
+            // Wrong filter.
+            (
+                "StaticFilters.FILTER_CARD_CREATURES",
+                "StaticFilters.FILTER_CARD_ARTIFACTS",
+            ),
+            (
+                "StaticFilters.FILTER_CARD_CREATURES",
+                "StaticFilters.FILTER_CARD_CREATURE_A",
+            ),
+            // A nonzero minimum, or a bounded maximum.
+            (
+                "TargetCardInHand(0, Integer.MAX_VALUE",
+                "TargetCardInHand(1, Integer.MAX_VALUE",
+            ),
+            (
+                "TargetCardInHand(0, Integer.MAX_VALUE",
+                "TargetCardInHand(0, 1",
+            ),
+            // Tapped destination, another zone, another player.
+            (
+                "Zone.BATTLEFIELD, source, game);",
+                "Zone.BATTLEFIELD, source, game, true, false, false, null);",
+            ),
+            ("Zone.BATTLEFIELD", "Zone.GRAVEYARD"),
+            (
+                "game.getPlayer(source.getControllerId())",
+                "game.getPlayer(game.getActivePlayerId())",
+            ),
+            // A different choice outcome or static text.
+            ("super(Outcome.PutCreatureInPlay)", "super(Outcome.Benefit)"),
+            ("any number of creature cards", "a creature card"),
+        ];
+        for (from, to) in mutated {
+            assert!(GHALTA_SOURCE.contains(from), "{from}");
+            let error = extract_ghalta(&GHALTA_SOURCE.replace(from, to))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("unmapped semantics in local class GhaltaStampedeTyrantEffect"),
+                "{to}: {error}"
+            );
+        }
+        // Missing or duplicated local class.
+        let renamed = GHALTA_SOURCE.replace(
+            "class GhaltaStampedeTyrantEffect extends",
+            "class OtherEffect extends",
+        );
+        let duplicated = format!(
+            "{GHALTA_SOURCE}\n{}",
+            &GHALTA_SOURCE[GHALTA_SOURCE
+                .find("class GhaltaStampedeTyrantEffect")
+                .unwrap()..]
+        );
+        for changed in [renamed, duplicated] {
+            let error = extract_ghalta(&changed).unwrap_err().to_string();
+            assert!(
+                error.contains("local class GhaltaStampedeTyrantEffect"),
+                "{error}"
+            );
+        }
     }
 }

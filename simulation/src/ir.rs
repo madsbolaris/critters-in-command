@@ -271,10 +271,13 @@ pub enum Effect {
     },
     PutFromHandOntoBattlefield {
         filter: SearchLibraryFilter,
+        /// The controller may put fewer than `maximum` cards, including none. A
+        /// non-optional put must put as many eligible cards as it can, up to `maximum`.
         optional: bool,
         tapped: bool,
         /// Maximum number of cards to put. `Some(1)` is the standard
-        /// single-card effect; `None` puts any number (Ghalta).
+        /// single-card effect; `None` is unbounded: with `optional`, "any number"
+        /// (Ghalta, a zero-minimum choice); without it, every eligible card.
         maximum: Option<usize>,
     },
     SearchLibraryPutInHand {
