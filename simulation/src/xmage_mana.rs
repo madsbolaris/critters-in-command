@@ -1038,12 +1038,21 @@ fn parse_controlled_keyword_grant(statement: &str) -> Result<(Ability, BTreeSet<
                 parts.len()
             )
         })?;
-    if !Regex::new(r"^TrampleAbility\s*\.\s*getInstance\s*\(\s*\)$")?.is_match(ability.trim()) {
+    let Some(keyword_ability) =
+        Regex::new(r"^(TrampleAbility|HasteAbility)\s*\.\s*getInstance\s*\(\s*\)$")?
+            .captures(ability.trim())
+            .map(|captures| captures[1].to_owned())
+    else {
         bail!(
-            "unmapped {CONTROLLED_GRANT} ability {} (only TrampleAbility is mapped)",
+            "unmapped {CONTROLLED_GRANT} ability {} (only TrampleAbility and HasteAbility are mapped)",
             ability.trim()
         );
-    }
+    };
+    let keyword = match keyword_ability.as_str() {
+        "TrampleAbility" => Keyword::Trample,
+        "HasteAbility" => Keyword::Haste,
+        _ => unreachable!("regex only matches mapped keyword abilities"),
+    };
     if !Regex::new(r"^Duration\s*\.\s*WhileOnBattlefield$")?.is_match(duration.trim()) {
         bail!("unmapped {CONTROLLED_GRANT} duration {}", duration.trim());
     }
@@ -1058,14 +1067,18 @@ fn parse_controlled_keyword_grant(statement: &str) -> Result<(Ability, BTreeSet<
             cost: Cost::None,
             targets: vec![],
             effects: vec![Effect::GrantKeywordToCreatures {
-                keyword: Keyword::Trample,
+                keyword,
                 controller: ControllerPredicate::You,
             }],
         },
-        ["SimpleStaticAbility", CONTROLLED_GRANT, "TrampleAbility"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
+        [
+            "SimpleStaticAbility",
+            CONTROLLED_GRANT,
+            keyword_ability.as_str(),
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
     ))
 }
 
@@ -1461,6 +1474,7 @@ fn record_mapped_argument_constructors(
                 | "GainAbilityTargetEffect"
                 | "ReturnFromGraveyardToHandTargetEffect"
                 | "DamageTargetEffect"
+                | "CreateTokenEffect"
                 | "TargetCardInLibrary"
                 | "TargetCardInHand"
         ) {
@@ -1725,6 +1739,22 @@ fn parse_activated_effect(
                 duration: Duration::EndOfTurn,
             })
         }
+        "CreateTokenEffect" => {
+            // Only the one-argument overload (create one token, untapped, not attacking).
+            let [token] = parts.as_slice() else {
+                bail!(
+                    "unmapped {constructor} overload ({} arguments; only (token) is mapped)",
+                    parts.len()
+                );
+            };
+            let (class, token_arguments) = parse_constructor_expression(token)?;
+            if !token_arguments.trim().is_empty() {
+                bail!("unmapped {class} constructor arguments: {token_arguments}");
+            }
+            let token = xmage_token(&class)?;
+            extra_mapped.insert(class);
+            Ok(Effect::CreateToken { token, amount: 1 })
+        }
         "DamageTargetEffect" => {
             // The optional second argument is the display name of the damage source.
             let amount = match parts.as_slice() {
@@ -1738,6 +1768,46 @@ fn parse_activated_effect(
         }
         other => bail!("unmapped XMage activated effect constructor {other}"),
     }
+}
+
+/// An XMage token class's characteristics, verified against the pinned sources in
+/// `Mage/src/main/java/mage/game/permanent/token/` (XMage commit
+/// `crate::xmage::PINNED_XMAGE_COMMIT`); every other token class fails closed.
+///
+/// - `GoatToken`: `super("Goat Token", "0/1 white Goat creature token")`, `CardType.CREATURE`,
+///   `color.setWhite(true)`, `SubType.GOAT`, power 0, toughness 1.
+/// - `HammerOfPurphorosGolemToken`: `super("Golem Token", "3/3 colorless Golem enchantment
+///   artifact creature token")`, `CardType.ENCHANTMENT`, `CardType.ARTIFACT`,
+///   `CardType.CREATURE` (in that order), `SubType.GOLEM`, no color, power 3, toughness 3.
+///
+/// Neither has abilities.
+fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
+    use crate::ir::{Color, TokenDefinition};
+    Ok(match class {
+        "GoatToken" => TokenDefinition {
+            name: "Goat Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![crate::ir::Subtype::Named("Goat".into())],
+            colors: vec![Color::White],
+            power: 0,
+            toughness: 1,
+            keywords: vec![],
+        },
+        "HammerOfPurphorosGolemToken" => TokenDefinition {
+            name: "Golem Token".into(),
+            card_types: vec![
+                CardType::Enchantment,
+                CardType::Artifact,
+                CardType::Creature,
+            ],
+            subtypes: vec![crate::ir::Subtype::Named("Golem".into())],
+            colors: vec![],
+            power: 3,
+            toughness: 3,
+            keywords: vec![],
+        },
+        other => bail!("unmapped XMage token class {other}"),
+    })
 }
 
 fn parse_target(constructor: &str, arguments: &str) -> Result<TargetSpec> {
@@ -3198,16 +3268,30 @@ mod tests {
         }
     "#;
 
-    #[test]
-    fn trading_post_fails_on_create_token_and_its_other_abilities_extract() {
-        let error = extraction_error(TRADING_POST);
-        assert!(error.contains("CreateTokenEffect"), "{error}");
+    const TRADING_POST_SOURCE: &str =
+        include_str!("../references/xmage/cards/trading-post/source.java");
+    const HAMMER_SOURCE: &str =
+        include_str!("../references/xmage/cards/hammer-of-purphoros/source.java");
 
-        // Without the token ability, the remaining named abilities each extract.
-        let start = TRADING_POST.find("Ability ability2").unwrap();
-        let end = TRADING_POST.find("Ability ability3").unwrap();
-        let without_token = format!("{}{}", &TRADING_POST[..start], &TRADING_POST[end..]);
-        let result = extract(&without_token, "Trading Post");
+    fn extract_full(source: &str, name: &str, class: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, name, class)
+    }
+
+    fn goat() -> crate::ir::TokenDefinition {
+        crate::ir::TokenDefinition {
+            name: "Goat Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![crate::ir::Subtype::Named("Goat".into())],
+            colors: vec![crate::ir::Color::White],
+            power: 0,
+            toughness: 1,
+            keywords: vec![],
+        }
+    }
+
+    #[test]
+    fn trading_post_extracts_all_four_abilities_exactly() {
+        let result = extract(TRADING_POST, "Trading Post");
         let controlled = |card_type| PermanentFilter {
             controller: ControllerPredicate::You,
             token: false,
@@ -3216,40 +3300,48 @@ mod tests {
             excluded_subtypes: vec![],
             minimum_mana_value: None,
         };
-        let generic_one = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+        let costed = |extra: Cost| {
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+                extra,
+            ])
+        };
+        let activated = |cost: Cost, targets: Vec<TargetSpec>, effect: Effect| Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: None,
+            cost,
+            targets,
+            effects: vec![effect],
+        };
         assert_eq!(
             result.card.abilities,
             vec![
-                Ability {
-                    kind: AbilityKind::Activated,
-                    trigger: None,
-                    activation_condition: None,
-                    cost: Cost::Composite(vec![
-                        generic_one.clone(),
-                        Cost::TapSource,
-                        Cost::Discard {
-                            count: 1,
-                            filter: card_filter(vec![], None),
-                        },
-                    ]),
-                    targets: vec![],
-                    effects: vec![Effect::ChangeLife {
+                activated(
+                    costed(Cost::Discard {
+                        count: 1,
+                        filter: card_filter(vec![], None),
+                    }),
+                    vec![],
+                    Effect::ChangeLife {
                         player: AffectedPlayer::Controller,
                         amount: 4,
-                    }],
-                },
-                Ability {
-                    kind: AbilityKind::Activated,
-                    trigger: None,
-                    activation_condition: None,
-                    cost: Cost::Composite(vec![
-                        generic_one.clone(),
-                        Cost::TapSource,
-                        Cost::SacrificeTarget {
-                            filter: controlled(CardType::Creature),
-                        },
-                    ]),
-                    targets: vec![TargetSpec {
+                    },
+                ),
+                activated(
+                    costed(Cost::PayLife(1)),
+                    vec![],
+                    Effect::CreateToken {
+                        token: goat(),
+                        amount: 1,
+                    },
+                ),
+                activated(
+                    costed(Cost::SacrificeTarget {
+                        filter: controlled(CardType::Creature),
+                    }),
+                    vec![TargetSpec {
                         zones: vec![Zone::Graveyard],
                         filter: card_filter(
                             vec![CardType::Artifact],
@@ -3258,22 +3350,15 @@ mod tests {
                         minimum: 1,
                         maximum: 1,
                     }],
-                    effects: vec![Effect::ReturnFromGraveyardToHandTarget],
-                },
-                Ability {
-                    kind: AbilityKind::Activated,
-                    trigger: None,
-                    activation_condition: None,
-                    cost: Cost::Composite(vec![
-                        generic_one,
-                        Cost::TapSource,
-                        Cost::SacrificeTarget {
-                            filter: controlled(CardType::Artifact),
-                        },
-                    ]),
-                    targets: vec![],
-                    effects: vec![Effect::DrawCards { amount: 1 }],
-                },
+                    Effect::ReturnFromGraveyardToHandTarget,
+                ),
+                activated(
+                    costed(Cost::SacrificeTarget {
+                        filter: controlled(CardType::Artifact),
+                    }),
+                    vec![],
+                    Effect::DrawCards { amount: 1 },
+                ),
             ]
         );
         for constructor in [
@@ -3281,7 +3366,10 @@ mod tests {
             "TargetCardInHand",
             "TargetCardInGraveyard",
             "SacrificeTargetCost",
+            "PayLifeCost",
             "GainLifeEffect",
+            "CreateTokenEffect",
+            "GoatToken",
             "ReturnFromGraveyardToHandTargetEffect",
             "DrawCardSourceControllerEffect",
         ] {
@@ -3290,12 +3378,221 @@ mod tests {
                 "{constructor}"
             );
         }
-        let unknown_filter = without_token.replace(
-            "StaticFilters.FILTER_PERMANENT_CREATURE",
-            "StaticFilters.FILTER_PERMANENT_CREATURES",
+        // The pinned bundle source extracts to the generated definition.
+        let full = extract_full(TRADING_POST_SOURCE, "Trading Post", "TradingPost").unwrap();
+        assert_eq!(&full.card, crate::generated::trading_post::definition());
+    }
+
+    #[test]
+    fn other_trading_post_shapes_fail_closed() {
+        let token = "new CreateTokenEffect(new GoatToken())";
+        assert!(TRADING_POST.contains(token));
+        let with = |from: &str, to: &str| {
+            assert!(TRADING_POST.contains(from), "{from}");
+            TRADING_POST.replace(from, to)
+        };
+        for (source, expected) in [
+            // Wrong or unmapped token, token arguments, amount overloads.
+            (
+                with(token, "new CreateTokenEffect(new SoldierToken())"),
+                "unmapped XMage token class SoldierToken",
+            ),
+            (
+                with(token, "new CreateTokenEffect(new GoatToken(2))"),
+                "unmapped GoatToken constructor arguments",
+            ),
+            (
+                with(token, "new CreateTokenEffect(new GoatToken(), 2)"),
+                "CreateTokenEffect",
+            ),
+            (
+                with(token, "new CreateTokenEffect(new GoatToken(), 1, true)"),
+                "CreateTokenEffect",
+            ),
+            (
+                with(token, "new CreateTokenEffect(token)"),
+                "unmapped argument expression token",
+            ),
+            // Wrong costs: the token ability without its tap or life cost is not the shape.
+            (with("ability2.addCost(new TapSourceCost());\n", ""), ""),
+            (with("ability2.addCost(new PayLifeCost(1));\n", ""), ""),
+            (
+                with(
+                    "new DiscardTargetCost(new TargetCardInHand())",
+                    "new DiscardTargetCost(new TargetCardInHand(2, StaticFilters.FILTER_CARD))",
+                ),
+                "TargetCardInHand",
+            ),
+            (
+                with(
+                    "StaticFilters.FILTER_CONTROLLED_PERMANENT_ARTIFACT_AN",
+                    "StaticFilters.FILTER_CONTROLLED_UNTAPPED_ARTIFACT",
+                ),
+                "FILTER_CONTROLLED_UNTAPPED_ARTIFACT",
+            ),
+        ] {
+            let error = extraction_error(&source);
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+        // An extra (unmapped) ability fails the full extraction.
+        let extra = TRADING_POST_SOURCE.replace(
+            "this.addAbility(ability4);",
+            "this.addAbility(ability4);\n        this.addAbility(new SimpleStaticAbility(new BoostControlledEffect(1, 1, Duration.WhileOnBattlefield)));",
         );
+        assert_ne!(extra, TRADING_POST_SOURCE);
+        let error = format!(
+            "{:#}",
+            extract_full(&extra, "Trading Post", "TradingPost").unwrap_err()
+        );
+        assert!(error.contains("SimpleStaticAbility"), "{error}");
+    }
+
+    #[test]
+    fn hammer_of_purphoros_extracts_haste_grant_and_golem() {
+        let extraction =
+            extract_full(HAMMER_SOURCE, "Hammer of Purphoros", "HammerOfPurphoros").unwrap();
+        let card = &extraction.card;
+        assert_eq!(card, crate::generated::hammer_of_purphoros::definition());
+        assert_eq!(card.card_types, [CardType::Enchantment, CardType::Artifact]);
+        assert_eq!(card.supertypes, [crate::ir::Supertype::Legendary]);
+        assert_eq!(
+            card.mana_cost,
+            [ManaSymbol::Generic(1), ManaSymbol::Red, ManaSymbol::Red]
+        );
+        assert_eq!(card.abilities.len(), 2);
+        assert_eq!(card.abilities[0].kind, AbilityKind::Static);
+        assert_eq!(
+            card.abilities[0].effects,
+            [Effect::GrantKeywordToCreatures {
+                keyword: Keyword::Haste,
+                controller: ControllerPredicate::You,
+            }]
+        );
+        assert_eq!(
+            card.abilities[1].cost,
+            Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Red]),
+                Cost::TapSource,
+                Cost::SacrificeTarget {
+                    filter: PermanentFilter {
+                        controller: ControllerPredicate::You,
+                        token: false,
+                        untapped: false,
+                        card_types: vec![CardType::Land],
+                        excluded_subtypes: vec![],
+                        minimum_mana_value: None,
+                    },
+                },
+            ])
+        );
+        assert_eq!(
+            card.abilities[1].effects,
+            [Effect::CreateToken {
+                token: crate::ir::TokenDefinition {
+                    name: "Golem Token".into(),
+                    card_types: vec![
+                        CardType::Enchantment,
+                        CardType::Artifact,
+                        CardType::Creature
+                    ],
+                    subtypes: vec![crate::ir::Subtype::Named("Golem".into())],
+                    colors: vec![],
+                    power: 3,
+                    toughness: 3,
+                    keywords: vec![],
+                },
+                amount: 1,
+            }]
+        );
+        for constructor in [
+            "GainAbilityControlledEffect",
+            "HasteAbility",
+            "CreateTokenEffect",
+            "HammerOfPurphorosGolemToken",
+            "SacrificeTargetCost",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_hammer_shapes_fail_closed() {
+        let grant = "new GainAbilityControlledEffect(HasteAbility.getInstance(), Duration.WhileOnBattlefield, StaticFilters.FILTER_PERMANENT_CREATURES)";
+        let source = HAMMER_SOURCE;
+        assert!(source.contains(grant));
+        let with = |from: &str, to: &str| {
+            assert!(source.contains(from), "{from}");
+            source.replace(from, to)
+        };
+        let error = |source: &str| {
+            format!(
+                "{:#}",
+                extract_full(source, "Hammer of Purphoros", "HammerOfPurphoros").unwrap_err()
+            )
+        };
+        for (mutated, expected) in [
+            // Static: wrong keyword, duration, filter, excludeSource overload.
+            (
+                with(grant, &grant.replace("HasteAbility", "VigilanceAbility")),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                with(grant, &grant.replace("WhileOnBattlefield", "EndOfTurn")),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                with(
+                    grant,
+                    &grant.replace(
+                        "FILTER_PERMANENT_CREATURES",
+                        "FILTER_PERMANENT_CREATURE_TOKENS",
+                    ),
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            (
+                with(
+                    grant,
+                    &grant.replace(
+                        "FILTER_PERMANENT_CREATURES)",
+                        "FILTER_PERMANENT_CREATURES, true)",
+                    ),
+                ),
+                "GainAbilityControlledEffect",
+            ),
+            // Token: wrong token class, token arguments, amount.
+            (
+                with("new HammerOfPurphorosGolemToken()", "new GolemToken()"),
+                "unmapped XMage token class GolemToken",
+            ),
+            (
+                with(
+                    "new CreateTokenEffect(new HammerOfPurphorosGolemToken())",
+                    "new CreateTokenEffect(new HammerOfPurphorosGolemToken(), 2)",
+                ),
+                "CreateTokenEffect",
+            ),
+            // Costs: wrong sacrifice filter, mana cost syntax.
+            (
+                with("StaticFilters.FILTER_LAND)", "StaticFilters.FILTER_LANDS)"),
+                "FILTER_LANDS",
+            ),
+            (with("\"{2}{R}\"", "\"{X}{R}\""), "ManaCostsImpl"),
+        ] {
+            let message = error(&mutated);
+            assert!(message.contains(expected), "{expected}: {message}");
+        }
+        // Without the tap cost the token ability is not the costed shape.
         assert!(
-            extraction_error(&unknown_filter).contains("StaticFilters.FILTER_PERMANENT_CREATURES")
+            extract_full(
+                &with("ability.addCost(new TapSourceCost());", ""),
+                "Hammer of Purphoros",
+                "HammerOfPurphoros"
+            )
+            .is_err()
         );
     }
 
@@ -3707,7 +4004,6 @@ mod tests {
                 "SearchLibraryPutInHandEffect",
                 "new TargetCardInHand(), true",
             ),
-            ("CreateTokenEffect", "new GoatToken()"),
         ] {
             let error = parse_activated_effect(constructor, arguments, "", &mut BTreeSet::new())
                 .unwrap_err()

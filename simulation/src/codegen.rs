@@ -646,6 +646,42 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::ReturnFromGraveyardToHandTarget => {
             line(output, indent, "Effect::ReturnFromGraveyardToHandTarget,");
         }
+        Effect::CreateToken { token, amount } => {
+            line(output, indent, "Effect::CreateToken {");
+            line(output, indent + 1, "token: TokenDefinition {");
+            line(
+                output,
+                indent + 2,
+                &format!("name: {:?}.into(),", token.name),
+            );
+            write_vec(
+                output,
+                indent + 2,
+                "card_types",
+                &token.card_types,
+                card_type,
+            );
+            write_vec(output, indent + 2, "subtypes", &token.subtypes, subtype);
+            write_vec(output, indent + 2, "colors", &token.colors, |color| {
+                format!("Color::{color:?}")
+            });
+            line(output, indent + 2, &format!("power: {},", token.power));
+            line(
+                output,
+                indent + 2,
+                &format!("toughness: {},", token.toughness),
+            );
+            write_vec(
+                output,
+                indent + 2,
+                "keywords",
+                &token.keywords,
+                keyword_name,
+            );
+            line(output, indent + 1, "},");
+            line(output, indent + 1, &format!("amount: {amount},"));
+            line(output, indent, "},");
+        }
         Effect::StaticSourceKeyword { keyword } => line(
             output,
             indent,

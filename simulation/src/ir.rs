@@ -374,6 +374,108 @@ pub enum Effect {
         keywords: Vec<Keyword>,
         combat_damage_draw: u8,
     },
+    /// "Create `amount` <token>" (XMage `CreateTokenEffect(new <Token>())`, amount 1): the
+    /// ability's controller creates the tokens on resolution; they enter under that player's
+    /// control, who also owns them (CR 111.2), untapped and summoning sick. A token that leaves
+    /// the battlefield ceases to exist (CR 111.7, 704.5d) and is never a card in any other
+    /// zone. Validated to exactly one shape: the single effect of an untargeted,
+    /// unconditional activated ability whose cost is `{mana}, {T}, <one additional cost>`
+    /// (Trading Post's Goat, Hammer of Purphoros's Golem), creating one creature token.
+    CreateToken {
+        token: TokenDefinition,
+        amount: u8,
+    },
+}
+
+/// A token's copiable characteristics as XMage's `TokenImpl` subclass defines them (name,
+/// card types, subtypes, colors, power/toughness, keyword abilities). Tokens have no mana cost
+/// (mana value 0) and no supertypes here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenDefinition {
+    /// XMage's token name, e.g. "Goat Token"; the permanent's name on the battlefield.
+    pub name: String,
+    pub card_types: Vec<CardType>,
+    pub subtypes: Vec<Subtype>,
+    /// Empty for a colorless token.
+    pub colors: Vec<Color>,
+    pub power: i32,
+    pub toughness: i32,
+    pub keywords: Vec<Keyword>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Color {
+    White,
+    Blue,
+    Black,
+    Red,
+    Green,
+}
+
+impl TokenDefinition {
+    /// The token's characteristics as a battlefield `CardDefinition` (no abilities; keyword
+    /// abilities become intrinsic `StaticSourceKeyword` statics).
+    pub fn card_definition(&self) -> CardDefinition {
+        CardDefinition {
+            name: self.name.clone(),
+            mana_cost: vec![],
+            supertypes: vec![],
+            card_types: self.card_types.clone(),
+            subtypes: self.subtypes.clone(),
+            power: self.power,
+            toughness: self.toughness,
+            abilities: self
+                .keywords
+                .iter()
+                .map(|keyword| Ability {
+                    kind: AbilityKind::Static,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::None,
+                    targets: vec![],
+                    effects: vec![Effect::StaticSourceKeyword { keyword: *keyword }],
+                })
+                .collect(),
+        }
+    }
+
+    /// The token is a well-formed creature token: a name ending in " Token", the creature
+    /// type, no duplicate types, subtypes, colors, or keywords, and nonnegative power and
+    /// toughness.
+    pub fn validate(&self) -> Result<(), String> {
+        fn unique<T: PartialEq>(values: &[T]) -> bool {
+            values
+                .iter()
+                .enumerate()
+                .all(|(index, value)| !values[..index].contains(value))
+        }
+        if !self.name.ends_with(" Token") || self.name.trim() != self.name {
+            return Err("token names must end in \" Token\"".into());
+        }
+        if !self.card_types.contains(&CardType::Creature)
+            || self.card_types.iter().any(|kind| {
+                matches!(
+                    kind,
+                    CardType::Land | CardType::Instant | CardType::Sorcery | CardType::Battle
+                )
+            })
+        {
+            return Err(
+                "only creature tokens (optionally artifact or enchantment) are supported".into(),
+            );
+        }
+        if !unique(&self.card_types)
+            || !unique(&self.subtypes)
+            || !unique(&self.colors)
+            || !unique(&self.keywords)
+        {
+            return Err("token types, subtypes, colors, and keywords must be unique".into());
+        }
+        if self.power < 0 || self.toughness < 0 {
+            return Err("token power and toughness must be nonnegative".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +717,15 @@ impl CardDefinition {
             if metalcraft_activation && !is_metalcraft_tutor(ability) {
                 return Err("controls-artifacts activation conditions require an untargeted activated ability costing {N}, {T}, and sacrificing the source whose single effect searches for an artifact card to hand".into());
             }
+            if let Some(token) = ability.effects.iter().find_map(|effect| match effect {
+                Effect::CreateToken { token, .. } => Some(token),
+                _ => None,
+            }) {
+                if !is_costed_token_activation(ability) {
+                    return Err("token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token".into());
+                }
+                token.validate()?;
+            }
             if matches!(ability.kind, AbilityKind::Triggered) != ability.trigger.is_some() {
                 return Err("triggered abilities must have exactly one trigger".into());
             }
@@ -794,6 +905,70 @@ impl CardDefinition {
         }
         Ok(())
     }
+}
+
+/// `{mana}, {T}, <additional cost>` with a nonempty mana part and exactly one additional
+/// cost: discard one card, pay N >= 1 life, or sacrifice one permanent you control of a
+/// single card type (Trading Post's and Hammer of Purphoros's activations, XMage
+/// `GenericManaCost`/`ManaCostsImpl` + `TapSourceCost` + `DiscardTargetCost` /
+/// `PayLifeCost` / `SacrificeTargetCost`, paid in that order).
+pub fn costed_activation_extra(cost: &Cost) -> Option<&Cost> {
+    let Cost::Composite(costs) = cost else {
+        return None;
+    };
+    let [Cost::Mana(symbols), Cost::TapSource, extra] = costs.as_slice() else {
+        return None;
+    };
+    let extra_supported = match extra {
+        Cost::Discard { count: 1, filter } => *filter == any_card_filter(),
+        Cost::PayLife(amount) => *amount > 0,
+        Cost::SacrificeTarget { filter } => {
+            filter.controller == ControllerPredicate::You
+                && !filter.token
+                && !filter.untapped
+                && filter.card_types.len() == 1
+                && filter.excluded_subtypes.is_empty()
+                && filter.minimum_mana_value.is_none()
+        }
+        _ => false,
+    };
+    (!symbols.is_empty()
+        && symbols
+            .iter()
+            .all(|symbol| !matches!(symbol, ManaSymbol::Generic(0)))
+        && extra_supported)
+        .then_some(extra)
+}
+
+/// The unrestricted card filter (`TargetCardInHand()`: any card).
+pub fn any_card_filter() -> ObjectFilter {
+    ObjectFilter {
+        controller: None,
+        owner: None,
+        card_types: vec![],
+        subtypes: vec![],
+        excluded_card_types: vec![],
+        excluded_subtypes: vec![],
+        token: None,
+        basic: None,
+        minimum_mana_value: None,
+        maximum_mana_value: None,
+    }
+}
+
+/// "{mana}, {T}, <additional cost>: Create a <token>" (Trading Post, Hammer of Purphoros): an
+/// untargeted, unconditional activated ability with a `costed_activation_extra` cost whose
+/// single effect creates exactly one token.
+fn is_costed_token_activation(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && costed_activation_extra(&ability.cost).is_some()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::CreateToken { amount: 1, .. }]
+        )
 }
 
 /// True if the condition is, or contains, `ControlsArtifactsAtLeast`.

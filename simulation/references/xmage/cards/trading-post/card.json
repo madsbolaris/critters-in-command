@@ -1,0 +1,12 @@
+{
+  "name": "Trading Post",
+  "slug": "trading-post",
+  "xmage_class": "TradingPost",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d9ed2153bca40d0814589f736f9f804cf8630ec8a2ad10c12b718ad81782a8bf",
+  "generated_module": "trading_post",
+  "adapter_class": "CicGeneratedTradingPostTest"
+}

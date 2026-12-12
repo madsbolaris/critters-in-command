@@ -209,6 +209,8 @@ pub enum Event {
     OptionalCostPaid(ObjectId),
     OptionalCostDeclined(ObjectId),
     OptionalCostUnpayable(ObjectId),
+    /// A token was created under this player's control (`Effect::CreateToken`).
+    TokenCreated(CardInstanceId, PlayerId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +225,10 @@ pub struct GameState {
     pub game: game::GameState,
     pub definitions: BTreeMap<CardInstanceId, CardDefinition>,
     pub registered_permanents: BTreeMap<CardInstanceId, ObjectId>,
+    /// The token definition (including colors, which card definitions do not carry) of
+    /// every token on the battlefield.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub token_definitions: BTreeMap<CardInstanceId, crate::ir::TokenDefinition>,
 }
 
 impl GameState {
@@ -242,6 +248,7 @@ impl GameState {
             .expect("legacy games require at least one player"),
             definitions: BTreeMap::new(),
             registered_permanents: BTreeMap::new(),
+            token_definitions: BTreeMap::new(),
         }
     }
 
@@ -610,6 +617,20 @@ impl GameState {
     }
 
     pub fn sync_zone_counts(&mut self) -> Result<(), EngineError> {
+        // Tokens that left the battlefield ceased to exist (CR 111.7): forget them.
+        let departed: Vec<_> = self
+            .definitions
+            .keys()
+            .copied()
+            .filter(|card| !self.game.contains_card(*card))
+            .collect();
+        for card in departed {
+            self.definitions.remove(&card);
+            self.token_definitions.remove(&card);
+            if let Some(old_id) = self.registered_permanents.remove(&card) {
+                self.permanents.remove(&old_id);
+            }
+        }
         for (index, player) in self.players.iter_mut().enumerate() {
             let id = game::PlayerId::new(index as u32);
             player.library_cards = self.game.cards_in(game::Zone::Library(id)).len();
@@ -742,6 +763,7 @@ impl GameState {
         permanent.subtypes = definition.subtypes.clone();
         permanent.power = definition.power;
         permanent.toughness = definition.toughness;
+        permanent.token = self.game.is_token(card);
         permanent.tapped = object.tapped;
         permanent.summoning_sick = object.summoning_sick;
         permanent.plus_one_counters =
@@ -1106,17 +1128,17 @@ impl GameState {
             return Err(EngineError::IllegalSelection);
         }
         let source = &self.permanents[&source_id];
-        if cost_taps_source(&ability.cost)
-            && source.summoning_sick
-            && self
-                .permanent_characteristics(card, source_id, source_id)?
-                .card_types
-                .contains(&CardType::Creature)
-            && !self
-                .permanent_characteristics(card, source_id, source_id)?
-                .haste
-        {
-            return Err(EngineError::IllegalSelection);
+        if cost_taps_source(&ability.cost) && source.summoning_sick {
+            // A registered source sees every registered continuous effect (e.g. "creatures
+            // you control have haste"); a legacy source sees only its own definition.
+            let characteristics = if self.registered_card_on_battlefield(source_id).is_some() {
+                self.characteristics_for(&self.registered_sources(), source_id)?
+            } else {
+                self.permanent_characteristics(card, source_id, source_id)?
+            };
+            if characteristics.card_types.contains(&CardType::Creature) && !characteristics.haste {
+                return Err(EngineError::IllegalSelection);
+            }
         }
         self.validate_mana_choice(controller, &ability.effects, mana_choice)?;
         self.validate_cost_payment(&ability.cost, controller, source_id)?;
@@ -1920,6 +1942,22 @@ impl GameState {
         Ok(result)
     }
 
+    /// Whether a battlefield permanent could be declared as an attacker now (CR 508.1a): it is
+    /// an untapped creature controlled by the active player that has been under that player's
+    /// control continuously since their most recent turn began, or has haste (CR 302.6).
+    /// Characteristics include every registered continuous effect.
+    pub fn can_attack(&self, permanent_id: ObjectId) -> Result<bool, EngineError> {
+        let permanent = self
+            .permanents
+            .get(&permanent_id)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let characteristics = self.characteristics_for(&self.registered_sources(), permanent_id)?;
+        Ok(permanent.controller == self.active_player
+            && !permanent.tapped
+            && characteristics.card_types.contains(&CardType::Creature)
+            && (!permanent.summoning_sick || characteristics.haste))
+    }
+
     /// Check a proposed creature block, not attack declaration or combat assignment.
     pub fn can_block(
         &self,
@@ -2123,7 +2161,9 @@ impl GameState {
         let active = self.active_player;
         let mut sources = Vec::new();
         for (card, definition) in &self.definitions {
-            if self.game.zone_of(*card).map_err(EngineError::Game)? != game::Zone::Battlefield {
+            if !self.game.contains_card(*card)
+                || self.game.zone_of(*card).map_err(EngineError::Game)? != game::Zone::Battlefield
+            {
                 continue;
             }
             let object = self.game.object(*card).map_err(EngineError::Game)?;
@@ -2622,6 +2662,30 @@ impl GameState {
                         revealed: result.revealed,
                         shuffled: result.shuffled,
                     });
+                }
+                Effect::CreateToken { token, amount } => {
+                    // Tokens need the shared game; a legacy-only world cannot host them.
+                    if self.definitions.is_empty() {
+                        return Err(EngineError::MissingDefinition);
+                    }
+                    token
+                        .validate()
+                        .map_err(|_| EngineError::StaticEffectCannotResolve)?;
+                    let definition = token.card_definition();
+                    self.game.turn.number = u64::from(self.turn);
+                    for _ in 0..*amount {
+                        let created = self
+                            .game
+                            .create_token(
+                                token.name.clone(),
+                                game::PlayerId::new(controller as u32),
+                            )
+                            .map_err(EngineError::Game)?;
+                        self.definitions.insert(created, definition.clone());
+                        self.token_definitions.insert(created, token.clone());
+                        self.events.push(Event::TokenCreated(created, controller));
+                    }
+                    self.sync_zone_counts()?;
                 }
                 // Resolved with an explicit pay/decline choice by `resolve_do_if_cost_paid`;
                 // reaching it here (e.g. as a mana-ability effect) fails closed.

@@ -461,6 +461,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(triggered_step_mutations(card));
     mutations.extend(uprising_mutations(card));
     mutations.extend(metalcraft_mutations(card));
+    mutations.extend(costed_mutations(card));
     mutations
 }
 
@@ -1384,7 +1385,26 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                             replacement);
                     }
                 }
+                // A graveyard card's controller is its owner, so "your" controller is
+                // equivalent to an existing "you own" restriction there; mutate the owner.
+                let owned_graveyard = spec.filter.owner == Some(ControllerPredicate::You)
+                    && spec.zones == [Zone::Graveyard];
+                if owned_graveyard {
+                    mutate_target!("remove target owner restriction", |spec| spec
+                        .filter
+                        .owner = None);
+                    mutate_target!("restrict target to opponents' cards", |spec| spec
+                        .filter
+                        .owner =
+                        Some(ControllerPredicate::Opponent));
+                }
                 match spec.filter.controller {
+                    None if owned_graveyard => {
+                        mutate_target!("restrict target to opponents' permanents", |spec| spec
+                            .filter
+                            .controller =
+                            Some(ControllerPredicate::Opponent));
+                    }
                     None => {
                         mutate_target!("restrict target to your permanents", |spec| spec
                             .filter
@@ -2079,6 +2099,342 @@ fn extend_baylen_mutations(mutations: &mut Vec<SemanticMutation>, card: &CardDef
         };
         card.abilities[2].effects.truncate(1);
     });
+}
+
+/// Mutations for the costed-activation family (`{mana}, {T}, <discard | pay life | sacrifice>:
+/// <gain life | create token | return artifact | draw>`): every cost component, every token
+/// characteristic, and every effect amount must be killed by an executed scenario.
+pub fn costed_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Color, costed_activation_extra};
+    fn parts(card: &mut CardDefinition, ability_index: usize) -> &mut Vec<Cost> {
+        match &mut card.abilities[ability_index].cost {
+            Cost::Composite(costs) => costs,
+            _ => unreachable!("costed ability has a composite cost"),
+        }
+    }
+    fn mana(card: &mut CardDefinition, ability_index: usize) -> &mut Vec<ManaSymbol> {
+        match &mut parts(card, ability_index)[0] {
+            Cost::Mana(symbols) => symbols,
+            _ => unreachable!("costed ability starts with mana"),
+        }
+    }
+    fn token(card: &mut CardDefinition, ability_index: usize) -> &mut crate::ir::TokenDefinition {
+        match &mut card.abilities[ability_index].effects[0] {
+            Effect::CreateToken { token, .. } => token,
+            _ => unreachable!("mutation source creates a token"),
+        }
+    }
+    fn sacrifice(
+        card: &mut CardDefinition,
+        ability_index: usize,
+    ) -> &mut crate::ir::PermanentFilter {
+        match &mut parts(card, ability_index)[2] {
+            Cost::SacrificeTarget { filter } => filter,
+            _ => unreachable!("mutation source sacrifices"),
+        }
+    }
+    let mut mutations = Vec::new();
+    // Card types some token ability of this card creates (a sacrifice of that type can use
+    // the created token, so "nontoken only" is observable).
+    let token_types: Vec<CardType> = card
+        .abilities
+        .iter()
+        .flat_map(|ability| ability.effects.iter())
+        .filter_map(|effect| match effect {
+            Effect::CreateToken { token, .. } => Some(token.card_types.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let Some(extra) = costed_activation_extra(&ability.cost) else {
+            continue;
+        };
+        let Cost::Composite(costs) = &ability.cost else {
+            continue;
+        };
+        let Cost::Mana(symbols) = &costs[0] else {
+            continue;
+        };
+        behavioral(
+            &mut mutations,
+            card,
+            "costed activation costs one more generic mana",
+            move |card| mana(card, ability_index).push(ManaSymbol::Generic(1)),
+        );
+        if let Some(position) = symbols
+            .iter()
+            .position(|symbol| matches!(symbol, ManaSymbol::Generic(_)))
+        {
+            behavioral(
+                &mut mutations,
+                card,
+                "costed activation costs one less generic mana",
+                move |card| {
+                    let symbols = mana(card, ability_index);
+                    match symbols[position] {
+                        ManaSymbol::Generic(1) => {
+                            symbols.remove(position);
+                        }
+                        ManaSymbol::Generic(amount) => {
+                            symbols[position] = ManaSymbol::Generic(amount - 1)
+                        }
+                        _ => unreachable!(),
+                    }
+                },
+            );
+        }
+        if let Some(position) = symbols
+            .iter()
+            .position(|symbol| !matches!(symbol, ManaSymbol::Generic(_)))
+        {
+            behavioral(
+                &mut mutations,
+                card,
+                "costed activation colored mana becomes generic",
+                move |card| mana(card, ability_index)[position] = ManaSymbol::Generic(1),
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "costed activation colored mana changes color",
+                move |card| {
+                    let symbol = &mut mana(card, ability_index)[position];
+                    *symbol = if *symbol == ManaSymbol::Green {
+                        ManaSymbol::Red
+                    } else {
+                        ManaSymbol::Green
+                    };
+                },
+            );
+        }
+        match extra {
+            Cost::Discard { .. } => {
+                behavioral(&mut mutations, card, "discard two cards", move |card| {
+                    if let Cost::Discard { count, .. } = &mut parts(card, ability_index)[2] {
+                        *count = 2;
+                    }
+                });
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "discard only a creature card",
+                    move |card| {
+                        if let Cost::Discard { filter, .. } = &mut parts(card, ability_index)[2] {
+                            filter.card_types = vec![CardType::Creature];
+                        }
+                    },
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "discard cost becomes a life payment",
+                    move |card| parts(card, ability_index)[2] = Cost::PayLife(1),
+                );
+            }
+            Cost::PayLife(amount) => {
+                let amount = *amount;
+                behavioral(&mut mutations, card, "pay one more life", move |card| {
+                    parts(card, ability_index)[2] = Cost::PayLife(amount.saturating_add(1));
+                });
+                if amount > 1 {
+                    behavioral(&mut mutations, card, "pay one less life", move |card| {
+                        parts(card, ability_index)[2] = Cost::PayLife(amount - 1);
+                    });
+                }
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "life payment becomes a discard",
+                    move |card| {
+                        parts(card, ability_index)[2] = Cost::Discard {
+                            count: 1,
+                            filter: crate::ir::any_card_filter(),
+                        }
+                    },
+                );
+            }
+            Cost::SacrificeTarget { filter } => {
+                let kind = filter.card_types[0];
+                let other = if kind == CardType::Land {
+                    CardType::Artifact
+                } else {
+                    CardType::Land
+                };
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "sacrifice a permanent of another type",
+                    move |card| sacrifice(card, ability_index).card_types = vec![other],
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "sacrifice only an untapped permanent",
+                    move |card| sacrifice(card, ability_index).untapped = true,
+                );
+                if token_types.contains(&kind) {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "sacrifice only a token",
+                        move |card| sacrifice(card, ability_index).token = true,
+                    );
+                }
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "sacrifice cost becomes a discard",
+                    move |card| {
+                        parts(card, ability_index)[2] = Cost::Discard {
+                            count: 1,
+                            filter: crate::ir::any_card_filter(),
+                        }
+                    },
+                );
+            }
+            _ => {}
+        }
+        match &ability.effects[..] {
+            [Effect::ChangeLife { amount, .. }] => {
+                let amount = *amount;
+                behavioral(&mut mutations, card, "gain one more life", move |card| {
+                    card.abilities[ability_index].effects[0] = Effect::ChangeLife {
+                        player: crate::ir::AffectedPlayer::Controller,
+                        amount: amount + 1,
+                    };
+                });
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "opponents gain the life",
+                    move |card| {
+                        card.abilities[ability_index].effects[0] = Effect::ChangeLife {
+                            player: crate::ir::AffectedPlayer::EachOpponent,
+                            amount,
+                        };
+                    },
+                );
+            }
+            [Effect::DrawCards { amount }] => {
+                let amount = *amount;
+                behavioral(&mut mutations, card, "draw one more card", move |card| {
+                    card.abilities[ability_index].effects[0] = Effect::DrawCards {
+                        amount: amount.saturating_add(1),
+                    };
+                });
+            }
+            [Effect::CreateToken { token: created, .. }] => {
+                behavioral(&mut mutations, card, "create two tokens", move |card| {
+                    if let Effect::CreateToken { amount, .. } =
+                        &mut card.abilities[ability_index].effects[0]
+                    {
+                        *amount = 2;
+                    }
+                });
+                behavioral(&mut mutations, card, "token has more power", move |card| {
+                    token(card, ability_index).power += 1
+                });
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "token has more toughness",
+                    move |card| token(card, ability_index).toughness += 1,
+                );
+                if created.power > 0 {
+                    behavioral(&mut mutations, card, "token has less power", move |card| {
+                        token(card, ability_index).power -= 1
+                    });
+                }
+                if created.toughness > 1 {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "token has less toughness",
+                        move |card| token(card, ability_index).toughness -= 1,
+                    );
+                }
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "token has another name",
+                    move |card| token(card, ability_index).name = "Mutant Token".into(),
+                );
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "token has another subtype",
+                    move |card| {
+                        token(card, ability_index).subtypes = vec![Subtype::Named("Mutant".into())]
+                    },
+                );
+                for (position, kind) in created.card_types.iter().enumerate() {
+                    if *kind != CardType::Creature {
+                        behavioral(
+                            &mut mutations,
+                            card,
+                            "token loses a card type",
+                            move |card| {
+                                token(card, ability_index).card_types.remove(position);
+                            },
+                        );
+                    }
+                }
+                if !created.card_types.contains(&CardType::Artifact) {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "token gains the artifact type",
+                        move |card| {
+                            token(card, ability_index)
+                                .card_types
+                                .insert(0, CardType::Artifact)
+                        },
+                    );
+                }
+                if created.colors.is_empty() {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "colorless token is red",
+                        move |card| token(card, ability_index).colors = vec![Color::Red],
+                    );
+                } else {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "token becomes colorless",
+                        move |card| token(card, ability_index).colors.clear(),
+                    );
+                    behavioral(&mut mutations, card, "token changes color", move |card| {
+                        let colors = &mut token(card, ability_index).colors;
+                        colors[0] = if colors[0] == Color::Black {
+                            Color::Green
+                        } else {
+                            Color::Black
+                        };
+                    });
+                }
+                if !created.keywords.contains(&Keyword::Haste) {
+                    behavioral(&mut mutations, card, "token gains haste", move |card| {
+                        token(card, ability_index).keywords.push(Keyword::Haste)
+                    });
+                }
+                if !created.keywords.contains(&Keyword::Flying) {
+                    behavioral(&mut mutations, card, "token gains flying", move |card| {
+                        token(card, ability_index).keywords.push(Keyword::Flying)
+                    });
+                }
+                for position in 0..created.keywords.len() {
+                    behavioral(&mut mutations, card, "token loses a keyword", move |card| {
+                        token(card, ability_index).keywords.remove(position);
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    mutations
 }
 
 fn structural(

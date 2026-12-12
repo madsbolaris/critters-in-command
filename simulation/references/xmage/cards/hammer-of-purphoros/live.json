@@ -1,0 +1,91 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "704e429a66216de955b86802f37f3ba07faf431145128497573eff372ecc6a29",
+  "adapter_source_sha256": "db5f5c25c1b2fa5cd137a9f96f19cb800f946735f2f83784064516d5e14d8eb4",
+  "prompt_sha256": "4494f826cba803a59f88ec4131f547d5cc20670fc59c46fa906c3d780cb29e31",
+  "scenarios": {
+    "haste-grant": {
+      "method": "creaturesYouControlHaveHaste",
+      "status": "passed",
+      "semantics": [
+        "creatures you control have haste",
+        "a creature cast the same turn can attack"
+      ]
+    },
+    "no-hammer-no-haste": {
+      "method": "withoutHammerNoHaste",
+      "status": "passed",
+      "semantics": [
+        "without Hammer of Purphoros a creature has no haste"
+      ]
+    },
+    "opponent-no-haste": {
+      "method": "opponentCreaturesNoHaste",
+      "status": "passed",
+      "semantics": [
+        "only creatures you control have haste",
+        "opponent's creatures do not gain haste"
+      ]
+    },
+    "hammer-removed": {
+      "method": "hasteEndsWhenHammerLeaves",
+      "status": "passed",
+      "semantics": [
+        "the grant lasts only while Hammer of Purphoros is on the battlefield"
+      ]
+    },
+    "golem-token": {
+      "method": "golemTokenCharacteristics",
+      "status": "passed",
+      "semantics": [
+        "the token is a 3/3 colorless Golem enchantment artifact creature",
+        "exactly one token is created"
+      ]
+    },
+    "golem-sacrifice-choice": {
+      "method": "golemSacrificesChosenLand",
+      "status": "passed",
+      "semantics": [
+        "{2}{R}, {T}, sacrifice a land: the chosen land is sacrificed",
+        "the other lands stay on the battlefield"
+      ]
+    },
+    "golem-sacrifice-tapped": {
+      "method": "golemCanSacrificeTappedLand",
+      "status": "passed",
+      "semantics": [
+        "a land tapped for the mana cost can be the sacrificed land"
+      ]
+    },
+    "golem-needs-mana": {
+      "method": "golemUnavailableWithoutRedMana",
+      "status": "passed",
+      "semantics": [
+        "the ability costs {2}{R}; with insufficient mana it cannot be activated"
+      ]
+    },
+    "golem-tap-once": {
+      "method": "golemTapCostAllowsOneActivationPerTurn",
+      "status": "passed",
+      "semantics": [
+        "the ability taps Hammer of Purphoros so only one activation per turn is possible"
+      ]
+    },
+    "golem-haste": {
+      "method": "golemTokenHasHasteFromHammer",
+      "status": "passed",
+      "semantics": [
+        "the Golem token is a creature you control and has haste",
+        "it can attack the turn it is created"
+      ]
+    },
+    "hammer-not-summoning-sick": {
+      "method": "hammerActivatesTurnItIsCast",
+      "status": "passed",
+      "semantics": [
+        "an artifact enchantment that is not a creature can use {T} the turn it enters"
+      ]
+    }
+  }
+}

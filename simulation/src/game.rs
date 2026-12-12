@@ -350,6 +350,10 @@ pub struct GameState {
     pub prohibited_sacrifices: BTreeSet<CardInstanceId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_untap_step: Option<(u64, PlayerId)>,
+    /// Card instances that are tokens. A token exists only on the battlefield: when it leaves,
+    /// it ceases to exist (CR 111.7, 704.5d) and is removed from the game.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    tokens: BTreeSet<CardInstanceId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1071,6 +1075,7 @@ impl GameState {
             prohibited_activated_names: BTreeSet::new(),
             prohibited_sacrifices: BTreeSet::new(),
             last_untap_step: None,
+            tokens: BTreeSet::new(),
         })
     }
 
@@ -1149,6 +1154,32 @@ impl GameState {
         self.zones.entry(zone).or_default().push(card_id);
         self.validate_invariants()?;
         Ok(card_id)
+    }
+
+    /// Create a token named `name` on the battlefield under `controller`'s control. Its owner is
+    /// the player under whose control it entered (CR 111.2); it enters untapped and, like
+    /// every permanent that just came under a player's control, summoning sick (CR 302.6).
+    pub fn create_token(
+        &mut self,
+        name: impl Into<String>,
+        controller: PlayerId,
+    ) -> Result<CardInstanceId, GameError> {
+        let mut next = self.clone();
+        let card = next.register_card(name, controller, Zone::Battlefield, false)?;
+        next.tokens.insert(card);
+        next.validate_invariants()?;
+        *self = next;
+        Ok(card)
+    }
+
+    /// Whether this card instance is a token.
+    pub fn is_token(&self, card: CardInstanceId) -> bool {
+        self.tokens.contains(&card)
+    }
+
+    /// Whether this card instance still exists (a token that left the battlefield does not).
+    pub fn contains_card(&self, card: CardInstanceId) -> bool {
+        self.cards.contains_key(&card)
     }
 
     pub fn move_card(
@@ -1232,6 +1263,16 @@ impl GameState {
             .expect("card existence was validated")
             .object_id = new_object;
         self.locations.insert(card, destination);
+        // A token that left the battlefield ceases to exist (CR 111.7, 704.5d). It is moved
+        // first so the move itself is validated exactly like a card's.
+        if source == Zone::Battlefield && self.tokens.remove(&card) {
+            if let Some(cards) = self.zones.get_mut(&destination) {
+                cards.retain(|candidate| *candidate != card);
+            }
+            self.locations.remove(&card);
+            self.cards.remove(&card);
+            self.objects.remove(&new_object);
+        }
         self.validate_invariants()?;
         Ok(new_object)
     }
@@ -1863,6 +1904,14 @@ impl GameState {
             return Err(GameError::InvariantViolation(
                 "an object is not referenced by a card".into(),
             ));
+        }
+        for token in &self.tokens {
+            if self.locations.get(token) != Some(&Zone::Battlefield) {
+                return Err(GameError::InvariantViolation(format!(
+                    "token {} exists outside the battlefield",
+                    token.get()
+                )));
+            }
         }
         Ok(())
     }

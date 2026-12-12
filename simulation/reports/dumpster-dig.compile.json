@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 48,
-  "unsupported_cards": 52,
+  "supported_cards": 49,
+  "unsupported_cards": 51,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -88,7 +88,7 @@
       "name": "Akroma's Memorial",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability compoundAbilities (only TrampleAbility is mapped)",
+      "detail": "unmapped GainAbilityControlledEffect ability compoundAbilities (only TrampleAbility and HasteAbility are mapped)",
       "definition": null
     },
     {
@@ -336,7 +336,7 @@
       "name": "Bootleggers' Stash",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability new SimpleActivatedAbility(\n                        new CreateTokenEffect(new TreasureToken()), new TapSourceCost()\n                ) (only TrampleAbility is mapped)",
+      "detail": "unmapped GainAbilityControlledEffect ability new SimpleActivatedAbility(\n                        new CreateTokenEffect(new TreasureToken()), new TapSourceCost()\n                ) (only TrampleAbility and HasteAbility are mapped)",
       "definition": null
     },
     {
@@ -961,9 +961,102 @@
     {
       "name": "Hammer of Purphoros",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability HasteAbility.getInstance() (only TrampleAbility is mapped)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Hammer of Purphoros",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red",
+          "Red"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Enchantment",
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Haste",
+                  "controller": "You"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 2
+                    },
+                    "Red"
+                  ]
+                },
+                "TapSource",
+                {
+                  "SacrificeTarget": {
+                    "filter": {
+                      "controller": "You",
+                      "token": false,
+                      "untapped": false,
+                      "card_types": [
+                        "Land"
+                      ],
+                      "excluded_subtypes": [],
+                      "minimum_mana_value": null
+                    }
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Golem Token",
+                    "card_types": [
+                      "Enchantment",
+                      "Artifact",
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Golem"
+                      }
+                    ],
+                    "colors": [],
+                    "power": 3,
+                    "toughness": 3,
+                    "keywords": []
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Hanweir Battlements",
@@ -2381,7 +2474,7 @@
       "name": "Trading Post",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CreateTokenEffect",
+      "detail": "Trading Post requires verification artifact live.json",
       "definition": null
     },
     {

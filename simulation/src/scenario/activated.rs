@@ -756,10 +756,12 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     for (ability_index, ability) in card.abilities.iter().enumerate() {
         // ETB triggers (even with a family effect such as put-from-hand) belong to
         // `entered`, which fails closed on its own unsupported shapes.
-        // Metalcraft-restricted abilities (Inventors' Fair) belong to `metalcraft`.
+        // Metalcraft-restricted abilities (Inventors' Fair) belong to `metalcraft`; discard,
+        // pay-life, and sacrifice costs (Trading Post) belong to `tokens`.
         if !is_activated_family(ability)
             || super::entered::is_enters_family(ability)
             || super::metalcraft::is_metalcraft_family(ability)
+            || super::tokens::is_costed_family(ability)
         {
             continue;
         }

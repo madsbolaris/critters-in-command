@@ -1463,8 +1463,11 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
     // its passive opponents control no creatures, so all combat damage goes to the defending
     // player and trample changes nothing; the grant is still computed by
     // `dynamic_characteristics`. Other keywords and other controllers have no goldfish policy.
+    // Creatures you control have haste (Hammer of Purphoros): `dynamic_characteristics`
+    // computes the grant, so `combat_phase` attacks with creatures (tokens included) the turn
+    // they enter and `tap_symbol_available` lets them pay `{T}` costs.
     if let Effect::GrantKeywordToCreatures {
-        keyword: Keyword::Trample,
+        keyword: Keyword::Trample | Keyword::Haste,
         controller: ControllerPredicate::You,
     } = effect
     {
@@ -1602,7 +1605,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::SearchLibraryPutInHand { .. }
         | Effect::GainAbilityTarget { .. }
         | Effect::ReturnFromGraveyardToHandTarget
-        | Effect::DealDamageToTarget { .. } => {
+        | Effect::DealDamageToTarget { .. }
+        | Effect::CreateToken { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -1636,6 +1640,474 @@ enum GoldfishActivation {
     /// Inventors' Fair: `{N}, {T}, Sacrifice this: search for an artifact card, reveal it,
     /// put it into your hand`, activate only with metalcraft. See `choose_metalcraft_tutor`.
     MetalcraftTutor,
+    /// `{mana}, {T}, <discard a card | pay N life | sacrifice a <type>>: <effect>` (Trading
+    /// Post, Hammer of Purphoros). See `choose_costed_activation`.
+    Costed(CostedMode),
+}
+
+/// The effect of a `Costed` activation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CostedMode {
+    /// `{mana}, {T}, Discard a card: You gain N life.`
+    DiscardForLife,
+    /// `{mana}, {T}, <pay life | sacrifice>: Create a <creature token>.`
+    CreateToken,
+    /// `{mana}, {T}, Sacrifice a <type>: Return target artifact card from your graveyard to
+    /// your hand.`
+    SacrificeForReturn,
+    /// `{mana}, {T}, Sacrifice a <type>: Draw N cards.`
+    SacrificeForDraw,
+}
+
+/// Life the goldfish keeps after paying life for a token (Trading Post's Goat): it pays only
+/// while its life stays strictly above this floor.
+const TOKEN_LIFE_FLOOR: i32 = 10;
+/// Lands the goldfish keeps after sacrificing one for a token (Hammer of Purphoros), at least.
+const SPARE_LAND_FLOOR: usize = 6;
+/// The maximum hand size; cleanup discards down to it.
+const MAX_HAND_SIZE: usize = 7;
+
+/// The goldfish shape of a `{mana}, {T}, <additional cost>` activation, or `None` if the
+/// ability is not one. `Err` if it is one with an effect, target, or cost the goldfish has no
+/// policy for.
+fn costed_mode(ability: &Ability, path: &str) -> Result<Option<CostedMode>> {
+    let Some(extra) = crate::ir::costed_activation_extra(&ability.cost) else {
+        return Ok(None);
+    };
+    let sacrifice = matches!(extra, Cost::SacrificeTarget { .. });
+    let mode = match (ability.effects.as_slice(), extra) {
+        (
+            [
+                Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount,
+                },
+            ],
+            Cost::Discard { .. },
+        ) if *amount > 0 && ability.targets.is_empty() => CostedMode::DiscardForLife,
+        (
+            [Effect::CreateToken { token, amount: 1 }],
+            Cost::PayLife(_) | Cost::SacrificeTarget { .. },
+        ) if ability.targets.is_empty() && token.validate().is_ok() => CostedMode::CreateToken,
+        ([Effect::ReturnFromGraveyardToHandTarget], _)
+            if sacrifice
+                && matches!(ability.targets.as_slice(), [spec]
+                    if spec.zones == [crate::ir::Zone::Graveyard]
+                        && spec.minimum == 1
+                        && spec.maximum == 1
+                        && spec.filter.owner == Some(ControllerPredicate::You)
+                        && spec.filter.controller.is_none()
+                        && spec.filter.card_types == [CardType::Artifact]) =>
+        {
+            CostedMode::SacrificeForReturn
+        }
+        ([Effect::DrawCards { amount }], _)
+            if sacrifice && *amount > 0 && ability.targets.is_empty() =>
+        {
+            CostedMode::SacrificeForDraw
+        }
+        _ => bail!(
+            "{path}: {{mana}}, {{T}}, {extra:?} activation with effects {:?} has no goldfish policy",
+            ability.effects
+        ),
+    };
+    Ok(Some(mode))
+}
+
+/// A costed activation's choices, captured before costs are paid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CostedChoice {
+    /// The card discarded (DiscardForLife).
+    discard: Option<CardInstanceId>,
+    /// The permanent sacrificed when it is chosen before payment (expendable tokens); a land
+    /// for a token is chosen after the mana is paid (`spare_land`).
+    sacrifice: Option<CardInstanceId>,
+    /// The graveyard card returned (SacrificeForReturn).
+    target: Option<CardInstanceId>,
+}
+
+/// A permanent whose sacrifice costs the goldfish nothing it can use: a token the goldfish
+/// controls, other than `source`, with no abilities and no combat damage to deal (not a
+/// creature, or a creature with power 0 or less), matching the sacrifice filter. Lowest card
+/// id first. Real cards are never sacrificed this way.
+fn expendable_token(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    filter: &crate::ir::PermanentFilter,
+) -> Result<Option<CardInstanceId>> {
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if *card == source
+            || !simulation.state.is_token(*card)
+            || simulation.state.prohibited_sacrifices.contains(card)
+            || !simulation.definitions[card].abilities.is_empty()
+            || !goldfish_permanent_matches(simulation, *card, GOLDFISH_PLAYER, filter)?
+        {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if !characteristics.card_types.contains(&CardType::Creature) || characteristics.power <= 0 {
+            return Ok(Some(*card));
+        }
+    }
+    Ok(None)
+}
+
+/// Lands the goldfish controls.
+fn controlled_lands(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
+    let mut lands = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller == GOLDFISH_PLAYER
+            && dynamic_characteristics(simulation, *card)?
+                .card_types
+                .contains(&CardType::Land)
+        {
+            lands.push(*card);
+        }
+    }
+    Ok(lands)
+}
+
+/// The most mana any castable card the goldfish holds (or its commander in the command zone)
+/// would cost right now, including commander tax.
+fn largest_pending_cost(simulation: &Simulation) -> Result<u32> {
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
+        candidates.push(simulation.commander);
+    }
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        if is_castable_card(&simulation.definitions[card]) {
+            candidates.push(*card);
+        }
+    }
+    let mut largest = 0u32;
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        let total = mana_value(&cost.symbols)?
+            .checked_add(cost.additional_generic)
+            .context("pending cost overflow")?;
+        largest = largest.max(total);
+    }
+    Ok(largest)
+}
+
+/// The land to sacrifice for a token, if one is spare: the goldfish keeps at least
+/// `max(SPARE_LAND_FLOOR, largest_pending_cost)` lands afterwards, and the land is plain (no
+/// abilities other than mana abilities, so no fetch, tutor, or utility ability is lost), not
+/// the source, not protected from sacrifice. Preference: tapped (its mana was already used),
+/// then basic, then the lowest card id.
+fn spare_land(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    filter: &crate::ir::PermanentFilter,
+) -> Result<Option<CardInstanceId>> {
+    let lands = controlled_lands(simulation)?;
+    let keep = SPARE_LAND_FLOOR.max(
+        usize::try_from(largest_pending_cost(simulation)?).context("pending cost exceeds usize")?,
+    );
+    if lands.len() <= keep {
+        return Ok(None);
+    }
+    type Rank = (bool, bool, std::cmp::Reverse<CardInstanceId>);
+    let mut best: Option<(Rank, CardInstanceId)> = None;
+    for card in lands {
+        let definition = &simulation.definitions[&card];
+        if card == source
+            || simulation.state.card(card)?.commander
+            || simulation.state.prohibited_sacrifices.contains(&card)
+            || definition
+                .abilities
+                .iter()
+                .any(|ability| ability.kind != AbilityKind::Mana)
+            || !goldfish_permanent_matches(simulation, card, GOLDFISH_PLAYER, filter)?
+        {
+            continue;
+        }
+        let key = (
+            simulation.state.object(card)?.tapped,
+            definition.supertypes.contains(&Supertype::Basic),
+            std::cmp::Reverse(card),
+        );
+        if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
+            best = Some((key, card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
+/// The castable artifact card in the goldfish graveyard matching `filter` with the highest
+/// mana value, ties broken by the lowest card id.
+fn graveyard_return_target(
+    simulation: &Simulation,
+    filter: &crate::ir::ObjectFilter,
+) -> Result<Option<CardInstanceId>> {
+    let mut best: Option<(u32, CardInstanceId)> = None;
+    for card in simulation.state.cards_in(Zone::Graveyard(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if !is_castable_card(definition) || !goldfish_object_matches(simulation, *card, filter)? {
+            continue;
+        }
+        let value = mana_value(&definition.mana_cost)?;
+        if best.is_none_or(|(best_value, best_card)| {
+            value > best_value || (value == best_value && *card < best_card)
+        }) {
+            best = Some((value, *card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
+/// Goldfish policy for `Costed` activations. Like every policy activation it runs only once
+/// nothing in hand can be cast, so the mana it spends is otherwise idle. It requires the
+/// source to pay `{T}` (not named by a Pithing Needle effect) and the mana to be payable by
+/// other sources, and then, per mode:
+///
+/// - `DiscardForLife`: only in the postcombat main phase with more than seven cards in hand,
+///   discarding the first non-commander card — a card cleanup would discard anyway.
+/// - `CreateToken` paying life: only if life stays above `TOKEN_LIFE_FLOOR` and no other
+///   costed ability of the same source would activate now (recursion and draws come first).
+/// - `CreateToken` sacrificing a permanent: a land only if one is spare (`spare_land`), so the
+///   goldfish never sacrifices mana it needs; any other type only an `expendable_token`.
+/// - `SacrificeForReturn`: only with an `expendable_token` to sacrifice and a castable
+///   artifact card in the graveyard to return (highest mana value).
+/// - `SacrificeForDraw`: only with an `expendable_token` to sacrifice and a nonempty library.
+///
+/// Otherwise it declines and nothing is paid.
+fn choose_costed_activation(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+) -> Result<Option<CostedChoice>> {
+    let definition = &simulation.definitions[&source];
+    let ability = &definition.abilities[ability_index];
+    let Some(mode) = costed_mode(ability, "runtime costed activation")? else {
+        bail!("costed policy reached a different ability shape");
+    };
+    let extra = crate::ir::costed_activation_extra(&ability.cost)
+        .context("costed activation lost its cost shape")?;
+    let Cost::Composite(costs) = &ability.cost else {
+        bail!("costed activation lost its composite cost");
+    };
+    let Cost::Mana(mana) = &costs[0] else {
+        bail!("costed activation lost its mana cost");
+    };
+    if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)?
+        || simulation
+            .state
+            .prohibited_activated_names
+            .contains(&definition.name)
+        || plan_mana_sources_excluding(simulation, mana, 0, Some(source))?.is_none()
+    {
+        return Ok(None);
+    }
+    let player = simulation.state.player(GOLDFISH_PLAYER)?;
+    let mut choice = CostedChoice {
+        discard: None,
+        sacrifice: None,
+        target: None,
+    };
+    match extra {
+        Cost::Discard { .. } => {
+            if simulation.state.turn.phase != Phase::PostcombatMain {
+                return Ok(None);
+            }
+            let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+            if hand.len() <= MAX_HAND_SIZE {
+                return Ok(None);
+            }
+            let mut first = None;
+            for card in hand {
+                if !simulation.state.card(*card)?.commander {
+                    first = Some(*card);
+                    break;
+                }
+            }
+            let Some(card) = first else {
+                return Ok(None);
+            };
+            choice.discard = Some(card);
+        }
+        Cost::PayLife(amount) => {
+            if player.life_payments_prohibited
+                || player.life - i32::from(*amount) <= TOKEN_LIFE_FLOOR
+            {
+                return Ok(None);
+            }
+        }
+        Cost::SacrificeTarget { filter } => {
+            if filter.card_types == [CardType::Land] && mode == CostedMode::CreateToken {
+                if spare_land(simulation, source, filter)?.is_none() {
+                    return Ok(None);
+                }
+            } else {
+                let Some(victim) = expendable_token(simulation, source, filter)? else {
+                    return Ok(None);
+                };
+                choice.sacrifice = Some(victim);
+            }
+        }
+        _ => bail!("costed policy reached an unsupported additional cost"),
+    }
+    match mode {
+        CostedMode::DiscardForLife => {}
+        CostedMode::CreateToken => {
+            if matches!(extra, Cost::PayLife(_)) {
+                for (other_index, other) in definition.abilities.iter().enumerate() {
+                    if other_index == ability_index
+                        || !matches!(
+                            costed_mode(other, "runtime costed activation")?,
+                            Some(mode) if mode != CostedMode::CreateToken
+                        )
+                    {
+                        continue;
+                    }
+                    if choose_costed_activation(simulation, source, other_index)?.is_some() {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        CostedMode::SacrificeForReturn => {
+            let Some(target) = graveyard_return_target(simulation, &ability.targets[0].filter)?
+            else {
+                return Ok(None);
+            };
+            choice.target = Some(target);
+        }
+        CostedMode::SacrificeForDraw => {
+            if simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .is_empty()
+            {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(choice))
+}
+
+/// Pay a costed activation (mana from other sources, `{T}`, then the additional cost) and
+/// resolve its effect. Errors leave the simulation unchanged.
+fn activate_costed(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    choice: CostedChoice,
+) -> Result<()> {
+    let ability = simulation.definitions[&source].abilities[ability_index].clone();
+    let Some(mode) = costed_mode(&ability, "costed activation")? else {
+        bail!("costed activation reached a different ability shape");
+    };
+    let extra = crate::ir::costed_activation_extra(&ability.cost)
+        .context("costed activation lost its cost shape")?
+        .clone();
+    let Cost::Composite(costs) = &ability.cost else {
+        bail!("costed activation lost its composite cost");
+    };
+    let Cost::Mana(mana) = costs[0].clone() else {
+        bail!("costed activation lost its mana cost");
+    };
+    let mut next = simulation.clone();
+    let plan = plan_mana_sources_excluding(&next, &mana, 0, Some(source))?
+        .context("activation mana became unpayable")?;
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated activation mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&mana))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(());
+        }
+    }
+    pay_cost(&mut next.state, &mana, 0)?;
+    if !tap_permanent(&mut next, source)? {
+        bail!("costed activation source was already tapped");
+    }
+    match &extra {
+        Cost::Discard { .. } => {
+            let card = choice
+                .discard
+                .context("discard cost without a chosen card")?;
+            if next.state.zone_of(card)? != Zone::Hand(GOLDFISH_PLAYER) {
+                bail!("chosen discard left the hand");
+            }
+            next.state
+                .move_card(card, Zone::Graveyard(GOLDFISH_PLAYER))?;
+        }
+        Cost::PayLife(amount) => {
+            next.state.player_mut(GOLDFISH_PLAYER)?.life -= i32::from(*amount);
+            check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        }
+        Cost::SacrificeTarget { filter } => {
+            let victim = match choice.sacrifice {
+                Some(victim) => victim,
+                None => spare_land(&next, source, filter)?
+                    .context("spare land disappeared while paying mana")?,
+            };
+            if next.state.zone_of(victim)? != Zone::Battlefield
+                || !goldfish_permanent_matches(&next, victim, GOLDFISH_PLAYER, filter)?
+            {
+                bail!("chosen sacrifice is no longer legal");
+            }
+            let owner = next.state.card(victim)?.owner;
+            next.state.move_card(victim, Zone::Graveyard(owner))?;
+        }
+        _ => bail!("costed activation reached an unsupported additional cost"),
+    }
+    // Triggers from paying the cost go on the stack above the ability and resolve first.
+    resolve_pending_abilities(&mut next)?;
+    if next.outcome == GoldfishOutcome::TurnLimit {
+        match (mode, &ability.effects[0]) {
+            (CostedMode::DiscardForLife, Effect::ChangeLife { amount, .. }) => {
+                let player = next.state.player_mut(GOLDFISH_PLAYER)?;
+                player.life = player
+                    .life
+                    .checked_add(i32::from(*amount))
+                    .context("life overflow")?;
+            }
+            (CostedMode::CreateToken, Effect::CreateToken { token, amount }) => {
+                let before = battlefield_objects(&next)?;
+                for _ in 0..*amount {
+                    let created = next
+                        .state
+                        .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
+                    next.definitions.insert(created, token.card_definition());
+                }
+                queue_entry_triggers(&mut next, &before)?;
+                resolve_pending_abilities(&mut next)?;
+            }
+            (CostedMode::SacrificeForReturn, Effect::ReturnFromGraveyardToHandTarget) => {
+                // CR 608.2b: a target that left the graveyard is illegal; the ability does
+                // nothing.
+                let target = choice.target.context("return without a chosen target")?;
+                if next.state.contains_card(target)
+                    && next.state.zone_of(target)? == Zone::Graveyard(GOLDFISH_PLAYER)
+                {
+                    next.state.return_graveyard_card_to_owner_hand(target)?;
+                }
+            }
+            (CostedMode::SacrificeForDraw, Effect::DrawCards { amount }) => {
+                draw_cards(&mut next, *amount)?;
+            }
+            (mode, effect) => bail!("costed mode {mode:?} does not fit effect {effect:?}"),
+        }
+    }
+    next.state.validate_invariants()?;
+    #[cfg(test)]
+    {
+        next.policy_activations += 1;
+    }
+    *simulation = next;
+    Ok(())
 }
 
 /// Preflight for non-mana activated abilities: only shapes with an executable goldfish policy
@@ -1657,6 +2129,9 @@ fn goldfish_activation_kind(ability: &Ability, path: &str) -> Result<GoldfishAct
         bail!(
             "{path}.activation_condition: conditional activated abilities have no goldfish policy"
         );
+    }
+    if let Some(mode) = costed_mode(ability, path)? {
+        return Ok(GoldfishActivation::Costed(mode));
     }
     activation_mana_cost(&ability.cost, &format!("{path}.cost"))?;
     activation_counter_cost(&ability.cost, &format!("{path}.cost"))?;
@@ -2057,7 +2532,9 @@ fn goldfish_object_matches(
     Ok(filter
         .controller
         .is_none_or(|predicate| relative(predicate, controller))
-        && filter.owner.is_none_or(|predicate| relative(predicate, owner))
+        && filter
+            .owner
+            .is_none_or(|predicate| relative(predicate, owner))
         && (filter.card_types.is_empty()
             || filter
                 .card_types
@@ -2075,8 +2552,9 @@ fn goldfish_object_matches(
             .excluded_subtypes
             .iter()
             .any(|subtype| characteristics.subtypes.contains(subtype))
-        // The goldfish game contains only cards, never tokens.
-        && filter.token != Some(true)
+        && filter
+            .token
+            .is_none_or(|token| simulation.state.is_token(card) == token)
         && filter
             .basic
             .is_none_or(|basic| definition.supertypes.contains(&Supertype::Basic) == basic)
@@ -2102,8 +2580,7 @@ fn goldfish_permanent_matches(
         ControllerPredicate::Any => true,
     };
     Ok(controller_matches
-        // The goldfish game contains only cards, never tokens.
-        && !filter.token
+        && (!filter.token || simulation.state.is_token(card))
         && (!filter.untapped || !object.tapped)
         && (filter.card_types.is_empty()
             || filter
@@ -2247,6 +2724,9 @@ fn choose_activation(
         GoldfishActivation::MetalcraftTutor => {
             bail!("metalcraft tutor is chosen by choose_metalcraft_tutor")
         }
+        GoldfishActivation::Costed(_) => {
+            bail!("costed activations are chosen by choose_costed_activation")
+        }
     }
 }
 
@@ -2276,6 +2756,13 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
             if kind == GoldfishActivation::MetalcraftTutor {
                 if let Some(chosen) = choose_metalcraft_tutor(simulation, source, ability)? {
                     activate_metalcraft_tutor(simulation, source, index, chosen)?;
+                    return Ok(true);
+                }
+                continue;
+            }
+            if let GoldfishActivation::Costed(_) = kind {
+                if let Some(choice) = choose_costed_activation(simulation, source, index)? {
+                    activate_costed(simulation, source, index, choice)?;
                     return Ok(true);
                 }
                 continue;

@@ -6,6 +6,51 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Tokens slice (Trading Post + Hammer of Purphoros) Dec 12, 2026 — Hammer LIVE; Trading Post BLOCKED on XMage divergence; Bello 49/100, extraction 86/860
+
+- Live run (Dec 12, Java 21 + Maven reinstalled; no AUTO_SERVER warning in either run).
+  Guidance defect fixed in both `adapter-guidance.md`: XMage pays discard/sacrifice costs
+  via `setChoice`, not `addTarget` (attempt 1 of Trading Post failed 7/14 with
+  "Missing CHOICE def"); Hammer guidance also notes mana is paid before the sacrifice.
+  Scenarios unchanged.
+- Hammer of Purphoros: live 11/11 on attempt 1, `live.json` written; compile-deck now
+  reports it supported.
+- Trading Post: BLOCKED, genuine XMage divergence, no upstream tracker (searched
+  magefree/mage issues; `TradingPost.java` unchanged upstream since 2024-11). 13/14 pass; the
+  required scenario `returnIgnoresOpponentGraveyard` (oracle: "return target artifact card
+  from **your** graveyard") fails: pinned XMage uses `TargetCardInGraveyard` with
+  `FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD`, a plain `FilterArtifactCard` with no owner
+  predicate, and `TargetCard.possibleTargets` walks every player's graveyard, so an artifact
+  card in the opponent's graveyard is a legal target ("Must not have playable ability, but
+  found: {1}, {T}, Sacrifice a creature"). Not waived, scenario kept (Unwinding Clock
+  precedent). No `live.json`; compile-deck keeps it unsupported. Needs Matthew's decision
+  (e.g. report upstream / a tracked waiver).
+
+
+- Reviewed the limit-cut partial work against XMage `source.java` and the pinned
+  `GoatToken` / `HammerOfPurphorosGolemToken` classes: token characteristics exact
+  (Goat 0/1 white creature; Golem 3/3 colorless enchantment artifact creature), Hammer
+  casting cost is `{1}{R}{R}` (the `{2}{R}` is the activation), Trading Post's four modes and
+  costs match. Fixes this session: 3 clippy errors (stray doc line, two type aliases), two
+  stale extractor tests (GoatToken is now mapped; extra static ability is rejected as
+  `SimpleStaticAbility`).
+- Goldfish policy (documented in `goldfish.rs`, `choose_costed_activation`): runs only when
+  nothing castable remains; discard only postcombat with >7 cards; Goat only above a life
+  floor and after recursion/draw modes; land sacrifice only if a spare plain land remains
+  (tapped, then basic); creature/artifact sacrifice only for expendable vanilla tokens;
+  returns the highest-MV artifact card.
+- Added `scenarios.json` (Trading Post 14, Hammer 11 required scenarios) and
+  `adapter-guidance.md` for both bundles; no waivers.
+- Gates passed: fmt, clippy -D warnings, cargo test (327 lib + integration), Python adapter
+  tests (33), verify-phase1, audit-decks regenerated (86/860).
+- (Earlier, now resolved — see live-run bullets above) BLOCKED: `java`/`mvn` not installed (VM replacement), so no adapter Java or `live.json`
+  exists for either card; compile-deck therefore still reports 48/100 ("requires
+  verification artifact live.json"). Next: reinstall JDK 21 + Maven, then
+  `MAVEN_OPTS=-Xmx2048m CIC_MAVEN=$HOME/workspace/mage-offline-populate/mvn-offline.sh
+  simulation/copilot/generate-and-verify-claude.sh <trading-post|hammer-of-purphoros> ~/workspace/mage`
+  (stop on any AUTO_SERVER warning), re-run compile-deck (expect 50/100), then commit.
+  Uncommitted; nothing pushed.
+
 ## Inventors' Fair end to end Dec 12, 2026 — Bello 48/100, extraction 84/860
 
 - Finished the partial slice after a runtime restart killed the first Claude

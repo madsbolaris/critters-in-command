@@ -13,12 +13,14 @@ use crate::{
 mod activated;
 mod entered;
 mod metalcraft;
+mod tokens;
 mod triggered;
 mod uprising;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
+pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
@@ -150,6 +152,12 @@ pub enum ScenarioAction {
     /// registered world.
     Metalcraft {
         case: MetalcraftScenario,
+    },
+    /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
+    /// activations, token creation, and the controlled-creature haste grant in a registered
+    /// world.
+    Costed {
+        case: CostedScenario,
     },
     Definition,
 }
@@ -347,6 +355,9 @@ pub struct ScenarioSnapshot {
     pub permanent_combat_damage_draw: Option<u8>,
     #[serde(default)]
     pub search_game_json: Option<String>,
+    /// Whether the probed permanent could be declared as an attacker now.
+    #[serde(default)]
+    pub attack_legal: Option<bool>,
 }
 
 type ScenarioVariation = (&'static str, fn(&mut ScenarioSetup), &'static str);
@@ -371,11 +382,15 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(metalcraft) = metalcraft::generate(card) else {
         return scenarios;
     };
+    let Some(costed) = tokens::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
     scenarios.extend(uprising);
     scenarios.extend(metalcraft);
+    scenarios.extend(costed);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -545,6 +560,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             .iter()
             .any(|effect| matches!(effect, Effect::SearchLibraryPut { .. }))
             || activated::is_activated_family(ability)
+            || tokens::is_costed_family(ability)
         {
             continue;
         }
@@ -1044,6 +1060,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             blocking_legal: None,
             permanent_combat_damage_draw: None,
             search_game_json: None,
+            attack_legal: None,
         },
     }
 }
@@ -1108,6 +1125,9 @@ pub fn execute(
     }
     if let ScenarioAction::Metalcraft { case } = action {
         return metalcraft::execute(card, case);
+    }
+    if let ScenarioAction::Costed { case } = action {
+        return tokens::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -1413,6 +1433,7 @@ fn snapshot(
         blocking_legal: None,
         permanent_combat_damage_draw: characteristics.map(|value| value.combat_damage_draw),
         search_game_json: (!state.definitions.is_empty()).then(|| search_game_snapshot(state)),
+        attack_legal: None,
     }
 }
 
@@ -1452,8 +1473,23 @@ fn search_game_snapshot(state: &GameState) -> String {
         .into_iter()
         .map(|zone| (zone, state.game.cards_in(zone)))
         .collect::<Vec<_>>();
-    serde_json::to_string(&(cards, zones, players, &state.game.rng, &state.game.turn))
-        .expect("search snapshot serialization")
+    // Tokens have synthetic definitions: record them so a token's name, types, colors, P/T,
+    // and keywords are part of the observed game (omitted when there are none, keeping the
+    // snapshot shape of token-free scenarios unchanged).
+    let tokens = &state.token_definitions;
+    if tokens.is_empty() {
+        serde_json::to_string(&(cards, zones, players, &state.game.rng, &state.game.turn))
+    } else {
+        serde_json::to_string(&(
+            cards,
+            zones,
+            players,
+            &state.game.rng,
+            &state.game.turn,
+            tokens,
+        ))
+    }
+    .expect("search snapshot serialization")
 }
 
 fn search_card(

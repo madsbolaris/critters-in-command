@@ -1,0 +1,12 @@
+{
+  "name": "Hammer of Purphoros",
+  "slug": "hammer-of-purphoros",
+  "xmage_class": "HammerOfPurphoros",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "704e429a66216de955b86802f37f3ba07faf431145128497573eff372ecc6a29",
+  "generated_module": "hammer_of_purphoros",
+  "adapter_class": "CicGeneratedHammerOfPurphorosTest"
+}
