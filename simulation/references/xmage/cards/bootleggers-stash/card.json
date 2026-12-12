@@ -1,0 +1,12 @@
+{
+  "name": "Bootleggers' Stash",
+  "slug": "bootleggers-stash",
+  "xmage_class": "BootleggersStash",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "937595b71eb29db278e1fdb6d493e2fb5435284f371cda2cb6164c0cb7b4154e",
+  "generated_module": "bootleggers_stash",
+  "adapter_class": "CicGeneratedBootleggersStashTest"
+}

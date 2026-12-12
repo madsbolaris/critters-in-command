@@ -1,0 +1,12 @@
+{
+  "name": "Akroma's Memorial",
+  "slug": "akromas-memorial",
+  "xmage_class": "AkromasMemorial",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3b8b9a33c522b83ee7e93755b68b097929565b2ad15322aa0e7df8dc46e15259",
+  "generated_module": "akromas_memorial",
+  "adapter_class": "CicGeneratedAkromasMemorialTest"
+}

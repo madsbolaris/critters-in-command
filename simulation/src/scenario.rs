@@ -13,6 +13,7 @@ use crate::{
 mod activated;
 mod entered;
 mod metalcraft;
+mod stash;
 mod tokens;
 mod triggered;
 mod uprising;
@@ -20,6 +21,7 @@ mod uprising;
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
+pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
@@ -152,6 +154,11 @@ pub enum ScenarioAction {
     /// registered world.
     Metalcraft {
         case: MetalcraftScenario,
+    },
+    /// Bootleggers' Stash's "lands you control have '{T}: Create a Treasure token'" grant
+    /// in a registered world.
+    Stash {
+        case: StashScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -351,6 +358,13 @@ pub struct ScenarioSnapshot {
     pub permanent_reach: Option<bool>,
     #[serde(default)]
     pub permanent_trample: Option<bool>,
+    #[serde(default)]
+    pub permanent_first_strike: Option<bool>,
+    #[serde(default)]
+    pub permanent_vigilance: Option<bool>,
+    /// Colors the probed permanent has protection from (sorted).
+    #[serde(default)]
+    pub permanent_protection_from: Option<Vec<crate::ir::Color>>,
     pub blocking_legal: Option<bool>,
     pub permanent_combat_damage_draw: Option<u8>,
     #[serde(default)]
@@ -385,12 +399,16 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(costed) = tokens::generate(card) else {
         return scenarios;
     };
+    let Some(stash) = stash::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
     scenarios.extend(uprising);
     scenarios.extend(metalcraft);
     scenarios.extend(costed);
+    scenarios.extend(stash);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1057,6 +1075,9 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_flying: None,
             permanent_reach: None,
             permanent_trample: None,
+            permanent_first_strike: None,
+            permanent_vigilance: None,
+            permanent_protection_from: None,
             blocking_legal: None,
             permanent_combat_damage_draw: None,
             search_game_json: None,
@@ -1128,6 +1149,9 @@ pub fn execute(
     }
     if let ScenarioAction::Costed { case } = action {
         return tokens::execute(card, case);
+    }
+    if let ScenarioAction::Stash { case } = action {
+        return stash::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -1430,6 +1454,9 @@ fn snapshot(
         permanent_flying: characteristics.map(|value| value.flying),
         permanent_reach: characteristics.map(|value| value.reach),
         permanent_trample: characteristics.map(|value| value.trample),
+        permanent_first_strike: characteristics.map(|value| value.first_strike),
+        permanent_vigilance: characteristics.map(|value| value.vigilance),
+        permanent_protection_from: characteristics.map(|value| value.protection_from.clone()),
         blocking_legal: None,
         permanent_combat_damage_draw: characteristics.map(|value| value.combat_damage_draw),
         search_game_json: (!state.definitions.is_empty()).then(|| search_game_snapshot(state)),

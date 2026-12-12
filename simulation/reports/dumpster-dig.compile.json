@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 49,
-  "unsupported_cards": 51,
+  "supported_cards": 51,
+  "unsupported_cards": 49,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -87,9 +87,82 @@
     {
       "name": "Akroma's Memorial",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability compoundAbilities (only TrampleAbility and HasteAbility are mapped)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Akroma's Memorial",
+        "mana_cost": [
+          {
+            "Generic": 7
+          }
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Flying",
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "FirstStrike",
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Vigilance",
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Trample",
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Haste",
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": {
+                    "ProtectionFrom": "Black"
+                  },
+                  "controller": "You"
+                }
+              },
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": {
+                    "ProtectionFrom": "Red"
+                  },
+                  "controller": "You"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Arid Mesa",
@@ -335,9 +408,89 @@
     {
       "name": "Bootleggers' Stash",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability new SimpleActivatedAbility(\n                        new CreateTokenEffect(new TreasureToken()), new TapSourceCost()\n                ) (only TrampleAbility and HasteAbility are mapped)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Bootleggers' Stash",
+        "mana_cost": [
+          {
+            "Generic": 5
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantAbilityToControlledLands": {
+                  "ability": {
+                    "kind": "Activated",
+                    "trigger": null,
+                    "activation_condition": null,
+                    "cost": "TapSource",
+                    "targets": [],
+                    "effects": [
+                      {
+                        "CreateToken": {
+                          "token": {
+                            "name": "Treasure Token",
+                            "card_types": [
+                              "Artifact"
+                            ],
+                            "subtypes": [
+                              {
+                                "Named": "Treasure"
+                              }
+                            ],
+                            "colors": [],
+                            "power": 0,
+                            "toughness": 0,
+                            "keywords": [],
+                            "abilities": [
+                              {
+                                "kind": "Mana",
+                                "trigger": null,
+                                "activation_condition": null,
+                                "cost": {
+                                  "Composite": [
+                                    "TapSource",
+                                    "SacrificeSource"
+                                  ]
+                                },
+                                "targets": [],
+                                "effects": [
+                                  {
+                                    "AddManaAnyColor": {
+                                      "amount": 1
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          "amount": 1
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Boseiju, Who Endures",

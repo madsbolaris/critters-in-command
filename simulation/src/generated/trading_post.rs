@@ -60,6 +60,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
                     power: 0,
                     toughness: 1,
                     keywords: vec![],
+                    abilities: vec![],
                 },
                 amount: 1,
             }],

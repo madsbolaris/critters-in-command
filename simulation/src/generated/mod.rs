@@ -1,3 +1,4 @@
+pub mod akromas_memorial;
 pub mod arid_mesa;
 pub mod badlands;
 pub mod baylen_the_haymaker;
@@ -7,6 +8,7 @@ pub mod birds_of_paradise;
 pub mod blinkmoth_urn;
 pub mod blood_crypt;
 pub mod bloodstained_mire;
+pub mod bootleggers_stash;
 pub mod breeding_pool;
 pub mod city_of_brass;
 pub mod command_tower;

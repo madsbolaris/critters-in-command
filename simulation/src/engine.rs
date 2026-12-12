@@ -4,9 +4,9 @@ use crate::game::{self, CardInstanceId, LibrarySearchChoice};
 use serde::{Deserialize, Serialize};
 
 use crate::ir::{
-    AbilityKind, CardDefinition, CardType, Condition, ControllerPredicate, Cost, CounterType,
-    Duration, Effect, Keyword, ManaSymbol, ObjectFilter, PermanentFilter, Subtype, TargetSpec,
-    TriggerEvent, TurnCondition, Zone,
+    Ability, AbilityKind, CardDefinition, CardType, Color, Condition, ControllerPredicate, Cost,
+    CounterType, Duration, Effect, Keyword, ManaSymbol, ObjectFilter, PermanentFilter, Subtype,
+    TargetSpec, TriggerEvent, TurnCondition, Zone,
 };
 
 pub type PlayerId = usize;
@@ -131,11 +131,22 @@ pub struct PermanentCharacteristics {
     pub reach: bool,
     pub trample: bool,
     pub combat_damage_draw: u8,
+    #[serde(default)]
+    pub vigilance: bool,
+    /// Colors this permanent has protection from (sorted, unique).
+    #[serde(default)]
+    pub protection_from: Vec<Color>,
 }
 
 impl PermanentCharacteristics {
     fn add_keyword(&mut self, keyword: Keyword) {
         match keyword {
+            Keyword::Vigilance => self.vigilance = true,
+            Keyword::ProtectionFrom(color) => {
+                if let Err(position) = self.protection_from.binary_search(&color) {
+                    self.protection_from.insert(position, color);
+                }
+            }
             Keyword::Flying => self.flying = true,
             Keyword::Reach => self.reach = true,
             Keyword::Haste => self.haste = true,
@@ -175,6 +186,11 @@ pub struct StackObject {
     /// trigger event occurs and again on resolution (CR 603.4). `None` for everything else.
     #[serde(default)]
     pub intervening_if: Option<Condition>,
+    /// The source's colors when the object was put on the stack (last known information),
+    /// so a target that gained protection from one of them is illegal on resolution
+    /// (CR 702.16b, 608.2b). Empty for colorless and unregistered sources.
+    #[serde(default)]
+    pub source_colors: Vec<Color>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -550,6 +566,7 @@ impl GameState {
             targets: Vec::new(),
             target_specs: Vec::new(),
             intervening_if: None,
+            source_colors: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -610,6 +627,7 @@ impl GameState {
             targets: Vec::new(),
             target_specs: Vec::new(),
             intervening_if: None,
+            source_colors: Vec::new(),
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -909,6 +927,143 @@ impl GameState {
         Ok(())
     }
 
+    /// The colors of a battlefield permanent: a registered token's token-definition colors, a
+    /// registered card's colors from its mana cost (no color indicators are modeled), and none
+    /// for unregistered legacy permanents (colorless).
+    pub fn object_colors(&self, id: ObjectId) -> Vec<Color> {
+        let Some(card) = self.registered_card_on_battlefield(id) else {
+            return Vec::new();
+        };
+        if let Some(token) = self.token_definitions.get(&card) {
+            return token.colors.clone();
+        }
+        let mut colors = Vec::new();
+        for symbol in self
+            .definitions
+            .get(&card)
+            .map(|definition| definition.mana_cost.as_slice())
+            .unwrap_or_default()
+        {
+            let color = match symbol {
+                ManaSymbol::White => Color::White,
+                ManaSymbol::Blue => Color::Blue,
+                ManaSymbol::Black => Color::Black,
+                ManaSymbol::Red => Color::Red,
+                ManaSymbol::Green => Color::Green,
+                ManaSymbol::Colorless | ManaSymbol::Generic(_) => continue,
+            };
+            if !colors.contains(&color) {
+                colors.push(color);
+            }
+        }
+        colors.sort_unstable();
+        colors
+    }
+
+    /// Every target that is a battlefield permanent must not have protection from any of the
+    /// source's colors (CR 702.16b); otherwise `IllegalSelection`.
+    fn validate_target_protection(
+        &self,
+        source_colors: &[Color],
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        if source_colors.is_empty() {
+            return Ok(());
+        }
+        let sources = self.registered_sources();
+        for id in targets {
+            if !self.permanents.contains_key(id) {
+                continue;
+            }
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            if characteristics
+                .protection_from
+                .iter()
+                .any(|color| source_colors.contains(color))
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        Ok(())
+    }
+
+    /// Activated abilities granted to a battlefield permanent by registered static effects
+    /// (layer 6): Bootleggers' Stash's `GrantAbilityToControlledLands` gives every land
+    /// controlled by the source's controller its ability while the source is on the
+    /// battlefield and has its abilities. Granted abilities follow the permanent's own, in
+    /// source registration order.
+    pub fn granted_abilities(&self, permanent_id: ObjectId) -> Result<Vec<Ability>, EngineError> {
+        let permanent = self
+            .permanents
+            .get(&permanent_id)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let sources = self.registered_sources();
+        let mut granted = Vec::new();
+        let mut is_land = None;
+        for (source_id, definition) in &sources {
+            let Some(source) = self.permanents.get(source_id) else {
+                continue;
+            };
+            if self.modifiers.source_abilities_removed
+                || self.modifiers.abilities_removed_from.contains(source_id)
+                || self
+                    .registered_card_on_battlefield(*source_id)
+                    .and_then(|card| self.game.object(card).ok())
+                    .is_none_or(|object| object.abilities_removed)
+            {
+                continue;
+            }
+            for ability in &definition.abilities {
+                if ability.kind != AbilityKind::Static {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    let Effect::GrantAbilityToControlledLands { ability } = effect else {
+                        continue;
+                    };
+                    if permanent.controller != source.controller {
+                        continue;
+                    }
+                    let land = match is_land {
+                        Some(value) => value,
+                        None => {
+                            let value = self
+                                .characteristics_for(&sources, permanent_id)?
+                                .card_types
+                                .contains(&CardType::Land);
+                            is_land = Some(value);
+                            value
+                        }
+                    };
+                    if land {
+                        granted.push((**ability).clone());
+                    }
+                }
+            }
+        }
+        Ok(granted)
+    }
+
+    /// A registered battlefield card's effective definition: its own abilities followed by
+    /// every ability granted to it now (`granted_abilities`). Activate granted abilities by
+    /// passing this definition and an index past the card's own abilities.
+    pub fn effective_definition(
+        &self,
+        card: CardInstanceId,
+    ) -> Result<CardDefinition, EngineError> {
+        let mut definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield
+            && let Some(id) = self.registered_permanents.get(&card)
+        {
+            definition.abilities.extend(self.granted_abilities(*id)?);
+        }
+        Ok(definition)
+    }
+
     pub fn can_activate(
         &self,
         card: &CardDefinition,
@@ -1112,8 +1267,13 @@ impl GameState {
             if object.abilities_removed {
                 return Err(EngineError::AbilitiesRemoved);
             }
+            // The activated definition must be the permanent's own one, or its effective one:
+            // its own abilities followed by every ability granted to it now (Bootleggers'
+            // Stash's lands). Own abilities are a prefix of the effective ones, so an own
+            // ability has the same index in both.
             if object.controller != game::PlayerId::new(controller as u32)
-                || self.definitions.get(&registered) != Some(card)
+                || (self.definitions.get(&registered) != Some(card)
+                    && self.effective_definition(registered)? != *card)
             {
                 return Err(EngineError::IllegalSelection);
             }
@@ -1140,6 +1300,11 @@ impl GameState {
                 return Err(EngineError::IllegalSelection);
             }
         }
+        // Protection (CR 702.16b): a permanent can't be the target of abilities from a source
+        // of a color it has protection from. The colors are captured before costs are paid
+        // (the source may be sacrificed) and rechecked on resolution.
+        let source_colors = self.object_colors(source_id);
+        self.validate_target_protection(&source_colors, targets)?;
         self.validate_mana_choice(controller, &ability.effects, mana_choice)?;
         self.validate_cost_payment(&ability.cost, controller, source_id)?;
         let resources_before = self.players.clone();
@@ -1164,6 +1329,7 @@ impl GameState {
                 targets: targets.to_vec(),
                 target_specs: ability.targets.clone(),
                 intervening_if: None,
+                source_colors,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1585,6 +1751,7 @@ impl GameState {
                 targets: Vec::new(),
                 target_specs: Vec::new(),
                 intervening_if: trigger.condition.clone(),
+                source_colors: Vec::new(),
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1842,6 +2009,8 @@ impl GameState {
             reach: false,
             trample: permanent.trample_until_turn == Some(self.turn),
             combat_damage_draw: 0,
+            vigilance: false,
+            protection_from: Vec::new(),
         };
         // Keyword grants to creatures (layer 6) apply after every type-changing effect
         // (layer 4), so a permanent animated into a creature also gains them.
@@ -1975,11 +2144,18 @@ impl GameState {
             .ok_or(EngineError::UnknownPermanent)?;
         let attacking = self.characteristics_for(sources, attacker_id)?;
         let blocking = self.characteristics_for(sources, blocker_id)?;
+        // Protection (CR 702.16e): an attacker can't be blocked by creatures of a color it has
+        // protection from. A protected creature can still block (that is not restricted).
+        let blocker_colors = self.object_colors(blocker_id);
         Ok(attacker.controller != blocker.controller
             && !blocker.tapped
             && attacking.card_types.contains(&CardType::Creature)
             && blocking.card_types.contains(&CardType::Creature)
-            && (!attacking.flying || blocking.flying || blocking.reach))
+            && (!attacking.flying || blocking.flying || blocking.reach)
+            && !attacking
+                .protection_from
+                .iter()
+                .any(|color| blocker_colors.contains(color)))
     }
 
     pub fn deal_combat_damage_to_player(
@@ -2055,7 +2231,11 @@ impl GameState {
             if object.target_specs.is_empty() {
                 return Err(EngineError::MissingTarget);
             }
-            match self.validate_targets(&object.target_specs, object.controller, &object.targets) {
+            match self
+                .validate_targets(&object.target_specs, object.controller, &object.targets)
+                .and_then(|()| {
+                    self.validate_target_protection(&object.source_colors, &object.targets)
+                }) {
                 Ok(()) => {}
                 Err(EngineError::IllegalSelection | EngineError::UnknownPermanent)
                     if object.targets.len() == 1 =>
@@ -2507,6 +2687,7 @@ impl GameState {
                 | Effect::UntapDuringUntapStep { .. }
                 | Effect::DoesNotUntapDuringControllersUntapStep
                 | Effect::GrantKeywordToCreatures { .. }
+                | Effect::GrantAbilityToControlledLands { .. }
                 | Effect::AnimatePermanents { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
@@ -5005,6 +5186,190 @@ mod activated_resolution_tests {
         );
     }
 
+    /// Bootleggers' Stash appends "{T}: Create a Treasure token" to each land its controller
+    /// controls; the land's own abilities keep their indexes and still activate with the
+    /// land's own definition.
+    #[test]
+    fn granted_land_ability_follows_own_abilities() {
+        let stash = crate::generated::bootleggers_stash::definition().clone();
+        let forest = crate::generated::forest::definition().clone();
+        let mut state = GameState::new(2);
+        let (forest_card, forest_id) = onto_battlefield(&mut state, forest.clone(), 0);
+        let (other_forest, _) = onto_battlefield(&mut state, forest.clone(), 1);
+        assert_eq!(state.effective_definition(forest_card).unwrap(), forest);
+        onto_battlefield(&mut state, stash, 0);
+        let effective = state.effective_definition(forest_card).unwrap();
+        assert_eq!(effective.abilities.len(), forest.abilities.len() + 1);
+        assert_eq!(
+            effective.abilities[..forest.abilities.len()],
+            forest.abilities[..]
+        );
+        assert!(crate::ir::is_land_treasure_ability(
+            effective.abilities.last().unwrap()
+        ));
+        // The opponent's Forest gains nothing.
+        assert_eq!(state.effective_definition(other_forest).unwrap(), forest);
+        // Own mana ability: own definition and effective definition both activate it.
+        state
+            .clone()
+            .activate(&forest, 0, 0, forest_id, &[], &[], None)
+            .unwrap();
+        state
+            .clone()
+            .activate(&effective, 0, 0, forest_id, &[], &[], None)
+            .unwrap();
+        // The granted ability needs the effective definition and uses the stack.
+        assert!(
+            state
+                .clone()
+                .activate(
+                    &forest,
+                    forest.abilities.len(),
+                    0,
+                    forest_id,
+                    &[],
+                    &[],
+                    None
+                )
+                .is_err()
+        );
+        state
+            .activate(
+                &effective,
+                forest.abilities.len(),
+                0,
+                forest_id,
+                &[],
+                &[],
+                None,
+            )
+            .unwrap();
+        assert_eq!(state.stack.len(), 1);
+        state.resolve_top(None).unwrap();
+        assert!(
+            state
+                .token_definitions
+                .values()
+                .any(|token| *token == crate::ir::TokenDefinition::treasure())
+        );
+    }
+
+    /// Akroma's Memorial's protection from black and from red (CR 702.16): black or red
+    /// sources can't target the protected creature (checked on activation and again on
+    /// resolution), black or red creatures can't block it, and other colors are unaffected.
+    #[test]
+    fn granted_protection_stops_targeting_and_blocking_by_those_colors() {
+        let memorial = crate::generated::akromas_memorial::definition().clone();
+        let shooter = |name: &str, color: ManaSymbol| {
+            let mut card = tap_source_card(
+                name,
+                vec![target(Zone::Battlefield, vec![CardType::Creature])],
+                Effect::DealDamageToTarget { amount: 1 },
+            );
+            card.mana_cost = vec![color];
+            card
+        };
+        let creature = |name: &str, color: ManaSymbol| {
+            let mut card = definition(name, vec![CardType::Creature], 3, vec![]);
+            card.mana_cost = vec![color];
+            card
+        };
+        // Blockers have reach, so the granted flying is not why a block is illegal.
+        let reach = |name: &str, color: ManaSymbol| {
+            let mut card = definition(
+                name,
+                vec![CardType::Creature],
+                3,
+                vec![static_keyword(Keyword::Reach)],
+            );
+            card.mana_cost = vec![color];
+            card
+        };
+        let mut state = GameState::new(2);
+        let (bear, bear_id) = onto_battlefield(&mut state, creature("Bear", ManaSymbol::Green), 0);
+        let (_, opposing_bear_id) =
+            onto_battlefield(&mut state, creature("Opposing Bear", ManaSymbol::Green), 1);
+        let black = shooter("Black Shooter", ManaSymbol::Black);
+        let red = shooter("Red Shooter", ManaSymbol::Red);
+        let blue = shooter("Blue Shooter", ManaSymbol::Blue);
+        let (_, black_id) = onto_battlefield(&mut state, black.clone(), 1);
+        let (_, red_id) = onto_battlefield(&mut state, red.clone(), 1);
+        let (_, blue_id) = onto_battlefield(&mut state, blue.clone(), 1);
+        let (_, zombie_id) = onto_battlefield(&mut state, reach("Zombie", ManaSymbol::Black), 1);
+        let (_, goblin_id) = onto_battlefield(&mut state, reach("Goblin", ManaSymbol::Red), 1);
+        let (_, elf_id) = onto_battlefield(&mut state, reach("Elf", ManaSymbol::Green), 1);
+        let before = state.clone();
+        let (memorial_card, _) = onto_battlefield(&mut state, memorial, 0);
+        let sources = state.registered_sources();
+        let protection = state.characteristics_for(&sources, bear_id).unwrap();
+        assert_eq!(protection.protection_from, [Color::Black, Color::Red]);
+        assert!(
+            state
+                .characteristics_for(&sources, opposing_bear_id)
+                .unwrap()
+                .protection_from
+                .is_empty()
+        );
+        // Targeting: black and red sources can't target the protected Bear; blue can, and the
+        // opponent's own unprotected creature stays targetable by every color.
+        for (card, id) in [(&black, black_id), (&red, red_id)] {
+            assert_eq!(
+                state
+                    .clone()
+                    .activate(card, 0, 1, id, &[], &[bear_id], None),
+                Err(EngineError::IllegalSelection),
+                "{}",
+                card.name
+            );
+            state
+                .clone()
+                .activate(card, 0, 1, id, &[], &[opposing_bear_id], None)
+                .unwrap();
+        }
+        state
+            .clone()
+            .activate(&blue, 0, 1, blue_id, &[], &[bear_id], None)
+            .unwrap();
+        // Without the Memorial every color can target the Bear.
+        before
+            .clone()
+            .activate(&black, 0, 1, black_id, &[], &[bear_id], None)
+            .unwrap();
+        // Rechecked on resolution: protection gained after targeting makes the target
+        // illegal, so the ability does nothing.
+        let mut late = before.clone();
+        late.activate(&red, 0, 1, red_id, &[], &[bear_id], None)
+            .unwrap();
+        let (_, _) = onto_battlefield(
+            &mut late,
+            crate::generated::akromas_memorial::definition().clone(),
+            0,
+        );
+        late.resolve_top(None).unwrap();
+        assert_eq!(late.events.last(), Some(&Event::AbilityFizzled));
+        assert_eq!(late.game.object(bear).unwrap().marked_damage, 0);
+        // Blocking: black and red creatures can't block the protected Bear; green can, and
+        // the protected Bear can still block a black attacker.
+        assert!(!state.can_block(&sources, bear_id, zombie_id).unwrap());
+        assert!(!state.can_block(&sources, bear_id, goblin_id).unwrap());
+        assert!(state.can_block(&sources, bear_id, elf_id).unwrap());
+        assert!(state.can_block(&sources, zombie_id, bear_id).unwrap());
+        let before_sources = before.registered_sources();
+        assert!(
+            before
+                .can_block(&before_sources, bear_id, zombie_id)
+                .unwrap()
+        );
+        // The Memorial leaving ends the protection.
+        state
+            .game
+            .move_card(memorial_card, game::Zone::Exile)
+            .unwrap();
+        state.sync_zone_counts().unwrap();
+        let sources = state.registered_sources();
+        assert!(state.can_block(&sources, bear_id, zombie_id).unwrap());
+    }
+
     #[test]
     fn targeted_damage_marks_damage_and_applies_lethal_state_based_actions() {
         let shooter = tap_source_card(
@@ -5459,6 +5824,7 @@ mod activated_resolution_tests {
             targets: vec![],
             target_specs: vec![],
             intervening_if: None,
+            source_colors: Vec::new(),
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];

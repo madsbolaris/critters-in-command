@@ -6,6 +6,40 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Static GainAbilityControlled: Akroma's Memorial + Bootleggers' Stash Dec 12, 2026 — Bello 51/100, extraction 88/860
+
+- Resumed after a runtime restart killed the first Claude call (~9 min in; the
+  /tmp slice brief was lost, only the resume note survived). Reviewed and kept
+  the partial IR/engine/goldfish/codegen work: `Keyword::{Vigilance,
+  ProtectionFrom(Color)}`, keyword-set grants (`is_keyword_grant_set`),
+  `Effect::GrantAbilityToControlledLands`, `TokenDefinition::treasure()` +
+  token `abilities`, engine protection (targeting on activation and
+  resolution via `StackObject::source_colors`, blocking), layer-6
+  `granted_abilities`/`effective_definition`, goldfish vigilance + end-of-turn
+  `bank_idle_lands_as_treasure` (Treasures spent last).
+- Fixed in the partial work: activating a land's OWN ability with its own
+  definition failed while a Stash was out (activation demanded the effective
+  definition); own definition or effective definition now both accepted (own
+  abilities are a prefix). Hand-patched hammer/trading_post generated modules
+  regenerated with rustfmt (were not reproducible).
+- Added: extractor for `CompoundAbility` keyword lists + the two exact
+  `GainAbilityControlledEffect` shapes (Akroma filter
+  `FilterControlledCreaturePermanent("Creatures")`; Stash `FILTER_LANDS`
+  with `SimpleActivatedAbility(CreateTokenEffect(TreasureToken), TapSourceCost)`),
+  10 + 7 fail-closed variants; Uprising grant family accepts keyword sets;
+  snapshot now records first strike/vigilance/protection; new
+  `scenario/stash.rs` (23 registered-world scenarios: filter, duration,
+  stack, tap cost, Treasure sacrifice per color, source leaving in response);
+  mutations: 18 keyword-set + 11 land-grant, all killed; engine tests for
+  protection and granted land abilities; goldfish tests.
+- Live XMage: Akroma's Memorial 9/9 (attempt 2: repair only added the
+  trample damage-assignment choice), Bootleggers' Stash 9/9 (attempt 1). No
+  AUTO_SERVER warning. No waivers.
+- Gates: fmt, clippy -D warnings, cargo test (all), Python 33 OK,
+  verify-phase1 OK, compile-deck 51/100, audit-decks 88.
+- Next: ETB draw (Coveted Jewel, Mightstone and Weakstone), spells. Trading
+  Post + Unwinding Clock still blocked on XMage divergences, unwaived.
+
 ## Toolchain portable Dec 12, 2026 — Bello 49/100
 
 - Portable JDK 21.0.13.1 + Maven 3.8.7 in ~/tools (home persists across VM

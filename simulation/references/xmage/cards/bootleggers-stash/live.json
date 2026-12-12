@@ -1,0 +1,75 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "937595b71eb29db278e1fdb6d493e2fb5435284f371cda2cb6164c0cb7b4154e",
+  "adapter_source_sha256": "193dfb12ecac85f8fc1fe2efb8fff4b6cd65d91113636647dffd59a853712b1f",
+  "prompt_sha256": "5a4c57b4f4edd0804d7413f43aa0a8cd19b5d0ab899ecaf7332d7616d5a99a00",
+  "scenarios": {
+    "land-makes-treasure": {
+      "method": "landTapCreatesTreasure",
+      "status": "passed",
+      "semantics": [
+        "lands you control have {T}: Create a Treasure token",
+        "activating taps the land and creates one Treasure"
+      ]
+    },
+    "treasure-mana": {
+      "method": "treasureSacrificesForAnyColor",
+      "status": "passed",
+      "semantics": [
+        "a Treasure is sacrificed to add one mana of any color",
+        "the Treasure is a colorless artifact with subtype Treasure"
+      ]
+    },
+    "opponent-lands": {
+      "method": "opponentLandsLackAbility",
+      "status": "passed",
+      "semantics": [
+        "an opponent's lands do not gain the ability"
+      ]
+    },
+    "nonland-lacks": {
+      "method": "stashItselfLacksAbility",
+      "status": "passed",
+      "semantics": [
+        "nonland permanents, including Bootleggers' Stash, do not gain the ability"
+      ]
+    },
+    "ability-ends": {
+      "method": "abilityEndsWhenStashLeaves",
+      "status": "passed",
+      "semantics": [
+        "the grant ends when Bootleggers' Stash leaves the battlefield"
+      ]
+    },
+    "once-per-land": {
+      "method": "tapCostAllowsOneActivationPerLand",
+      "status": "passed",
+      "semantics": [
+        "the {T} cost allows one activation per untapped land"
+      ]
+    },
+    "two-lands": {
+      "method": "twoLandsTwoTreasures",
+      "status": "passed",
+      "semantics": [
+        "each land you control can make its own Treasure"
+      ]
+    },
+    "stash-leaves-in-response": {
+      "method": "treasureCreatedIfStashLeavesInResponse",
+      "status": "passed",
+      "semantics": [
+        "the ability uses the stack",
+        "an activated ability resolves even if Bootleggers' Stash leaves in response"
+      ]
+    },
+    "fresh-land": {
+      "method": "landPlayedThisTurnCanActivate",
+      "status": "passed",
+      "semantics": [
+        "a land that entered this turn can use the granted {T} ability"
+      ]
+    }
+  }
+}

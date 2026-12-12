@@ -89,6 +89,8 @@ pub fn extract_mana_permanent(
     // `addAbility`, and whether any metalcraft statement was seen.
     let mut metalcraft_pending = BTreeSet::<String>::new();
     let mut metalcraft_seen = false;
+    // Akroma's Memorial: `CompoundAbility` variables (keyword lists) awaiting their grant.
+    let mut compounds = BTreeMap::<String, Vec<Keyword>>::new();
 
     for statement in statements {
         let statement = statement.trim();
@@ -144,12 +146,29 @@ pub fn extract_mana_permanent(
         // shape other than Ghalta's exact one (assignments included) fails closed with a
         // precise error instead of a generic unrepresented-ability diagnostic.
         // The same holds for Garruk's Uprising's ETB-all trigger and controlled keyword grant.
+        // Akroma's Memorial's `CompoundAbility <variable> = new CompoundAbility(...)` is held
+        // until the controlled grant that names it (every other shape fails closed).
+        if statement.contains(COMPOUND_ABILITY) && !statement.contains(CONTROLLED_GRANT) {
+            let (variable, keywords, mapped) = parse_compound_keywords(statement)?;
+            if compounds.insert(variable.clone(), keywords).is_some() {
+                bail!("duplicate {COMPOUND_ABILITY} variable {variable}");
+            }
+            recognized_family = true;
+            mapped_constructors.insert(COMPOUND_ABILITY.to_owned());
+            mapped_constructors.extend(mapped);
+            continue;
+        }
         let routed = if statement.contains(ETB_TRIGGER) {
             Some(parse_enters_trigger(statement, source)?)
         } else if statement.contains(ETB_ALL_TRIGGER) {
             Some(parse_creature_enters_all_trigger(statement, source)?)
         } else if statement.contains(CONTROLLED_GRANT) {
-            Some(parse_controlled_keyword_grant(statement)?)
+            Some(parse_controlled_grant(statement, &mut compounds)?)
+        } else if compounds.keys().any(|variable| {
+            Regex::new(&format!(r"\b{}\b", regex::escape(variable)))
+                .is_ok_and(|pattern| pattern.is_match(statement))
+        }) {
+            bail!("unmapped use of a {COMPOUND_ABILITY} variable: {statement}");
         } else {
             None
         };
@@ -389,6 +408,10 @@ pub fn extract_mana_permanent(
     if !pending.is_empty() {
         let unadded = pending.keys().map(String::as_str).collect::<Vec<_>>();
         bail!("mana ability variables were never added to the card: {unadded:?}");
+    }
+    if !compounds.is_empty() {
+        let unused = compounds.keys().map(String::as_str).collect::<Vec<_>>();
+        bail!("{COMPOUND_ABILITY} variables were never granted: {unused:?}");
     }
     if abilities.is_empty() {
         bail!("recognized XMage mana family produced no abilities");
@@ -1016,6 +1039,195 @@ const CONTROLLED_GRANT: &str = "GainAbilityControlledEffect";
 /// `GrantKeywordToCreatures { keyword: Trample, controller: You }`. Every other statement
 /// mentioning the effect fails closed: other keywords, durations, filters, the
 /// `excludeSource` overload, assignments, other enclosing abilities, and modifiers.
+///
+/// Two further exact shapes are mapped (`parse_controlled_grant`): Akroma's Memorial's
+/// `CompoundAbility` variable granted to `new FilterControlledCreaturePermanent("Creatures")`
+/// and Bootleggers' Stash's land Treasure ability granted to `StaticFilters.FILTER_LANDS`.
+fn parse_controlled_grant(
+    statement: &str,
+    compounds: &mut BTreeMap<String, Vec<Keyword>>,
+) -> Result<(Ability, BTreeSet<String>)> {
+    let Some(captures) = Regex::new(
+        r"^this\.addAbility\s*\(\s*new\s+SimpleStaticAbility\s*\(\s*new\s+GainAbilityControlledEffect\s*\(",
+    )?
+    .captures(statement) else {
+        bail!("unmapped {CONTROLLED_GRANT} statement: {statement}");
+    };
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {CONTROLLED_GRANT} constructor"))?;
+    let parts = split_arguments(&statement[open + 1..close])?;
+    let [ability, duration, filter] = parts.as_slice() else {
+        return parse_controlled_keyword_grant(statement);
+    };
+    let (ability, duration, filter) = (ability.trim(), duration.trim(), filter.trim());
+    let static_ability = |effect: Effect| Ability {
+        kind: AbilityKind::Static,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::None,
+        targets: vec![],
+        effects: vec![effect],
+    };
+    // Akroma's Memorial: a compound keyword list held in a variable.
+    if let Some(keywords) = compounds.get(ability) {
+        let rest = statement[close + 1..].trim();
+        if !Regex::new(r"^\)\s*\)$")?.is_match(rest) {
+            bail!("unmapped {CONTROLLED_GRANT} static ability shape or modifier: {rest}");
+        }
+        if !Regex::new(r"^Duration\s*\.\s*WhileOnBattlefield$")?.is_match(duration) {
+            bail!("unmapped {CONTROLLED_GRANT} duration {duration}");
+        }
+        if !Regex::new(
+            r#"^(?:StaticFilters\s*\.\s*FILTER_PERMANENT_CREATURES|new\s+FilterControlledCreaturePermanent\s*\(\s*"Creatures"\s*\))$"#,
+        )?
+        .is_match(filter)
+        {
+            bail!("unmapped {CONTROLLED_GRANT} compound filter {filter}");
+        }
+        let granted = Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: keywords
+                .iter()
+                .map(|keyword| Effect::GrantKeywordToCreatures {
+                    keyword: *keyword,
+                    controller: ControllerPredicate::You,
+                })
+                .collect(),
+        };
+        compounds.remove(ability);
+        let mut mapped: BTreeSet<String> = ["SimpleStaticAbility", CONTROLLED_GRANT]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        if filter.contains("FilterControlledCreaturePermanent") {
+            mapped.insert("FilterControlledCreaturePermanent".to_owned());
+        }
+        return Ok((granted, mapped));
+    }
+    // Bootleggers' Stash: lands you control have "{T}: Create a Treasure token."
+    if ability.starts_with("new SimpleActivatedAbility") {
+        let rest = statement[close + 1..].trim();
+        if !Regex::new(r"^\)\s*\)$")?.is_match(rest) {
+            bail!("unmapped {CONTROLLED_GRANT} static ability shape or modifier: {rest}");
+        }
+        if !Regex::new(
+            r"^new\s+SimpleActivatedAbility\s*\(\s*new\s+CreateTokenEffect\s*\(\s*new\s+TreasureToken\s*\(\s*\)\s*\)\s*,\s*new\s+TapSourceCost\s*\(\s*\)\s*\)$",
+        )?
+        .is_match(ability)
+        {
+            bail!(
+                "unmapped {CONTROLLED_GRANT} granted activated ability {ability} (only {{T}}: Create a Treasure token is mapped)"
+            );
+        }
+        if !Regex::new(r"^Duration\s*\.\s*WhileOnBattlefield$")?.is_match(duration) {
+            bail!("unmapped {CONTROLLED_GRANT} duration {duration}");
+        }
+        if !Regex::new(r"^StaticFilters\s*\.\s*FILTER_LANDS$")?.is_match(filter) {
+            bail!("unmapped {CONTROLLED_GRANT} land-grant filter {filter}");
+        }
+        return Ok((
+            static_ability(Effect::GrantAbilityToControlledLands {
+                ability: Box::new(crate::ir::land_treasure_ability()),
+            }),
+            [
+                "SimpleStaticAbility",
+                CONTROLLED_GRANT,
+                "SimpleActivatedAbility",
+                "CreateTokenEffect",
+                "TreasureToken",
+                "TapSourceCost",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        ));
+    }
+    parse_controlled_keyword_grant(statement)
+}
+
+const COMPOUND_ABILITY: &str = "CompoundAbility";
+
+/// `CompoundAbility <variable> = new CompoundAbility(<keyword>, ...)` (Akroma's Memorial):
+/// each element is `<Flying|FirstStrike|Vigilance|Trample|Haste>Ability.getInstance()` or
+/// `ProtectionAbility.from(ObjectColor.<C1>[, ObjectColor.<C2>])` (one `ProtectionFrom` per
+/// color; XMage's two-color protection is protection from each). No rule-text overload, no
+/// duplicates, at least two keywords; everything else fails closed.
+fn parse_compound_keywords(statement: &str) -> Result<(String, Vec<Keyword>, BTreeSet<String>)> {
+    let Some(captures) =
+        Regex::new(r"^CompoundAbility\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*new\s+CompoundAbility\s*\(")?
+            .captures(statement)
+    else {
+        bail!("unmapped {COMPOUND_ABILITY} statement: {statement}");
+    };
+    let variable = captures[1].to_owned();
+    let open = captures.get(0).expect("capture zero").end() - 1;
+    let close = matching_delimiter(statement, open, b'(', b')')
+        .with_context(|| format!("unterminated {COMPOUND_ABILITY} constructor"))?;
+    if !statement[close + 1..].trim().is_empty() {
+        bail!(
+            "unmapped {COMPOUND_ABILITY} modifier: {}",
+            &statement[close + 1..]
+        );
+    }
+    let singleton = Regex::new(
+        r"^(FlyingAbility|FirstStrikeAbility|VigilanceAbility|TrampleAbility|HasteAbility)\s*\.\s*getInstance\s*\(\s*\)$",
+    )?;
+    let protection = Regex::new(
+        r"^ProtectionAbility\s*\.\s*from\s*\(\s*ObjectColor\s*\.\s*([A-Z]+)\s*(?:,\s*ObjectColor\s*\.\s*([A-Z]+)\s*)?\)$",
+    )?;
+    let color = |name: &str| -> Result<crate::ir::Color> {
+        use crate::ir::Color;
+        Ok(match name {
+            "WHITE" => Color::White,
+            "BLUE" => Color::Blue,
+            "BLACK" => Color::Black,
+            "RED" => Color::Red,
+            "GREEN" => Color::Green,
+            other => bail!("unmapped protection color ObjectColor.{other}"),
+        })
+    };
+    let mut keywords = Vec::new();
+    let mut mapped = BTreeSet::new();
+    for part in split_arguments(&statement[open + 1..close])? {
+        let part = part.trim();
+        let parsed = if let Some(captures) = singleton.captures(part) {
+            mapped.insert(captures[1].to_owned());
+            vec![match &captures[1] {
+                "FlyingAbility" => Keyword::Flying,
+                "FirstStrikeAbility" => Keyword::FirstStrike,
+                "VigilanceAbility" => Keyword::Vigilance,
+                "TrampleAbility" => Keyword::Trample,
+                "HasteAbility" => Keyword::Haste,
+                _ => unreachable!("regex only matches mapped keyword abilities"),
+            }]
+        } else if let Some(captures) = protection.captures(part) {
+            mapped.insert("ProtectionAbility".to_owned());
+            let mut colors = vec![Keyword::ProtectionFrom(color(&captures[1])?)];
+            if let Some(second) = captures.get(2) {
+                colors.push(Keyword::ProtectionFrom(color(second.as_str())?));
+            }
+            colors
+        } else {
+            bail!("unmapped {COMPOUND_ABILITY} element {part}");
+        };
+        for keyword in parsed {
+            if keywords.contains(&keyword) {
+                bail!("duplicate {COMPOUND_ABILITY} keyword {keyword:?}");
+            }
+            keywords.push(keyword);
+        }
+    }
+    if keywords.len() < 2 {
+        bail!("{COMPOUND_ABILITY} must grant at least two keywords");
+    }
+    Ok((variable, keywords, mapped))
+}
+
 fn parse_controlled_keyword_grant(statement: &str) -> Result<(Ability, BTreeSet<String>)> {
     let Some(captures) = Regex::new(
         r"^this\.addAbility\s*\(\s*new\s+SimpleStaticAbility\s*\(\s*new\s+GainAbilityControlledEffect\s*\(",
@@ -1792,6 +2004,7 @@ fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
             power: 0,
             toughness: 1,
             keywords: vec![],
+            abilities: vec![],
         },
         "HammerOfPurphorosGolemToken" => TokenDefinition {
             name: "Golem Token".into(),
@@ -1805,6 +2018,7 @@ fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
             power: 3,
             toughness: 3,
             keywords: vec![],
+            abilities: vec![],
         },
         other => bail!("unmapped XMage token class {other}"),
     })
@@ -3286,6 +3500,7 @@ mod tests {
             power: 0,
             toughness: 1,
             keywords: vec![],
+            abilities: vec![],
         }
     }
 
@@ -3500,6 +3715,7 @@ mod tests {
                     power: 3,
                     toughness: 3,
                     keywords: vec![],
+                    abilities: vec![],
                 },
                 amount: 1,
             }]
@@ -4584,6 +4800,225 @@ mod tests {
         ];
         for (changed, expected) in cases {
             let error = extract_garruk(&changed).unwrap_err().to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    const AKROMA_SOURCE: &str =
+        include_str!("../references/xmage/cards/akromas-memorial/source.java");
+    const STASH_SOURCE: &str =
+        include_str!("../references/xmage/cards/bootleggers-stash/source.java");
+
+    #[test]
+    fn akromas_memorial_extracts_one_keyword_set_grant() {
+        let extraction =
+            crate::xmage::extract_card(AKROMA_SOURCE, "Akroma's Memorial", "AkromasMemorial")
+                .unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::akromas_memorial::definition()
+        );
+        let [ability] = extraction.card.abilities.as_slice() else {
+            panic!("one ability");
+        };
+        assert_eq!(ability.kind, AbilityKind::Static);
+        let keywords: Vec<Keyword> = ability
+            .effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::GrantKeywordToCreatures {
+                    keyword,
+                    controller: ControllerPredicate::You,
+                } => *keyword,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            keywords,
+            [
+                Keyword::Flying,
+                Keyword::FirstStrike,
+                Keyword::Vigilance,
+                Keyword::Trample,
+                Keyword::Haste,
+                Keyword::ProtectionFrom(crate::ir::Color::Black),
+                Keyword::ProtectionFrom(crate::ir::Color::Red),
+            ]
+        );
+        for constructor in [
+            "CompoundAbility",
+            "SimpleStaticAbility",
+            "GainAbilityControlledEffect",
+            "FilterControlledCreaturePermanent",
+            "FlyingAbility",
+            "FirstStrikeAbility",
+            "VigilanceAbility",
+            "TrampleAbility",
+            "HasteAbility",
+            "ProtectionAbility",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_akroma_shapes_fail_closed() {
+        let with = |from: &str, to: &str| {
+            assert!(AKROMA_SOURCE.contains(from), "{from}");
+            AKROMA_SOURCE.replace(from, to)
+        };
+        let cases = [
+            (
+                with(
+                    "VigilanceAbility.getInstance()",
+                    "ReachAbility.getInstance()",
+                ),
+                "element",
+            ),
+            (with("ObjectColor.RED", "ObjectColor.COLORLESS"), "color"),
+            (
+                with("ProtectionAbility.from(", "ProtectionAbility.fromAll("),
+                "element",
+            ),
+            (
+                with("HasteAbility.getInstance()", "FlyingAbility.getInstance()"),
+                "duplicate",
+            ),
+            (
+                with("Duration.WhileOnBattlefield", "Duration.EndOfTurn"),
+                "duration",
+            ),
+            (
+                with(
+                    "new FilterControlledCreaturePermanent(\"Creatures\")",
+                    "StaticFilters.FILTER_PERMANENT_CREATURE_TOKENS",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "Duration.WhileOnBattlefield, new FilterControlledCreaturePermanent(\"Creatures\"))",
+                    "Duration.WhileOnBattlefield, new FilterControlledCreaturePermanent(\"Creatures\"), true)",
+                ),
+                "overload",
+            ),
+            (
+                with(
+                    "GainAbilityControlledEffect(compoundAbilities,",
+                    "GainAbilityControlledEffect(otherAbilities,",
+                ),
+                "unmapped GainAbilityControlledEffect ability otherAbilities",
+            ),
+            (
+                with(
+                    "CompoundAbility compoundAbilities = new CompoundAbility(",
+                    "CompoundAbility compoundAbilities = new CompoundAbility(\"rules\", ",
+                ),
+                "element",
+            ),
+            (
+                with(
+                    "this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(compoundAbilities,",
+                    "compoundAbilities.add(HasteAbility.getInstance());\n        this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(compoundAbilities,",
+                ),
+                "CompoundAbility variable",
+            ),
+        ];
+        for (changed, expected) in cases {
+            let error =
+                crate::xmage::extract_card(&changed, "Akroma's Memorial", "AkromasMemorial")
+                    .unwrap_err()
+                    .to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    #[test]
+    fn bootleggers_stash_extracts_the_land_treasure_grant() {
+        let extraction =
+            crate::xmage::extract_card(STASH_SOURCE, "Bootleggers' Stash", "BootleggersStash")
+                .unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::bootleggers_stash::definition()
+        );
+        assert_eq!(
+            extraction.card.abilities[0].effects,
+            [Effect::GrantAbilityToControlledLands {
+                ability: Box::new(crate::ir::land_treasure_ability()),
+            }]
+        );
+        for constructor in [
+            "SimpleStaticAbility",
+            "GainAbilityControlledEffect",
+            "SimpleActivatedAbility",
+            "CreateTokenEffect",
+            "TreasureToken",
+            "TapSourceCost",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_bootleggers_shapes_fail_closed() {
+        let with = |from: &str, to: &str| {
+            assert!(STASH_SOURCE.contains(from), "{from}");
+            STASH_SOURCE.replace(from, to)
+        };
+        let cases = [
+            (
+                with("new TreasureToken()", "new GoatToken()"),
+                "granted activated ability",
+            ),
+            (
+                with("new TapSourceCost()", "new GenericManaCost(1)"),
+                "granted activated ability",
+            ),
+            (
+                with(
+                    "new CreateTokenEffect(new TreasureToken())",
+                    "new CreateTokenEffect(new TreasureToken(), 2)",
+                ),
+                "granted activated ability",
+            ),
+            (
+                with(
+                    "StaticFilters.FILTER_LANDS",
+                    "StaticFilters.FILTER_PERMANENT_ARTIFACTS",
+                ),
+                "filter",
+            ),
+            (
+                with(
+                    "StaticFilters.FILTER_LANDS",
+                    "StaticFilters.FILTER_LANDS_NONBASIC",
+                ),
+                "filter",
+            ),
+            (
+                with("Duration.WhileOnBattlefield", "Duration.EndOfTurn"),
+                "duration",
+            ),
+            (
+                with(
+                    "StaticFilters.FILTER_LANDS\n",
+                    "StaticFilters.FILTER_LANDS, true\n",
+                ),
+                "overload",
+            ),
+        ];
+        for (changed, expected) in cases {
+            let error =
+                crate::xmage::extract_card(&changed, "Bootleggers' Stash", "BootleggersStash")
+                    .unwrap_err()
+                    .to_string();
             assert!(error.contains(expected), "{expected}: {error}");
         }
     }

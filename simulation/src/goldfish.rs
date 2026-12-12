@@ -1466,10 +1466,29 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
     // Creatures you control have haste (Hammer of Purphoros): `dynamic_characteristics`
     // computes the grant, so `combat_phase` attacks with creatures (tokens included) the turn
     // they enter and `tap_symbol_available` lets them pay `{T}` costs.
+    // Akroma's Memorial's flying, first strike, vigilance, trample, haste, and protection
+    // from black and from red: the goldfish's passive opponents control no creatures and
+    // never block, target, or deal damage, so flying, first strike, trample, and protection
+    // change nothing in a goldfish game (the grant is still computed by
+    // `dynamic_characteristics`); haste is used as above and vigilance by `combat_phase`
+    // (attackers with vigilance stay untapped, so their `{T}` abilities stay available).
     if let Effect::GrantKeywordToCreatures {
-        keyword: Keyword::Trample | Keyword::Haste,
+        keyword:
+            Keyword::Trample
+            | Keyword::Haste
+            | Keyword::Flying
+            | Keyword::FirstStrike
+            | Keyword::Vigilance
+            | Keyword::ProtectionFrom(_),
         controller: ControllerPredicate::You,
     } = effect
+    {
+        return Ok(());
+    }
+    // Lands you control have "{T}: Create a Treasure token." (Bootleggers' Stash): see
+    // `bank_idle_lands_as_treasure` for when lands make Treasures instead of mana.
+    if let Effect::GrantAbilityToControlledLands { ability } = effect
+        && crate::ir::is_land_treasure_ability(ability)
     {
         return Ok(());
     }
@@ -1591,6 +1610,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::SearchLibraryPut { .. }
         | Effect::GrantKeywordToSource { .. }
         | Effect::GrantKeywordToCreatures { .. }
+        | Effect::GrantAbilityToControlledLands { .. }
         | Effect::AnimatePermanents { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
@@ -3024,6 +3044,10 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             return Ok(());
         }
+        bank_idle_lands_as_treasure(simulation)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
         finish_active_turn(simulation)?;
         while simulation.state.turn.active_player != GOLDFISH_PLAYER {
             if !OPPONENTS.contains(&simulation.state.turn.active_player) {
@@ -3411,7 +3435,11 @@ fn plan_mana_sources_excluding(
     }
     let mut remaining_life = simulation.state.player(GOLDFISH_PLAYER)?.life;
     let mut plan = Vec::new();
-    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+    // Treasures are used up when they make mana, so every renewable source is planned first
+    // (a stable sort keeps battlefield order otherwise).
+    let mut cards = simulation.state.cards_in(Zone::Battlefield).to_vec();
+    cards.sort_by_key(|card| is_treasure(simulation, *card));
+    for card in cards {
         if Some(card) == excluded || !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
             continue;
         }
@@ -3475,6 +3503,94 @@ fn plan_mana_sources_excluding(
         }
     }
     Ok(None)
+}
+
+/// Whether a battlefield object is a Treasure token (`TokenDefinition::treasure`).
+fn is_treasure(simulation: &Simulation, card: CardInstanceId) -> bool {
+    simulation.state.is_token(card)
+        && simulation.definitions.get(&card)
+            == Some(&crate::ir::TokenDefinition::treasure().card_definition())
+}
+
+/// Whether a permanent the goldfish controls grants its lands "{T}: Create a Treasure token"
+/// (Bootleggers' Stash) right now: on the battlefield with its abilities.
+fn lands_make_treasure(simulation: &Simulation) -> Result<bool> {
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER || object.abilities_removed {
+            continue;
+        }
+        if simulation.definitions[card]
+            .abilities
+            .iter()
+            .any(|ability| {
+                ability.kind == AbilityKind::Static
+                    && ability.effects.iter().any(|effect| {
+                        matches!(effect, Effect::GrantAbilityToControlledLands { ability }
+                        if crate::ir::is_land_treasure_ability(ability))
+                    })
+            })
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Goldfish policy for the granted "{T}: Create a Treasure token" (Bootleggers' Stash): once
+/// the goldfish's own postcombat main phase is over (nothing more can be cast or activated,
+/// so any land still untapped would make mana nobody uses this turn), every untapped land it
+/// controls whose `{T}` is available (not summoning sick as a creature, abilities not
+/// removed, not named by a Pithing Needle effect) taps to create a Treasure. Lands untap in
+/// the next untap step, so this never costs mana the goldfish could use; each Treasure banks
+/// one mana of any color for a later turn and counts as an artifact. Lands never make
+/// Treasures earlier in the turn (their mana may still pay for a spell) or during opponents'
+/// turns (the goldfish takes no actions then). Treasures are spent last
+/// (`plan_mana_sources_excluding`), so they accumulate until a cost needs them.
+fn bank_idle_lands_as_treasure(simulation: &mut Simulation) -> Result<()> {
+    if !lands_make_treasure(simulation)? {
+        return Ok(());
+    }
+    for land in controlled_lands(simulation)? {
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        // The Stash may have left (a tap trigger) since the last land.
+        if !lands_make_treasure(simulation)?
+            || !tap_symbol_available(simulation, land, GOLDFISH_PLAYER)?
+            || simulation
+                .state
+                .prohibited_activated_names
+                .contains(&simulation.definitions[&land].name)
+        {
+            continue;
+        }
+        let mut next = simulation.clone();
+        if !tap_permanent(&mut next, land)? {
+            continue;
+        }
+        // Tap triggers go on the stack above the activated ability and resolve first.
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome == GoldfishOutcome::TurnLimit
+            && !next.state.player(GOLDFISH_PLAYER)?.eliminated
+        {
+            let before = battlefield_objects(&next)?;
+            let token = crate::ir::TokenDefinition::treasure();
+            let created = next
+                .state
+                .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
+            next.definitions.insert(created, token.card_definition());
+            queue_entry_triggers(&mut next, &before)?;
+            resolve_pending_abilities(&mut next)?;
+        }
+        next.state.validate_invariants()?;
+        #[cfg(test)]
+        {
+            next.policy_activations += 1;
+        }
+        *simulation = next;
+    }
+    Ok(())
 }
 
 fn satisfied_colored_symbols(cost: &[ManaSymbol], pool: &BTreeMap<Mana, u32>) -> usize {
@@ -4169,6 +4285,12 @@ impl DynamicCharacteristics {
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Haste => self.haste = true,
             Keyword::FirstStrike => self.first_strike = true,
+            Keyword::Vigilance => self.vigilance = true,
+            Keyword::ProtectionFrom(color) => {
+                if !self.protection_from.contains(&color) {
+                    self.protection_from.push(color);
+                }
+            }
         }
     }
 }
@@ -4186,6 +4308,8 @@ struct DynamicCharacteristics {
     reach: bool,
     trample: bool,
     combat_damage_draw: u32,
+    vigilance: bool,
+    protection_from: Vec<crate::ir::Color>,
 }
 
 fn dynamic_characteristics(
@@ -4205,6 +4329,8 @@ fn dynamic_characteristics(
         reach: false,
         trample: false,
         combat_damage_draw: 0,
+        vigilance: false,
+        protection_from: Vec::new(),
     };
     let target_object = simulation.state.object(card)?;
     // Keyword grants to creatures (layer 6) apply after animation (layer 4).
@@ -4368,7 +4494,10 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             && !object.tapped
             && (!object.summoning_sick || characteristics.haste)
         {
-            tap_permanent(simulation, card)?;
+            // Vigilance (CR 702.20b): attacking doesn't cause the creature to tap.
+            if !characteristics.vigilance {
+                tap_permanent(simulation, card)?;
+            }
             attackers.push((card, characteristics));
         }
     }
@@ -8629,7 +8758,7 @@ mod tests {
             (
                 with(1, &|ability| {
                     ability.effects = vec![Effect::GrantKeywordToCreatures {
-                        keyword: Keyword::Flying,
+                        keyword: Keyword::Indestructible,
                         controller: ControllerPredicate::You,
                     }]
                 }),
@@ -8971,5 +9100,171 @@ mod tests {
         declines(3, 4, vec![creature("Big creature", 3), forest()]);
         // Metalcraft and mana, but the only artifact costs more than the remaining base.
         declines(3, 4, vec![mana_rock("Huge artifact", 8)]);
+    }
+
+    fn akroma() -> CardDefinition {
+        crate::generated::akromas_memorial::definition().clone()
+    }
+
+    fn stash() -> CardDefinition {
+        crate::generated::bootleggers_stash::definition().clone()
+    }
+
+    /// Akroma's Memorial grants every keyword to the goldfish's creatures only; vigilance
+    /// keeps an attacker untapped and haste lets a fresh creature attack.
+    #[test]
+    fn akroma_grants_keywords_and_vigilant_hasty_attackers_stay_untapped() {
+        validate_runtime_capabilities(&[akroma()]).unwrap();
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        let memorial = register_battlefield(&mut simulation, akroma());
+        let own = register_battlefield(&mut simulation, big("Own", 3));
+        simulation.state.object_mut(own).unwrap().summoning_sick = true;
+        let rival = register_battlefield(&mut simulation, big("Rival", 3));
+        simulation.state.object_mut(rival).unwrap().controller = OPPONENTS[0];
+        let granted = dynamic_characteristics(&simulation, own).unwrap();
+        assert!(
+            granted.flying
+                && granted.first_strike
+                && granted.vigilance
+                && granted.trample
+                && granted.haste
+        );
+        assert_eq!(
+            granted.protection_from,
+            [crate::ir::Color::Black, crate::ir::Color::Red]
+        );
+        let rival_characteristics = dynamic_characteristics(&simulation, rival).unwrap();
+        assert!(
+            !rival_characteristics.vigilance && rival_characteristics.protection_from.is_empty()
+        );
+        assert!(
+            !dynamic_characteristics(&simulation, memorial)
+                .unwrap()
+                .vigilance
+        );
+        let life_before: i32 = OPPONENTS
+            .iter()
+            .map(|player| simulation.state.player(*player).unwrap().life)
+            .sum();
+        combat_phase(&mut simulation).unwrap();
+        let life_after: i32 = OPPONENTS
+            .iter()
+            .map(|player| simulation.state.player(*player).unwrap().life)
+            .sum();
+        assert_eq!(life_before - life_after, 3);
+        assert!(!simulation.state.object(own).unwrap().tapped);
+        // Without the Memorial the fresh creature can't attack.
+        let mut without = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        let fresh = register_battlefield(&mut without, big("Own", 3));
+        without.state.object_mut(fresh).unwrap().summoning_sick = true;
+        let before: i32 = OPPONENTS
+            .iter()
+            .map(|player| without.state.player(*player).unwrap().life)
+            .sum();
+        combat_phase(&mut without).unwrap();
+        let after: i32 = OPPONENTS
+            .iter()
+            .map(|player| without.state.player(*player).unwrap().life)
+            .sum();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn stash_preflight_accepts_only_the_exact_land_treasure_grant() {
+        validate_runtime_capabilities(&[stash()]).unwrap();
+        let mut free = stash();
+        let Effect::GrantAbilityToControlledLands { ability } = &mut free.abilities[0].effects[0]
+        else {
+            unreachable!()
+        };
+        ability.cost = Cost::None;
+        assert!(validate_runtime_capabilities(&[free]).is_err());
+    }
+
+    /// After the postcombat main phase, every untapped land under a Stash makes a Treasure
+    /// (the lands would make unused mana otherwise); nothing happens without the Stash, with
+    /// its abilities removed, or for tapped lands.
+    #[test]
+    fn stash_banks_idle_lands_as_treasures_at_end_of_turn() {
+        let (mut simulation, _, _) = fair_game(0, 2, vec![]);
+        let fair = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .find(|card| simulation.definitions[card].name == "Inventors' Fair")
+            .unwrap();
+        simulation.state.move_card(fair, Zone::Exile).unwrap();
+        let mut without = simulation.clone();
+        bank_idle_lands_as_treasure(&mut without).unwrap();
+        assert!(
+            without
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .all(|card| !is_treasure(&without, *card))
+        );
+        let stash_card = register_battlefield(&mut simulation, stash());
+        let mut removed = simulation.clone();
+        removed
+            .state
+            .object_mut(stash_card)
+            .unwrap()
+            .abilities_removed = true;
+        bank_idle_lands_as_treasure(&mut removed).unwrap();
+        assert!(
+            removed
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .all(|card| !is_treasure(&removed, *card))
+        );
+        let forests = controlled_lands(&simulation).unwrap();
+        assert_eq!(forests.len(), 2);
+        simulation.state.set_tapped(forests[0], true).unwrap();
+        bank_idle_lands_as_treasure(&mut simulation).unwrap();
+        let treasures = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| is_treasure(&simulation, **card))
+            .count();
+        assert_eq!(treasures, 1);
+        assert!(
+            forests
+                .iter()
+                .all(|land| simulation.state.object(*land).unwrap().tapped)
+        );
+        // A second pass finds no untapped land.
+        bank_idle_lands_as_treasure(&mut simulation).unwrap();
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .filter(|card| is_treasure(&simulation, **card))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn decks_with_stash_and_memorial_simulate_deterministically() {
+        let run = || {
+            let mut simulation = prepare_game(&deterministic_deck(), 0, 91).unwrap();
+            register_battlefield(&mut simulation, stash());
+            register_battlefield(&mut simulation, akroma());
+            play_turns(&mut simulation, 12).unwrap();
+            simulation.state.validate_invariants().unwrap();
+            (
+                format!("{:?}", simulation.outcome),
+                simulation.state.cards_in(Zone::Battlefield).len(),
+                OPPONENTS
+                    .iter()
+                    .map(|player| simulation.state.player(*player).unwrap().life)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(run(), run());
     }
 }

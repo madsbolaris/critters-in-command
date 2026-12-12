@@ -460,6 +460,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(activated_effect_mutations(card));
     mutations.extend(triggered_step_mutations(card));
     mutations.extend(uprising_mutations(card));
+    mutations.extend(land_grant_mutations(card));
     mutations.extend(metalcraft_mutations(card));
     mutations.extend(costed_mutations(card));
     mutations
@@ -790,6 +791,179 @@ pub fn uprising_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                     card.abilities[ability_index].cost = Cost::TapSource;
                 },
             );
+        }
+        // Akroma's Memorial: a set of keywords granted to the same creatures. Each keyword is
+        // dropped and replaced individually (protection also changes color), the controller
+        // is changed for the whole set, and the static is removed or made activated.
+        if ability.effects.len() > 1 && crate::ir::is_keyword_grant_set(&ability.effects) {
+            let Effect::GrantKeywordToCreatures { controller, .. } = ability.effects[0] else {
+                unreachable!("is_keyword_grant_set checked every effect");
+            };
+            let granted: Vec<Keyword> = ability
+                .effects
+                .iter()
+                .filter_map(|effect| match effect {
+                    Effect::GrantKeywordToCreatures { keyword, .. } => Some(*keyword),
+                    _ => None,
+                })
+                .collect();
+            for (effect_index, keyword) in granted.iter().copied().enumerate() {
+                behavioral(
+                    &mut mutations,
+                    card,
+                    "drop one granted keyword",
+                    move |card| {
+                        card.abilities[ability_index].effects.remove(effect_index);
+                    },
+                );
+                let replacement = match keyword {
+                    Keyword::ProtectionFrom(_) => [
+                        crate::ir::Color::White,
+                        crate::ir::Color::Blue,
+                        crate::ir::Color::Green,
+                        crate::ir::Color::Black,
+                        crate::ir::Color::Red,
+                    ]
+                    .into_iter()
+                    .map(Keyword::ProtectionFrom)
+                    .find(|candidate| !granted.contains(candidate)),
+                    _ => [Keyword::Reach, Keyword::Indestructible]
+                        .into_iter()
+                        .find(|candidate| !granted.contains(candidate)),
+                };
+                if let Some(replacement) = replacement {
+                    behavioral(
+                        &mut mutations,
+                        card,
+                        "change one granted keyword",
+                        move |card| {
+                            card.abilities[ability_index].effects[effect_index] =
+                                Effect::GrantKeywordToCreatures {
+                                    keyword: replacement,
+                                    controller,
+                                };
+                        },
+                    );
+                }
+            }
+            for (description, replacement) in [
+                (
+                    "grant keyword set to every creature",
+                    ControllerPredicate::Any,
+                ),
+                (
+                    "grant keyword set to opponents' creatures",
+                    ControllerPredicate::Opponent,
+                ),
+            ] {
+                if replacement != controller {
+                    behavioral(&mut mutations, card, description, move |card| {
+                        for effect in &mut card.abilities[ability_index].effects {
+                            if let Effect::GrantKeywordToCreatures { controller, .. } = effect {
+                                *controller = replacement;
+                            }
+                        }
+                    });
+                }
+            }
+            behavioral(
+                &mut mutations,
+                card,
+                "remove creature keyword set grant",
+                move |card| {
+                    card.abilities.remove(ability_index);
+                },
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "make creature keyword set grant activated",
+                move |card| {
+                    card.abilities[ability_index].kind = AbilityKind::Activated;
+                    card.abilities[ability_index].cost = Cost::TapSource;
+                },
+            );
+        }
+    }
+    mutations
+}
+
+/// Mutations for Bootleggers' Stash's "lands you control have '{T}: Create a Treasure
+/// token'" grant: the static itself, the granted ability (stack use, cost, token count), and
+/// the Treasure (its sacrifice cost, mana, stack use, and types). Every one is behavioral:
+/// the Stash scenarios activate granted abilities and sacrifice Treasures in a real world.
+pub fn land_grant_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    /// Edit the card's land grant at the given ability index.
+    type LandGrantEdit = fn(&mut CardDefinition, usize);
+    use crate::ir::TokenDefinition;
+    fn granted(card: &mut CardDefinition, ability_index: usize) -> &mut crate::ir::Ability {
+        match &mut card.abilities[ability_index].effects[0] {
+            Effect::GrantAbilityToControlledLands { ability } => ability,
+            _ => unreachable!("mutation source is a land ability grant"),
+        }
+    }
+    fn token(card: &mut CardDefinition, ability_index: usize) -> &mut TokenDefinition {
+        match &mut granted(card, ability_index).effects[0] {
+            Effect::CreateToken { token, .. } => token,
+            _ => unreachable!("granted ability creates a token"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let [Effect::GrantAbilityToControlledLands { ability: grant }] = ability.effects.as_slice()
+        else {
+            continue;
+        };
+        if !crate::ir::is_land_treasure_ability(grant) {
+            continue;
+        }
+        let edits: [(&'static str, LandGrantEdit); 11] = [
+            ("remove land ability grant", |card, index| {
+                card.abilities.remove(index);
+            }),
+            ("make land ability grant activated", |card, index| {
+                card.abilities[index].kind = AbilityKind::Activated;
+                card.abilities[index].cost = Cost::TapSource;
+            }),
+            ("granted ability becomes a mana ability", |card, index| {
+                granted(card, index).kind = AbilityKind::Mana;
+            }),
+            ("granted ability costs nothing", |card, index| {
+                granted(card, index).cost = Cost::None;
+            }),
+            ("granted ability also sacrifices the land", |card, index| {
+                granted(card, index).cost =
+                    Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]);
+            }),
+            ("granted ability creates two Treasures", |card, index| {
+                if let Effect::CreateToken { amount, .. } = &mut granted(card, index).effects[0] {
+                    *amount = 2;
+                }
+            }),
+            ("Treasure is not sacrificed for mana", |card, index| {
+                token(card, index).abilities[0].cost = Cost::TapSource;
+            }),
+            ("Treasure makes only colorless mana", |card, index| {
+                token(card, index).abilities[0].effects = vec![Effect::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }];
+            }),
+            ("Treasure makes two mana", |card, index| {
+                token(card, index).abilities[0].effects =
+                    vec![Effect::AddManaAnyColor { amount: 2 }];
+            }),
+            ("Treasure mana ability uses the stack", |card, index| {
+                token(card, index).abilities[0].kind = AbilityKind::Activated;
+            }),
+            ("Treasure has no mana ability", |card, index| {
+                token(card, index).abilities.clear();
+            }),
+        ];
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(card, ability_index)
+            });
         }
     }
     mutations

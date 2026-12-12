@@ -3,8 +3,9 @@
 //! - a ferocious ETB draw: "when this enters, if you control a creature with power N or
 //!   greater, draw M cards" (`EntersBattlefield` trigger, intervening-if
 //!   `ControlsCreatureWithPowerAtLeast(N)`, single `DrawCards`);
-//! - a controlled creature keyword grant: "creatures you control have <keyword>"
-//!   (`GrantKeywordToCreatures`);
+//! - a controlled creature keyword grant: "creatures you control have <keyword>[, ...]"
+//!   (one `GrantKeywordToCreatures`, or Akroma's Memorial's set of distinct keywords for the
+//!   same creatures);
 //! - a controlled creature-enters draw: "whenever a creature with power N or greater you
 //!   control enters, draw M cards" (`ControlledCreatureEnters`, single `DrawCards`).
 //!
@@ -163,8 +164,10 @@ fn family(card: &CardDefinition) -> Option<Family> {
             ) if draws(ability) && *minimum_power > 0 && family.creature_enters.is_none() => {
                 family.creature_enters = Some((index, *minimum_power));
             }
-            (AbilityKind::Static, None, [Effect::GrantKeywordToCreatures { .. }])
-                if family.grant.is_none() =>
+            // One keyword (Garruk's Uprising) or a distinct-keyword set for the same
+            // creatures (Akroma's Memorial).
+            (AbilityKind::Static, None, effects)
+                if crate::ir::is_keyword_grant_set(effects) && family.grant.is_none() =>
             {
                 family.grant = Some(index);
             }
@@ -829,6 +832,7 @@ fn cast(
         targets: Vec::new(),
         target_specs: Vec::new(),
         intervening_if: None,
+        source_colors: Vec::new(),
     });
     state.events.push(Event::SpellPutOnStack(card, controller));
     state.sync_zone_counts()?;
@@ -1303,6 +1307,115 @@ mod tests {
             let scenarios = generate_scenarios(&card);
             assert_eq!(scenarios.len(), 1, "{:?}", card.abilities);
             assert!(scenarios[0].expected.definition_json.is_some());
+        }
+    }
+
+    /// Akroma's Memorial exactly as the extractor produces it from the pinned source.
+    fn akroma() -> CardDefinition {
+        crate::generated::akromas_memorial::definition().clone()
+    }
+
+    #[test]
+    fn akroma_grants_every_keyword_only_to_controlled_creatures_while_present() {
+        use crate::ir::Color;
+        let card = akroma();
+        let scenarios = generate_scenarios(&card);
+        for (suffix, expected) in [
+            ("own-creature-has-keyword", true),
+            ("own-creature-on-opponent-turn-has-keyword", true),
+            ("opponent-creature-lacks-keyword", false),
+            ("own-noncreature-lacks-keyword", false),
+            ("source-itself-lacks-keyword", false),
+            ("source-left-keyword-gone", false),
+            ("source-abilities-removed-keyword-gone", false),
+            ("source-in-hand-grants-nothing", false),
+            ("source-enters-later-grants", true),
+            ("entering-creature-gains-keyword", true),
+            ("animated-artifact-gains-keyword", true),
+        ] {
+            let (_, error, probed) = play(
+                &card,
+                case_of(&scenarios, &format!("ability-0-grant-{suffix}")),
+            );
+            assert_eq!(error, None, "{suffix}");
+            let probed = probed.expect("probed");
+            for (name, value) in [
+                ("flying", probed.flying),
+                ("first strike", probed.first_strike),
+                ("vigilance", probed.vigilance),
+                ("trample", probed.trample),
+                ("haste", probed.haste),
+            ] {
+                assert_eq!(value, expected, "{suffix}: {name}");
+            }
+            let protection = if expected {
+                vec![Color::Black, Color::Red]
+            } else {
+                vec![]
+            };
+            assert_eq!(probed.protection_from, protection, "{suffix}");
+            assert!(!probed.reach && !probed.indestructible, "{suffix}");
+        }
+    }
+
+    #[test]
+    fn akroma_scenarios_verify_and_kill_every_mutation() {
+        let card = akroma();
+        let scenarios = generate_scenarios(&card);
+        assert!(scenarios.len() > 11, "{}", scenarios.len());
+        let failures = verify_scenarios(&card, &scenarios);
+        assert!(failures.is_empty(), "{failures:?}");
+        let mutations = mana_permanent_mutations(&card);
+        let count = |description: &str| {
+            mutations
+                .iter()
+                .filter(|mutation| mutation.description == description)
+                .count()
+        };
+        assert_eq!(count("drop one granted keyword"), 7);
+        assert_eq!(count("change one granted keyword"), 7);
+        for description in [
+            "grant keyword set to every creature",
+            "grant keyword set to opponents' creatures",
+            "remove creature keyword set grant",
+            "make creature keyword set grant activated",
+        ] {
+            assert_eq!(count(description), 1, "{description}");
+        }
+        let survivors = mutations
+            .iter()
+            .filter(|mutation| {
+                let suite = if mutation.requires_behavioral_kill {
+                    &scenarios[1..]
+                } else {
+                    &scenarios[..]
+                };
+                verify_scenarios(&mutation.card, suite).is_empty()
+            })
+            .map(|mutation| mutation.description)
+            .collect::<Vec<_>>();
+        assert!(survivors.is_empty(), "{survivors:?}");
+    }
+
+    #[test]
+    fn keyword_sets_with_duplicates_or_mixed_controllers_fail_closed() {
+        let base = akroma();
+        let mut duplicate = base.clone();
+        duplicate.abilities[0]
+            .effects
+            .push(base.abilities[0].effects[0].clone());
+        let mut mixed = base.clone();
+        mixed.abilities[0].effects[1] = Effect::GrantKeywordToCreatures {
+            keyword: Keyword::FirstStrike,
+            controller: ControllerPredicate::Any,
+        };
+        let mut extra = base.clone();
+        extra.abilities[0]
+            .effects
+            .push(Effect::DrawCards { amount: 1 });
+        for card in [duplicate, mixed, extra] {
+            assert!(card.validate().is_err(), "{:?}", card.abilities);
+            assert_eq!(generate_scenarios(&card).len(), 1, "{:?}", card.abilities);
         }
     }
 }

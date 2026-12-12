@@ -1,0 +1,75 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3b8b9a33c522b83ee7e93755b68b097929565b2ad15322aa0e7df8dc46e15259",
+  "adapter_source_sha256": "04f71823201277a6a94ed72158ae223d48b4f6e80a27ee55e57f71e74733d986",
+  "prompt_sha256": "f8f9a871c2be334217501cfd06713170adecbbc5a97e5836845542e6789deaca",
+  "scenarios": {
+    "all-keywords": {
+      "method": "creaturesYouControlHaveAllKeywords",
+      "status": "passed",
+      "semantics": [
+        "creatures you control have flying, first strike, vigilance, trample, and haste",
+        "creatures you control have protection from black and from red"
+      ]
+    },
+    "opponent-lacks": {
+      "method": "opponentCreaturesLackKeywords",
+      "status": "passed",
+      "semantics": [
+        "an opponent's creatures do not gain the keywords"
+      ]
+    },
+    "keywords-end": {
+      "method": "keywordsEndWhenMemorialLeaves",
+      "status": "passed",
+      "semantics": [
+        "the grant ends when Akroma's Memorial leaves the battlefield"
+      ]
+    },
+    "haste-attack": {
+      "method": "hasteAttacksTheTurnItIsCast",
+      "status": "passed",
+      "semantics": [
+        "haste: a creature cast this turn can attack",
+        "the grant applies to a creature that enters after the Memorial"
+      ]
+    },
+    "vigilance-untapped": {
+      "method": "vigilanceAttackerStaysUntapped",
+      "status": "passed",
+      "semantics": [
+        "vigilance: attacking does not tap the creature"
+      ]
+    },
+    "first-strike-trample": {
+      "method": "firstStrikeAndTrampleAgainstBlocker",
+      "status": "passed",
+      "semantics": [
+        "first strike: the attacker kills a flying blocker before it deals damage",
+        "trample: excess combat damage is dealt to the defending player"
+      ]
+    },
+    "pro-black-untargetable": {
+      "method": "protectionFromBlackPreventsTargeting",
+      "status": "passed",
+      "semantics": [
+        "protection from black: a black spell cannot target the creature"
+      ]
+    },
+    "pro-black-unblockable": {
+      "method": "protectionFromBlackPreventsBlocking",
+      "status": "passed",
+      "semantics": [
+        "protection from black: a black creature cannot block the creature"
+      ]
+    },
+    "pro-red-damage": {
+      "method": "protectionFromRedPreventsDamage",
+      "status": "passed",
+      "semantics": [
+        "protection from red: damage from a red source is prevented"
+      ]
+    }
+  }
+}

@@ -90,53 +90,63 @@ fn write_card(output: &mut String, card: &CardDefinition, indent: usize) -> Resu
     );
     line(output, indent + 1, "abilities: vec![");
     for ability in &card.abilities {
-        line(output, indent + 2, "Ability {");
-        line(
-            output,
-            indent + 3,
-            &format!("kind: {},", ability_kind(ability.kind)),
-        );
-        line(
-            output,
-            indent + 3,
-            &format!("trigger: {},", trigger_expression(ability.trigger.as_ref())),
-        );
-        line(
-            output,
-            indent + 3,
-            &format!(
-                "activation_condition: {},",
-                ability
-                    .activation_condition
-                    .as_ref()
-                    .map(condition_expression)
-                    .map_or_else(|| "None".into(), |value| format!("Some({value})"))
-            ),
-        );
-        write_cost(output, &ability.cost, indent + 3);
-        line(
-            output,
-            indent + 3,
-            &format!(
-                "targets: vec![{}],",
-                ability
-                    .targets
-                    .iter()
-                    .map(target_expression)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        );
-        line(output, indent + 3, "effects: vec![");
-        for effect in &ability.effects {
-            write_effect(output, effect, indent + 4)?;
-        }
-        line(output, indent + 3, "],");
-        line(output, indent + 2, "},");
+        write_ability(output, ability, indent + 2)?;
     }
     line(output, indent + 1, "],");
     output.push_str(&"    ".repeat(indent));
     output.push('}');
+    Ok(())
+}
+
+/// Write one `Ability { .. },` literal (card abilities, token abilities, granted abilities).
+fn write_ability(
+    output: &mut String,
+    ability: &crate::ir::Ability,
+    indent: usize,
+) -> Result<(), String> {
+    line(output, indent, "Ability {");
+    line(
+        output,
+        indent + 1,
+        &format!("kind: {},", ability_kind(ability.kind)),
+    );
+    line(
+        output,
+        indent + 1,
+        &format!("trigger: {},", trigger_expression(ability.trigger.as_ref())),
+    );
+    line(
+        output,
+        indent + 1,
+        &format!(
+            "activation_condition: {},",
+            ability
+                .activation_condition
+                .as_ref()
+                .map(condition_expression)
+                .map_or_else(|| "None".into(), |value| format!("Some({value})"))
+        ),
+    );
+    write_cost(output, &ability.cost, indent + 1);
+    line(
+        output,
+        indent + 1,
+        &format!(
+            "targets: vec![{}],",
+            ability
+                .targets
+                .iter()
+                .map(target_expression)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    );
+    line(output, indent + 1, "effects: vec![");
+    for effect in &ability.effects {
+        write_effect(output, effect, indent + 2)?;
+    }
+    line(output, indent + 1, "],");
+    line(output, indent, "},");
     Ok(())
 }
 
@@ -678,6 +688,11 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 &token.keywords,
                 keyword_name,
             );
+            line(output, indent + 2, "abilities: vec![");
+            for ability in &token.abilities {
+                write_ability(output, ability, indent + 3)?;
+            }
+            line(output, indent + 2, "],");
             line(output, indent + 1, "},");
             line(output, indent + 1, &format!("amount: {amount},"));
             line(output, indent, "},");
@@ -793,6 +808,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 keyword_name(*keyword),
             ),
         ),
+        Effect::GrantAbilityToControlledLands { ability } => {
+            line(output, indent, "Effect::GrantAbilityToControlledLands {");
+            line(output, indent + 1, "ability: Box::new(");
+            write_ability(output, ability, indent + 2)?;
+            line(output, indent + 1, "),");
+            line(output, indent, "},");
+        }
         Effect::GainAbilityTarget { keyword, duration } => line(
             output,
             indent,
@@ -982,6 +1004,8 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::Indestructible => "Keyword::Indestructible".into(),
         Keyword::Haste => "Keyword::Haste".into(),
         Keyword::FirstStrike => "Keyword::FirstStrike".into(),
+        Keyword::Vigilance => "Keyword::Vigilance".into(),
+        Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
     }
 }
 

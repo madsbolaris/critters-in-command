@@ -365,6 +365,16 @@ pub enum Effect {
         keyword: Keyword,
         controller: ControllerPredicate,
     },
+    /// "Lands you control have '<ability>'" (XMage `GainAbilityControlledEffect(<ability>,
+    /// Duration.WhileOnBattlefield, StaticFilters.FILTER_LANDS)`, Bootleggers' Stash): a
+    /// layer-6 static grant of an activated ability to every land permanent controlled by the
+    /// source's controller, for as long as the source is on the battlefield with its
+    /// abilities. The granted ability's source is the land (it taps the land). Validated to a
+    /// single-effect static ability whose granted ability is exactly `{T}: Create a Treasure
+    /// token` (`is_land_treasure_ability`).
+    GrantAbilityToControlledLands {
+        ability: Box<Ability>,
+    },
     AnimatePermanents {
         condition: TurnCondition,
         filter: PermanentFilter,
@@ -401,6 +411,10 @@ pub struct TokenDefinition {
     pub power: i32,
     pub toughness: i32,
     pub keywords: Vec<Keyword>,
+    /// Non-keyword abilities the token is created with. Empty for creature tokens; exactly
+    /// the Treasure mana ability for a Treasure (`TokenDefinition::treasure`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abilities: Vec<Ability>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -435,14 +449,39 @@ impl TokenDefinition {
                     targets: vec![],
                     effects: vec![Effect::StaticSourceKeyword { keyword: *keyword }],
                 })
+                .chain(self.abilities.iter().cloned())
                 .collect(),
         }
     }
 
+    /// XMage's `TreasureToken`: "Treasure Token", a colorless Treasure artifact token with
+    /// `TreasureAbility(false)` = "{T}, Sacrifice this artifact: Add one mana of any color."
+    /// (`ActivatedManaAbilityImpl` with `AddManaOfAnyColorEffect`, `TapSourceCost` then
+    /// `SacrificeSourceCost`; the same IR as Lotus Petal's mana ability).
+    pub fn treasure() -> Self {
+        Self {
+            name: "Treasure Token".into(),
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![Subtype::Named("Treasure".into())],
+            colors: vec![],
+            power: 0,
+            toughness: 0,
+            keywords: vec![],
+            abilities: vec![treasure_mana_ability()],
+        }
+    }
+
     /// The token is a well-formed creature token: a name ending in " Token", the creature
-    /// type, no duplicate types, subtypes, colors, or keywords, and nonnegative power and
-    /// toughness.
+    /// type, no duplicate types, subtypes, colors, or keywords, nonnegative power and
+    /// toughness, and no non-keyword abilities; or it is exactly XMage's Treasure
+    /// (`TokenDefinition::treasure`), the only supported noncreature token.
     pub fn validate(&self) -> Result<(), String> {
+        if *self == Self::treasure() {
+            return Ok(());
+        }
+        if !self.abilities.is_empty() {
+            return Err("only the exact Treasure token may carry non-keyword abilities".into());
+        }
         fn unique<T: PartialEq>(values: &[T]) -> bool {
             values
                 .iter()
@@ -461,7 +500,7 @@ impl TokenDefinition {
             })
         {
             return Err(
-                "only creature tokens (optionally artifact or enchantment) are supported".into(),
+                "only creature tokens (optionally artifact or enchantment) and the exact Treasure token are supported".into(),
             );
         }
         if !unique(&self.card_types)
@@ -538,6 +577,13 @@ pub enum Keyword {
     Indestructible,
     Haste,
     FirstStrike,
+    /// Attacking doesn't cause this creature to tap (CR 702.20b).
+    Vigilance,
+    /// Protection from a color (CR 702.16): it can't be blocked by creatures of that color,
+    /// can't be the target of spells or abilities from sources of that color, damage from
+    /// such sources is prevented, and it can't be enchanted/equipped/fortified by them. The
+    /// engine models the targeting and blocking parts (see `engine::GameState`).
+    ProtectionFrom(Color),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,9 +726,26 @@ impl CardDefinition {
                     || ability.trigger.is_some()
                     || ability.activation_condition.is_some()
                     || !ability.targets.is_empty()
-                    || ability.effects.len() != 1)
+                    || !is_keyword_grant_set(&ability.effects))
             {
-                return Err("creature keyword grants require an unconditional targetless static ability with no cost and exactly one effect".into());
+                return Err("creature keyword grants require an unconditional targetless static ability with no cost whose effects all grant distinct keywords to the same creatures".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::GrantAbilityToControlledLands { .. }))
+                && (ability.kind != AbilityKind::Static
+                    || ability.cost != Cost::None
+                    || ability.trigger.is_some()
+                    || ability.activation_condition.is_some()
+                    || !ability.targets.is_empty()
+                    || !matches!(
+                        ability.effects.as_slice(),
+                        [Effect::GrantAbilityToControlledLands { ability }]
+                            if is_land_treasure_ability(ability)
+                    ))
+            {
+                return Err("land ability grants require an unconditional targetless static ability with no cost whose single effect grants exactly {T}: Create a Treasure token".into());
             }
             if let Some(trigger) = &ability.trigger
                 && matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. })
@@ -954,6 +1017,63 @@ pub fn any_card_filter() -> ObjectFilter {
         minimum_mana_value: None,
         maximum_mana_value: None,
     }
+}
+
+/// A creature keyword grant (Akroma's Memorial's "flying, first strike, vigilance, trample,
+/// haste, and protection from black and from red"): one or more `GrantKeywordToCreatures`
+/// effects, all for the same controller predicate, with pairwise distinct keywords.
+pub fn is_keyword_grant_set(effects: &[Effect]) -> bool {
+    let mut keywords = Vec::new();
+    let mut controllers = Vec::new();
+    for effect in effects {
+        let Effect::GrantKeywordToCreatures {
+            keyword,
+            controller,
+        } = effect
+        else {
+            return false;
+        };
+        if keywords.contains(keyword) {
+            return false;
+        }
+        keywords.push(*keyword);
+        controllers.push(*controller);
+    }
+    !keywords.is_empty() && controllers.iter().all(|value| *value == controllers[0])
+}
+
+/// The Treasure's mana ability: `{T}, Sacrifice this artifact: Add one mana of any color.`
+pub fn treasure_mana_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]),
+        targets: vec![],
+        effects: vec![Effect::AddManaAnyColor { amount: 1 }],
+    }
+}
+
+/// The ability Bootleggers' Stash grants to lands: `{T}: Create a Treasure token.` (XMage
+/// `SimpleActivatedAbility(new CreateTokenEffect(new TreasureToken()), new TapSourceCost())`:
+/// an activated ability that uses the stack, untargeted and unconditional).
+pub fn land_treasure_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Activated,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::CreateToken {
+            token: TokenDefinition::treasure(),
+            amount: 1,
+        }],
+    }
+}
+
+/// True if `ability` is exactly `land_treasure_ability`.
+pub fn is_land_treasure_ability(ability: &Ability) -> bool {
+    *ability == land_treasure_ability()
 }
 
 /// "{mana}, {T}, <additional cost>: Create a <token>" (Trading Post, Hammer of Purphoros): an
