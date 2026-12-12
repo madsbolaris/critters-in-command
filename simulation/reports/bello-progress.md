@@ -40,6 +40,32 @@ Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 - Next: ETB draw (Coveted Jewel, Mightstone and Weakstone), spells. Trading
   Post + Unwinding Clock still blocked on XMage divergences, unwaived.
 
+## PAUSED on Claude Pro limit Dec 12, 2026 23:52 UTC — ETB-draw slice in flight; Bello 51/100
+
+- Claude hit the 5-hour limit ("resets 3:10am (UTC)", i.e. 03:10 UTC Dec 13)
+  ~5 min into the ETB-draw slice (Coveted Jewel + The Mightstone and
+  Weakstone). Pause recorded in cr.py (`bello-coordinator`) + runstate;
+  cron reports READY after reset, main chat spawns next coordinator with
+  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
+  runstate shows running.
+- This window: tokens slice committed 1363645 (Hammer live 11/11, Bello
+  49/100; Trading Post BLOCKED on trackerless XMage divergence — opponent-
+  graveyard targeting — unwaived, needs Matthew's decision, like Unwinding
+  Clock). Portable JDK/Maven toolchain in ~/tools verified live with no
+  java/mvn on PATH (44bccb1). Static slice committed 7f064a9 (Akroma's
+  Memorial + Bootleggers' Stash live 9/9 each, Bello 51/100, extraction
+  88/860, gates coordinator-verified). Runtime restart killed first static
+  Claude call; partial preserved and finished cleanly.
+- PARTIAL ETB work uncommitted (slice_base_head 7f064a9; do not discard, do
+  not assume correct, gates NOT verified): simulation/src/codegen.rs +
+  ir.rs modified (+89), bundle dirs coveted-jewel/ +
+  the-mightstone-and-weakstone/ started. Brief at /tmp/etb-brief.md (may not
+  survive VM replacement; reconstruct from this entry + compile errors).
+  Resume: review diff, finish slice end to end (expect Bello 53/100,
+  extraction 90/860), gates, commit, slice-done. Then spells family per
+  family map / compile report. Trading Post + Unwinding Clock blocked,
+  never waive.
+
 ## Toolchain portable Dec 12, 2026 — Bello 49/100
 
 - Portable JDK 21.0.13.1 + Maven 3.8.7 in ~/tools (home persists across VM
