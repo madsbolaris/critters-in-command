@@ -6,6 +6,31 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## PAUSED on Claude Pro limit Dec 12, 2026 13:57 UTC — Inventors' Fair slice in flight; INFRA HARDENING FIRST next window
+
+- Claude hit the 5-hour limit ("resets 5:10pm (UTC)") ~4.5 min into the
+  Inventors' Fair slice. Pause recorded in cr.py (`bello-coordinator`);
+  cron reports READY to the side chat after 17:10 UTC, main chat spawns
+  the next coordinator (never spawn inside the cron check).
+- **Matthew's direction: the next window's FIRST task is orchestration
+  hardening** per ~/workspace/claude-resume/INFRA-HARDENING.md (heartbeat
+  state file, liveness watchdog with claim/lease, resume surviving cron
+  timeouts/VM replacement/cancellation, checkpointing, pause/resume
+  messaging, pacing; test failure modes; update AGENTS.md/README/this
+  file). Only then continue Bello slices under the hardened system.
+- Bello state: compile **47/100**, extraction **83/860**, HEAD `5109866`
+  (Garruk's Uprising committed, live 9/9, gates green), branch
+  simulator/coverage-dual-lands, local only, do not push.
+- PARTIAL Inventors' Fair work uncommitted (do not discard, do not assume
+  correct, gates NOT run): modified simulation/src/{codegen,engine,
+  goldfish,ir}.rs (+348/-2); no extractor/scenario/mutation/generated/
+  bundle yet. Slice brief was /tmp/inventors-brief-5109866.md (may be
+  gone; key points in the cr.py resume brief). After infra: finish
+  Inventors' Fair (metalcraft upkeep intervening-if gain 1, {T}: Add {C},
+  {4},{T},Sacrifice search artifact to hand, activate only if metalcraft),
+  then tokens/static/spells per family map. Unwinding Clock blocked,
+  never waive.
+
 ## Triggered family slice 5: Garruk's Uprising — Bello 47/100 (Dec 12, 2026)
 
 - Resumed from partial slice (coherent scaffolding kept; generated module,
