@@ -6,6 +6,17 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Toolchain portable Dec 12, 2026 — Bello 49/100
+
+- Portable JDK 21.0.13.1 + Maven 3.8.7 in ~/tools (home persists across VM
+  replacement); mvn-offline.sh sets JAVA_HOME/PATH itself, envcheck checks
+  ~/tools first, apt last resort. Verified: live Hammer bundle BUILD SUCCESS
+  with no java/mvn on PATH, no AUTO_SERVER warning. COORDINATOR-BRIEF +
+  AGENTS.md updated. Trading Post + Unwinding Clock blocked on trackerless
+  XMage divergences, unwaived, need Matthew's decision.
+- Next: static GainAbilityControlled (Akroma's Memorial, Bootleggers' Stash),
+  ETB draw (Coveted Jewel, Mightstone and Weakstone), spells.
+
 ## Tokens slice (Trading Post + Hammer of Purphoros) Dec 12, 2026 — Hammer LIVE; Trading Post BLOCKED on XMage divergence; Bello 49/100, extraction 86/860
 
 - Live run (Dec 12, Java 21 + Maven reinstalled; no AUTO_SERVER warning in either run).
