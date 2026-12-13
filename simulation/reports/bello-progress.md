@@ -6,25 +6,35 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## RUNNING Dec 13, 2026 — X-spells done; Bello 58/100
+## PAUSED on Claude Pro limit Dec 13, 2026 ~09:48 UTC — spells-2 in flight; Bello 58/100
 
-- X-spells slice committed: Finale of Devastation + Subterranean Tremors
-  live 6/6 each attempt 1, no AUTO_SERVER warning. {X} single leading cost
-  symbol, MV 0 off-stack, cast_spell_with_x, fail-closed elsewhere;
-  card-local effect classes pinned word-for-word, 24 extractor negatives,
-  scenarios 28/18, mutations 13+21 all killed, goldfish holds both.
-  NOTE Tremors oracle (per pinned source): X damage to each creature
-  without flying; X>=4 destroy all artifacts; X>=8 create 8/8 red Lizard.
-  Finale ordering: put onto battlefield then shuffle (rules order; XMage
-  shuffles first — equally random).
-- Gates coordinator-verified: fmt, clippy -D warnings, cargo test 440 pass,
-  Python 33 OK, verify-phase1, compile 58/100, extraction 96/860.
-  compile-deck/audit need ~/.cargo/bin (rustfmt) on PATH or report 0/100.
-- 42 unsupported remain. Blocked, never waive: Trading Post + Unwinding
-  Clock (pinned-XMage divergences, no tracker, awaiting Matthew).
-- Next: spells-2 (Heroic Intervention, Krosan Grip, Commune with
-  Dinosaurs), then unknown-variable addAbility family (Aggravated Assault,
-  Boseiju Who Endures, Wild Growth), no-mapped-constructor family.
+- Claude hit the 5-hour limit ("resets 1:10pm (UTC)", 13:10 UTC Dec 13)
+  during spells-2. Pause recorded in cr.py (`bello-coordinator`) +
+  runstate; cron reports READY after reset, main chat spawns coordinator
+  with COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
+  runstate shows running. Message Matthew on pause and resume.
+- This window: spells slice committed b03c7eb (Beast Within/Abrade/Chaos
+  Warp live 6/6 each, Bello 56/100, extraction 94/860); X-spells committed
+  32b39e5 (Finale of Devastation + Subterranean Tremors live 6/6 each,
+  Bello 58/100, extraction 96/860). Gates coordinator-verified both.
+  A runtime restart killed the first spells-2 Claude call (tree clean,
+  relaunched; no work lost).
+- PARTIAL spells-2 uncommitted (slice_base_head 32b39e5; do not discard,
+  do not assume correct, gates NOT verified): 10 modified src files
+  (+2467/-25), new xmage_spell/utility.rs, generated
+  heroic_intervention/krosan_grip/commune_with_dinosaurs modules, bundle
+  dirs with scenarios.json + adapter-guidance.md; heroic-intervention has
+  live.json + CicGeneratedHeroicInterventionTest.java, krosan-grip and
+  commune-with-dinosaurs have NO live.json yet. Cards: Heroic Intervention
+  (permanents you control hexproof+indestructible EOT, local-variable
+  GainAbilityAllEffect x2), Krosan Grip (split second; destroy target
+  artifact/enchantment), Commune with Dinosaurs (look top 5, may reveal
+  creature/land to hand, rest bottom any order; local filter pinned).
+  Resume: review diff, finish live bundles + all gates, expect Bello
+  61/100, extraction 99/860. Then unknown-variable addAbility family
+  (Aggravated Assault, Boseiju Who Endures, Wild Growth), then
+  no-mapped-constructor family. 42 unsupported at 58/100. Trading Post +
+  Unwinding Clock blocked, never waive (awaiting Matthew).
 
 ## ETB draw: Coveted Jewel + The Mightstone and Weakstone Dec 13, 2026 — Bello 53/100, extraction 91/860
 
