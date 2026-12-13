@@ -6,6 +6,26 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## PAUSED on Claude Pro limit Dec 13, 2026 19:35 UTC — mole/displaced in flight; Bello 67/100
+
+- Claude hit the 5-hour limit ("resets 11:10pm (UTC)", 23:10 UTC Dec 13)
+  during Mole Module + Displaced Dinosaurs. Pause recorded cr.py + runstate;
+  cron reports READY after reset, main chat spawns coordinator with
+  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after runstate
+  running. Message Matthew on pause and resume.
+- This window: Yavimaya + Burgeoning + Vandalblast committed 83f72d9
+  (live 6/6 each, Bello 67/100, extraction 105/860, gates verified).
+- PARTIAL mole/displaced uncommitted (slice_base_head 83f72d9; do not discard,
+  do not assume correct, gates NOT verified): 10 modified src files
+  (+1119/-10), new xmage_vehicle_historic.rs + scenario/vehicle_historic.rs,
+  generated mole_module/displaced_dinosaurs modules, bundle dirs with
+  card.json+source.java only (no scenarios.json/guidance/live.json/adapters).
+  Brief at /tmp/no-mapped2-brief-83f72d9.md. Resume: review diff, finish
+  scenarios/guidance/live bundles + all gates, expect Bello 69/100,
+  extraction 107/860. Then Cosmic Cube + Rings of Brighthearth, then
+  re-derive families from compile report (33 unsupported at 67/100).
+  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
+
 ## No-mapped-constructor 1: Yavimaya + Burgeoning + Vandalblast Dec 13, 2026 — Bello 67/100, extraction 105/860
 
 - Resumed Dec 13 18:14 UTC (owner coord-c217c9d46627480d); Claude Opus slice,
