@@ -544,7 +544,7 @@ fn queue_entry_triggers(
                 }
                 simulation.ability_stack.push(PendingAbility {
                     controller,
-                    effects: ability.effects.clone(),
+                    effects: goldfish_mode_effects(ability)?,
                     source: Some(card),
                     intervening_if: trigger.condition.clone(),
                 });
@@ -582,6 +582,24 @@ fn queue_entry_triggers(
         }
     }
     Ok(())
+}
+
+/// The effects a goldfish ETB trigger puts on the stack. A modal trigger chooses its mode as
+/// it is put on the stack (CR 700.2a); the only supported one is The Mightstone and
+/// Weakstone's "draw N, or target creature gets +X/+Y until end of turn"
+/// (`is_modal_draw_or_boost_trigger`), and the goldfish policy always chooses the draw: goldfish
+/// opponents control no creatures, so the boost mode could only target the goldfish player's
+/// own creatures (or have no legal target at all), which never advances a goldfish game.
+fn goldfish_mode_effects(ability: &Ability) -> Result<Vec<Effect>> {
+    match ability.effects.as_slice() {
+        [Effect::Modal { modes }] => {
+            if !crate::ir::is_modal_draw_or_boost_trigger(ability) {
+                bail!("unsupported modal ETB trigger reached runtime");
+            }
+            Ok(modes[0].effects.clone())
+        }
+        effects => Ok(effects.to_vec()),
+    }
 }
 
 /// Deterministic goldfish policy for "put any number of <type> cards from your hand onto the
@@ -658,7 +676,7 @@ fn pay_to_untap_source(
             return Ok(());
         }
     }
-    pay_cost(&mut simulation.state, symbols, 0)?;
+    pay_cost(&mut simulation.state, symbols, 0, false)?;
     simulation.state.untap(source)?;
     #[cfg(test)]
     {
@@ -1172,6 +1190,16 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
         if matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. }) {
             return validate_creature_enters_trigger(ability, path);
         }
+        // Coveted Jewel: "whenever one or more creatures an opponent controls attack you and
+        // aren't blocked, that player draws three cards and gains control of this. Untap it."
+        // Goldfish opponents are passive and never attack, so this never triggers; only the
+        // exact validated shape is accepted.
+        if trigger.event == TriggerEvent::OpponentCreaturesAttackYouUnblocked {
+            if !crate::ir::is_attack_steal_trigger(ability) {
+                bail!("{path}: unsupported opponent-attack trigger shape");
+            }
+            return Ok(());
+        }
         if trigger.event != TriggerEvent::PermanentTapped || trigger.condition.is_some() {
             bail!("{path}.trigger: only unconditional self PermanentTapped is supported");
         }
@@ -1360,6 +1388,13 @@ fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
         (Some(_), _) => bail!(
             "{path}.trigger: only an unconditional ETB trigger or a creature-power intervening-if draw is supported"
         ),
+        // Coveted Jewel: "when this enters, draw N cards".
+        (None, [Effect::DrawCards { amount }]) if *amount > 0 => Ok(()),
+        // The Mightstone and Weakstone: "choose one — draw N; or target creature gets +X/+Y
+        // until end of turn". Goldfish policy (`goldfish_mode_effects`): always draw.
+        (None, [Effect::Modal { .. }]) if crate::ir::is_modal_draw_or_boost_trigger(ability) => {
+            Ok(())
+        }
         (
             None,
             [
@@ -1374,7 +1409,7 @@ fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
             Ok(())
         }
         (None, _) => bail!(
-            "{path}.effects: only an optional any-number nonland put-from-hand ETB effect is supported"
+            "{path}.effects: only a draw, the draw-or-boost modal choice, or an optional any-number nonland put-from-hand ETB effect is supported"
         ),
     }
 }
@@ -1565,6 +1600,25 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
             }
         }
         Effect::AddManaAnyColor { .. } | Effect::AddManaCommanderIdentity { .. } => {}
+        // Powerstone mana (The Mightstone and Weakstone): planned only for artifact spells
+        // (`plan_mana_sources_excluding`), kept apart in the pool (`restricted_colorless`), and
+        // spent only on artifact spells (`pay_cost`). The goldfish never spends it on
+        // activations (a conservative under-use, never an illegal spend).
+        Effect::AddRestrictedMana {
+            mana: ManaSymbol::Colorless,
+            restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+            ..
+        } => {}
+        Effect::AddRestrictedMana { .. } => {
+            bail!("{path}: only colorless Powerstone mana is supported")
+        }
+        // Triggered or modal effects, validated with their triggers, never mana effects.
+        Effect::PlayerDrawsCards { .. }
+        | Effect::GainControlOfSource { .. }
+        | Effect::Modal { .. }
+        | Effect::BoostTarget { .. } => {
+            bail!("{path}: effect {effect:?} is unsupported here")
+        }
         // A stack-using triggered effect (validated by `validate_first_main_trigger`), never a
         // mana-ability effect.
         Effect::AddManaForEachControlledPermanent { .. } => {
@@ -1920,7 +1974,7 @@ fn choose_costed_activation(
             .state
             .prohibited_activated_names
             .contains(&definition.name)
-        || plan_mana_sources_excluding(simulation, mana, 0, Some(source))?.is_none()
+        || plan_mana_sources_excluding(simulation, mana, 0, Some(source), false)?.is_none()
     {
         return Ok(None);
     }
@@ -2033,7 +2087,7 @@ fn activate_costed(
         bail!("costed activation lost its mana cost");
     };
     let mut next = simulation.clone();
-    let plan = plan_mana_sources_excluding(&next, &mana, 0, Some(source))?
+    let plan = plan_mana_sources_excluding(&next, &mana, 0, Some(source), false)?
         .context("activation mana became unpayable")?;
     for (mana_source, mana_ability) in plan {
         if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
@@ -2048,7 +2102,7 @@ fn activate_costed(
             return Ok(());
         }
     }
-    pay_cost(&mut next.state, &mana, 0)?;
+    pay_cost(&mut next.state, &mana, 0, false)?;
     if !tap_permanent(&mut next, source)? {
         bail!("costed activation source was already tapped");
     }
@@ -2267,7 +2321,7 @@ fn choose_metalcraft_tutor(
     {
         return Ok(None);
     }
-    if plan_mana_sources_excluding(simulation, &cost, 0, Some(source))?.is_none() {
+    if plan_mana_sources_excluding(simulation, &cost, 0, Some(source), false)?.is_none() {
         return Ok(None);
     }
     let mut budget = 0u32;
@@ -2313,7 +2367,7 @@ fn activate_metalcraft_tutor(
     let cost =
         metalcraft_tutor_mana_cost(&ability).context("metalcraft tutor shape is unsupported")?;
     let mut next = simulation.clone();
-    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source))?
+    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source), false)?
         .context("activation mana became unpayable")?;
     for (mana_source, mana_ability) in plan {
         if mana_source == source {
@@ -2331,7 +2385,7 @@ fn activate_metalcraft_tutor(
             return Ok(());
         }
     }
-    pay_cost(&mut next.state, &cost, 0)?;
+    pay_cost(&mut next.state, &cost, 0, false)?;
     if !tap_permanent(&mut next, source)? {
         bail!("metalcraft tutor source was already tapped");
     }
@@ -2500,7 +2554,9 @@ fn castable_card_waiting_for_mana(simulation: &Simulation) -> Result<bool> {
             &simulation.definitions,
             &crate::game::CostReductionChoice::Maximum,
         )?;
-        if plan_mana_sources(simulation, &cost.symbols, cost.additional_generic)?.is_none() {
+        if plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+            .is_none()
+        {
             return Ok(true);
         }
     }
@@ -2706,8 +2762,13 @@ fn choose_activation(
                     &simulation.definitions,
                     &crate::game::CostReductionChoice::Maximum,
                 )?;
-                if plan_mana_sources(simulation, &casting.symbols, casting.additional_generic)?
-                    .is_some()
+                if plan_spell_mana_sources(
+                    simulation,
+                    *card,
+                    &casting.symbols,
+                    casting.additional_generic,
+                )?
+                .is_some()
                 {
                     continue;
                 }
@@ -2831,7 +2892,7 @@ fn activate_goldfish_ability(
         bail!("activated ability source lacks the counters its cost removes");
     }
     let mut next = simulation.clone();
-    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source))?
+    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source), false)?
         .context("activation mana became unpayable")?;
     for (mana_source, mana_ability) in plan {
         if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
@@ -2846,7 +2907,7 @@ fn activate_goldfish_ability(
             return Ok(());
         }
     }
-    pay_cost(&mut next.state, &cost, 0)?;
+    pay_cost(&mut next.state, &cost, 0, false)?;
     if counters > 0 {
         let name = crate::ir::CounterType::Wish.game_counter_name();
         let object = next.state.object_mut(source)?;
@@ -3088,7 +3149,9 @@ fn transition_to(simulation: &mut Simulation, phase: Phase, step: Step) -> Resul
         return Ok(simulation.state.start_untap_step()?);
     }
     for player in [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]] {
-        simulation.state.player_mut(player)?.mana_pool.clear();
+        let pool = simulation.state.player_mut(player)?;
+        pool.mana_pool.clear();
+        pool.restricted_colorless = 0;
     }
     simulation.state.turn.phase = phase;
     simulation.state.turn.step = step;
@@ -3393,8 +3456,8 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
             candidates.push((*card, cost.symbols, cost.additional_generic));
         }
     }
-    for (_candidate, cost, tax) in candidates {
-        let Some(plan) = plan_mana_sources(simulation, &cost, tax)? else {
+    for (candidate, cost, tax) in candidates {
+        let Some(plan) = plan_spell_mana_sources(simulation, candidate, &cost, tax)? else {
             continue;
         };
         for (source, ability) in plan {
@@ -3413,12 +3476,30 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
     Ok(false)
 }
 
+/// Plan a non-spell cost (an activation): restricted (Powerstone) mana is never planned.
 fn plan_mana_sources(
     simulation: &Simulation,
     cost: &[ManaSymbol],
     tax: u32,
 ) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
-    plan_mana_sources_excluding(simulation, cost, tax, None)
+    plan_mana_sources_excluding(simulation, cost, tax, None, false)
+}
+
+/// Plan casting `card`: restricted (Powerstone) mana in the pool and restricted mana abilities
+/// count only if the spell is an artifact (`spell_may_spend_restricted_mana`).
+fn plan_spell_mana_sources(
+    simulation: &Simulation,
+    card: CardInstanceId,
+    cost: &[ManaSymbol],
+    tax: u32,
+) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
+    plan_mana_sources_excluding(
+        simulation,
+        cost,
+        tax,
+        None,
+        spell_may_spend_restricted_mana(&simulation.definitions[&card]),
+    )
 }
 
 /// `plan_mana_sources` that never taps `excluded` (a source whose own `{T}` is part of the
@@ -3428,8 +3509,9 @@ fn plan_mana_sources_excluding(
     cost: &[ManaSymbol],
     tax: u32,
     excluded: Option<CardInstanceId>,
+    restricted: bool,
 ) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
-    let mut pool = simulation.state.player(GOLDFISH_PLAYER)?.mana_pool.clone();
+    let mut pool = spendable_pool(simulation.state.player(GOLDFISH_PLAYER)?, restricted)?;
     if mana_pool_can_pay(&pool, cost, tax)? {
         return Ok(Some(Vec::new()));
     }
@@ -3447,6 +3529,7 @@ fn plan_mana_sources_excluding(
         let mut best = None;
         for candidate in &definition.abilities {
             if supported_mana_ability(candidate)
+                && (restricted || !adds_restricted_mana(candidate))
                 && activation_condition_holds(
                     simulation,
                     card,
@@ -3683,6 +3766,13 @@ fn add_estimated_mana(
             choose_mana_for_cost(cost, pool, &commander_colors(simulation)),
             u32::from(*amount),
         ),
+        // Only reached when the cost being planned may spend restricted mana (an artifact
+        // spell), where it is equivalent to colorless mana.
+        Effect::AddRestrictedMana {
+            mana: ManaSymbol::Colorless,
+            amount,
+            ..
+        } => (Mana::Colorless, u32::from(*amount)),
         _ => return Ok(false),
     };
     let current = pool.entry(mana).or_default();
@@ -3744,8 +3834,27 @@ fn supported_mana_ability(ability: &Ability) -> bool {
                     }
                     | Effect::DrawCards { .. }
                     | Effect::AddCountersToSource { .. }
+                    | Effect::AddRestrictedMana {
+                        mana: ManaSymbol::Colorless,
+                        restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+                        ..
+                    }
             )
         })
+}
+
+/// Whether an ability adds restricted (Powerstone) mana.
+fn adds_restricted_mana(ability: &Ability) -> bool {
+    ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::AddRestrictedMana { .. }))
+}
+
+/// Whether restricted (Powerstone) mana may help cast this card: it can't be spent to cast
+/// nonartifact spells (XMage `PowerstoneTokenManaCondition` checks the spell's artifact type).
+fn spell_may_spend_restricted_mana(definition: &CardDefinition) -> bool {
+    definition.card_types.contains(&CardType::Artifact)
 }
 
 /// Whether `player` controls a creature whose current power is at least `power` (Ferocious),
@@ -3998,6 +4107,17 @@ fn execute_mana_ability(
                     .state
                     .add_counter(source, format!("{counter:?}"), u32::from(*amount))?;
             }
+            Effect::AddRestrictedMana {
+                mana: ManaSymbol::Colorless,
+                amount,
+                restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+            } => {
+                let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
+                player.restricted_colorless = player
+                    .restricted_colorless
+                    .checked_add(u32::from(*amount))
+                    .context("restricted mana overflow")?;
+            }
             _ => bail!("unsupported effect reached mana-ability execution"),
         }
     }
@@ -4051,11 +4171,18 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
             &simulation.definitions,
             &crate::game::CostReductionChoice::Maximum,
         )?;
-        if can_pay(&simulation.state, &cost.symbols, cost.additional_generic)? {
+        let restricted = spell_may_spend_restricted_mana(commander_definition);
+        if can_pay(
+            &simulation.state,
+            &cost.symbols,
+            cost.additional_generic,
+            restricted,
+        )? {
             pay_cost(
                 &mut simulation.state,
                 &cost.symbols,
                 cost.additional_generic,
+                restricted,
             )?;
             simulation
                 .state
@@ -4089,7 +4216,12 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
                 &simulation.definitions,
                 &crate::game::CostReductionChoice::Maximum,
             )?;
-            if can_pay(&simulation.state, &cost.symbols, cost.additional_generic)? {
+            if can_pay(
+                &simulation.state,
+                &cost.symbols,
+                cost.additional_generic,
+                spell_may_spend_restricted_mana(definition),
+            )? {
                 selected = Some((card, cost));
                 break;
             }
@@ -4103,6 +4235,7 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
         &mut simulation.state,
         &cost.symbols,
         cost.additional_generic,
+        spell_may_spend_restricted_mana(definition),
     )?;
     let is_spell = definition.card_types.contains(&CardType::Sorcery);
     let effects = if is_spell {
@@ -4182,9 +4315,32 @@ fn is_nonland_permanent(card: &CardDefinition) -> bool {
     })
 }
 
-fn can_pay(state: &GameState, cost: &[ManaSymbol], commander_tax: u32) -> Result<bool> {
+/// The goldfish player's pool as one map, with restricted (Powerstone) mana counted as
+/// colorless only if `restricted` (the cost may spend it).
+fn spendable_pool(
+    player: &crate::game::PlayerState,
+    restricted: bool,
+) -> Result<BTreeMap<Mana, u32>> {
+    let mut pool = player.mana_pool.clone();
+    if restricted && player.restricted_colorless > 0 {
+        let colorless = pool.entry(Mana::Colorless).or_default();
+        *colorless = colorless
+            .checked_add(player.restricted_colorless)
+            .context("mana pool overflow")?;
+    }
+    Ok(pool)
+}
+
+/// Whether the pool pays `cost`; `restricted`: the cost may spend restricted (Powerstone)
+/// mana (an artifact spell).
+fn can_pay(
+    state: &GameState,
+    cost: &[ManaSymbol],
+    commander_tax: u32,
+    restricted: bool,
+) -> Result<bool> {
     mana_pool_can_pay(
-        &state.player(GOLDFISH_PLAYER)?.mana_pool,
+        &spendable_pool(state.player(GOLDFISH_PLAYER)?, restricted)?,
         cost,
         commander_tax,
     )
@@ -4222,21 +4378,58 @@ fn mana_pool_can_pay(
     Ok(total >= generic)
 }
 
-fn pay_cost(state: &mut GameState, cost: &[ManaSymbol], commander_tax: u32) -> Result<()> {
-    if !can_pay(state, cost, commander_tax)? {
+/// Pay `cost` from the pool. With `restricted` (an artifact spell), restricted (Powerstone)
+/// mana is spent first, the least flexible mana: on `{C}` symbols the unrestricted colorless
+/// mana can't cover, then on generic mana. Otherwise it is never spent.
+fn pay_cost(
+    state: &mut GameState,
+    cost: &[ManaSymbol],
+    commander_tax: u32,
+    restricted: bool,
+) -> Result<()> {
+    if !can_pay(state, cost, commander_tax, restricted)? {
         bail!("attempted to pay an unaffordable mana cost");
     }
     let mut generic = commander_tax;
+    let mut restricted_left = if restricted {
+        state.player(GOLDFISH_PLAYER)?.restricted_colorless
+    } else {
+        0
+    };
+    let mut restricted_spent = 0u32;
     for symbol in cost {
         match symbol {
             ManaSymbol::Generic(amount) => {
                 generic += u32::from(*amount);
+            }
+            ManaSymbol::Colorless
+                if restricted_left > 0
+                    && state
+                        .player(GOLDFISH_PLAYER)?
+                        .mana_pool
+                        .get(&Mana::Colorless)
+                        .copied()
+                        .unwrap_or_default()
+                        == 0 =>
+            {
+                restricted_left -= 1;
+                restricted_spent += 1;
             }
             _ => {
                 let mana = game_mana(*symbol).context("colored mana symbol was not recognized")?;
                 state.player_mut(GOLDFISH_PLAYER)?.spend_mana(mana, 1)?;
             }
         }
+    }
+    let from_restricted = restricted_left.min(generic);
+    generic -= from_restricted;
+    restricted_spent += from_restricted;
+    if restricted_spent > 0 {
+        let player = state.player_mut(GOLDFISH_PLAYER)?;
+        player.restricted_colorless = player
+            .restricted_colorless
+            .checked_sub(restricted_spent)
+            .context("restricted mana underflow")?;
     }
     for mana in [
         Mana::White,
@@ -8540,7 +8733,16 @@ mod tests {
                 "abilities[1].effects",
             ),
             (
-                effect(&|effect| *effect = Effect::DrawCards { amount: 1 }),
+                effect(&|effect| *effect = Effect::DrawCards { amount: 0 }),
+                "abilities[1].effects",
+            ),
+            (
+                effect(&|effect| {
+                    *effect = Effect::ChangeLife {
+                        player: AffectedPlayer::Controller,
+                        amount: 1,
+                    }
+                }),
                 "abilities[1].effects",
             ),
             (
@@ -9266,5 +9468,177 @@ mod tests {
             )
         };
         assert_eq!(run(), run());
+    }
+
+    fn coveted_jewel() -> CardDefinition {
+        crate::generated::coveted_jewel::definition().clone()
+    }
+
+    fn mightstone() -> CardDefinition {
+        crate::generated::the_mightstone_and_weakstone::definition().clone()
+    }
+
+    #[test]
+    fn etb_draw_slice_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&[coveted_jewel(), mightstone()]).unwrap();
+        // The attack trigger outside the exact shape: rejected (by IR validation first).
+        let mut jewel = coveted_jewel();
+        jewel.abilities[2].effects.pop();
+        assert!(validate_runtime_capabilities(&[jewel]).is_err());
+        // A modal ETB whose modes are swapped is not the supported draw-or-boost shape.
+        let mut stone = mightstone();
+        if let Effect::Modal { modes } = &mut stone.abilities[0].effects[0] {
+            modes.swap(0, 1);
+        }
+        assert!(validate_runtime_capabilities(&[stone]).is_err());
+        // An attack-trigger ability that only draws is rejected by the runtime path itself.
+        let mut ability = coveted_jewel().abilities[2].clone();
+        ability.effects.truncate(1);
+        let error = validate_runtime_ability(&ability, "jewel").unwrap_err();
+        assert!(error.to_string().contains("opponent-attack"), "{error}");
+        // Restricted mana that is not colorless is rejected.
+        let error = validate_runtime_effect(
+            &Effect::AddRestrictedMana {
+                mana: ManaSymbol::Green,
+                amount: 2,
+                restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+            },
+            "stone",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Powerstone"), "{error}");
+    }
+
+    #[test]
+    fn coveted_jewel_draws_three_and_mightstone_always_chooses_draw_two() {
+        let mut simulation = uprising_game(8);
+        let jewel = hand_card(&mut simulation, coveted_jewel());
+        add_green(&mut simulation, 6);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(jewel).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.cards_drawn, 3);
+        assert!(simulation.ability_stack.is_empty());
+
+        // Even with a creature the boost mode could target, the goldfish draws.
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let stone = hand_card(&mut simulation, mightstone());
+        add_green(&mut simulation, 5);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(stone).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.cards_drawn, 2);
+        assert_eq!(
+            simulation.state.cards_in(Zone::Battlefield).len(),
+            2,
+            "the own creature was not shrunk to death"
+        );
+        assert_eq!(
+            goldfish_mode_effects(&mightstone().abilities[0]).unwrap(),
+            [Effect::DrawCards { amount: 2 }]
+        );
+    }
+
+    #[test]
+    fn powerstone_mana_casts_artifact_spells_but_never_nonartifact_spells() {
+        // Only the Mightstone for mana and a two-mana creature in hand: nothing is tapped.
+        let mut simulation = activation_game(20);
+        let stone = register_battlefield(&mut simulation, mightstone());
+        let bear = hand_card(&mut simulation, creature("Bear", 2));
+        assert!(!activate_available_mana(&mut simulation).unwrap());
+        assert!(!tapped(&simulation, stone));
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(bear).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // Restricted mana already in the pool still can't cast the creature.
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .restricted_colorless = 2;
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+
+        // A two-mana artifact: the Mightstone is tapped and its mana casts it.
+        let mut simulation = activation_game(20);
+        let stone = register_battlefield(&mut simulation, mightstone());
+        let relic = hand_card(&mut simulation, mana_rock("Relic", 2));
+        assert!(activate_available_mana(&mut simulation).unwrap());
+        assert!(tapped(&simulation, stone));
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .restricted_colorless,
+            2
+        );
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(relic).unwrap(), Zone::Battlefield);
+        let player = simulation.state.player(GOLDFISH_PLAYER).unwrap();
+        assert_eq!(player.restricted_colorless, 0);
+        assert!(player.mana_pool.is_empty());
+
+        // Restricted mana pays {C} and generic parts of an artifact, unrestricted the rest.
+        let mut simulation = activation_game(20);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .restricted_colorless = 2;
+        add_green(&mut simulation, 1);
+        pay_cost(
+            &mut simulation.state,
+            &[
+                ManaSymbol::Colorless,
+                ManaSymbol::Green,
+                ManaSymbol::Generic(1),
+            ],
+            0,
+            true,
+        )
+        .unwrap();
+        let player = simulation.state.player(GOLDFISH_PLAYER).unwrap();
+        assert_eq!(player.restricted_colorless, 0);
+        assert!(player.mana_pool.is_empty());
+        // Without permission it is never spent.
+        let mut simulation = activation_game(20);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .restricted_colorless = 2;
+        assert!(pay_cost(&mut simulation.state, &[ManaSymbol::Generic(1)], 0, false).is_err());
+        // It empties with the pool at the next step.
+        transition_to(&mut simulation, Phase::Combat, Step::BeginCombat).unwrap();
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .restricted_colorless,
+            0
+        );
+    }
+
+    #[test]
+    fn decks_with_the_etb_draw_slice_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..4 {
+            let mut jewel = coveted_jewel();
+            jewel.name = format!("Jewel {index}");
+            deck.push(jewel);
+            let mut stone = mightstone();
+            stone.name = format!("Stone {index}");
+            deck.push(stone);
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        let mut drawn = 0;
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+            drawn += first.cards_drawn;
+        }
+        assert!(drawn > 0);
     }
 }

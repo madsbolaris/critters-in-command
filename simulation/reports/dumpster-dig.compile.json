@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 51,
-  "unsupported_cards": 49,
+  "supported_cards": 53,
+  "unsupported_cards": 47,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -636,9 +636,82 @@
     {
       "name": "Coveted Jewel",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(3)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Coveted Jewel",
+        "mana_cost": [
+          {
+            "Generic": 6
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 3
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaAnyColor": {
+                  "amount": 3
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "OpponentCreaturesAttackYouUnblocked",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "PlayerDrawsCards": {
+                  "player": "ActivePlayer",
+                  "amount": 3
+                }
+              },
+              {
+                "GainControlOfSource": {
+                  "player": "ActivePlayer"
+                }
+              },
+              "UntapSource"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cragcrown Pathway",
@@ -1215,7 +1288,7 @@
       "name": "Hanweir Battlements",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped expression after MeldEffect constructor",
+      "detail": "unmapped meld or InfoEffect statement: this.meldsWithClazz = mage.cards.h.HanweirGarrison.class",
       "definition": null
     },
     {
@@ -2511,9 +2584,110 @@
     {
       "name": "The Mightstone and Weakstone",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "The Mightstone and Weakstone",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [
+          {
+            "Named": "POWERSTONE"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "DrawCards": {
+                            "amount": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Creature"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        {
+                          "BoostTarget": {
+                            "power": -5,
+                            "toughness": -5,
+                            "duration": "EndOfTurn"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddRestrictedMana": {
+                  "mana": "Colorless",
+                  "amount": 2,
+                  "restriction": "NoNonartifactSpells"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "The One Ring",
@@ -2648,7 +2822,7 @@
       "name": "Untimely Malfunction",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
       "definition": null
     },
     {

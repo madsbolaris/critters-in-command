@@ -91,9 +91,64 @@ pub fn extract_mana_permanent(
     let mut metalcraft_seen = false;
     // Akroma's Memorial: `CompoundAbility` variables (keyword lists) awaiting their grant.
     let mut compounds = BTreeMap::<String, Vec<Keyword>>::new();
+    // The Mightstone and Weakstone: ETB-draw ability variables awaiting their `addAbility`
+    // (with whether their single mapped `addMode` was seen), and the meld statements seen.
+    let mut etb_pending = BTreeMap::<String, (Ability, bool)>::new();
+    let mut meld_seen = [0usize; MELD_STATEMENTS.len()];
 
     for statement in statements {
         let statement = statement.trim();
+        if is_meld_statement(statement) {
+            recognized_family = true;
+            meld_seen[parse_meld_statement(statement)?] += 1;
+            continue;
+        }
+        if statement.contains(COVETED_JEWEL_TRIGGER_NAME) {
+            let (ability, mapped) = parse_coveted_jewel_trigger(statement, source)?;
+            recognized_family = true;
+            mapped_constructors.extend(mapped);
+            abilities.push(ability);
+            continue;
+        }
+        if let Some(variable) = etb_pending
+            .keys()
+            .find(|variable| {
+                Regex::new(&format!(r"\b{}\b", regex::escape(variable)))
+                    .is_ok_and(|pattern| pattern.is_match(statement))
+            })
+            .cloned()
+        {
+            if parse_added_variable(statement)?.as_deref() == Some(variable.as_str()) {
+                let (ability, _) = etb_pending
+                    .remove(&variable)
+                    .expect("pending ETB variable was found");
+                abilities.push(ability);
+                continue;
+            }
+            let (ability, moded) = etb_pending
+                .get_mut(&variable)
+                .expect("pending ETB variable was found");
+            if *moded
+                || !Regex::new(&format!(
+                    r"^{}\s*\.\s*addMode\s*\(",
+                    regex::escape(&variable)
+                ))?
+                .is_match(statement)
+            {
+                bail!(
+                    "unmapped statement on the {ETB_TRIGGER} variable {variable} (only one addMode and this.addAbility({variable}) are mapped): {statement}"
+                );
+            }
+            *ability = parse_enters_mode(statement, ability)?;
+            *moded = true;
+            mapped_constructors.extend(
+                ["Mode", "BoostTargetEffect", "TargetCreaturePermanent"].map(str::to_owned),
+            );
+            continue;
+        }
+        if statement.contains("addMode") {
+            bail!("addMode is only mapped on a pending {ETB_TRIGGER} draw variable: {statement}");
+        }
         // Every statement naming metalcraft (or the conditional activated ability) is routed
         // to the exact Inventors' Fair shapes first, so any other shape fails closed.
         if statement.contains(METALCRAFT_CONDITION)
@@ -159,7 +214,22 @@ pub fn extract_mana_permanent(
             continue;
         }
         let routed = if statement.contains(ETB_TRIGGER) {
-            Some(parse_enters_trigger(statement, source)?)
+            match parse_enters_trigger(statement, source)? {
+                EntersStatement::Added(ability, mapped) => Some((ability, mapped)),
+                EntersStatement::Pending(variable, ability) => {
+                    if pending.contains_key(&variable)
+                        || etb_pending
+                            .insert(variable.clone(), (ability, false))
+                            .is_some()
+                    {
+                        bail!("duplicate pending ability variable {variable}");
+                    }
+                    recognized_family = true;
+                    mapped_constructors
+                        .extend([ETB_TRIGGER, "DrawCardSourceControllerEffect"].map(str::to_owned));
+                    continue;
+                }
+            }
         } else if statement.contains(ETB_ALL_TRIGGER) {
             Some(parse_creature_enters_all_trigger(statement, source)?)
         } else if statement.contains(CONTROLLED_GRANT) {
@@ -413,6 +483,18 @@ pub fn extract_mana_permanent(
         let unused = compounds.keys().map(String::as_str).collect::<Vec<_>>();
         bail!("{COMPOUND_ABILITY} variables were never granted: {unused:?}");
     }
+    if !etb_pending.is_empty() {
+        let unadded = etb_pending.keys().map(String::as_str).collect::<Vec<_>>();
+        bail!("{ETB_TRIGGER} variables were never added to the card: {unadded:?}");
+    }
+    if meld_seen.iter().any(|count| *count > 0) {
+        if meld_seen.iter().any(|count| *count != 1) {
+            bail!(
+                "meld reminder statements must appear together exactly once each (meldsWithClazz, meldsToClazz, InfoEffect): {meld_seen:?}"
+            );
+        }
+        mapped_constructors.extend(["SimpleStaticAbility", "InfoEffect"].map(str::to_owned));
+    }
     if abilities.is_empty() {
         bail!("recognized XMage mana family produced no abilities");
     }
@@ -486,6 +568,30 @@ fn build_mana_ability(constructor: &str, arguments: &str) -> Result<PendingAbili
             Effect::AddManaCommanderIdentity { amount: 1 },
             Cost::TapSource,
         ),
+        // `ConditionalColorlessManaAbility(amount, PowerstoneToken.makeBuilder())`: the
+        // two-argument overload taps the source (`new TapSourceCost()`); the Powerstone builder
+        // makes mana that can't be spent to cast nonartifact spells. Other builders, costs, and
+        // overloads fail closed.
+        "ConditionalColorlessManaAbility" => {
+            let Some(captures) =
+                Regex::new(r"^\s*(\d+)\s*,\s*PowerstoneToken\s*\.\s*makeBuilder\s*\(\s*\)\s*$")?
+                    .captures(arguments)
+            else {
+                bail!("unmapped arguments for ConditionalColorlessManaAbility: {arguments}");
+            };
+            let amount: u8 = captures[1].parse()?;
+            if amount == 0 {
+                bail!("ConditionalColorlessManaAbility must add at least one mana");
+            }
+            (
+                Effect::AddRestrictedMana {
+                    mana: ManaSymbol::Colorless,
+                    amount,
+                    restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+                },
+                Cost::TapSource,
+            )
+        }
         other => bail!("unmapped XMage mana ability constructor {other}"),
     };
     let explicit_cost = parse_embedded_cost(arguments)?;
@@ -795,14 +901,111 @@ const GHALTA_STAMPEDE_TYRANT_EFFECT: &str = r#"class GhaltaStampedeTyrantEffect 
 /// Every other statement mentioning the constructor fails closed: variable assignments, other
 /// overloads (optional flag, text, trigger-on-copy), other modifiers (other conditions,
 /// `setTriggerPhrase`, ...), other draw amounts, and every other effect.
-fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTreeSet<String>)> {
+fn parse_enters_trigger(statement: &str, source: &str) -> Result<EntersStatement> {
+    if let Some(captures) = Regex::new(
+        r"^Ability\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*new\s+EntersBattlefieldTriggeredAbility\s*\(\s*new\s+DrawCardSourceControllerEffect\s*\(\s*(\d+)\s*\)\s*\)$",
+    )?
+    .captures(statement)
+    {
+        let amount: u8 = captures[2]
+            .parse()
+            .with_context(|| format!("unmapped {ETB_TRIGGER} draw amount {}", &captures[2]))?;
+        if amount == 0 {
+            bail!("unmapped {ETB_TRIGGER} effect drawing zero cards");
+        }
+        return Ok(EntersStatement::Pending(
+            captures[1].to_owned(),
+            unconditional_etb_draw(amount),
+        ));
+    }
     let Some(captures) =
         Regex::new(r"^this\.addAbility\s*\(\s*new\s+EntersBattlefieldTriggeredAbility\s*\(")?
             .captures(statement)
     else {
         bail!("unmapped {ETB_TRIGGER} statement: {statement}");
     };
-    let open = captures.get(0).expect("capture zero").end() - 1;
+    parse_added_enters_trigger(
+        statement,
+        source,
+        captures.get(0).expect("capture zero").end(),
+    )
+    .map(|(ability, mapped)| EntersStatement::Added(ability, mapped))
+}
+
+/// What an `EntersBattlefieldTriggeredAbility` statement produced.
+enum EntersStatement {
+    /// `this.addAbility(new EntersBattlefieldTriggeredAbility(...)...)`.
+    Added(Ability, BTreeSet<String>),
+    /// `Ability <variable> = new EntersBattlefieldTriggeredAbility(new
+    /// DrawCardSourceControllerEffect(N));`, an unconditional ETB draw held until its
+    /// `this.addAbility(<variable>)`, optionally with one mapped `addMode` in between (The
+    /// Mightstone and Weakstone).
+    Pending(String, Ability),
+}
+
+/// An unconditional, controller-scoped ETB trigger drawing `amount` cards for its controller
+/// (`EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(amount))`).
+fn unconditional_etb_draw(amount: u8) -> Ability {
+    Ability {
+        kind: AbilityKind::Triggered,
+        trigger: Some(crate::ir::Trigger {
+            event: crate::ir::TriggerEvent::EntersBattlefield,
+            condition: None,
+            scope: crate::ir::TriggerScope::Controller,
+        }),
+        activation_condition: None,
+        cost: Cost::None,
+        targets: vec![],
+        effects: vec![Effect::DrawCards { amount }],
+    }
+}
+
+/// The Mightstone and Weakstone's second ETB mode, exactly
+/// `<variable>.addMode(new Mode(new BoostTargetEffect(P, T)).addTarget(new
+/// TargetCreaturePermanent()))` (two-argument `BoostTargetEffect` = `Duration.EndOfTurn`;
+/// `TargetCreaturePermanent()` = one creature permanent, any controller). The ETB draw becomes
+/// mode 1 and the boost mode 2. Returns the variable and the new ability.
+fn parse_enters_mode(statement: &str, pending: &Ability) -> Result<Ability> {
+    let Some(captures) = Regex::new(
+        r"^[A-Za-z][A-Za-z0-9_]*\s*\.\s*addMode\s*\(\s*new\s+Mode\s*\(\s*new\s+BoostTargetEffect\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*\)\s*\.\s*addTarget\s*\(\s*new\s+TargetCreaturePermanent\s*\(\s*\)\s*\)\s*\)$",
+    )?
+    .captures(statement)
+    else {
+        bail!(
+            "unmapped addMode statement (only addMode(new Mode(new BoostTargetEffect(P, T)).addTarget(new TargetCreaturePermanent())) on an ETB draw is mapped): {statement}"
+        );
+    };
+    let power: i32 = captures[1].parse()?;
+    let toughness: i32 = captures[2].parse()?;
+    let [Effect::DrawCards { amount }] = pending.effects.as_slice() else {
+        bail!("addMode is only mapped once, on an unconditional ETB draw");
+    };
+    let mut ability = pending.clone();
+    ability.effects = vec![Effect::Modal {
+        modes: vec![
+            crate::ir::AbilityMode {
+                targets: vec![],
+                effects: vec![Effect::DrawCards { amount: *amount }],
+            },
+            crate::ir::AbilityMode {
+                targets: vec![crate::ir::creature_permanent_target()],
+                effects: vec![Effect::BoostTarget {
+                    power,
+                    toughness,
+                    duration: Duration::EndOfTurn,
+                }],
+            },
+        ],
+    }];
+    Ok(ability)
+}
+
+fn parse_added_enters_trigger(
+    statement: &str,
+    source: &str,
+    open_end: usize,
+) -> Result<(Ability, BTreeSet<String>)> {
+    let open = open_end - 1;
     let close = matching_delimiter(statement, open, b'(', b')')
         .with_context(|| format!("unterminated {ETB_TRIGGER} constructor"))?;
     let arguments = &statement[open + 1..close];
@@ -823,14 +1026,33 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
             scope: crate::ir::TriggerScope::Controller,
         })
     };
-    if Regex::new(r"^new\s+DrawCardSourceControllerEffect\s*\(\s*1\s*\)$")?.is_match(effect) {
-        if !Regex::new(
+    if let Some(captures) =
+        Regex::new(r"^new\s+DrawCardSourceControllerEffect\s*\(\s*(\d+)\s*\)$")?.captures(effect)
+    {
+        let amount: u8 = captures[1]
+            .parse()
+            .with_context(|| format!("unmapped {ETB_TRIGGER} draw amount {}", &captures[1]))?;
+        if amount == 0 {
+            bail!("unmapped {ETB_TRIGGER} effect drawing zero cards");
+        }
+        // Coveted Jewel: the plain one-argument overload with no modifiers.
+        if Regex::new(r"^\)$")?.is_match(rest) {
+            return Ok((
+                unconditional_etb_draw(amount),
+                [ETB_TRIGGER, "DrawCardSourceControllerEffect"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            ));
+        }
+        if amount != 1
+            || !Regex::new(
             r"^\.\s*withInterveningIf\s*\(\s*FerociousCondition\s*\.\s*instance\s*\)\s*\.\s*addHint\s*\(\s*FerociousHint\s*\.\s*instance\s*\)\s*\)$",
         )?
         .is_match(rest)
         {
             bail!(
-                "unmapped {ETB_TRIGGER} modifier for the draw effect (only .withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance) is mapped): {rest}"
+                "unmapped {ETB_TRIGGER} modifier for the draw effect (only no modifiers, or .withInterveningIf(FerociousCondition.instance).addHint(FerociousHint.instance) on a one-card draw, are mapped): {rest}"
             );
         }
         return Ok((
@@ -895,6 +1117,143 @@ fn parse_enters_trigger(statement: &str, source: &str) -> Result<(Ability, BTree
         .map(str::to_owned)
         .collect(),
     ))
+}
+
+/// Coveted Jewel's card-local trigger at the pinned XMage commit, token for token (comments
+/// and whitespace aside). `checkEventType` listens for `DECLARE_BLOCKERS_STEP` (after blockers
+/// are declared); `checkTrigger` fires once if any attacking creature is controlled by an
+/// opponent of the trigger's controller, attacks that controller (a planeswalker defender's
+/// id differs), and is unblocked, fixing "that player" to the event's player (the active,
+/// attacking player). Its effects, in order: that player draws three
+/// (`DrawCardTargetEffect(3)`), gains control of the source
+/// (`TargetPlayerGainControlSourceEffect`), and the source untaps (`UntapSourceEffect`).
+const COVETED_JEWEL_TRIGGER: &str = r#"class CovetedJewelTriggeredAbility extends TriggeredAbilityImpl {
+
+    public CovetedJewelTriggeredAbility() {
+        super(Zone.BATTLEFIELD, new DrawCardTargetEffect(3), false);
+        this.addEffect(new TargetPlayerGainControlSourceEffect());
+        this.addEffect(new UntapSourceEffect());
+    }
+
+    private CovetedJewelTriggeredAbility(final CovetedJewelTriggeredAbility ability) {
+        super(ability);
+    }
+
+    @Override
+    public CovetedJewelTriggeredAbility copy() {
+        return new CovetedJewelTriggeredAbility(this);
+    }
+
+    @Override
+    public boolean checkEventType(GameEvent event, Game game) {
+        return event.getType() == GameEvent.EventType.DECLARE_BLOCKERS_STEP; // this won't work correctly if multiple players can attack at the same time (what's currently not possible)
+    }
+
+    @Override
+    public boolean checkTrigger(GameEvent event, Game game) {
+        Player currentController = game.getPlayer(getControllerId());
+        if (currentController == null) {
+            return false;
+        }
+        for (UUID attacker : game.getCombat().getAttackers()) {
+            Permanent attackingCreature = game.getPermanent(attacker);
+            if (attackingCreature != null
+                    && currentController.hasOpponent(attackingCreature.getControllerId(), game)
+                    && getControllerId().equals(game.getCombat().getDefenderId(attacker)) // does not trigger if planeswalker is attacked
+                    && !attackingCreature.isBlocked(game)) {
+                this.getEffects().setTargetPointer(new FixedTarget(event.getPlayerId(), game));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public String getRule() {
+        return "Whenever one or more creatures an opponent controls attack you "
+                + "and aren't blocked, that player draws three cards "
+                + "and gains control of {this}. Untap it.";
+    }
+}"#;
+
+const COVETED_JEWEL_TRIGGER_NAME: &str = "CovetedJewelTriggeredAbility";
+
+/// `this.addAbility(new CovetedJewelTriggeredAbility())` with the local class exactly
+/// `COVETED_JEWEL_TRIGGER`: the `OpponentCreaturesAttackYouUnblocked` trigger whose effects are
+/// the active player drawing three, gaining control of the source, and untapping it. Every
+/// other statement naming the class fails closed.
+fn parse_coveted_jewel_trigger(
+    statement: &str,
+    source: &str,
+) -> Result<(Ability, BTreeSet<String>)> {
+    if !Regex::new(r"^this\.addAbility\s*\(\s*new\s+CovetedJewelTriggeredAbility\s*\(\s*\)\s*\)$")?
+        .is_match(statement)
+    {
+        bail!("unmapped {COVETED_JEWEL_TRIGGER_NAME} statement: {statement}");
+    }
+    verify_local_class(source, COVETED_JEWEL_TRIGGER_NAME, COVETED_JEWEL_TRIGGER)?;
+    Ok((
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::OpponentCreaturesAttackYouUnblocked,
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![
+                Effect::PlayerDrawsCards {
+                    player: AffectedPlayer::ActivePlayer,
+                    amount: 3,
+                },
+                Effect::GainControlOfSource {
+                    player: AffectedPlayer::ActivePlayer,
+                },
+                Effect::UntapSource,
+            ],
+        },
+        [
+            COVETED_JEWEL_TRIGGER_NAME,
+            "DrawCardTargetEffect",
+            "TargetPlayerGainControlSourceEffect",
+            "UntapSourceEffect",
+            "FixedTarget",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    ))
+}
+
+/// The three meld-reminder statements of The Mightstone and Weakstone at the pinned commit:
+/// `this.meldsWithClazz = mage.cards.u.UrzaLordProtector.class`, `this.meldsToClazz =
+/// mage.cards.u.UrzaPlaneswalker.class`, and `this.addAbility(new SimpleStaticAbility(Zone.ALL,
+/// new InfoEffect("<i>(Melds with Urza, Lord Protector.)</i>")))`. The meld itself is Urza,
+/// Lord Protector's activated ability, so this half has no rules ability: the fields name its
+/// partner and the static ability is reminder text only. Each must appear exactly once, all
+/// together; any other meld partner, result, text, zone, or shape fails closed.
+const MELD_STATEMENTS: [&str; 3] = [
+    r"^this\.meldsWithClazz\s*=\s*mage\.cards\.u\.UrzaLordProtector\.class$",
+    r"^this\.meldsToClazz\s*=\s*mage\.cards\.u\.UrzaPlaneswalker\.class$",
+    r#"^this\.addAbility\s*\(\s*new\s+SimpleStaticAbility\s*\(\s*Zone\.ALL\s*,\s*new\s+InfoEffect\s*\(\s*"<i>\(Melds with Urza, Lord Protector\.\)</i>"\s*\)\s*\)\s*\)$"#,
+];
+
+fn is_meld_statement(statement: &str) -> bool {
+    statement.contains("meldsWithClazz")
+        || statement.contains("meldsToClazz")
+        || statement.contains("InfoEffect")
+}
+
+/// Which `MELD_STATEMENTS` entry `statement` is, or an error.
+fn parse_meld_statement(statement: &str) -> Result<usize> {
+    for (index, pattern) in MELD_STATEMENTS.iter().enumerate() {
+        if Regex::new(pattern)?.is_match(statement) {
+            return Ok(index);
+        }
+    }
+    bail!("unmapped meld or InfoEffect statement: {statement}")
 }
 
 const ETB_ALL_TRIGGER: &str = "EntersBattlefieldAllTriggeredAbility";
@@ -2342,6 +2701,7 @@ fn is_mana_constructor(constructor: &str) -> bool {
             | "AnyColorManaAbility"
             | "SimpleManaAbility"
             | "CommanderColorIdentityManaAbility"
+            | "ConditionalColorlessManaAbility"
     )
 }
 
@@ -4349,7 +4709,7 @@ mod tests {
             // Other effects.
             (
                 statement(
-                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)));",
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(0)));",
                 ),
                 "effect",
             ),
@@ -4665,7 +5025,7 @@ mod tests {
             ),
             (
                 etb(
-                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)));",
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(1)).setTriggerPhrase(\"When\"));",
                 ),
                 "EntersBattlefieldTriggeredAbility",
             ),
@@ -5021,5 +5381,401 @@ mod tests {
                     .to_string();
             assert!(error.contains(expected), "{expected}: {error}");
         }
+    }
+
+    const JEWEL_SOURCE: &str = include_str!("../references/xmage/cards/coveted-jewel/source.java");
+    const JEWEL_ETB: &str = "this.addAbility(new EntersBattlefieldTriggeredAbility(
+                new DrawCardSourceControllerEffect(3)
+        ));";
+    const JEWEL_TRIGGER: &str = "this.addAbility(new CovetedJewelTriggeredAbility());";
+    const STONE_SOURCE: &str =
+        include_str!("../references/xmage/cards/the-mightstone-and-weakstone/source.java");
+    const STONE_ETB: &str = "Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2));";
+    const STONE_MODE: &str = "ability.addMode(new Mode(new BoostTargetEffect(-5, -5)).addTarget(new TargetCreaturePermanent()));";
+    const STONE_ADD: &str = "this.addAbility(ability);";
+    const STONE_MANA: &str =
+        "this.addAbility(new ConditionalColorlessManaAbility(2, PowerstoneToken.makeBuilder()));";
+    const STONE_MELDS_WITH: &str = "this.meldsWithClazz = mage.cards.u.UrzaLordProtector.class;";
+    const STONE_MELDS_TO: &str = "this.meldsToClazz = mage.cards.u.UrzaPlaneswalker.class;";
+    const STONE_INFO: &str = "this.addAbility(new SimpleStaticAbility(
+                Zone.ALL, new InfoEffect(\"<i>(Melds with Urza, Lord Protector.)</i>\")
+        ));";
+
+    fn extract_jewel(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Coveted Jewel", "CovetedJewel")
+    }
+
+    fn extract_stone(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(
+            source,
+            "The Mightstone and Weakstone",
+            "TheMightstoneAndWeakstone",
+        )
+    }
+
+    #[test]
+    fn coveted_jewel_extracts_etb_draw_mana_and_attack_steal() {
+        let extraction = extract_jewel(JEWEL_SOURCE).unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::coveted_jewel::definition()
+        );
+        let card = &extraction.card;
+        assert_eq!(card.abilities[0].effects, [Effect::DrawCards { amount: 3 }]);
+        assert_eq!(
+            card.abilities[0].trigger,
+            Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: crate::ir::TriggerScope::Controller,
+            })
+        );
+        assert_eq!(
+            card.abilities[1].effects,
+            [Effect::AddManaAnyColor { amount: 3 }]
+        );
+        assert_eq!(card.abilities[1].cost, Cost::TapSource);
+        assert!(crate::ir::is_attack_steal_trigger(&card.abilities[2]));
+        assert_eq!(
+            card.abilities[2].effects[0],
+            Effect::PlayerDrawsCards {
+                player: AffectedPlayer::ActivePlayer,
+                amount: 3
+            }
+        );
+        for constructor in [
+            "EntersBattlefieldTriggeredAbility",
+            "DrawCardSourceControllerEffect",
+            "SimpleManaAbility",
+            "AddManaOfAnyColorEffect",
+            "TapSourceCost",
+            "CovetedJewelTriggeredAbility",
+            "DrawCardTargetEffect",
+            "TargetPlayerGainControlSourceEffect",
+            "UntapSourceEffect",
+            "FixedTarget",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_coveted_jewel_shapes_fail_closed() {
+        for statement in [JEWEL_ETB, JEWEL_TRIGGER] {
+            assert!(JEWEL_SOURCE.contains(statement), "{statement}");
+        }
+        let with = |from: &str, to: &str| JEWEL_SOURCE.replace(from, to);
+        let cases = [
+            // ETB draw: zero cards, optional overload, modifiers, other effects.
+            (
+                with(
+                    JEWEL_ETB,
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(0)));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                with(
+                    JEWEL_ETB,
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(3), true));",
+                ),
+                "overload",
+            ),
+            (
+                with(
+                    JEWEL_ETB,
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(3)).withInterveningIf(MetalcraftCondition.instance));",
+                ),
+                "",
+            ),
+            (
+                with(
+                    JEWEL_ETB,
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardTargetEffect(3)));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                with(
+                    JEWEL_ETB,
+                    "this.addAbility(new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(3, true)));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            // The trigger: other constructor arguments, other statement shapes.
+            (
+                with(
+                    JEWEL_TRIGGER,
+                    "this.addAbility(new CovetedJewelTriggeredAbility(true));",
+                ),
+                "CovetedJewelTriggeredAbility",
+            ),
+            (
+                with(
+                    JEWEL_TRIGGER,
+                    "Ability ability = new CovetedJewelTriggeredAbility(); this.addAbility(ability);",
+                ),
+                "CovetedJewelTriggeredAbility",
+            ),
+            // The local class: draw amount, event, defender check, blocked check, effects.
+            (
+                with(
+                    "new DrawCardTargetEffect(3), false",
+                    "new DrawCardTargetEffect(2), false",
+                ),
+                "local class",
+            ),
+            (
+                with(
+                    "GameEvent.EventType.DECLARE_BLOCKERS_STEP",
+                    "GameEvent.EventType.DECLARED_BLOCKERS",
+                ),
+                "local class",
+            ),
+            (
+                with(
+                    "&& getControllerId().equals(game.getCombat().getDefenderId(attacker)) // does not trigger if planeswalker is attacked",
+                    "",
+                ),
+                "local class",
+            ),
+            (
+                with("&& !attackingCreature.isBlocked(game)", ""),
+                "local class",
+            ),
+            (
+                with("        this.addEffect(new UntapSourceEffect());\n", ""),
+                "local class",
+            ),
+            (
+                with(
+                    "new FixedTarget(event.getPlayerId(), game)",
+                    "new FixedTarget(getControllerId(), game)",
+                ),
+                "local class",
+            ),
+            // Mana ability: other amount shapes still go through the mapped mana parser.
+            (
+                with(
+                    "new AddManaOfAnyColorEffect(3),",
+                    "new AddManaInAnyCombinationEffect(3),",
+                ),
+                "SimpleManaAbility",
+            ),
+        ];
+        for (changed, expected) in cases {
+            assert_ne!(changed, JEWEL_SOURCE, "{expected}");
+            let error = extract_jewel(&changed).unwrap_err().to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    #[test]
+    fn mightstone_extracts_modal_etb_and_powerstone_mana_and_ignores_meld_reminder() {
+        let extraction = extract_stone(STONE_SOURCE).unwrap();
+        assert_eq!(
+            &extraction.card,
+            crate::generated::the_mightstone_and_weakstone::definition()
+        );
+        let card = &extraction.card;
+        assert_eq!(card.supertypes, [crate::ir::Supertype::Legendary]);
+        assert_eq!(card.abilities.len(), 2);
+        assert!(crate::ir::is_modal_draw_or_boost_trigger(
+            &card.abilities[0]
+        ));
+        assert!(crate::ir::is_restricted_mana_ability(&card.abilities[1]));
+        assert_eq!(
+            card.abilities[1].effects,
+            [Effect::AddRestrictedMana {
+                mana: ManaSymbol::Colorless,
+                amount: 2,
+                restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+            }]
+        );
+        for constructor in [
+            "EntersBattlefieldTriggeredAbility",
+            "DrawCardSourceControllerEffect",
+            "Mode",
+            "BoostTargetEffect",
+            "TargetCreaturePermanent",
+            "ConditionalColorlessManaAbility",
+            "SimpleStaticAbility",
+            "InfoEffect",
+        ] {
+            assert!(
+                extraction.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_mightstone_shapes_fail_closed() {
+        for statement in [
+            STONE_ETB,
+            STONE_MODE,
+            STONE_ADD,
+            STONE_MANA,
+            STONE_MELDS_WITH,
+            STONE_MELDS_TO,
+            STONE_INFO,
+        ] {
+            assert!(STONE_SOURCE.contains(statement), "{statement}");
+        }
+        let with = |from: &str, to: &str| STONE_SOURCE.replace(from, to);
+        let cases = [
+            // The ETB variable: zero draw, optional overload, other effects, never added.
+            (
+                with(
+                    STONE_ETB,
+                    "Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(0));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                with(
+                    STONE_ETB,
+                    "Ability ability = new EntersBattlefieldTriggeredAbility(new DrawCardSourceControllerEffect(2), true);",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (
+                with(
+                    STONE_ETB,
+                    "Ability ability = new EntersBattlefieldTriggeredAbility(new GainLifeEffect(2));",
+                ),
+                "EntersBattlefieldTriggeredAbility",
+            ),
+            (with(STONE_ADD, ""), "never added"),
+            // The mode: other boost overloads, targets, effects, extra modes, other members.
+            (
+                with(
+                    STONE_MODE,
+                    "ability.addMode(new Mode(new BoostTargetEffect(-5, -5, Duration.WhileOnBattlefield)).addTarget(new TargetCreaturePermanent()));",
+                ),
+                "addMode",
+            ),
+            (
+                with(
+                    STONE_MODE,
+                    "ability.addMode(new Mode(new BoostTargetEffect(-5, -5)).addTarget(new TargetArtifactPermanent()));",
+                ),
+                "addMode",
+            ),
+            (
+                with(
+                    STONE_MODE,
+                    "ability.addMode(new Mode(new BoostTargetEffect(-5, -5)));",
+                ),
+                "addMode",
+            ),
+            (
+                with(
+                    STONE_MODE,
+                    "ability.addMode(new Mode(new DestroyTargetEffect()).addTarget(new TargetCreaturePermanent()));",
+                ),
+                "addMode",
+            ),
+            (
+                with(STONE_MODE, &format!("{STONE_MODE} {STONE_MODE}")),
+                "addMode",
+            ),
+            (
+                with(
+                    STONE_MODE,
+                    "ability.addTarget(new TargetCreaturePermanent());",
+                ),
+                "EntersBattlefieldTriggeredAbility variable",
+            ),
+            (
+                with(STONE_MODE, "ability.getModes().setMinModes(2);"),
+                "EntersBattlefieldTriggeredAbility variable",
+            ),
+            (
+                with(
+                    STONE_MODE,
+                    "other.addMode(new Mode(new BoostTargetEffect(-5, -5)).addTarget(new TargetCreaturePermanent()));",
+                ),
+                "addMode",
+            ),
+            // Powerstone mana: amount, builder, cost overload.
+            (
+                with(
+                    STONE_MANA,
+                    "this.addAbility(new ConditionalColorlessManaAbility(0, PowerstoneToken.makeBuilder()));",
+                ),
+                "ConditionalColorlessManaAbility",
+            ),
+            (
+                with(
+                    STONE_MANA,
+                    "this.addAbility(new ConditionalColorlessManaAbility(2, new InstantOrSorcerySpellManaBuilder()));",
+                ),
+                "ConditionalColorlessManaAbility",
+            ),
+            (
+                with(
+                    STONE_MANA,
+                    "this.addAbility(new ConditionalColorlessManaAbility(new TapSourceCost(), 2, PowerstoneToken.makeBuilder()));",
+                ),
+                "ConditionalColorlessManaAbility",
+            ),
+            // Meld reminder: other partner, result, text, zone; missing or duplicated parts.
+            (
+                with(
+                    STONE_MELDS_WITH,
+                    "this.meldsWithClazz = mage.cards.u.UrzaChiefArtificer.class;",
+                ),
+                "meld",
+            ),
+            (
+                with(
+                    STONE_MELDS_TO,
+                    "this.meldsToClazz = mage.cards.u.UrzaLordProtector.class;",
+                ),
+                "meld",
+            ),
+            (
+                with(
+                    "<i>(Melds with Urza, Lord Protector.)</i>",
+                    "<i>(Melds with Urza.)</i>",
+                ),
+                "meld",
+            ),
+            (
+                with(
+                    "Zone.ALL, new InfoEffect",
+                    "Zone.BATTLEFIELD, new InfoEffect",
+                ),
+                "meld",
+            ),
+            (with(STONE_INFO, ""), "meld"),
+            (with(STONE_MELDS_TO, ""), "meld"),
+            (
+                with(
+                    STONE_MELDS_WITH,
+                    &format!("{STONE_MELDS_WITH} {STONE_MELDS_WITH}"),
+                ),
+                "meld",
+            ),
+        ];
+        for (changed, expected) in cases {
+            assert_ne!(changed, STONE_SOURCE, "{expected}");
+            let error = extract_stone(&changed).unwrap_err().to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+        }
+    }
+
+    #[test]
+    fn unconditional_etb_draw_ability_variable_without_mode_is_a_plain_draw() {
+        let changed = STONE_SOURCE.replace(STONE_MODE, "");
+        let extraction = extract_stone(&changed).unwrap();
+        assert_eq!(
+            extraction.card.abilities[0].effects,
+            [Effect::DrawCards { amount: 2 }]
+        );
     }
 }

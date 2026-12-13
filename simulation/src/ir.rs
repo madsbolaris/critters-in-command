@@ -125,6 +125,16 @@ pub enum TriggerEvent {
     ControlledCreatureEnters {
         minimum_power: u8,
     },
+    /// "Whenever one or more creatures an opponent controls attack you and aren't blocked"
+    /// (Coveted Jewel's card-local `CovetedJewelTriggeredAbility` at the pinned XMage
+    /// commit). Checked once per declare-blockers step, after blockers are declared (XMage
+    /// listens for `DECLARE_BLOCKERS_STEP`): it triggers once (no matter how many creatures)
+    /// if at least one attacking creature on the battlefield is controlled by an opponent of
+    /// the source's controller, attacks that controller (not a planeswalker), and is not
+    /// blocked. "That player" is the event's player, the active (attacking) player, who stays
+    /// the active player until the ability resolves in the same step. Validated to exactly
+    /// Coveted Jewel's shape (`is_attack_steal_trigger`).
+    OpponentCreaturesAttackYouUnblocked,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +354,52 @@ pub enum Effect {
     DrawCards {
         amount: u8,
     },
+    /// `player` draws `amount` cards (XMage `DrawCardTargetEffect` whose target pointer is a
+    /// fixed player). A player who has left the game draws nothing. Only valid inside Coveted
+    /// Jewel's attack trigger (`is_attack_steal_trigger`), where `player` is the active
+    /// (attacking) player.
+    PlayerDrawsCards {
+        player: AffectedPlayer,
+        amount: u8,
+    },
+    /// `player` gains control of this source indefinitely (XMage
+    /// `TargetPlayerGainControlSourceEffect`: a `GainControlTargetEffect(Duration.Custom)`
+    /// fixed to the source permanent). Does nothing if the source is no longer the same
+    /// object on the battlefield (`getSourcePermanentIfItStillExists`) or `player` has left
+    /// the game. Only valid inside Coveted Jewel's attack trigger.
+    GainControlOfSource {
+        player: AffectedPlayer,
+    },
+    /// "Choose one —" (XMage `Ability.addMode`): exactly one mode is chosen as the ability is
+    /// put on the stack (CR 700.2a), together with that mode's targets; a mode whose targets
+    /// can't be chosen can't be chosen. Only the chosen mode's effects resolve, and only its
+    /// targets are rechecked (CR 608.2b). Validated to exactly The Mightstone and Weakstone's
+    /// ETB shape (`is_modal_draw_or_boost_trigger`): mode 1 draws N, mode 2 gives target
+    /// creature +X/+Y until end of turn.
+    Modal {
+        modes: Vec<AbilityMode>,
+    },
+    /// Target creature gets `power`/`toughness` until end of turn (XMage
+    /// `BoostTargetEffect(power, toughness)`, `Duration.EndOfTurn`, layer 7c). A creature whose
+    /// toughness becomes 0 or less is put into its owner's graveyard as a state-based action
+    /// (CR 704.5f; indestructible doesn't prevent it). Only valid inside the second mode of a
+    /// `Modal` ETB (`is_modal_draw_or_boost_trigger`).
+    BoostTarget {
+        power: i32,
+        toughness: i32,
+        duration: Duration,
+    },
+    /// Add `amount` `mana` that can be spent only as `restriction` allows (XMage
+    /// `ConditionalColorlessManaAbility(amount, PowerstoneToken.makeBuilder())`: "{T}: Add
+    /// {C}{C}. This mana can't be spent to cast nonartifact spells."). It sits in a separate
+    /// restricted part of the pool, empties with the pool, and may pay any cost except a
+    /// nonartifact spell's. Validated to the single effect of a `{T}` mana ability with
+    /// colorless mana.
+    AddRestrictedMana {
+        mana: ManaSymbol,
+        amount: u8,
+        restriction: ManaRestriction,
+    },
     AddCountersToSource {
         counter: CounterType,
         amount: u8,
@@ -395,6 +451,22 @@ pub enum Effect {
         token: TokenDefinition,
         amount: u8,
     },
+}
+
+/// One mode of a modal ability: the targets chosen if this mode is chosen and the effects it
+/// performs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbilityMode {
+    pub targets: Vec<TargetSpec>,
+    pub effects: Vec<Effect>,
+}
+
+/// How restricted mana may be spent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ManaRestriction {
+    /// Powerstone mana (XMage `PowerstoneTokenManaCondition`): can't be spent to cast a
+    /// nonartifact spell. Activated abilities and artifact spells may spend it.
+    NoNonartifactSpells,
 }
 
 /// A token's copiable characteristics as XMage's `TokenImpl` subclass defines them (name,
@@ -747,6 +819,33 @@ impl CardDefinition {
             {
                 return Err("land ability grants require an unconditional targetless static ability with no cost whose single effect grants exactly {T}: Create a Treasure token".into());
             }
+            let attack_steal_parts = ability.trigger.as_ref().is_some_and(|trigger| {
+                trigger.event == TriggerEvent::OpponentCreaturesAttackYouUnblocked
+            }) || ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::PlayerDrawsCards { .. } | Effect::GainControlOfSource { .. }
+                )
+            });
+            if attack_steal_parts && !is_attack_steal_trigger(ability) {
+                return Err("opponent-attack control-change triggers require exactly Coveted Jewel's shape: an unconditional controller-scoped targetless trigger whose effects are the active player drawing at least one card, gaining control of the source, then untapping it".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Modal { .. } | Effect::BoostTarget { .. }))
+                && !is_modal_draw_or_boost_trigger(ability)
+            {
+                return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
+            }
+            if ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::AddRestrictedMana { .. }))
+                && !is_restricted_mana_ability(ability)
+            {
+                return Err("restricted mana requires an unconditional {T} mana ability whose single effect adds at least one colorless mana".into());
+            }
             if let Some(trigger) = &ability.trigger
                 && matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. })
                 && (ability.kind != AbilityKind::Triggered
@@ -862,6 +961,7 @@ impl CardDefinition {
                 .effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::UntapSource))
+                && !is_attack_steal_trigger(ability)
                 && (ability.kind != AbilityKind::Triggered
                     || ability.cost != Cost::None
                     || ability.trigger.is_none()
@@ -968,6 +1068,110 @@ impl CardDefinition {
         }
         Ok(())
     }
+}
+
+/// Coveted Jewel's "whenever one or more creatures an opponent controls attack you and aren't
+/// blocked, that player draws N cards and gains control of this. Untap it.": an
+/// unconditional, controller-scoped, targetless, cost-free trigger on
+/// `OpponentCreaturesAttackYouUnblocked` whose effects are exactly, in XMage's order, the
+/// active player drawing N >= 1 cards, the active player gaining control of the source, and
+/// untapping the source.
+pub fn is_attack_steal_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::OpponentCreaturesAttackYouUnblocked,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && matches!(
+            ability.effects.as_slice(),
+            [
+                Effect::PlayerDrawsCards {
+                    player: AffectedPlayer::ActivePlayer,
+                    amount,
+                },
+                Effect::GainControlOfSource {
+                    player: AffectedPlayer::ActivePlayer,
+                },
+                Effect::UntapSource,
+            ] if *amount > 0
+        )
+}
+
+/// XMage's `TargetCreaturePermanent()`: exactly one creature permanent on the battlefield,
+/// any controller.
+pub fn creature_permanent_target() -> TargetSpec {
+    TargetSpec {
+        zones: vec![Zone::Battlefield],
+        filter: ObjectFilter {
+            controller: None,
+            owner: None,
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            excluded_card_types: vec![],
+            excluded_subtypes: vec![],
+            token: None,
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+        },
+        minimum: 1,
+        maximum: 1,
+    }
+}
+
+/// The Mightstone and Weakstone's "When this enters, choose one — • Draw N cards. • Target
+/// creature gets +X/+Y until end of turn.": an unconditional, controller-scoped, targetless,
+/// cost-free ETB trigger whose single effect is a `Modal` with exactly those two modes in that
+/// order (draw N >= 1 with no targets; `BoostTarget` until end of turn with exactly one
+/// `creature_permanent_target`).
+pub fn is_modal_draw_or_boost_trigger(ability: &Ability) -> bool {
+    let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+        return false;
+    };
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && matches!(
+            modes.as_slice(),
+            [draw, boost]
+                if draw.targets.is_empty()
+                    && matches!(draw.effects.as_slice(), [Effect::DrawCards { amount }] if *amount > 0)
+                    && boost.targets == [creature_permanent_target()]
+                    && matches!(
+                        boost.effects.as_slice(),
+                        [Effect::BoostTarget { duration: Duration::EndOfTurn, .. }]
+                    )
+        )
+}
+
+/// A Powerstone-style mana ability: unconditional, `{T}`, targetless, whose single effect adds
+/// N >= 1 colorless mana restricted by a `ManaRestriction`.
+pub fn is_restricted_mana_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.cost == Cost::TapSource
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::AddRestrictedMana {
+                mana: ManaSymbol::Colorless,
+                amount,
+                restriction: ManaRestriction::NoNonartifactSpells,
+            }] if *amount > 0
+        )
 }
 
 /// `{mana}, {T}, <additional cost>` with a nonempty mana part and exactly one additional

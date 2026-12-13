@@ -106,10 +106,10 @@ pub(super) fn is_uprising_family(ability: &Ability) -> bool {
     ability.effects.iter().any(|effect| {
         matches!(effect, Effect::GrantKeywordToCreatures { .. })
             || (matches!(effect, Effect::DrawCards { .. })
-                && ability
-                    .trigger
-                    .as_ref()
-                    .is_some_and(|trigger| trigger.event == TriggerEvent::EntersBattlefield))
+                && ability.trigger.as_ref().is_some_and(|trigger| {
+                    // Unconditional ETB draws belong to the `etb_draw` family.
+                    trigger.event == TriggerEvent::EntersBattlefield && trigger.condition.is_some()
+                }))
     }) || ability.trigger.as_ref().is_some_and(|trigger| {
         matches!(trigger.event, TriggerEvent::ControlledCreatureEnters { .. })
             || (trigger.event == TriggerEvent::EntersBattlefield
@@ -1262,8 +1262,11 @@ mod tests {
             card
         };
         let cards = [
+            // An unconditional draw belongs to the ETB-draw family; with a
+            // second draw it is supported by neither family.
             mutate(0, &|ability| {
-                ability.trigger.as_mut().unwrap().condition = None
+                ability.trigger.as_mut().unwrap().condition = None;
+                ability.effects.push(Effect::DrawCards { amount: 1 });
             }),
             mutate(0, &|ability| {
                 ability.trigger.as_mut().unwrap().condition = Some(Condition::YourTurn)

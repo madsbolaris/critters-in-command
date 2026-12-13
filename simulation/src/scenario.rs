@@ -12,6 +12,7 @@ use crate::{
 
 mod activated;
 mod entered;
+mod etb_draw;
 mod metalcraft;
 mod stash;
 mod tokens;
@@ -20,6 +21,7 @@ mod uprising;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
+pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
@@ -159,6 +161,11 @@ pub enum ScenarioAction {
     /// in a registered world.
     Stash {
         case: StashScenario,
+    },
+    /// Coveted Jewel's unconditional ETB draw and opponent-attack control change, and The
+    /// Mightstone and Weakstone's modal ETB and Powerstone mana, in a registered world.
+    EtbDraw {
+        case: EtbDrawScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -372,6 +379,9 @@ pub struct ScenarioSnapshot {
     /// Whether the probed permanent could be declared as an attacker now.
     #[serde(default)]
     pub attack_legal: Option<bool>,
+    /// Player 0's restricted (Powerstone) mana.
+    #[serde(default)]
+    pub restricted_mana: u8,
 }
 
 type ScenarioVariation = (&'static str, fn(&mut ScenarioSetup), &'static str);
@@ -402,6 +412,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(stash) = stash::generate(card) else {
         return scenarios;
     };
+    let Some(etb_draw) = etb_draw::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -409,6 +422,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(metalcraft);
     scenarios.extend(costed);
     scenarios.extend(stash);
+    scenarios.extend(etb_draw);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1082,6 +1096,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_combat_damage_draw: None,
             search_game_json: None,
             attack_legal: None,
+            restricted_mana: 0,
         },
     }
 }
@@ -1152,6 +1167,9 @@ pub fn execute(
     }
     if let ScenarioAction::Stash { case } = action {
         return stash::execute(card, case);
+    }
+    if let ScenarioAction::EtbDraw { case } = action {
+        return etb_draw::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -1461,6 +1479,7 @@ fn snapshot(
         permanent_combat_damage_draw: characteristics.map(|value| value.combat_damage_draw),
         search_game_json: (!state.definitions.is_empty()).then(|| search_game_snapshot(state)),
         attack_legal: None,
+        restricted_mana: state.players[0].restricted_mana,
     }
 }
 

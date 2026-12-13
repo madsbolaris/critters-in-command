@@ -112,6 +112,11 @@ pub struct ObjectState {
     /// when a later effect removes all of the object's abilities.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub granted_keywords: BTreeSet<crate::ir::Keyword>,
+    /// The summed power/toughness change of "gets +X/+Y until end of turn" effects on this
+    /// object (`BoostTarget`, layer 7c). Ends in the cleanup step (CR 514.2) and with the
+    /// object when it changes zones (CR 400.7); losing all abilities does not end it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_until_end_of_turn: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -135,6 +140,7 @@ impl ObjectState {
             untap_restrictions: BTreeSet::new(),
             card_types_override: None,
             granted_keywords: BTreeSet::new(),
+            boost_until_end_of_turn: None,
         }
     }
 }
@@ -148,8 +154,16 @@ pub struct PlayerState {
     pub life_payments_prohibited: bool,
     pub poison: u32,
     pub mana_pool: BTreeMap<Mana, u32>,
+    /// Colorless mana that can't be spent to cast nonartifact spells (Powerstone mana,
+    /// `Effect::AddRestrictedMana`). It empties with the rest of the pool.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub restricted_colorless: u32,
     pub land_plays_used: u32,
     pub land_plays_allowed: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Default for PlayerState {
@@ -160,6 +174,7 @@ impl Default for PlayerState {
             life_payments_prohibited: false,
             poison: 0,
             mana_pool: BTreeMap::new(),
+            restricted_colorless: 0,
             land_plays_used: 0,
             land_plays_allowed: 1,
         }
@@ -451,6 +466,7 @@ impl GameState {
         }
         for player in self.players.values_mut() {
             player.mana_pool.clear();
+            player.restricted_colorless = 0;
         }
         self.turn.phase = Phase::Beginning;
         self.turn.step = Step::Untap;
@@ -1511,6 +1527,48 @@ impl GameState {
         self.move_card(card, Zone::Hand(owner))
     }
 
+    /// Give a battlefield object +`power`/+`toughness` until end of turn (summed with earlier
+    /// boosts this turn).
+    pub fn boost_until_end_of_turn(
+        &mut self,
+        card: CardInstanceId,
+        power: i32,
+        toughness: i32,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        let object = self.object_mut(card)?;
+        let (current_power, current_toughness) = object.boost_until_end_of_turn.unwrap_or((0, 0));
+        object.boost_until_end_of_turn = Some((
+            current_power
+                .checked_add(power)
+                .ok_or(GameError::ArithmeticOverflow)?,
+            current_toughness
+                .checked_add(toughness)
+                .ok_or(GameError::ArithmeticOverflow)?,
+        ));
+        Ok(())
+    }
+
+    /// `player` gains control of a battlefield object indefinitely. A permanent that changes
+    /// controllers has not been under its new controller's control continuously since their
+    /// most recent turn began (CR 302.6), so it becomes summoning sick; gaining control of
+    /// something you already control changes nothing. Returns whether control changed.
+    pub fn gain_control(
+        &mut self,
+        card: CardInstanceId,
+        player: PlayerId,
+    ) -> Result<bool, GameError> {
+        self.require_battlefield(card)?;
+        self.require_player(player)?;
+        let object = self.object_mut(card)?;
+        if object.controller == player {
+            return Ok(false);
+        }
+        object.controller = player;
+        object.summoning_sick = true;
+        Ok(true)
+    }
+
     /// Grant a keyword to a battlefield object until end of turn.
     pub fn grant_keyword_until_end_of_turn(
         &mut self,
@@ -1814,12 +1872,14 @@ impl GameState {
         self.turn.step = Step::Cleanup;
         for player in self.players.values_mut() {
             player.mana_pool.clear();
+            player.restricted_colorless = 0;
         }
         for card in self.cards_in(Zone::Battlefield).to_vec() {
             let object = self.object_mut(card)?;
             object.marked_damage = 0;
             // "Until end of turn" effects end in cleanup (CR 514.2).
             object.granted_keywords.clear();
+            object.boost_until_end_of_turn = None;
         }
 
         self.turn = TurnState {

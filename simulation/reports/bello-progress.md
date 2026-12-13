@@ -6,6 +6,26 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## ETB draw: Coveted Jewel + The Mightstone and Weakstone Dec 13, 2026 — Bello 53/100, extraction 91/860
+
+- Resumed Dec 13 03:14 UTC under hardened orchestration; reviewed partial IR/codegen
+  (attack-steal trigger/effects/validator) and Claude (Opus) finished the slice.
+- Coveted Jewel: ETB draw 3, {T} three mana of any one color, attack-steal trigger
+  (DECLARE_BLOCKERS_STEP, opponent unblocked attacker vs controller, once; active
+  player draws 3, gains control, untap). Live XMage 6/6 attempt 1.
+- The Mightstone and Weakstone: modal ETB (draw 2 / target creature -5/-5 EOT),
+  Powerstone {C}{C} restricted mana (artifact spells/abilities, not nonartifact
+  spells), meld fields + InfoEffect exact-shape only. Live 6/6 attempt 2 (attempt 1
+  adapter assertion defect, not a divergence).
+- Extraction 91 not 90: Potion of Healing (other deck) now extracts via the new
+  unconditional ETB-draw shape. Goldfish: Jewel steal never fires (opponents don't
+  attack), Mightstone always draws, Powerstone mana spent on artifact spells only.
+- Gates coordinator-verified: fmt, clippy -D warnings, cargo test (362 lib + all
+  groups), Python 33 OK, verify-phase1 OK, compile-deck 53/100, audit 91/860.
+  No AUTO_SERVER warning, no waivers.
+- Next: spells family (getSpellAbility instants/sorceries), re-derive from compile
+  report (47 unsupported). Trading Post + Unwinding Clock blocked, unwaived.
+
 ## Static GainAbilityControlled: Akroma's Memorial + Bootleggers' Stash Dec 12, 2026 — Bello 51/100, extraction 88/860
 
 - Resumed after a runtime restart killed the first Claude call (~9 min in; the

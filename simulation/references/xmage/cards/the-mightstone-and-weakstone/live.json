@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6b14bd347b04f1c20ce68bb297fd14372853dfc8e617c92d164d3653b36eade0",
+  "adapter_source_sha256": "19762042a1ef5e38e67133da1206ddce25b88b8fcd813514b319516667769213",
+  "prompt_sha256": "0911e32632e528330d7cccbafe84f2dc888851789c6d81d8845c94bbd10a4e01",
+  "scenarios": {
+    "draw-mode": {
+      "method": "drawModeDrawsTwo",
+      "status": "passed",
+      "semantics": [
+        "when it enters choose one: draw two cards"
+      ]
+    },
+    "shrink-mode-kills": {
+      "method": "shrinkModeKillsCreature",
+      "status": "passed",
+      "semantics": [
+        "choose one: target creature gets -5/-5 until end of turn",
+        "a creature with toughness 5 or less dies"
+      ]
+    },
+    "shrink-ends": {
+      "method": "shrinkEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the -5/-5 lasts only until end of turn"
+      ]
+    },
+    "artifact-spell": {
+      "method": "powerstoneManaCastsArtifactSpell",
+      "status": "passed",
+      "semantics": [
+        "{T}: add {C}{C}",
+        "the mana can be spent on artifact spells"
+      ]
+    },
+    "nonartifact-spell": {
+      "method": "powerstoneManaCannotCastNonartifactSpell",
+      "status": "passed",
+      "semantics": [
+        "the mana can't be spent to cast nonartifact spells"
+      ]
+    },
+    "activated-ability": {
+      "method": "powerstoneManaPaysActivatedAbility",
+      "status": "passed",
+      "semantics": [
+        "the mana can be spent on activated abilities"
+      ]
+    }
+  }
+}

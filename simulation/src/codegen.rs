@@ -494,6 +494,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::PermanentTappedForMana => "TriggerEvent::PermanentTappedForMana",
         TriggerEvent::SpellCast => "TriggerEvent::SpellCast",
         TriggerEvent::AbilityActivated => "TriggerEvent::AbilityActivated",
+        TriggerEvent::OpponentCreaturesAttackYouUnblocked => {
+            "TriggerEvent::OpponentCreaturesAttackYouUnblocked"
+        }
     }
     .into()
 }
@@ -775,6 +778,22 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             &format!("Effect::DealDamageToTarget {{ amount: {amount} }},"),
         ),
+        Effect::PlayerDrawsCards { player, amount } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::PlayerDrawsCards {{ player: {}, amount: {amount} }},",
+                affected_player(*player)
+            ),
+        ),
+        Effect::GainControlOfSource { player } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::GainControlOfSource {{ player: {} }},",
+                affected_player(*player)
+            ),
+        ),
         Effect::DrawCards { amount } => line(
             output,
             indent,
@@ -806,6 +825,61 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             &format!(
                 "Effect::GrantKeywordToCreatures {{ keyword: {}, controller: ControllerPredicate::{controller:?} }},",
                 keyword_name(*keyword),
+            ),
+        ),
+        Effect::Modal { modes } => {
+            line(output, indent, "Effect::Modal {");
+            line(output, indent + 1, "modes: vec![");
+            for mode in modes {
+                line(output, indent + 2, "AbilityMode {");
+                line(
+                    output,
+                    indent + 3,
+                    &format!(
+                        "targets: vec![{}],",
+                        mode.targets
+                            .iter()
+                            .map(target_expression)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                );
+                line(output, indent + 3, "effects: vec![");
+                for effect in &mode.effects {
+                    write_effect(output, effect, indent + 4)?;
+                }
+                line(output, indent + 3, "],");
+                line(output, indent + 2, "},");
+            }
+            line(output, indent + 1, "],");
+            line(output, indent, "},");
+        }
+        Effect::BoostTarget {
+            power,
+            toughness,
+            duration,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostTarget {{ power: {power}, toughness: {toughness}, duration: {} }},",
+                duration_name(*duration)
+            ),
+        ),
+        Effect::AddRestrictedMana {
+            mana,
+            amount,
+            restriction,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddRestrictedMana {{ mana: {}, amount: {amount}, restriction: {} }},",
+                mana_symbol(*mana),
+                match restriction {
+                    crate::ir::ManaRestriction::NoNonartifactSpells =>
+                        "ManaRestriction::NoNonartifactSpells",
+                }
             ),
         ),
         Effect::GrantAbilityToControlledLands { ability } => {

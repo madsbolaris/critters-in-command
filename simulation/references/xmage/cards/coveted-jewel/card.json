@@ -1,0 +1,12 @@
+{
+  "name": "Coveted Jewel",
+  "slug": "coveted-jewel",
+  "xmage_class": "CovetedJewel",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "11669482c0aa0a6b011e865775801a5824971adf21b061b8027973f88784bda8",
+  "generated_module": "coveted_jewel",
+  "adapter_class": "CicGeneratedCovetedJewelTest"
+}

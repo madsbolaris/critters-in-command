@@ -17,6 +17,10 @@ pub struct PlayerState {
     pub library_cards: usize,
     pub hand_cards: usize,
     pub mana: BTreeMap<ColoredMana, u8>,
+    /// Colorless mana that can't be spent to cast nonartifact spells (Powerstone mana,
+    /// `Effect::AddRestrictedMana`). Activated abilities may spend it.
+    #[serde(default)]
+    pub restricted_mana: u8,
     pub commander_colors: Vec<ColoredMana>,
     pub attempted_empty_draw: bool,
     pub life: i32,
@@ -28,6 +32,7 @@ impl Default for PlayerState {
             library_cards: 10,
             hand_cards: 0,
             mana: BTreeMap::new(),
+            restricted_mana: 0,
             commander_colors: Vec::new(),
             attempted_empty_draw: false,
             life: 40,
@@ -227,6 +232,43 @@ pub enum Event {
     OptionalCostUnpayable(ObjectId),
     /// A token was created under this player's control (`Effect::CreateToken`).
     TokenCreated(CardInstanceId, PlayerId),
+    /// Restricted colorless mana was added to this player's pool (`AddRestrictedMana`).
+    RestrictedManaAdded(PlayerId, u8),
+    /// This player gained control of the permanent (`GainControlOfSource`).
+    ControlChanged(ObjectId, PlayerId),
+    /// The permanent got +power/+toughness until end of turn (`BoostTarget`).
+    PermanentBoosted(ObjectId, i32, i32),
+    /// The permanent was put into its owner's graveyard for having 0 or less toughness
+    /// (CR 704.5f).
+    PermanentPutIntoGraveyard(ObjectId),
+    /// The modal triggered ability from this source was put on the stack with this mode
+    /// (zero-based).
+    ModeChosen(ObjectId, usize),
+}
+
+/// The mode (zero-based) and targets chosen for the next modal triggered ability put on the
+/// stack (CR 700.2a, 603.3c). Choices are consumed in order; a modal trigger with no pending
+/// choice cannot be put on the stack (`EngineError::MissingModeChoice`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeChoice {
+    pub mode: usize,
+    pub targets: Vec<ObjectId>,
+}
+
+/// One attacking creature after blockers were declared: what it attacks and whether it became
+/// blocked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredAttack {
+    pub attacker: ObjectId,
+    pub defender: AttackTarget,
+    pub blocked: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttackTarget {
+    Player(PlayerId),
+    /// A planeswalker permanent (by its legacy id).
+    Planeswalker(ObjectId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +287,9 @@ pub struct GameState {
     /// every token on the battlefield.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub token_definitions: BTreeMap<CardInstanceId, crate::ir::TokenDefinition>,
+    /// Pending mode choices for modal triggered abilities, consumed in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mode_choices: Vec<ModeChoice>,
 }
 
 impl GameState {
@@ -265,6 +310,7 @@ impl GameState {
             definitions: BTreeMap::new(),
             registered_permanents: BTreeMap::new(),
             token_definitions: BTreeMap::new(),
+            mode_choices: Vec::new(),
         }
     }
 
@@ -1426,6 +1472,11 @@ impl GameState {
                         .map_err(EngineError::Game)?;
                 }
             }
+            let before = u32::from(resources_before[index].restricted_mana);
+            let after = u32::from(player.restricted_mana);
+            shared.restricted_colorless = (shared.restricted_colorless + after)
+                .checked_sub(before)
+                .ok_or(EngineError::ArithmeticOverflow)?;
         }
         self.game.validate_invariants().map_err(EngineError::Game)
     }
@@ -1560,18 +1611,20 @@ impl GameState {
         Ok(())
     }
 
-    /// Plan paying `symbols` from the controller's pool, or `CannotPayMana`.
+    /// Plan paying `symbols` (an activation cost, never a spell) from the controller's pool,
+    /// or `CannotPayMana`. Restricted mana may pay activation costs, so it is spent first
+    /// (`plan_mana_payment_with_restricted`); the plan's second part is how much of it.
     fn mana_payment_plan(
         &self,
         controller: PlayerId,
         symbols: &[ManaSymbol],
-    ) -> Result<Vec<(ColoredMana, u8)>, EngineError> {
-        let pool = &self
+    ) -> Result<(Vec<(ColoredMana, u8)>, u8), EngineError> {
+        let player = self
             .players
             .get(controller)
-            .ok_or(EngineError::UnknownPlayer)?
-            .mana;
-        plan_mana_payment(pool, symbols).ok_or(EngineError::CannotPayMana)
+            .ok_or(EngineError::UnknownPlayer)?;
+        plan_mana_payment_with_restricted(&player.mana, player.restricted_mana, symbols)
+            .ok_or(EngineError::CannotPayMana)
     }
 
     /// Pay `cost`. Every mana part (including nested Composite parts) is paid first, in one
@@ -1584,8 +1637,13 @@ impl GameState {
         source_id: ObjectId,
         selected: &[ObjectId],
     ) -> Result<(), EngineError> {
-        let plan = self.mana_payment_plan(controller, &cost_mana_symbols(cost))?;
-        let pool = &mut self.players[controller].mana;
+        let (plan, restricted) = self.mana_payment_plan(controller, &cost_mana_symbols(cost))?;
+        let player = &mut self.players[controller];
+        player.restricted_mana = player
+            .restricted_mana
+            .checked_sub(restricted)
+            .ok_or(EngineError::CannotPayMana)?;
+        let pool = &mut player.mana;
         for (color, amount) in plan {
             let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
             *available = available
@@ -1743,6 +1801,11 @@ impl GameState {
             {
                 continue;
             }
+            if let [Effect::Modal { modes }] = ability.effects.as_slice() {
+                self.push_modal_trigger(modes, controller, source_id, trigger.condition.clone())?;
+                self.events.push(Event::AbilityPutOnStack(ability_index));
+                continue;
+            }
             self.stack.push(StackObject {
                 controller,
                 source_id,
@@ -1755,6 +1818,171 @@ impl GameState {
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
+        Ok(())
+    }
+
+    /// Put a modal triggered ability on the stack with the next pending `ModeChoice` (CR
+    /// 700.2a, 603.3c): the mode must exist and its targets must be legal now (count, filter,
+    /// zone, hexproof/shroud, and protection from the source's colors), otherwise the choice
+    /// is illegal. Only the chosen mode's effects, targets, and target specifications go on
+    /// the stack.
+    fn push_modal_trigger(
+        &mut self,
+        modes: &[crate::ir::AbilityMode],
+        controller: PlayerId,
+        source_id: ObjectId,
+        intervening_if: Option<Condition>,
+    ) -> Result<(), EngineError> {
+        if self.mode_choices.is_empty() {
+            return Err(EngineError::MissingModeChoice);
+        }
+        let choice = self.mode_choices.remove(0);
+        let mode = modes
+            .get(choice.mode)
+            .ok_or(EngineError::IllegalSelection)?;
+        let source_colors = self.object_colors(source_id);
+        if mode.targets.is_empty() {
+            if !choice.targets.is_empty() {
+                return Err(EngineError::WrongSelectionCount);
+            }
+        } else {
+            self.validate_targets(&mode.targets, controller, &choice.targets)?;
+            self.validate_target_protection(&source_colors, &choice.targets)?;
+        }
+        self.stack.push(StackObject {
+            controller,
+            source_id,
+            effects: mode.effects.clone(),
+            spell_card: None,
+            targets: choice.targets,
+            target_specs: mode.targets.clone(),
+            intervening_if,
+            source_colors,
+        });
+        self.events.push(Event::ModeChosen(source_id, choice.mode));
+        Ok(())
+    }
+
+    /// Blockers have been declared (the declare-blockers step event): `attacks` lists every
+    /// attacking creature, what it attacks, and whether it became blocked. Queues each
+    /// registered battlefield permanent's "whenever one or more creatures an opponent controls
+    /// attack you and aren't blocked" triggers (Coveted Jewel's
+    /// `OpponentCreaturesAttackYouUnblocked`), once per ability no matter how many creatures
+    /// qualify: some attacker must be controlled by a player other than the trigger's
+    /// controller, attack that controller (not a planeswalker), and be unblocked. Triggers go
+    /// on the stack in APNAP order, each player's in card-registration order. Invalid
+    /// declarations (a non-attacking object, a creature the active player doesn't control, an
+    /// eliminated or nonexistent defender, the attacker's own controller) fail closed.
+    pub fn blockers_declared(&mut self, attacks: &[DeclaredAttack]) -> Result<(), EngineError> {
+        let mut next = self.clone();
+        let sources = next.registered_sources();
+        let mut seen = BTreeSet::new();
+        for attack in attacks {
+            if !seen.insert(attack.attacker) {
+                return Err(EngineError::InvalidAttack);
+            }
+            let permanent = next
+                .permanents
+                .get(&attack.attacker)
+                .ok_or(EngineError::InvalidAttack)?;
+            let characteristics = next.characteristics_for(&sources, attack.attacker)?;
+            if permanent.controller != next.active_player
+                || !characteristics.card_types.contains(&CardType::Creature)
+            {
+                return Err(EngineError::InvalidAttack);
+            }
+            match attack.defender {
+                AttackTarget::Player(player) => {
+                    if player >= next.players.len()
+                        || player == next.active_player
+                        || next
+                            .game
+                            .player(game::PlayerId::new(player as u32))
+                            .map_err(EngineError::Game)?
+                            .eliminated
+                    {
+                        return Err(EngineError::InvalidAttack);
+                    }
+                }
+                AttackTarget::Planeswalker(id) => {
+                    let walker = next.permanents.get(&id).ok_or(EngineError::InvalidAttack)?;
+                    if walker.controller == next.active_player
+                        || !next
+                            .characteristics_for(&sources, id)?
+                            .card_types
+                            .contains(&CardType::Planeswalker)
+                    {
+                        return Err(EngineError::InvalidAttack);
+                    }
+                }
+            }
+        }
+        drop(sources);
+        let players = next.players.len();
+        let active = next.active_player;
+        let mut watchers = Vec::new();
+        for (card, definition) in &next.definitions {
+            if next.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            let object = next.game.object(*card).map_err(EngineError::Game)?;
+            if object.abilities_removed {
+                continue;
+            }
+            let controller = object.controller.get() as usize;
+            if next
+                .game
+                .player(object.controller)
+                .map_err(EngineError::Game)?
+                .eliminated
+            {
+                continue;
+            }
+            watchers.push((
+                (controller + players - active) % players,
+                controller,
+                *card,
+                definition.clone(),
+            ));
+        }
+        watchers.sort_by_key(|(apnap, ..)| *apnap);
+        for (_, controller, card, definition) in watchers {
+            let qualifies = attacks.iter().any(|attack| {
+                !attack.blocked
+                    && attack.defender == AttackTarget::Player(controller)
+                    && next
+                        .permanents
+                        .get(&attack.attacker)
+                        .is_some_and(|permanent| permanent.controller != controller)
+            });
+            if !qualifies {
+                continue;
+            }
+            let source_id = next.legacy_object_id(card)?;
+            if next.modifiers.source_abilities_removed
+                || next.modifiers.abilities_removed_from.contains(&source_id)
+            {
+                continue;
+            }
+            for (ability_index, ability) in definition.abilities.iter().enumerate() {
+                if ability.trigger.as_ref().is_some_and(|trigger| {
+                    trigger.event == TriggerEvent::OpponentCreaturesAttackYouUnblocked
+                }) {
+                    next.stack.push(StackObject {
+                        controller,
+                        source_id,
+                        effects: ability.effects.clone(),
+                        spell_card: None,
+                        targets: Vec::new(),
+                        target_specs: Vec::new(),
+                        intervening_if: None,
+                        source_colors: Vec::new(),
+                    });
+                    next.events.push(Event::AbilityPutOnStack(ability_index));
+                }
+            }
+        }
+        *self = next;
         Ok(())
     }
 
@@ -2098,6 +2326,17 @@ impl GameState {
         {
             for keyword in &object.granted_keywords {
                 result.add_keyword(*keyword);
+            }
+            // "Gets +X/+Y until end of turn" (layer 7c) after every setting effect.
+            if let Some((power, toughness)) = object.boost_until_end_of_turn {
+                result.power = result
+                    .power
+                    .checked_add(power)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
+                result.toughness = result
+                    .toughness
+                    .checked_add(toughness)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
             }
         }
         result.power = result
@@ -2592,27 +2831,106 @@ impl GameState {
                         state.life -= i32::from(*amount);
                     })?;
                 }
-                Effect::DrawCards { amount } => {
-                    for _ in 0..*amount {
-                        let player = &mut self.players[controller];
-                        if self.modifiers.replace_draw {
-                            self.events.push(Event::DrawReplaced(controller));
-                        } else if player.library_cards == 0 {
-                            player.attempted_empty_draw = true;
-                            self.events
-                                .push(Event::EmptyLibraryDrawAttempted(controller));
-                        } else {
-                            if !self.definitions.is_empty() {
-                                self.game
-                                    .draw_card(game::PlayerId::new(controller as u32))
-                                    .map_err(EngineError::Game)?;
-                            }
-                            player.library_cards -= 1;
-                            player.hand_cards += 1;
-                            self.events.push(Event::CardDrawn(controller));
-                        }
+                Effect::DrawCards { amount } => self.draw_cards(controller, *amount)?,
+                Effect::PlayerDrawsCards { player, amount } => {
+                    let drawer = match player {
+                        crate::ir::AffectedPlayer::Controller => controller,
+                        crate::ir::AffectedPlayer::ActivePlayer => self.active_player,
+                        _ => return Err(EngineError::StaticEffectCannotResolve),
+                    };
+                    // A player who has left the game draws nothing.
+                    if !self.player_eliminated(drawer)? {
+                        self.draw_cards(drawer, *amount)?;
                     }
                 }
+                Effect::GainControlOfSource { player } => {
+                    let gainer = match player {
+                        crate::ir::AffectedPlayer::Controller => controller,
+                        crate::ir::AffectedPlayer::ActivePlayer => self.active_player,
+                        _ => return Err(EngineError::StaticEffectCannotResolve),
+                    };
+                    // `getSourcePermanentIfItStillExists`: only the same object, still on the
+                    // battlefield; a player who left the game gains nothing.
+                    let Some(card) = self.registered_card_on_battlefield(source_id) else {
+                        if self.registered_card_for(source_id).is_none()
+                            && self.permanents.contains_key(&source_id)
+                        {
+                            // An unregistered legacy source cannot change controllers.
+                            return Err(EngineError::UnsupportedTarget);
+                        }
+                        continue;
+                    };
+                    if self.player_eliminated(gainer)? {
+                        continue;
+                    }
+                    if self
+                        .game
+                        .gain_control(card, game::PlayerId::new(gainer as u32))
+                        .map_err(EngineError::Game)?
+                    {
+                        self.sync_zone_counts()?;
+                        self.events.push(Event::ControlChanged(source_id, gainer));
+                    }
+                }
+                Effect::BoostTarget {
+                    power,
+                    toughness,
+                    duration: Duration::EndOfTurn,
+                } => {
+                    let (card, id) = self.registered_target(targets)?;
+                    self.game
+                        .boost_until_end_of_turn(card, *power, *toughness)
+                        .map_err(EngineError::Game)?;
+                    self.events
+                        .push(Event::PermanentBoosted(id, *power, *toughness));
+                    // State-based actions for the boosted creature: 0 or less toughness puts
+                    // it into its owner's graveyard even if indestructible (CR 704.5f);
+                    // marked damage at least its toughness destroys it (CR 704.5g).
+                    let characteristics =
+                        self.characteristics_for(&self.registered_sources(), id)?;
+                    let damage = self
+                        .game
+                        .object(card)
+                        .map_err(EngineError::Game)?
+                        .marked_damage;
+                    let toughness = characteristics.toughness;
+                    if toughness <= 0 {
+                        self.game
+                            .destroy_permanents(&[card])
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::PermanentPutIntoGraveyard(id));
+                        self.sync_zone_counts()?;
+                    } else if i64::from(damage) >= i64::from(toughness)
+                        && !characteristics.indestructible
+                    {
+                        self.game
+                            .destroy_permanents(&[card])
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::PermanentDestroyed(id));
+                        self.sync_zone_counts()?;
+                    }
+                }
+                Effect::AddRestrictedMana {
+                    mana: ManaSymbol::Colorless,
+                    amount,
+                    restriction: crate::ir::ManaRestriction::NoNonartifactSpells,
+                } => {
+                    let resources_before = self.players.clone();
+                    let pool = &mut self.players[controller].restricted_mana;
+                    *pool = pool
+                        .checked_add(*amount)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                    if !self.definitions.is_empty() {
+                        self.sync_player_resources(&resources_before)?;
+                    }
+                    self.events
+                        .push(Event::RestrictedManaAdded(controller, *amount));
+                }
+                Effect::AddRestrictedMana { .. } => {
+                    return Err(EngineError::StaticEffectCannotResolve);
+                }
+                // A modal ability resolves only its chosen mode (`push_modal_trigger`).
+                Effect::Modal { .. } => return Err(EngineError::MissingModeChoice),
                 Effect::AddCountersToSource { counter, amount } => {
                     if !self.permanents.contains_key(&source_id) {
                         continue;
@@ -2878,6 +3196,40 @@ impl GameState {
         Ok(())
     }
 
+    /// `player` draws `amount` cards one at a time (replacement, empty-library attempts).
+    fn draw_cards(&mut self, drawer: PlayerId, amount: u8) -> Result<(), EngineError> {
+        for _ in 0..amount {
+            let player = &mut self.players[drawer];
+            if self.modifiers.replace_draw {
+                self.events.push(Event::DrawReplaced(drawer));
+            } else if player.library_cards == 0 {
+                player.attempted_empty_draw = true;
+                self.events.push(Event::EmptyLibraryDrawAttempted(drawer));
+            } else {
+                if !self.definitions.is_empty() {
+                    self.game
+                        .draw_card(game::PlayerId::new(drawer as u32))
+                        .map_err(EngineError::Game)?;
+                }
+                player.library_cards -= 1;
+                player.hand_cards += 1;
+                self.events.push(Event::CardDrawn(drawer));
+            }
+        }
+        Ok(())
+    }
+
+    fn player_eliminated(&self, player: PlayerId) -> Result<bool, EngineError> {
+        if player >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        Ok(self
+            .game
+            .player(game::PlayerId::new(player as u32))
+            .map_err(EngineError::Game)?
+            .eliminated)
+    }
+
     fn for_each_affected_player(
         &mut self,
         controller: PlayerId,
@@ -2978,6 +3330,7 @@ fn effect_uses_target(effect: &Effect) -> bool {
             | Effect::GainAbilityTarget { .. }
             | Effect::DealDamageToTarget { .. }
             | Effect::ReturnFromGraveyardToHandTarget
+            | Effect::BoostTarget { .. }
     )
 }
 
@@ -3062,6 +3415,47 @@ fn plan_mana_payment(
             .filter_map(|color| spent.get(color).map(|amount| (*color, *amount)))
             .collect(),
     )
+}
+
+/// `plan_mana_payment` with `restricted` extra colorless mana that may pay this (non-spell)
+/// cost. Restricted mana is the least flexible, so it is spent first: on `{C}` symbols the
+/// unrestricted colorless mana can't cover, then on generic mana; the rest is planned from the
+/// pool as usual. Returns the pool plan and the restricted amount spent.
+fn plan_mana_payment_with_restricted(
+    pool: &BTreeMap<ColoredMana, u8>,
+    restricted: u8,
+    symbols: &[ManaSymbol],
+) -> Option<(Vec<(ColoredMana, u8)>, u8)> {
+    let colorless_symbols = symbols
+        .iter()
+        .filter(|symbol| **symbol == ManaSymbol::Colorless)
+        .count();
+    let colorless_pool = usize::from(pool.get(&ColoredMana::Colorless).copied().unwrap_or(0));
+    let mut remaining = usize::from(restricted);
+    let for_colorless = remaining.min(colorless_symbols.saturating_sub(colorless_pool));
+    remaining -= for_colorless;
+    let mut generic: usize = 0;
+    for symbol in symbols {
+        if let ManaSymbol::Generic(amount) = symbol {
+            generic = generic.checked_add(usize::from(*amount))?;
+        }
+    }
+    let for_generic = remaining.min(generic);
+    let mut reduced = Vec::new();
+    let mut colorless_skipped = 0;
+    for symbol in symbols {
+        match symbol {
+            ManaSymbol::Colorless if colorless_skipped < for_colorless => colorless_skipped += 1,
+            ManaSymbol::Generic(_) => {}
+            other => reduced.push(*other),
+        }
+    }
+    let rest = generic - for_generic;
+    if rest > 0 {
+        reduced.push(ManaSymbol::Generic(u8::try_from(rest).ok()?));
+    }
+    let plan = plan_mana_payment(pool, &reduced)?;
+    Some((plan, u8::try_from(for_colorless + for_generic).ok()?))
 }
 
 fn cost_life_payment(cost: &Cost) -> Result<i32, EngineError> {
@@ -3188,6 +3582,11 @@ pub enum EngineError {
     UnsupportedTarget,
     /// Resolution reached an optional cost but no pay/decline answer was supplied.
     MissingCostChoice,
+    /// A modal triggered ability was put on the stack with no pending `ModeChoice`.
+    MissingModeChoice,
+    /// A declared attack names something that is not an attacking creature of the active
+    /// player, or a defender that cannot be attacked.
+    InvalidAttack,
 }
 
 #[cfg(test)]
@@ -4335,6 +4734,104 @@ mod tests {
             plan_mana_payment(&BTreeMap::new(), &[ManaSymbol::Generic(1)]),
             None
         );
+    }
+
+    #[test]
+    fn restricted_mana_is_spent_first_on_colorless_shortfall_then_generic() {
+        let empty = BTreeMap::new();
+        // Restricted mana alone pays generic and {C}.
+        assert_eq!(
+            plan_mana_payment_with_restricted(&empty, 2, &[ManaSymbol::Generic(2)]),
+            Some((vec![], 2))
+        );
+        assert_eq!(
+            plan_mana_payment_with_restricted(
+                &empty,
+                2,
+                &[ManaSymbol::Colorless, ManaSymbol::Generic(1)]
+            ),
+            Some((vec![], 2))
+        );
+        // It never pays colored symbols.
+        assert_eq!(
+            plan_mana_payment_with_restricted(&empty, 2, &[ManaSymbol::Green]),
+            None
+        );
+        // Spent before the pool on generic; the pool's colorless covers {C} first.
+        let pool = [(ColoredMana::Green, 1), (ColoredMana::Colorless, 1)]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            plan_mana_payment_with_restricted(
+                &pool,
+                1,
+                &[ManaSymbol::Colorless, ManaSymbol::Generic(2)]
+            ),
+            Some((
+                vec![(ColoredMana::Green, 1), (ColoredMana::Colorless, 1)],
+                1
+            ))
+        );
+        // Unused restricted mana stays: a cost with no generic or {C} spends none.
+        assert_eq!(
+            plan_mana_payment_with_restricted(&pool, 3, &[ManaSymbol::Green]),
+            Some((vec![(ColoredMana::Green, 1)], 0))
+        );
+    }
+
+    #[test]
+    fn invalid_attack_declarations_fail_closed_without_changes() {
+        let mut state = GameState::new(2);
+        let bear = state
+            .register_card(
+                CardDefinition {
+                    name: "Bear".into(),
+                    mana_cost: vec![],
+                    supertypes: vec![],
+                    card_types: vec![CardType::Creature],
+                    subtypes: vec![],
+                    power: 2,
+                    toughness: 2,
+                    abilities: vec![],
+                },
+                1,
+                game::Zone::Battlefield,
+            )
+            .unwrap();
+        let bear_id = state.legacy_object_id(bear).unwrap();
+        let attack = |defender| DeclaredAttack {
+            attacker: bear_id,
+            defender,
+            blocked: false,
+        };
+        // Player 0 is active: player 1's creature is not attacking.
+        let before = state.clone();
+        assert_eq!(
+            state.blockers_declared(&[attack(AttackTarget::Player(0))]),
+            Err(EngineError::InvalidAttack)
+        );
+        assert_eq!(state, before);
+        state.active_player = 1;
+        state.game.turn.active_player = game::PlayerId::new(1);
+        for attacks in [
+            vec![attack(AttackTarget::Player(1))],
+            vec![attack(AttackTarget::Player(5))],
+            vec![attack(AttackTarget::Planeswalker(bear_id))],
+            vec![
+                attack(AttackTarget::Player(0)),
+                attack(AttackTarget::Player(0)),
+            ],
+        ] {
+            assert_eq!(
+                state.blockers_declared(&attacks),
+                Err(EngineError::InvalidAttack),
+                "{attacks:?}"
+            );
+        }
+        state
+            .blockers_declared(&[attack(AttackTarget::Player(0))])
+            .unwrap();
+        assert!(state.stack.is_empty());
     }
 
     #[test]

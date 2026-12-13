@@ -463,6 +463,149 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(land_grant_mutations(card));
     mutations.extend(metalcraft_mutations(card));
     mutations.extend(costed_mutations(card));
+    mutations.extend(etb_draw_mutations(card));
+    mutations
+}
+
+/// Mutations for the ETB-draw slice's shapes: the unconditional ETB draw (amount, an added
+/// intervening-if), Coveted Jewel's attack trigger (draw amount, drawing player, control
+/// change and its recipient, untap, removal), The Mightstone and Weakstone's modal ETB (mode
+/// order, mode removal, draw amount, boost power and toughness, target filter, the choice
+/// itself), and Powerstone mana (restriction, amount). Event swaps, ability-kind, and cost
+/// mutations come from the generic families. Every one is behavioral: the `etb_draw`
+/// scenarios enter, attack, choose modes, and spend mana in a real world.
+pub fn etb_draw_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, Condition, ManaRestriction};
+    type Edit = fn(&mut crate::ir::Ability);
+    fn modes(ability: &mut crate::ir::Ability) -> &mut Vec<crate::ir::AbilityMode> {
+        match &mut ability.effects[0] {
+            Effect::Modal { modes } => modes,
+            _ => unreachable!("mutation source is modal"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let unconditional_draw = ability.kind == AbilityKind::Triggered
+            && ability.trigger.as_ref().is_some_and(|trigger| {
+                trigger.event == TriggerEvent::EntersBattlefield && trigger.condition.is_none()
+            })
+            && matches!(ability.effects.as_slice(), [Effect::DrawCards { .. }]);
+        let edits: Vec<(&'static str, Edit)> = if unconditional_draw {
+            vec![
+                ("change ETB draw amount", |ability| {
+                    if let Effect::DrawCards { amount } = &mut ability.effects[0] {
+                        *amount += 1;
+                    }
+                }),
+                (
+                    "add a ferocious intervening-if to the ETB draw",
+                    |ability| {
+                        ability.trigger.as_mut().expect("trigger").condition =
+                            Some(Condition::ControlsCreatureWithPowerAtLeast(4));
+                    },
+                ),
+            ]
+        } else if crate::ir::is_attack_steal_trigger(ability) {
+            vec![
+                ("change attack-trigger draw amount", |ability| {
+                    if let Effect::PlayerDrawsCards { amount, .. } = &mut ability.effects[0] {
+                        *amount += 1;
+                    }
+                }),
+                (
+                    "trigger controller draws instead of the attacker",
+                    |ability| {
+                        if let Effect::PlayerDrawsCards { player, .. } = &mut ability.effects[0] {
+                            *player = AffectedPlayer::Controller;
+                        }
+                    },
+                ),
+                ("attacker does not gain control", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("trigger controller keeps control", |ability| {
+                    ability.effects[1] = Effect::GainControlOfSource {
+                        player: AffectedPlayer::Controller,
+                    };
+                }),
+                ("source is not untapped", |ability| {
+                    ability.effects.remove(2);
+                }),
+                ("attacker draws nothing", |ability| {
+                    ability.effects.remove(0);
+                }),
+            ]
+        } else if crate::ir::is_modal_draw_or_boost_trigger(ability) {
+            vec![
+                ("swap the two modes", |ability| modes(ability).swap(0, 1)),
+                ("remove the boost mode", |ability| {
+                    modes(ability).pop();
+                }),
+                ("change modal draw amount", |ability| {
+                    if let Effect::DrawCards { amount } = &mut modes(ability)[0].effects[0] {
+                        *amount += 1;
+                    }
+                }),
+                ("change boost power", |ability| {
+                    if let Effect::BoostTarget { power, .. } = &mut modes(ability)[1].effects[0] {
+                        *power += 1;
+                    }
+                }),
+                ("change boost toughness", |ability| {
+                    if let Effect::BoostTarget { toughness, .. } = &mut modes(ability)[1].effects[0]
+                    {
+                        *toughness += 1;
+                    }
+                }),
+                ("boost only targets opponents' creatures", |ability| {
+                    modes(ability)[1].targets[0].filter.controller =
+                        Some(crate::ir::ControllerPredicate::Opponent);
+                }),
+                ("boost targets any permanent", |ability| {
+                    modes(ability)[1].targets[0].filter.card_types.clear();
+                }),
+                ("modal ETB always draws", |ability| {
+                    let draw = modes(ability)[0].effects.clone();
+                    ability.effects = draw;
+                }),
+            ]
+        } else if crate::ir::is_restricted_mana_ability(ability) {
+            vec![
+                ("Powerstone mana is unrestricted", |ability| {
+                    if let Effect::AddRestrictedMana { mana, amount, .. } = ability.effects[0] {
+                        ability.effects[0] = Effect::AddMana { mana, amount };
+                    }
+                }),
+                ("change restricted mana amount", |ability| {
+                    if let Effect::AddRestrictedMana {
+                        amount,
+                        restriction: ManaRestriction::NoNonartifactSpells,
+                        ..
+                    } = &mut ability.effects[0]
+                    {
+                        *amount += 1;
+                    }
+                }),
+            ]
+        } else {
+            continue;
+        };
+        if ability.kind == AbilityKind::Triggered {
+            behavioral(
+                &mut mutations,
+                card,
+                "remove the ETB-draw-family trigger",
+                move |card| {
+                    card.abilities.remove(ability_index);
+                },
+            );
+        }
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(&mut card.abilities[ability_index])
+            });
+        }
+    }
     mutations
 }
 

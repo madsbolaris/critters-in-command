@@ -335,8 +335,12 @@ fn cases(ability_index: usize, eligible: CardType) -> Vec<Case> {
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut scenarios = Vec::new();
     for (ability_index, ability) in card.abilities.iter().enumerate() {
-        // Garruk's Uprising's ferocious ETB draw belongs to the `uprising` family.
-        if !is_enters_family(ability) || super::uprising::is_uprising_family(ability) {
+        // Garruk's Uprising's ferocious ETB draw belongs to the `uprising` family; plain and
+        // modal ETB draws to the `etb_draw` family.
+        if !is_enters_family(ability)
+            || super::uprising::is_uprising_family(ability)
+            || super::etb_draw::is_etb_draw_family(ability)
+        {
             continue;
         }
         let eligible = supported_shape(ability)?;
@@ -824,7 +828,7 @@ mod tests {
                 })
             }),
             mutate(&|ability| ability.trigger.as_mut().unwrap().scope = TriggerScope::EachPlayer),
-            mutate(&|ability| ability.effects = vec![Effect::DrawCards { amount: 1 }]),
+            mutate(&|ability| ability.effects = vec![Effect::DrawCards { amount: 0 }]),
             mutate(&|ability| ability.effects.push(Effect::DrawCards { amount: 1 })),
             mutate(&|ability| ability.cost = Cost::TapSource),
         ];

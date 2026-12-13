@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "11669482c0aa0a6b011e865775801a5824971adf21b061b8027973f88784bda8",
+  "adapter_source_sha256": "e6bd7ca3c5a55ba2ab7d684934d01c3a68aec08c45e4e5a8f2a29a218a36ac21",
+  "prompt_sha256": "0ed0c08fabc4ae55571bd3d1ad85d3b635e15e1144a5cb3bd8fbaabe20ee6f46",
+  "scenarios": {
+    "etb-draws-three": {
+      "method": "etbDrawsThreeCards",
+      "status": "passed",
+      "semantics": [
+        "when Coveted Jewel enters, its controller draws three cards"
+      ]
+    },
+    "three-of-one-color": {
+      "method": "tapsForThreeManaOfOneColor",
+      "status": "passed",
+      "semantics": [
+        "{T}: add three mana of any one color"
+      ]
+    },
+    "unblocked-steal": {
+      "method": "unblockedAttackerStealsJewel",
+      "status": "passed",
+      "semantics": [
+        "when an opponent's creatures attack you and are unblocked, that player draws three cards",
+        "that player gains control of Coveted Jewel",
+        "Coveted Jewel is untapped"
+      ]
+    },
+    "blocked-no-trigger": {
+      "method": "blockedAttackerDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a blocked attacker does not trigger the ability"
+      ]
+    },
+    "multiple-attackers-once": {
+      "method": "multipleUnblockedAttackersTriggerOnce",
+      "status": "passed",
+      "semantics": [
+        "several unblocked attackers trigger the ability only once"
+      ]
+    },
+    "stolen-jewel-taps": {
+      "method": "stolenJewelTapsForNewController",
+      "status": "passed",
+      "semantics": [
+        "after the steal the new controller can tap the untapped Jewel for mana the same turn"
+      ]
+    }
+  }
+}
