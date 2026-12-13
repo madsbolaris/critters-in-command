@@ -141,6 +141,9 @@ pub struct PermanentCharacteristics {
     /// Colors this permanent has protection from (sorted, unique).
     #[serde(default)]
     pub protection_from: Vec<Color>,
+    /// Hexproof granted until end of turn (CR 702.11b): opponents can't target it.
+    #[serde(default)]
+    pub hexproof: bool,
 }
 
 impl PermanentCharacteristics {
@@ -158,6 +161,7 @@ impl PermanentCharacteristics {
             Keyword::FirstStrike => self.first_strike = true,
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Trample => self.trample = true,
+            Keyword::Hexproof => self.hexproof = true,
         }
     }
 }
@@ -260,6 +264,24 @@ pub enum Event {
     XAnnounced(CardInstanceId, u16),
     /// This player searched their library for Finale of Devastation's search and shuffled it.
     LibrarySearchedAndShuffled(PlayerId),
+    /// This player looked at these cards from the top of their library, top first
+    /// (`LookAtTopCardsPickToHandRestToBottom`).
+    TopCardsLookedAt(PlayerId, Vec<CardInstanceId>),
+    /// This player revealed this looked-at card and put it into their hand.
+    CardRevealedAndPutIntoHand(PlayerId, CardInstanceId),
+    /// This player put these cards on the bottom of their library; the last is bottommost.
+    CardsPutOnLibraryBottom(PlayerId, Vec<CardInstanceId>),
+}
+
+/// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
+/// `Effect::LookAtTopCardsPickToHandRestToBottom`): the looked-at card revealed and put into
+/// hand (`None`: decline, which is the only legal answer if no looked-at card matches), and
+/// the order the other looked-at cards go to the bottom of the library in (the last is
+/// bottommost; it must list each other looked-at card exactly once).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LookPickChoice {
+    pub pick: Option<CardInstanceId>,
+    pub bottom_order: Vec<CardInstanceId>,
 }
 
 /// The controller's answers to Finale of Devastation's "search your library and/or graveyard"
@@ -590,6 +612,7 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
+        self.require_no_split_second()?;
         let definition = self
             .definitions
             .get(&card)
@@ -655,6 +678,7 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
+        self.require_no_split_second()?;
         let card = self
             .definitions
             .get(&spell)
@@ -755,6 +779,7 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
+        self.require_no_split_second()?;
         let card = self
             .definitions
             .get(&spell)
@@ -1048,7 +1073,7 @@ impl GameState {
 
     /// Validate chosen targets against the ability's `TargetSpec`s. `targets` is the flat
     /// concatenation of each spec's targets, in spec order.
-    fn validate_targets(
+    pub(crate) fn validate_targets(
         &self,
         specs: &[TargetSpec],
         controller: PlayerId,
@@ -1097,13 +1122,20 @@ impl GameState {
             if !spec.zones.contains(&Zone::Battlefield) {
                 return Err(EngineError::IllegalSelection);
             }
-            if permanent.shroud || (permanent.hexproof && permanent.controller != controller) {
-                return Err(EngineError::IllegalSelection);
-            }
             let registered = self
                 .registered_permanents
                 .iter()
                 .find_map(|(card, object)| (*object == id).then_some(*card));
+            // Hexproof granted until end of turn lives in the registered object's keywords.
+            let granted_hexproof = registered.is_some()
+                && self
+                    .characteristics_for(&self.registered_sources(), id)?
+                    .hexproof;
+            if permanent.shroud
+                || ((permanent.hexproof || granted_hexproof) && permanent.controller != controller)
+            {
+                return Err(EngineError::IllegalSelection);
+            }
             let matches = match registered {
                 Some(card) => self.card_matches_object_filter(card, controller, &spec.filter)?,
                 // Unregistered legacy permanents carry no supertypes: fail closed on `basic`.
@@ -1258,6 +1290,31 @@ impl GameState {
         Ok(definition)
     }
 
+    /// A spell with split second is on the stack (CR 702.61a): XMage's `SplitSecondAbility`
+    /// (static, zone STACK) applies exactly while the spell is a stack object, so it ends as
+    /// soon as the spell begins resolving, is countered, or otherwise leaves the stack.
+    pub fn split_second_on_stack(&self) -> bool {
+        self.stack.iter().any(|object| {
+            object
+                .spell_card
+                .and_then(|card| self.definitions.get(&card))
+                .is_some_and(|definition| {
+                    definition
+                        .abilities
+                        .iter()
+                        .any(crate::ir::is_split_second_ability)
+                })
+        })
+    }
+
+    /// Casting is illegal while a split second spell is on the stack (all players, CR 702.61a).
+    fn require_no_split_second(&self) -> Result<(), EngineError> {
+        if self.split_second_on_stack() {
+            return Err(EngineError::SplitSecond);
+        }
+        Ok(())
+    }
+
     pub fn can_activate(
         &self,
         card: &CardDefinition,
@@ -1281,6 +1338,10 @@ impl GameState {
             .ok_or(EngineError::UnknownAbility)?;
         if !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated) {
             return Err(EngineError::StaticAbility);
+        }
+        // Mana abilities are exempt from split second (CR 702.61a, 605).
+        if ability.kind != AbilityKind::Mana {
+            self.require_no_split_second()?;
         }
         if self.modifiers.source_abilities_removed {
             return Err(EngineError::AbilitiesRemoved);
@@ -2254,6 +2315,23 @@ impl GameState {
             game::EntryChoice::FirstLegal,
             None,
             None,
+            None,
+        )
+    }
+
+    /// Resolve the top object, answering Commune with Dinosaurs' look-and-pick with `choice`.
+    /// Every other resolution path has no answer and fails closed with `MissingLookChoice`.
+    pub fn resolve_top_with_look_pick_choice(
+        &mut self,
+        choice: LookPickChoice,
+    ) -> Result<(), EngineError> {
+        self.resolve_top_with_choices(
+            None,
+            LibrarySearchChoice::FirstLegal,
+            game::EntryChoice::FirstLegal,
+            None,
+            None,
+            Some(choice),
         )
     }
 
@@ -2270,6 +2348,7 @@ impl GameState {
             game::EntryChoice::FirstLegal,
             None,
             Some(choice),
+            None,
         )
     }
 
@@ -2277,7 +2356,14 @@ impl GameState {
         &mut self,
         choice: game::EntryChoice,
     ) -> Result<(), EngineError> {
-        self.resolve_top_with_choices(None, LibrarySearchChoice::FirstLegal, choice, None, None)
+        self.resolve_top_with_choices(
+            None,
+            LibrarySearchChoice::FirstLegal,
+            choice,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Resolve the top object, answering an optional "you may pay" (`DoIfCostPaid`) prompt
@@ -2290,6 +2376,7 @@ impl GameState {
             game::EntryChoice::FirstLegal,
             Some(pay),
             None,
+            None,
         )
     }
 
@@ -2300,6 +2387,7 @@ impl GameState {
         entry_choice: game::EntryChoice,
         cost_choice: Option<bool>,
         x_search: Option<LibraryOrGraveyardChoice>,
+        look_pick: Option<LookPickChoice>,
     ) -> Result<(), EngineError> {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
@@ -2329,6 +2417,7 @@ impl GameState {
                 entry_choice,
                 cost_choice,
                 x_search,
+                look_pick,
             )?;
         }
         next.finish_spell(object.spell_card)?;
@@ -2411,6 +2500,7 @@ impl GameState {
             combat_damage_draw: 0,
             vigilance: false,
             protection_from: Vec::new(),
+            hexproof: false,
         };
         // Keyword grants to creatures (layer 6) apply after every type-changing effect
         // (layer 4), so a permanent animated into a creature also gains them.
@@ -2610,6 +2700,7 @@ impl GameState {
     /// Resolve a non-spell stack object. Targets captured at activation are rechecked first:
     /// if every target is now illegal (gone, changed zones, or no longer matching), the object
     /// does nothing (CR 608.2b); targeted effects then apply only to the captured objects.
+    #[allow(clippy::too_many_arguments)]
     fn resolve_ability_object(
         &mut self,
         object: &StackObject,
@@ -2618,6 +2709,7 @@ impl GameState {
         entry_choice: game::EntryChoice,
         cost_choice: Option<bool>,
         x_search: Option<LibraryOrGraveyardChoice>,
+        look_pick: Option<LookPickChoice>,
     ) -> Result<(), EngineError> {
         // Intervening-if recheck on resolution (CR 603.4): if the condition no longer holds,
         // the ability does nothing.
@@ -2637,6 +2729,17 @@ impl GameState {
         }
         if object.effects.iter().any(crate::ir::is_x_spell_effect) {
             return self.resolve_x_spell(object, x_search, entry_choice);
+        }
+        if let Some(Effect::LookAtTopCardsPickToHandRestToBottom { count, filter }) = object
+            .effects
+            .iter()
+            .find(|effect| matches!(effect, Effect::LookAtTopCardsPickToHandRestToBottom { .. }))
+        {
+            if object.effects.len() != 1 || !object.targets.is_empty() {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            let choice = look_pick.ok_or(EngineError::MissingLookChoice)?;
+            return self.resolve_look_and_pick(object.controller, *count, filter, &choice);
         }
         let targeted = object.effects.iter().any(effect_uses_target);
         if targeted && object.targets.is_empty() {
@@ -2737,6 +2840,83 @@ impl GameState {
             LibrarySearchChoice::FirstLegal,
             game::EntryChoice::FirstLegal,
         )
+    }
+
+    /// Commune with Dinosaurs (`LookAtTopCardsPickToHandRestToBottom`), in XMage's order: look
+    /// at the top `count` cards (fewer if the library is shorter); if any matches `filter`, the
+    /// controller may reveal exactly one such card and put it into their hand; the other
+    /// looked-at cards go to the bottom of the library in the chosen order (the last chosen is
+    /// bottommost). A pick that is not a matching looked-at card, a pick when nothing matches,
+    /// or an order that is not each other looked-at card exactly once is illegal
+    /// (`IllegalSelection`) and changes nothing.
+    fn resolve_look_and_pick(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+        filter: &crate::ir::CardTypeOrSubtypeFilter,
+        choice: &LookPickChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        // The library's top is its last card.
+        let looked: Vec<CardInstanceId> = self
+            .game
+            .cards_in(game::Zone::Library(player))
+            .iter()
+            .rev()
+            .take(usize::from(count))
+            .copied()
+            .collect();
+        let mut matching = Vec::new();
+        for card in &looked {
+            if self.game.card(*card).map_err(EngineError::Game)?.commander {
+                // The commander's library-to-command-zone replacement is not modeled.
+                return Err(EngineError::UnsupportedTarget);
+            }
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if filter.matches(definition) {
+                matching.push(*card);
+            }
+        }
+        if choice.pick.is_some_and(|card| !matching.contains(&card)) {
+            return Err(EngineError::IllegalSelection);
+        }
+        let rest: Vec<CardInstanceId> = looked
+            .iter()
+            .filter(|card| Some(**card) != choice.pick)
+            .copied()
+            .collect();
+        let mut ordered = choice.bottom_order.clone();
+        ordered.sort();
+        let mut expected = rest.clone();
+        expected.sort();
+        if ordered != expected {
+            return Err(EngineError::IllegalSelection);
+        }
+        self.events
+            .push(Event::TopCardsLookedAt(controller, looked.clone()));
+        if let Some(card) = choice.pick {
+            self.game
+                .move_card(card, game::Zone::Hand(player))
+                .map_err(EngineError::Game)?;
+            self.events
+                .push(Event::CardRevealedAndPutIntoHand(controller, card));
+        }
+        for card in &choice.bottom_order {
+            // The card is already in the library: this only reorders it to the bottom.
+            self.game
+                .move_within_library_to_bottom(player, *card)
+                .map_err(EngineError::Game)?;
+        }
+        if !choice.bottom_order.is_empty() {
+            self.events.push(Event::CardsPutOnLibraryBottom(
+                controller,
+                choice.bottom_order.clone(),
+            ));
+        }
+        self.sync_zone_counts()
     }
 
     /// Resolve an X spell (`ir::is_x_spell`): its effects in order with the X announced on
@@ -2921,6 +3101,29 @@ impl GameState {
         self.sync_zone_counts()
     }
 
+    /// Registered battlefield permanents of any type `controller` controls now. Unregistered
+    /// legacy permanents fail closed.
+    fn controlled_permanents(
+        &self,
+        controller: PlayerId,
+    ) -> Result<Vec<(CardInstanceId, ObjectId)>, EngineError> {
+        self.fail_closed_on_unregistered_permanents()?;
+        let mut permanents = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self
+                .game
+                .object(*card)
+                .map_err(EngineError::Game)?
+                .controller
+                .get() as usize
+                == controller
+            {
+                permanents.push((*card, *id));
+            }
+        }
+        Ok(permanents)
+    }
+
     /// Registered battlefield creatures `controller` controls now (CR 611.2c: an effect from a
     /// resolving spell fixes its affected set here). Unregistered legacy permanents fail
     /// closed.
@@ -2966,7 +3169,7 @@ impl GameState {
     /// State-based actions for every registered creature (CR 704.5f-g), performed
     /// simultaneously: 0 or less toughness puts it into its owner's graveyard even if
     /// indestructible; lethal marked damage destroys it unless it is indestructible.
-    fn creature_state_based_actions(&mut self) -> Result<(), EngineError> {
+    pub(crate) fn creature_state_based_actions(&mut self) -> Result<(), EngineError> {
         let sources = self.registered_sources();
         let mut zero_toughness = Vec::new();
         let mut lethal = Vec::new();
@@ -3717,6 +3920,23 @@ impl GameState {
                 Effect::DoIfCostPaid { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
+                Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { keyword } => {
+                    // The affected set is fixed now (CR 611.2c, layer 6 from a resolving
+                    // spell); unregistered legacy permanents cannot be granted, so fail closed.
+                    for (card, id) in self.controlled_permanents(controller)? {
+                        self.game
+                            .grant_keyword_until_end_of_turn(card, *keyword)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::KeywordGranted(id, *keyword, Duration::EndOfTurn));
+                    }
+                }
+                // Static on the stack (`split_second_on_stack`); never a one-shot effect.
+                Effect::SplitSecond => return Err(EngineError::StaticEffectCannotResolve),
+                // Resolved with the controller's `LookPickChoice` by `resolve_look_and_pick`.
+                Effect::LookAtTopCardsPickToHandRestToBottom { .. } => {
+                    return Err(EngineError::MissingLookChoice);
+                }
                 // Resolved with the spell's announced X by `resolve_x_spell`; reaching them
                 // anywhere else (no X) fails closed.
                 Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
@@ -3909,6 +4129,7 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::FirstStrike => characteristics.first_strike,
         Keyword::Vigilance => characteristics.vigilance,
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
+        Keyword::Hexproof => characteristics.hexproof,
     }
 }
 
@@ -4209,6 +4430,11 @@ pub enum EngineError {
     /// Resolution reached Finale of Devastation's library/graveyard search with no
     /// `LibraryOrGraveyardChoice`.
     MissingSearchChoice,
+    /// Resolution reached Commune with Dinosaurs' look-and-pick with no `LookPickChoice`.
+    MissingLookChoice,
+    /// A spell with split second is on the stack, so no player can cast spells or activate
+    /// abilities that aren't mana abilities (CR 702.61a).
+    SplitSecond,
 }
 
 #[cfg(test)]

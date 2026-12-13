@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f3bdea34c43e25c49afdd54d2271c17ef9ff2fab8c79eaf3c2ffb41b90a31eaa",
+  "adapter_source_sha256": "38bb72a35973289f94a4f19ef9b477b6bd912432147252a866a0d8b5a36a077e",
+  "prompt_sha256": "1be1112e25469534f661f51aa2d5df87034768866aaec3cf40f17a0bfac42b9e",
+  "scenarios": {
+    "grants-both": {
+      "method": "grantsHexproofAndIndestructibleToControlledCreature",
+      "status": "passed",
+      "semantics": [
+        "permanents you control gain hexproof",
+        "permanents you control gain indestructible",
+        "the grants apply to a creature you control"
+      ]
+    },
+    "every-type": {
+      "method": "grantsToEveryControlledPermanentType",
+      "status": "passed",
+      "semantics": [
+        "the grant applies to every permanent you control, not only creatures",
+        "lands, artifacts, and creatures all gain hexproof and indestructible"
+      ]
+    },
+    "opponent-unaffected": {
+      "method": "opponentPermanentsUnaffected",
+      "status": "passed",
+      "semantics": [
+        "permanents an opponent controls gain neither hexproof nor indestructible"
+      ]
+    },
+    "hexproof-fizzles-spell": {
+      "method": "hexproofFizzlesOpponentSpellCastBeforeIt",
+      "status": "passed",
+      "semantics": [
+        "an opponent's targeted spell on the stack fizzles once the target gains hexproof",
+        "the targeted permanent is unaffected by that spell"
+      ]
+    },
+    "indestructible-survives": {
+      "method": "indestructibleSurvivesLethalDamage",
+      "status": "passed",
+      "semantics": [
+        "lethal damage does not destroy an indestructible permanent",
+        "hexproof does not stop its controller from targeting it"
+      ]
+    },
+    "ends-at-cleanup": {
+      "method": "grantsEndAtCleanup",
+      "status": "passed",
+      "semantics": [
+        "hexproof and indestructible last until end of turn",
+        "both are gone after the cleanup step"
+      ]
+    }
+  }
+}

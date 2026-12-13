@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 58,
-  "unsupported_cards": 42,
+  "supported_cards": 61,
+  "unsupported_cards": 39,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -824,9 +824,47 @@
     {
       "name": "Commune with Dinosaurs",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect LookLibraryAndPickControllerEffect(5, 1, filter, PutCards.HAND, PutCards.BOTTOM_ANY)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Commune with Dinosaurs",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "LookAtTopCardsPickToHandRestToBottom": {
+                  "count": 5,
+                  "filter": {
+                    "card_types": [
+                      "Land"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Dinosaur"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Conqueror's Flail",
@@ -1548,9 +1586,45 @@
     {
       "name": "Heroic Intervention",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: Effect effect = new GainAbilityAllEffect(HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT, false)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Heroic Intervention",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Hexproof"
+                }
+              },
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Horizon of Progress",
@@ -1730,9 +1804,69 @@
     {
       "name": "Krosan Grip",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new SplitSecondAbility())",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Krosan Grip",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "SplitSecond"
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Artifact",
+                    "Enchantment"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Lotus Petal",

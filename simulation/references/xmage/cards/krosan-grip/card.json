@@ -1,0 +1,12 @@
+{
+  "name": "Krosan Grip",
+  "slug": "krosan-grip",
+  "xmage_class": "KrosanGrip",
+  "xmage_package": "mage.cards.k",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3ba778f85b377bb800ce24b24db989da68cc81bb26172515cd13cfe6b9e07663",
+  "generated_module": "krosan_grip",
+  "adapter_class": "CicGeneratedKrosanGripTest"
+}

@@ -1,0 +1,54 @@
+{
+  "card": "Heroic Intervention",
+  "required_scenarios": [
+    {
+      "id": "grants-both",
+      "method": "grantsHexproofAndIndestructibleToControlledCreature",
+      "semantics": [
+        "permanents you control gain hexproof",
+        "permanents you control gain indestructible",
+        "the grants apply to a creature you control"
+      ]
+    },
+    {
+      "id": "every-type",
+      "method": "grantsToEveryControlledPermanentType",
+      "semantics": [
+        "the grant applies to every permanent you control, not only creatures",
+        "lands, artifacts, and creatures all gain hexproof and indestructible"
+      ]
+    },
+    {
+      "id": "opponent-unaffected",
+      "method": "opponentPermanentsUnaffected",
+      "semantics": [
+        "permanents an opponent controls gain neither hexproof nor indestructible"
+      ]
+    },
+    {
+      "id": "hexproof-fizzles-spell",
+      "method": "hexproofFizzlesOpponentSpellCastBeforeIt",
+      "semantics": [
+        "an opponent's targeted spell on the stack fizzles once the target gains hexproof",
+        "the targeted permanent is unaffected by that spell"
+      ]
+    },
+    {
+      "id": "indestructible-survives",
+      "method": "indestructibleSurvivesLethalDamage",
+      "semantics": [
+        "lethal damage does not destroy an indestructible permanent",
+        "hexproof does not stop its controller from targeting it"
+      ]
+    },
+    {
+      "id": "ends-at-cleanup",
+      "method": "grantsEndAtCleanup",
+      "semantics": [
+        "hexproof and indestructible last until end of turn",
+        "both are gone after the cleanup step"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

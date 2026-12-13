@@ -6,6 +6,24 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Spells-2: Heroic Intervention + Krosan Grip + Commune with Dinosaurs Dec 13, 2026 — Bello 61/100, extraction 99/860
+
+- Resumed Dec 13 13:15 UTC; reviewed partial work (no Rust defects found).
+  Only defect: Commune bundle adapter-guidance queued bottom-order picks via
+  addTarget; XMage TestPlayer.choose reads setChoice queue ("Missing CHOICE
+  def"). Guidance corrected; hand pick still addTarget.
+- Live XMage: Heroic Intervention (prior window), Krosan Grip 6/6 attempt 2,
+  Commune with Dinosaurs 6/6 (after guidance fix). No AUTO_SERVER warning,
+  no waivers, no divergence.
+- Gates coordinator-verified: fmt, clippy -D warnings, cargo test (393 lib +
+  all groups), Python 33 OK, verify-phase1 OK, compile-deck 61/100,
+  audit-decks 99/860.
+- Next: unknown-variable addAbility family (Aggravated Assault, Boseiju Who
+  Endures, Wild Growth), then no-mapped-constructor family (Burgeoning,
+  Cosmic Cube, Displaced Dinosaurs, Mole Module, Rings of Brighthearth,
+  Vandalblast, Yavimaya). 39 unsupported at 61/100. Trading Post +
+  Unwinding Clock blocked, unwaived, awaiting Matthew.
+
 ## PAUSED on Claude Pro limit Dec 13, 2026 ~09:48 UTC — spells-2 in flight; Bello 58/100
 
 - Claude hit the 5-hour limit ("resets 1:10pm (UTC)", 13:10 UTC Dec 13)

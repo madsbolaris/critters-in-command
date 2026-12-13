@@ -14,7 +14,20 @@
 //!   end of turn." (`ir::is_finale_of_devastation_spell`);
 //! - Subterranean Tremors: "Subterranean Tremors deals X damage to each creature without
 //!   flying. If X is 4 or more, destroy all artifacts. If X is 8 or more, create an 8/8 red
-//!   Lizard creature token." (`ir::is_subterranean_tremors_spell`).
+//!   Lizard creature token." (`ir::is_subterranean_tremors_spell`);
+//! - Krosan Grip: "Split second. Destroy target artifact or enchantment."
+//!   (`ir::is_krosan_grip_card`): while it is on the stack no player can cast spells or
+//!   activate non-mana abilities (`GameState::split_second_on_stack`), checked for both
+//!   players, for a second copy, a permanent spell, and an activated ability, with a mana
+//!   ability still allowed, and lifted once it resolves, fizzles, or is countered;
+//! - Heroic Intervention: "Permanents you control gain hexproof and indestructible until end
+//!   of turn." (`ir::is_heroic_intervention_spell`), probed for every permanent type, the
+//!   opponent's targeting (`SpellStep::TargetAs`), lethal damage (`SpellStep::Sba`), cleanup,
+//!   and a permanent controlled only after the spell resolved;
+//! - Commune with Dinosaurs: "Look at the top five cards of your library. You may reveal a
+//!   Dinosaur or land card from among them and put it into your hand. Put the rest on the
+//!   bottom of your library in any order." (`ir::is_commune_with_dinosaurs_spell`), answered
+//!   with `GameState::resolve_top_with_look_pick_choice`.
 //!
 //! X spells are cast with `GameState::cast_spell_with_x` (X announced on cast, stored on the
 //! stack object) and Finale's search is answered with
@@ -37,7 +50,7 @@
 
 use super::activated::{world_card, world_definition};
 use super::*;
-use crate::engine::{LibraryOrGraveyardChoice, ModeChoice};
+use crate::engine::{LibraryOrGraveyardChoice, LookPickChoice, ModeChoice};
 use crate::ir::{Color, TokenDefinition, Trigger, TriggerEvent, TriggerScope};
 
 /// A world card's extra role beyond its plain characteristics.
@@ -55,6 +68,12 @@ pub enum SpellRole {
     EntersDraw,
     /// Has flying.
     Flying,
+    /// A Treasure artifact token created under the world card's owner's control.
+    TreasureToken,
+    /// "{T}: Add {G}." (a mana ability, never uses the stack).
+    ManaSource,
+    /// "{T}: Draw a card." (an activated, non-mana ability).
+    DrawEngine,
 }
 
 /// One scripted action.
@@ -81,6 +100,24 @@ pub enum SpellStep {
         library: Option<usize>,
         graveyard: Option<usize>,
     },
+    /// Resolve the top object answering Commune with Dinosaurs' look-and-pick: the world card
+    /// revealed into hand and the order (last is bottommost) the other looked-at world cards
+    /// go to the bottom of the library in.
+    ResolveLookPick {
+        pick: Option<usize>,
+        bottom: Vec<usize>,
+    },
+    /// Player `player` checks whether world permanent `index` is a legal target for one of
+    /// their spells (a hexproof or shroud failure ends the script with the error).
+    TargetAs { player: usize, index: usize },
+    /// Perform state-based actions for creatures (lethal damage, CR 704.5f-g).
+    Sba,
+    /// Player `player` casts the permanent card world `index` from their hand.
+    CastPermanent { index: usize, player: usize },
+    /// Player `player` activates the first ability of world permanent `index`.
+    Activate { index: usize, player: usize },
+    /// Counter the top stack object (it leaves the stack without resolving).
+    CounterTop,
     /// End the turn (cleanup ends "until end of turn" effects and removes marked damage).
     EndTurn,
     /// Exile world card `i` (a target leaving before resolution).
@@ -115,6 +152,9 @@ enum Shape {
     ChaosWarp,
     FinaleOfDevastation,
     SubterraneanTremors,
+    KrosanGrip,
+    HeroicIntervention,
+    CommuneWithDinosaurs,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -126,7 +166,9 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
                 crate::ir::is_removal_spell_effect(effect) || matches!(effect, Effect::Modal { .. })
             }))
         || ability.effects.iter().any(|effect| {
-            crate::ir::is_removal_spell_effect(effect) || crate::ir::is_x_spell_effect(effect)
+            crate::ir::is_removal_spell_effect(effect)
+                || crate::ir::is_x_spell_effect(effect)
+                || crate::ir::is_utility_spell_effect(effect)
         })
 }
 
@@ -141,8 +183,27 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     let [ability] = family.as_slice() else {
         return family.is_empty().then_some(None);
     };
+    if crate::ir::is_krosan_grip_card(card) {
+        return Some(Some(Shape::KrosanGrip));
+    }
     if card.abilities.len() != 1 {
         return None;
+    }
+    if crate::ir::is_utility_spell(ability) {
+        let heroic = crate::ir::is_heroic_intervention_spell(ability);
+        let expected = if heroic {
+            CardType::Instant
+        } else {
+            CardType::Sorcery
+        };
+        if card.card_types != [expected] {
+            return None;
+        }
+        return Some(Some(if heroic {
+            Shape::HeroicIntervention
+        } else {
+            Shape::CommuneWithDinosaurs
+        }));
     }
     if crate::ir::is_x_spell(ability) {
         if card.card_types != [CardType::Sorcery]
@@ -1022,6 +1083,671 @@ fn tremors_cases() -> Vec<Case> {
     ]
 }
 
+fn with_subtype(entry: (WorldCard, SpellRole), subtype: &str) -> (WorldCard, SpellRole) {
+    let (mut card, role) = entry;
+    card.subtypes.push(Subtype::Named(subtype.into()));
+    (card, role)
+}
+
+fn in_hand(name: &str, owner: usize) -> (WorldCard, SpellRole) {
+    let mut card = world_card(name, vec![CardType::Creature], owner, WorldZone::Hand);
+    card.mana_value = 0;
+    (card, SpellRole::Plain)
+}
+
+fn target_as(player: usize, index: usize) -> SpellStep {
+    SpellStep::TargetAs { player, index }
+}
+
+/// Cast-legality cases shared by the two non-X, targetless spells (Heroic Intervention,
+/// Commune with Dinosaurs): nothing is announced, chosen, or targeted on cast.
+fn targetless_cast_cases(world: fn() -> Vec<(WorldCard, SpellRole)>) -> Vec<Case> {
+    use SpellStep::*;
+    vec![
+        (
+            "uses-stack",
+            scenario(world(), vec![cast(0, vec![])]),
+            vec!["spell.stack"],
+        ),
+        (
+            "target-illegal",
+            scenario(world(), vec![cast(0, vec![0]), ResolveAll]),
+            vec!["target.count"],
+        ),
+        (
+            "second-mode-illegal",
+            scenario(world(), vec![cast(1, vec![]), ResolveAll]),
+            vec!["spell.modes"],
+        ),
+        (
+            "x-announced-illegal",
+            scenario(
+                world(),
+                vec![
+                    CastX {
+                        copy: 0,
+                        x: 1,
+                        targets: vec![],
+                    },
+                    ResolveAll,
+                ],
+            ),
+            vec!["spell.x"],
+        ),
+        (
+            "cast-without-choice",
+            scenario(world(), vec![CastWithoutChoice(0), ResolveAll]),
+            vec!["spell.stack"],
+        ),
+    ]
+}
+
+fn heroic_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        creature("Own Bear", 2, 0),                             // 0
+        permanent("Own Land", vec![CardType::Land], 0),         // 1
+        permanent("Own Relic", vec![CardType::Artifact], 0),    // 2
+        creature("Opp Bear", 2, 1),                             // 3
+        with_role(creature("Soldier", 1, 0), SpellRole::Token), // 4
+    ]
+}
+
+fn heroic_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolved = |probe: usize| {
+        probed(
+            scenario(heroic_world(), vec![cast(0, vec![]), ResolveAll]),
+            probe,
+        )
+    };
+    let mut cases = vec![
+        (
+            "own-creature-gains-both",
+            resolved(0),
+            vec![
+                "effect.hexproof",
+                "effect.indestructible",
+                "filter.controlled-permanent",
+            ],
+        ),
+        (
+            "own-land-gains-both",
+            resolved(1),
+            vec!["filter.controlled-permanent", "filter.any-permanent-type"],
+        ),
+        (
+            "own-artifact-gains-both",
+            resolved(2),
+            vec!["filter.any-permanent-type"],
+        ),
+        (
+            "own-token-gains-both",
+            resolved(4),
+            vec!["filter.any-permanent-type"],
+        ),
+        (
+            "opponent-permanent-unaffected",
+            resolved(3),
+            vec!["effect.controller"],
+        ),
+        (
+            "opponent-cannot-target-after",
+            scenario(
+                heroic_world(),
+                vec![cast(0, vec![]), ResolveAll, target_as(1, 0)],
+            ),
+            vec!["target.hexproof"],
+        ),
+        (
+            "opponent-can-target-while-on-stack",
+            scenario(heroic_world(), vec![cast(0, vec![]), target_as(1, 0)]),
+            vec!["target.hexproof", "spell.stack"],
+        ),
+        (
+            "opponent-can-target-own-opponent-permanent-after",
+            scenario(
+                heroic_world(),
+                vec![cast(0, vec![]), ResolveAll, target_as(1, 3)],
+            ),
+            vec!["effect.controller"],
+        ),
+        (
+            "controller-can-still-target-own",
+            scenario(
+                heroic_world(),
+                vec![cast(0, vec![]), ResolveAll, target_as(0, 0)],
+            ),
+            vec!["target.hexproof", "target.controller"],
+        ),
+        (
+            "lethal-damage-survives",
+            probed(
+                scenario(
+                    heroic_world(),
+                    vec![Damage(0, 2), cast(0, vec![]), ResolveAll, Sba],
+                ),
+                0,
+            ),
+            vec!["effect.indestructible", "sba.damage"],
+        ),
+        (
+            "lethal-damage-without-the-spell-dies",
+            probed(scenario(heroic_world(), vec![Damage(0, 2), Sba]), 0),
+            vec!["sba.damage"],
+        ),
+        (
+            "grant-ends-at-cleanup",
+            probed(
+                scenario(heroic_world(), vec![cast(0, vec![]), ResolveAll, EndTurn]),
+                0,
+            ),
+            vec!["effect.duration"],
+        ),
+        (
+            "targetable-again-after-cleanup",
+            scenario(
+                heroic_world(),
+                vec![cast(0, vec![]), ResolveAll, EndTurn, target_as(1, 0)],
+            ),
+            vec!["effect.duration", "target.hexproof"],
+        ),
+        (
+            "permanent-controlled-later-unaffected",
+            probed(
+                scenario(
+                    heroic_world(),
+                    vec![cast(0, vec![]), ResolveAll, GainControl(3, 0)],
+                ),
+                3,
+            ),
+            vec!["effect.fixed-set"],
+        ),
+    ];
+    cases.extend(targetless_cast_cases(heroic_world));
+    cases
+}
+
+fn grip_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        permanent("Relic", vec![CardType::Artifact], 1), // 0
+        permanent("Own Charm", vec![CardType::Enchantment], 0), // 1
+        creature("Bear", 2, 1),                          // 2
+        permanent("Land", vec![CardType::Land], 1),      // 3
+        {
+            let (mut card, role) = creature("Construct", 3, 1);
+            card.card_types = vec![CardType::Artifact, CardType::Creature];
+            (card, role)
+        }, // 4
+        {
+            let (mut card, role) = creature("Aura Bear", 3, 1);
+            card.card_types = vec![CardType::Enchantment, CardType::Creature];
+            (card, role)
+        }, // 5
+        with_role(
+            permanent("Warded Relic", vec![CardType::Artifact], 1),
+            SpellRole::Hexproof,
+        ), // 6
+        with_role(
+            permanent("Green Ward Relic", vec![CardType::Artifact], 1),
+            SpellRole::ProtectionFrom(Color::Green),
+        ), // 7
+        indestructible(permanent("Sturdy Relic", vec![CardType::Artifact], 1)), // 8
+        with_role(
+            permanent("Mana Rock", vec![CardType::Artifact], 1),
+            SpellRole::ManaSource,
+        ), // 9
+        with_role(
+            permanent("Draw Engine", vec![CardType::Artifact], 1),
+            SpellRole::DrawEngine,
+        ), // 10
+        in_hand("Opp Hand Bear", 1),                     // 11
+        in_hand("Own Hand Bear", 0),                     // 12
+        with_role(
+            permanent("Own Mana Rock", vec![CardType::Artifact], 0),
+            SpellRole::ManaSource,
+        ), // 13
+        with_role(
+            permanent("Own Draw Engine", vec![CardType::Artifact], 0),
+            SpellRole::DrawEngine,
+        ), // 14
+        with_role(creature("Treasure Token", 1, 1), SpellRole::TreasureToken), // 15
+    ]
+}
+
+fn grip_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolve = |target: usize| scenario(grip_world(), vec![cast(0, vec![target]), ResolveAll]);
+    let two_copies = |steps: Vec<SpellStep>| {
+        let mut case = scenario(grip_world(), steps);
+        case.copies = 2;
+        case
+    };
+    let second = |target: usize| Cast {
+        copy: 1,
+        mode: 0,
+        targets: vec![target],
+    };
+    vec![
+        (
+            "uses-stack",
+            scenario(grip_world(), vec![cast(0, vec![0])]),
+            vec!["spell.stack", "target.artifact-or-enchantment"],
+        ),
+        (
+            "destroys-opponent-artifact",
+            resolve(0),
+            vec!["effect.destroy", "filter.artifact"],
+        ),
+        (
+            "destroys-own-enchantment",
+            resolve(1),
+            vec!["effect.destroy", "filter.enchantment", "target.controller"],
+        ),
+        (
+            "destroys-artifact-creature",
+            resolve(4),
+            vec!["effect.destroy", "filter.artifact"],
+        ),
+        (
+            "destroys-enchantment-creature",
+            resolve(5),
+            vec!["effect.destroy", "filter.enchantment"],
+        ),
+        (
+            "indestructible-survives",
+            resolve(8),
+            vec!["sba.indestructible"],
+        ),
+        (
+            "destroys-artifact-token",
+            resolve(15),
+            vec!["effect.destroy", "filter.artifact", "filter.token"],
+        ),
+        (
+            "creature-illegal",
+            resolve(2),
+            vec!["target.artifact-or-enchantment"],
+        ),
+        (
+            "land-illegal",
+            resolve(3),
+            vec!["target.artifact-or-enchantment"],
+        ),
+        ("hexproof-illegal", resolve(6), vec!["target.hexproof"]),
+        (
+            "protection-from-green-illegal",
+            resolve(7),
+            vec!["target.protection", "spell.color"],
+        ),
+        (
+            "no-target-illegal",
+            scenario(grip_world(), vec![cast(0, vec![]), ResolveAll]),
+            vec!["target.count"],
+        ),
+        (
+            "two-targets-illegal",
+            scenario(grip_world(), vec![cast(0, vec![0, 1]), ResolveAll]),
+            vec!["target.count"],
+        ),
+        (
+            "second-mode-illegal",
+            scenario(grip_world(), vec![cast(1, vec![0]), ResolveAll]),
+            vec!["spell.modes"],
+        ),
+        (
+            "target-left-fizzles",
+            scenario(grip_world(), vec![cast(0, vec![0]), Exile(0), ResolveAll]),
+            vec!["target.recheck", "spell.fizzle"],
+        ),
+        (
+            "second-copy-cast-illegal",
+            two_copies(vec![cast(0, vec![0]), second(1)]),
+            vec!["split-second.cast"],
+        ),
+        (
+            "second-copy-after-resolution-legal",
+            two_copies(vec![cast(0, vec![0]), ResolveAll, second(1), ResolveAll]),
+            vec!["split-second.ends"],
+        ),
+        (
+            "opponent-permanent-spell-illegal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    CastPermanent {
+                        index: 11,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.cast", "split-second.all-players"],
+        ),
+        (
+            "own-permanent-spell-illegal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    CastPermanent {
+                        index: 12,
+                        player: 0,
+                    },
+                ],
+            ),
+            vec!["split-second.cast", "split-second.all-players"],
+        ),
+        (
+            "permanent-spell-after-resolution-legal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    ResolveAll,
+                    CastPermanent {
+                        index: 11,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.ends"],
+        ),
+        (
+            "opponent-activation-illegal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    Activate {
+                        index: 10,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.activate", "split-second.all-players"],
+        ),
+        (
+            "own-activation-illegal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    Activate {
+                        index: 14,
+                        player: 0,
+                    },
+                ],
+            ),
+            vec!["split-second.activate", "split-second.all-players"],
+        ),
+        (
+            "activation-after-resolution-legal",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    ResolveAll,
+                    Activate {
+                        index: 10,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.ends"],
+        ),
+        (
+            "mana-ability-allowed",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    Activate {
+                        index: 9,
+                        player: 1,
+                    },
+                    Activate {
+                        index: 13,
+                        player: 0,
+                    },
+                ],
+            ),
+            vec!["split-second.mana-abilities"],
+        ),
+        (
+            "countered-ends-split-second",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    CounterTop,
+                    CastPermanent {
+                        index: 11,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.ends"],
+        ),
+        (
+            "fizzled-ends-split-second",
+            scenario(
+                grip_world(),
+                vec![
+                    cast(0, vec![0]),
+                    Exile(0),
+                    ResolveAll,
+                    CastPermanent {
+                        index: 11,
+                        player: 1,
+                    },
+                ],
+            ),
+            vec!["split-second.ends", "spell.fizzle"],
+        ),
+        (
+            "x-announced-illegal",
+            scenario(
+                grip_world(),
+                vec![
+                    CastX {
+                        copy: 0,
+                        x: 1,
+                        targets: vec![0],
+                    },
+                    ResolveAll,
+                ],
+            ),
+            vec!["spell.x"],
+        ),
+    ]
+}
+
+/// Commune with Dinosaurs' main world: player 0's library, top first, is Top Bear (6),
+/// Raptor (5), Fourth Land (4), Relic (3), Fifth Dino (2), Sixth Land (1), Sixth Dino (0)
+/// (the numbers are world indexes), above the shared filler cards; player 1's top card is
+/// Opp Dino (7).
+fn commune_world() -> Vec<(WorldCard, SpellRole)> {
+    let dinosaur =
+        |name: &str| with_subtype(library_card(name, vec![CardType::Creature], 0), "Dinosaur");
+    vec![
+        dinosaur("Sixth Dino"),                                // 0
+        library_card("Sixth Land", vec![CardType::Land], 0),   // 1
+        dinosaur("Fifth Dino"),                                // 2
+        library_card("Relic", vec![CardType::Artifact], 0),    // 3
+        library_card("Fourth Land", vec![CardType::Land], 0),  // 4
+        dinosaur("Raptor"),                                    // 5
+        library_card("Top Bear", vec![CardType::Creature], 0), // 6
+        with_subtype(
+            library_card("Opp Dino", vec![CardType::Creature], 1),
+            "Dinosaur",
+        ), // 7
+    ]
+}
+
+/// A library whose top five cards (6..=2) have no Dinosaur or land card: Bear One (6), Relic
+/// (5), Cantrip (4), Bear Two (3), Bear Three (2), then Sixth Land (1) and Deep Land (0).
+fn commune_dry_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        library_card("Deep Land", vec![CardType::Land], 0), // 0
+        library_card("Sixth Land", vec![CardType::Land], 0), // 1
+        library_card("Bear Three", vec![CardType::Creature], 0), // 2
+        library_card("Bear Two", vec![CardType::Creature], 0), // 3
+        library_card("Cantrip", vec![CardType::Instant], 0), // 4
+        library_card("Relic", vec![CardType::Artifact], 0), // 5
+        library_card("Bear One", vec![CardType::Creature], 0), // 6
+    ]
+}
+
+fn look_pick(pick: Option<usize>, bottom: Vec<usize>) -> SpellStep {
+    SpellStep::ResolveLookPick { pick, bottom }
+}
+
+fn commune_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let run = |world: Vec<(WorldCard, SpellRole)>, answer: SpellStep| {
+        scenario(world, vec![cast(0, vec![]), answer, ResolveAll])
+    };
+    let main =
+        |pick: Option<usize>, bottom: Vec<usize>| run(commune_world(), look_pick(pick, bottom));
+    let dry =
+        |pick: Option<usize>, bottom: Vec<usize>| run(commune_dry_world(), look_pick(pick, bottom));
+    let short = |answer: SpellStep| {
+        let mut case = run(
+            vec![
+                library_card("Short Land", vec![CardType::Land], 0), // 0
+                library_card("Short Bear", vec![CardType::Creature], 0), // 1
+                library_card("Short Bear Two", vec![CardType::Creature], 0), // 2
+            ],
+            answer,
+        );
+        case.library = 0;
+        case
+    };
+    let mut cases = vec![
+        (
+            "pick-dinosaur",
+            main(Some(5), vec![6, 4, 3, 2]),
+            vec![
+                "effect.look-top",
+                "filter.dinosaur",
+                "effect.reveal-to-hand",
+                "effect.bottom-any-order",
+            ],
+        ),
+        (
+            "pick-land",
+            main(Some(4), vec![6, 5, 3, 2]),
+            vec!["filter.land", "effect.reveal-to-hand"],
+        ),
+        (
+            "pick-fifth-card",
+            main(Some(2), vec![6, 5, 4, 3]),
+            vec!["effect.look-top", "filter.dinosaur"],
+        ),
+        (
+            "decline-everything-to-bottom",
+            main(None, vec![2, 3, 4, 5, 6]),
+            vec!["effect.optional", "effect.bottom-any-order"],
+        ),
+        (
+            "bottom-order-is-chosen",
+            main(None, vec![6, 5, 4, 3, 2]),
+            vec!["effect.bottom-any-order", "effect.order"],
+        ),
+        (
+            "pick-nondinosaur-creature-illegal",
+            main(Some(6), vec![5, 4, 3, 2]),
+            vec!["filter.dinosaur"],
+        ),
+        (
+            "pick-artifact-illegal",
+            main(Some(3), vec![6, 5, 4, 2]),
+            vec!["filter.dinosaur", "filter.land"],
+        ),
+        (
+            "pick-sixth-card-land-illegal",
+            main(Some(1), vec![6, 5, 4, 3, 2]),
+            vec!["effect.look-top"],
+        ),
+        (
+            "pick-seventh-card-dinosaur-illegal",
+            main(Some(0), vec![6, 5, 4, 3, 2]),
+            vec!["effect.look-top"],
+        ),
+        (
+            "pick-opponents-library-card-illegal",
+            main(Some(7), vec![6, 5, 4, 3, 2]),
+            vec!["effect.controller"],
+        ),
+        (
+            "bottom-missing-a-card-illegal",
+            main(Some(5), vec![6, 4, 3]),
+            vec!["effect.bottom-any-order"],
+        ),
+        (
+            "bottom-duplicate-illegal",
+            main(Some(5), vec![6, 4, 3, 3]),
+            vec!["effect.bottom-any-order"],
+        ),
+        (
+            "bottom-unlooked-card-illegal",
+            main(Some(5), vec![6, 4, 3, 1]),
+            vec!["effect.bottom-any-order", "effect.look-top"],
+        ),
+        (
+            "bottom-includes-picked-card-illegal",
+            main(Some(5), vec![6, 5, 4, 3, 2]),
+            vec!["effect.bottom-any-order"],
+        ),
+        (
+            "decline-leaving-matching-card-out-illegal",
+            main(None, vec![6, 4, 3, 2]),
+            vec!["effect.optional"],
+        ),
+        (
+            "missing-choice-illegal",
+            scenario(commune_world(), vec![cast(0, vec![]), ResolveAll]),
+            vec!["effect.optional"],
+        ),
+        (
+            "nothing-matches-decline-bottoms-all",
+            dry(None, vec![6, 5, 4, 3, 2]),
+            vec!["effect.optional", "filter.dinosaur", "filter.land"],
+        ),
+        (
+            "nothing-matches-pick-illegal",
+            dry(Some(6), vec![5, 4, 3, 2]),
+            vec!["filter.dinosaur", "filter.land"],
+        ),
+        (
+            "nothing-matches-sixth-land-unreachable",
+            dry(Some(1), vec![6, 5, 4, 3, 2]),
+            vec!["effect.look-top"],
+        ),
+        (
+            "short-library-looks-at-all",
+            short(look_pick(Some(0), vec![2, 1])),
+            vec!["effect.look-top", "effect.short-library"],
+        ),
+        (
+            "short-library-bottom-all-three",
+            short(look_pick(None, vec![1, 0, 2])),
+            vec!["effect.short-library", "effect.bottom-any-order"],
+        ),
+        (
+            "empty-library-resolves-with-nothing",
+            {
+                let mut case = run(vec![], look_pick(None, vec![]));
+                case.library = 0;
+                case
+            },
+            vec!["effect.short-library"],
+        ),
+    ];
+    cases.extend(targetless_cast_cases(commune_world));
+    cases
+}
+
 /// Scenarios for the family, `Some(vec![])` if the card has none of its abilities, or `None`
 /// if it has an unsupported shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
@@ -1034,6 +1760,9 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::ChaosWarp => ("chaos-warp", chaos_warp_cases()),
         Shape::FinaleOfDevastation => ("finale-of-devastation", finale_cases()),
         Shape::SubterraneanTremors => ("subterranean-tremors", tremors_cases()),
+        Shape::KrosanGrip => ("krosan-grip", grip_cases()),
+        Shape::HeroicIntervention => ("heroic-intervention", heroic_cases()),
+        Shape::CommuneWithDinosaurs => ("commune-with-dinosaurs", commune_cases()),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
@@ -1076,7 +1805,26 @@ fn soldier() -> TokenDefinition {
 fn spell_definition(card: &WorldCard, role: SpellRole) -> CardDefinition {
     let mut definition = world_definition(card);
     match role {
-        SpellRole::Plain | SpellRole::Hexproof | SpellRole::Token => {}
+        SpellRole::Plain | SpellRole::Hexproof | SpellRole::Token | SpellRole::TreasureToken => {}
+        SpellRole::ManaSource => definition.abilities.push(Ability {
+            kind: AbilityKind::Mana,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::TapSource,
+            targets: vec![],
+            effects: vec![Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 1,
+            }],
+        }),
+        SpellRole::DrawEngine => definition.abilities.push(Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::TapSource,
+            targets: vec![],
+            effects: vec![Effect::DrawCards { amount: 1 }],
+        }),
         SpellRole::Flying => definition
             .abilities
             .push(static_keyword_ability(Keyword::Flying)),
@@ -1148,8 +1896,12 @@ fn run(
     let mut world = Vec::with_capacity(case.world.len());
     let mut hexproof = Vec::new();
     for (entry, role) in &case.world {
-        let id = if *role == SpellRole::Token {
-            let token = soldier();
+        let id = if matches!(role, SpellRole::Token | SpellRole::TreasureToken) {
+            let token = if *role == SpellRole::Token {
+                soldier()
+            } else {
+                TokenDefinition::treasure()
+            };
             let id = state
                 .game
                 .create_token(token.name.clone(), player(entry.owner))
@@ -1228,6 +1980,31 @@ fn run(
                     graveyard_card: graveyard.map(|index| world[index]),
                 })
                 .err(),
+            SpellStep::ResolveLookPick { pick, bottom } => state
+                .resolve_top_with_look_pick_choice(LookPickChoice {
+                    pick: pick.map(|index| world[index]),
+                    bottom_order: bottom.iter().map(|index| world[*index]).collect(),
+                })
+                .err(),
+            SpellStep::TargetAs { player, index } => {
+                let id = state.legacy_object_id(world[*index])?;
+                state
+                    .validate_targets(&[crate::ir::any_permanent_target()], *player, &[id])
+                    .err()
+            }
+            SpellStep::Sba => state.creature_state_based_actions().err(),
+            SpellStep::CastPermanent { index, player } => {
+                state.cast_permanent(world[*index], *player).err()
+            }
+            SpellStep::Activate { index, player } => {
+                let (entry, role) = &case.world[*index];
+                let definition = spell_definition(entry, *role);
+                let id = state.legacy_object_id(world[*index])?;
+                state
+                    .activate(&definition, 0, *player, id, &[], &[], None)
+                    .err()
+            }
+            SpellStep::CounterTop => state.counter_top().err(),
             SpellStep::EndTurn => {
                 state.end_turn();
                 None
@@ -1309,6 +2086,18 @@ mod tests {
 
     fn tremors() -> CardDefinition {
         crate::generated::subterranean_tremors::definition().clone()
+    }
+
+    fn heroic() -> CardDefinition {
+        crate::generated::heroic_intervention::definition().clone()
+    }
+
+    fn grip() -> CardDefinition {
+        crate::generated::krosan_grip::definition().clone()
+    }
+
+    fn commune() -> CardDefinition {
+        crate::generated::commune_with_dinosaurs::definition().clone()
     }
 
     fn case_of<'a>(scenarios: &'a [Scenario], suffix: &str) -> &'a SpellScenario {
@@ -1625,9 +2414,337 @@ mod tests {
         assert_eq!(error, None);
     }
 
+    /// Names of player `player`'s library cards, top first.
+    fn library_names(state: &GameState, player: u32) -> Vec<String> {
+        state
+            .game
+            .cards_in(game::Zone::Library(game::PlayerId::new(player)))
+            .iter()
+            .rev()
+            .map(|card| state.definitions[card].name.clone())
+            .collect()
+    }
+
+    fn hand_names(state: &GameState, player: u32) -> Vec<String> {
+        state
+            .game
+            .cards_in(game::Zone::Hand(game::PlayerId::new(player)))
+            .iter()
+            .map(|card| state.definitions[card].name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn family_recognizes_the_utility_shapes() {
+        assert_eq!(shape(&heroic()), Some(Some(Shape::HeroicIntervention)));
+        assert_eq!(shape(&grip()), Some(Some(Shape::KrosanGrip)));
+        assert_eq!(shape(&commune()), Some(Some(Shape::CommuneWithDinosaurs)));
+        let mut sorcery = heroic();
+        sorcery.card_types = vec![CardType::Sorcery];
+        assert_eq!(shape(&sorcery), None);
+        let mut instant = commune();
+        instant.card_types = vec![CardType::Instant];
+        assert_eq!(shape(&instant), None);
+        let mut no_split_second = grip();
+        no_split_second.abilities.remove(0);
+        assert_eq!(shape(&no_split_second), None);
+        assert_eq!(generate_scenarios(&no_split_second).len(), 1);
+        let mut extra = grip();
+        let spell = extra.abilities[1].clone();
+        extra.abilities.push(spell);
+        assert_eq!(generate_scenarios(&extra).len(), 1);
+    }
+
+    #[test]
+    fn heroic_intervention_grants_hexproof_and_indestructible_to_controlled_permanents() {
+        let card = heroic();
+        let scenarios = generate_scenarios(&card);
+        for (id, name) in [
+            ("own-creature-gains-both", "Own Bear"),
+            ("own-land-gains-both", "Own Land"),
+            ("own-artifact-gains-both", "Own Relic"),
+            ("own-token-gains-both", "Soldier Token"),
+        ] {
+            let (state, error, probed) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            let probed = probed.expect(name);
+            assert!(probed.hexproof && probed.indestructible, "{id}");
+            assert_eq!(
+                zone_of_named(&state, "Heroic Intervention"),
+                Some(game::Zone::Graveyard(game::PlayerId::new(0))),
+                "{id}"
+            );
+            assert!(
+                state
+                    .events
+                    .iter()
+                    .filter(|event| matches!(event, Event::KeywordGranted(..)))
+                    .count()
+                    >= 6,
+                "{id}: every controlled permanent got both keywords"
+            );
+        }
+        let (_, _, probed) = play(&card, &scenarios, "opponent-permanent-unaffected");
+        let probed = probed.expect("Opp Bear");
+        assert!(!probed.hexproof && !probed.indestructible);
+        let (_, _, probed) = play(&card, &scenarios, "permanent-controlled-later-unaffected");
+        let probed = probed.expect("stolen bear");
+        assert!(!probed.hexproof && !probed.indestructible);
+        let (_, _, probed) = play(&card, &scenarios, "grant-ends-at-cleanup");
+        let probed = probed.expect("Own Bear");
+        assert!(!probed.hexproof && !probed.indestructible);
+        // Opponent targeting: hexproof only after resolution, only against opponents, only
+        // until cleanup.
+        for (id, expected) in [
+            (
+                "opponent-cannot-target-after",
+                Some(EngineError::IllegalSelection),
+            ),
+            ("opponent-can-target-while-on-stack", None),
+            ("opponent-can-target-own-opponent-permanent-after", None),
+            ("controller-can-still-target-own", None),
+            ("targetable-again-after-cleanup", None),
+        ] {
+            let (_, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, expected, "{id}");
+        }
+        // Lethal damage is survived only with the spell.
+        let (state, error, probed) = play(&card, &scenarios, "lethal-damage-survives");
+        assert_eq!(error, None);
+        assert!(probed.is_some());
+        assert_eq!(on_battlefield(&state, "Own Bear"), vec![0]);
+        assert_eq!(damage_on(&state, "Own Bear"), Some(2));
+        let (state, _, probed) = play(&card, &scenarios, "lethal-damage-without-the-spell-dies");
+        assert!(probed.is_none());
+        assert!(on_battlefield(&state, "Own Bear").is_empty());
+        let (state, _, _) = play(&card, &scenarios, "uses-stack");
+        assert_eq!(state.stack.len(), 1);
+        assert!(!state.split_second_on_stack());
+        for (id, expected) in [
+            ("target-illegal", EngineError::WrongSelectionCount),
+            ("second-mode-illegal", EngineError::IllegalSelection),
+            ("x-announced-illegal", EngineError::UnexpectedXChoice),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(expected), "{id}");
+            assert!(state.stack.is_empty(), "{id}");
+            assert_eq!(state.players[0].hand_cards, 1, "{id}");
+        }
+        let (state, error, _) = play(&card, &scenarios, "cast-without-choice");
+        assert_eq!(error, None);
+        assert!(state.stack.is_empty());
+    }
+
+    #[test]
+    fn krosan_grip_destroys_artifacts_and_enchantments_with_split_second() {
+        let card = grip();
+        let scenarios = generate_scenarios(&card);
+        for (id, gone) in [
+            ("destroys-opponent-artifact", "Relic"),
+            ("destroys-own-enchantment", "Own Charm"),
+            ("destroys-artifact-creature", "Construct"),
+            ("destroys-enchantment-creature", "Aura Bear"),
+            ("destroys-artifact-token", "Treasure Token"),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert!(on_battlefield(&state, gone).is_empty(), "{id}");
+            assert_eq!(
+                zone_of_named(&state, "Krosan Grip"),
+                Some(game::Zone::Graveyard(game::PlayerId::new(0))),
+                "{id}"
+            );
+        }
+        let (state, error, _) = play(&card, &scenarios, "indestructible-survives");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Sturdy Relic"), vec![1]);
+        let (state, error, _) = play(&card, &scenarios, "target-left-fizzles");
+        assert_eq!(error, None);
+        assert!(state.events.contains(&Event::AbilityFizzled));
+        for (id, expected) in [
+            ("creature-illegal", EngineError::IllegalSelection),
+            ("land-illegal", EngineError::IllegalSelection),
+            ("hexproof-illegal", EngineError::IllegalSelection),
+            (
+                "protection-from-green-illegal",
+                EngineError::IllegalSelection,
+            ),
+            ("no-target-illegal", EngineError::MissingTarget),
+            ("two-targets-illegal", EngineError::WrongSelectionCount),
+            ("second-mode-illegal", EngineError::IllegalSelection),
+            ("x-announced-illegal", EngineError::UnexpectedXChoice),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(expected), "{id}");
+            assert!(state.stack.is_empty(), "{id}");
+            assert!(!state.split_second_on_stack(), "{id}");
+            assert_eq!(state.players[0].hand_cards, 2, "{id}: nothing was cast");
+        }
+        // Split second: while the spell is on the stack nobody can cast spells or activate
+        // abilities that aren't mana abilities; the restriction ends with the spell.
+        let (state, _, _) = play(&card, &scenarios, "uses-stack");
+        assert!(state.split_second_on_stack());
+        for id in [
+            "second-copy-cast-illegal",
+            "opponent-permanent-spell-illegal",
+            "own-permanent-spell-illegal",
+            "opponent-activation-illegal",
+            "own-activation-illegal",
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(EngineError::SplitSecond), "{id}");
+            assert_eq!(
+                state.stack.len(),
+                1,
+                "{id}: only Krosan Grip is on the stack"
+            );
+            assert!(state.split_second_on_stack(), "{id}");
+        }
+        for (id, stack) in [
+            ("second-copy-after-resolution-legal", 0),
+            ("permanent-spell-after-resolution-legal", 1),
+            ("activation-after-resolution-legal", 1),
+            ("countered-ends-split-second", 1),
+            ("fizzled-ends-split-second", 1),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert_eq!(state.stack.len(), stack, "{id}");
+            assert!(!state.split_second_on_stack(), "{id}");
+        }
+        let (state, _, _) = play(&card, &scenarios, "second-copy-after-resolution-legal");
+        assert!(on_battlefield(&state, "Relic").is_empty());
+        assert!(on_battlefield(&state, "Own Charm").is_empty());
+        let (state, error, _) = play(&card, &scenarios, "mana-ability-allowed");
+        assert_eq!(error, None);
+        assert_eq!(state.stack.len(), 1);
+        assert_eq!(
+            state
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::ManaAdded(..)))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn commune_looks_at_five_picks_a_dinosaur_or_land_and_bottoms_the_rest() {
+        let card = commune();
+        let scenarios = generate_scenarios(&card);
+        let tops = |state: &GameState| library_names(state, 0);
+        // Pick a Dinosaur: it leaves the library for the hand, the other four go to the
+        // bottom with the last chosen bottommost, below the two unlooked cards.
+        let (state, error, _) = play(&card, &scenarios, "pick-dinosaur");
+        assert_eq!(error, None);
+        assert_eq!(hand_names(&state, 0), vec!["Raptor"]);
+        assert_eq!(
+            tops(&state),
+            [
+                "Sixth Land",
+                "Sixth Dino",
+                "Library 0-2",
+                "Library 0-1",
+                "Library 0-0",
+                "Top Bear",
+                "Fourth Land",
+                "Relic",
+                "Fifth Dino",
+            ]
+        );
+        assert_eq!(
+            zone_of_named(&state, "Commune with Dinosaurs"),
+            Some(game::Zone::Graveyard(game::PlayerId::new(0)))
+        );
+        let (state, _, _) = play(&card, &scenarios, "pick-land");
+        assert_eq!(hand_names(&state, 0), vec!["Fourth Land"]);
+        let (state, _, _) = play(&card, &scenarios, "pick-fifth-card");
+        assert_eq!(hand_names(&state, 0), vec!["Fifth Dino"]);
+        let (state, error, _) = play(&card, &scenarios, "decline-everything-to-bottom");
+        assert_eq!(error, None);
+        assert!(hand_names(&state, 0).is_empty());
+        let declined = tops(&state);
+        assert_eq!(declined[..2], ["Sixth Land", "Sixth Dino"]);
+        assert_eq!(
+            declined[5..],
+            ["Fifth Dino", "Relic", "Fourth Land", "Raptor", "Top Bear"]
+        );
+        let (state, _, _) = play(&card, &scenarios, "bottom-order-is-chosen");
+        assert_eq!(
+            tops(&state)[5..],
+            ["Top Bear", "Raptor", "Fourth Land", "Relic", "Fifth Dino"]
+        );
+        // Illegal answers change nothing: the spell stays on the stack.
+        for id in [
+            "pick-nondinosaur-creature-illegal",
+            "pick-artifact-illegal",
+            "pick-sixth-card-land-illegal",
+            "pick-seventh-card-dinosaur-illegal",
+            "pick-opponents-library-card-illegal",
+            "bottom-missing-a-card-illegal",
+            "bottom-duplicate-illegal",
+            "bottom-unlooked-card-illegal",
+            "bottom-includes-picked-card-illegal",
+            "decline-leaving-matching-card-out-illegal",
+            "nothing-matches-pick-illegal",
+            "nothing-matches-sixth-land-unreachable",
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(EngineError::IllegalSelection), "{id}");
+            assert_eq!(state.stack.len(), 1, "{id}");
+            assert!(hand_names(&state, 0).is_empty(), "{id}");
+            assert!(
+                !state
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::TopCardsLookedAt(..))),
+                "{id}"
+            );
+        }
+        let (state, error, _) = play(&card, &scenarios, "missing-choice-illegal");
+        assert_eq!(error, Some(EngineError::MissingLookChoice));
+        assert_eq!(state.stack.len(), 1);
+        let (state, error, _) = play(&card, &scenarios, "nothing-matches-decline-bottoms-all");
+        assert_eq!(error, None);
+        assert!(hand_names(&state, 0).is_empty());
+        assert_eq!(tops(&state)[..2], ["Sixth Land", "Deep Land"]);
+        // Fewer than five cards: look at all of them.
+        let (state, error, _) = play(&card, &scenarios, "short-library-looks-at-all");
+        assert_eq!(error, None);
+        assert_eq!(hand_names(&state, 0), vec!["Short Land"]);
+        assert_eq!(tops(&state), ["Short Bear Two", "Short Bear"]);
+        let (state, _, _) = play(&card, &scenarios, "short-library-bottom-all-three");
+        assert_eq!(tops(&state), ["Short Bear", "Short Land", "Short Bear Two"]);
+        let (state, error, _) = play(&card, &scenarios, "empty-library-resolves-with-nothing");
+        assert_eq!(error, None);
+        assert!(tops(&state).is_empty());
+        // The opponent's library is never touched.
+        let (state, _, _) = play(&card, &scenarios, "pick-dinosaur");
+        assert_eq!(library_names(&state, 1)[0], "Opp Dino");
+        let (state, _, _) = play(&card, &scenarios, "uses-stack");
+        assert_eq!(state.stack.len(), 1);
+        for (id, expected) in [
+            ("target-illegal", EngineError::WrongSelectionCount),
+            ("second-mode-illegal", EngineError::IllegalSelection),
+            ("x-announced-illegal", EngineError::UnexpectedXChoice),
+        ] {
+            let (_, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(expected), "{id}");
+        }
+    }
+
     #[test]
     fn scenarios_verify_and_kill_every_mutation() {
-        for card in [beast_within(), abrade(), chaos_warp(), finale(), tremors()] {
+        for card in [
+            beast_within(),
+            abrade(),
+            chaos_warp(),
+            finale(),
+            tremors(),
+            heroic(),
+            grip(),
+            commune(),
+        ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 15, "{}: {}", card.name, scenarios.len());
             let failures = verify_scenarios(&card, &scenarios);

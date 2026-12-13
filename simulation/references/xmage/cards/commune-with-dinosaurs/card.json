@@ -1,0 +1,12 @@
+{
+  "name": "Commune with Dinosaurs",
+  "slug": "commune-with-dinosaurs",
+  "xmage_class": "CommuneWithDinosaurs",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e75a4ca6f4a9d577fc6cf01b36888ba2bddf2fb8fd6b0401870cb41239e92e76",
+  "generated_module": "commune_with_dinosaurs",
+  "adapter_class": "CicGeneratedCommuneWithDinosaursTest"
+}

@@ -21,6 +21,21 @@
 //! with both card-local effect classes verified token-for-token against the pinned commit and
 //! the imports their semantics depend on required.
 //!
+//! Utility spells:
+//!
+//! - Heroic Intervention (instant): a local `Effect effect = new GainAbilityAllEffect(
+//!   HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT,
+//!   false)`, an optional `effect.setText("...")` (rules text only), `getSpellAbility().addEffect(
+//!   effect)`, then the same reassigned with `IndestructibleAbility.getInstance()`: exactly that
+//!   local-variable shape, each assignment added before the next;
+//! - Krosan Grip (instant): `addAbility(new SplitSecondAbility())`, `addTarget(new
+//!   TargetPermanent(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT))`, `addEffect(new
+//!   DestroyTargetEffect())`;
+//! - Commune with Dinosaurs (sorcery): `addEffect(new LookLibraryAndPickControllerEffect(5, 1,
+//!   filter, PutCards.HAND, PutCards.BOTTOM_ANY))` where `filter` is the pinned local
+//!   `FilterCard("a Dinosaur or land card")` restricted by `Predicates.or(CardType.LAND,
+//!   SubType.DINOSAUR)` and nothing else (`utility::COMMUNE_FILTER`, token-for-token).
+//!
 //! Every statement of the primary constructor must be the `super(...)` call or one of the
 //! statements above; every constructor must be argument-exact (`DamageTargetEffect` takes a
 //! single integer literal). The parsed ability must then match exactly one of the removal
@@ -40,6 +55,7 @@ use crate::xmage_mana::{
 };
 
 mod chaos_warp;
+mod utility;
 mod x_spells;
 
 /// One spell mode under construction: its targets and effects in source order.
@@ -76,6 +92,13 @@ pub fn extract_spell(
     let mode_declaration =
         Regex::new(r"(?s)^Mode\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+Mode\s*\(.*\))$")?;
     let mode_target = Regex::new(r"(?s)^([A-Za-z][A-Za-z0-9_]*)\s*\.\s*addTarget\s*\((.*)\)$")?;
+    let identifier = Regex::new(r"^[A-Za-z][A-Za-z0-9_]*$")?;
+    let add_split_second = Regex::new(
+        r"^(?:this\s*\.\s*)?addAbility\s*\(\s*new\s+SplitSecondAbility\s*\(\s*\)\s*\)$",
+    )?;
+    let local_declaration = Regex::new(r"(?s)^Effect\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
+    let local_assignment = Regex::new(r"(?s)^([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
+    let local_text = Regex::new(r#"^([A-Za-z][A-Za-z0-9_]*)\s*\.\s*setText\s*\(\s*"[^"]*"\s*\)$"#)?;
     let add_mode = Regex::new(
         r"^(?:this\s*\.\s*)?getSpellAbility\s*\(\s*\)\s*\.\s*addMode\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*\)$",
     )?;
@@ -85,10 +108,40 @@ pub fn extract_spell(
     // The single declared, not yet added `Mode` variable.
     let mut pending_mode: Option<(String, PendingMode)> = None;
     let mut superclass_calls = 0;
+    let mut split_second = false;
+    let mut local_effect = LocalEffect::default();
     for statement in split_statements(&body)? {
         let statement = statement.trim();
         if superclass.is_match(statement) {
             superclass_calls += 1;
+            continue;
+        }
+        if add_split_second.is_match(statement) {
+            if split_second {
+                bail!("split second is mapped once: {statement}");
+            }
+            require_imports(source, &["mage.abilities.keyword.SplitSecondAbility"])?;
+            split_second = true;
+            mapped.insert("SplitSecondAbility".to_owned());
+            continue;
+        }
+        if let Some(captures) = local_declaration.captures(statement) {
+            local_effect.declare(&captures[1], &captures[2], source, &mut mapped)?;
+            continue;
+        }
+        if let Some(captures) = local_text.captures(statement) {
+            local_effect.set_text(&captures[1])?;
+            continue;
+        }
+        if let Some(captures) = local_assignment.captures(statement) {
+            local_effect.reassign(&captures[1], &captures[2], source, &mut mapped)?;
+            continue;
+        }
+        if let Some(captures) = spell_call.captures(statement)
+            && &captures[1] == "addEffect"
+            && identifier.is_match(captures[2].trim())
+        {
+            modes[0].effects.push(local_effect.add(captures[2].trim())?);
             continue;
         }
         if let Some(captures) = spell_call.captures(statement) {
@@ -97,7 +150,7 @@ pub fn extract_spell(
             if &captures[1] == "addTarget" {
                 first
                     .targets
-                    .push(parse_spell_target(&constructor, &arguments)?);
+                    .push(parse_spell_target(&constructor, &arguments, source)?);
             } else {
                 first.effects.extend(parse_spell_effect(
                     &constructor,
@@ -148,7 +201,7 @@ pub fn extract_spell(
             }
             let (constructor, arguments) = parse_constructor_expression(&captures[2])?;
             mode.targets
-                .push(parse_spell_target(&constructor, &arguments)?);
+                .push(parse_spell_target(&constructor, &arguments, source)?);
             mapped.insert(constructor);
             continue;
         }
@@ -160,6 +213,7 @@ pub fn extract_spell(
     if pending_mode.is_some() {
         bail!("declared spell mode was never added");
     }
+    local_effect.finish()?;
     let (targets, effects) = if modes.len() == 1 {
         let mode = modes.pop().expect("one mode");
         (mode.targets, mode.effects)
@@ -185,9 +239,39 @@ pub fn extract_spell(
         targets,
         effects,
     };
+    let mut abilities = vec![ability.clone()];
+    if split_second {
+        // The static ability precedes the spell ability (`ir::is_krosan_grip_card`).
+        abilities.insert(
+            0,
+            Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::SplitSecond],
+            },
+        );
+    }
+    if split_second && !crate::ir::is_krosan_grip_spell(&ability) {
+        bail!("split second is only mapped on Krosan Grip's spell shape");
+    }
     if crate::ir::is_removal_spell(&ability) {
         if characteristics.card_types != [CardType::Instant] {
             bail!("removal spell shapes are only mapped on instants");
+        }
+        if crate::ir::is_krosan_grip_spell(&ability) && !split_second {
+            bail!("Krosan Grip's shape requires split second");
+        }
+    } else if crate::ir::is_utility_spell(&ability) {
+        let expected = if crate::ir::is_heroic_intervention_spell(&ability) {
+            CardType::Instant
+        } else {
+            CardType::Sorcery
+        };
+        if characteristics.card_types != [expected] {
+            bail!("utility spell shapes are only mapped on their instant or sorcery");
         }
     } else if crate::ir::is_x_spell(&ability) {
         if characteristics.card_types != [CardType::Sorcery] {
@@ -195,18 +279,139 @@ pub fn extract_spell(
         }
     } else {
         bail!(
-            "unmapped spell shape: only Beast Within's, Abrade's, Chaos Warp's, Finale of Devastation's, and Subterranean Tremors' are mapped"
+            "unmapped spell shape: only Beast Within's, Abrade's, Chaos Warp's, Krosan Grip's, Heroic Intervention's, Commune with Dinosaurs', Finale of Devastation's, and Subterranean Tremors' are mapped"
         );
     }
     let mut card = characteristics.clone();
-    card.abilities = vec![ability];
+    card.abilities = abilities;
     Ok(Some((card, mapped)))
 }
 
+/// Heroic Intervention's single local `Effect` variable: declared and assigned a
+/// `GainAbilityAllEffect`, optionally given rules text, added to the spell ability, then
+/// reassigned and added again; every assignment must be added exactly once, in order.
+#[derive(Default)]
+struct LocalEffect {
+    name: Option<String>,
+    /// The assigned effect not yet added to the spell ability.
+    pending: Option<Effect>,
+    text_set: bool,
+    added: usize,
+}
+
+impl LocalEffect {
+    fn declare(
+        &mut self,
+        name: &str,
+        expression: &str,
+        source: &str,
+        mapped: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        if self.name.is_some() {
+            bail!("only one local effect variable is mapped: {name}");
+        }
+        self.name = Some(name.to_owned());
+        self.assign(expression, source, mapped)
+    }
+
+    fn reassign(
+        &mut self,
+        name: &str,
+        expression: &str,
+        source: &str,
+        mapped: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        if self.name.as_deref() != Some(name) || self.pending.is_some() {
+            bail!("unmapped assignment to {name}: the previous effect must be added first");
+        }
+        self.assign(expression, source, mapped)
+    }
+
+    fn assign(
+        &mut self,
+        expression: &str,
+        source: &str,
+        mapped: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        let (constructor, arguments) = parse_constructor_expression(expression)?;
+        if constructor != "GainAbilityAllEffect" {
+            bail!("unmapped local effect constructor {constructor}");
+        }
+        let arguments = crate::xmage_mana::split_arguments(&arguments)?;
+        let [ability, duration, filter, exclude_source] = arguments.as_slice() else {
+            bail!("unmapped GainAbilityAllEffect arguments: {arguments:?}");
+        };
+        let keyword = match ability.trim() {
+            "HexproofAbility.getInstance()" => crate::ir::Keyword::Hexproof,
+            "IndestructibleAbility.getInstance()" => crate::ir::Keyword::Indestructible,
+            other => bail!("unmapped GainAbilityAllEffect ability {other}"),
+        };
+        // Layer 6 from a resolving spell: the affected permanents are fixed on resolution
+        // (`ContinuousEffectImpl.initAffectedObjectsSet`, CR 611.2c).
+        if duration.trim() != "Duration.EndOfTurn"
+            || filter.trim() != "StaticFilters.FILTER_CONTROLLED_PERMANENT"
+            || exclude_source.trim() != "false"
+        {
+            bail!("unmapped GainAbilityAllEffect arguments: {arguments:?}");
+        }
+        require_imports(
+            source,
+            &[
+                "mage.abilities.effects.Effect",
+                "mage.abilities.effects.common.continuous.GainAbilityAllEffect",
+                "mage.abilities.keyword.HexproofAbility",
+                "mage.abilities.keyword.IndestructibleAbility",
+                "mage.constants.Duration",
+                "mage.filter.StaticFilters",
+            ],
+        )?;
+        mapped.insert("GainAbilityAllEffect".to_owned());
+        self.text_set = false;
+        self.pending = Some(Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { keyword });
+        Ok(())
+    }
+
+    /// `setText` changes the rules text only; it needs a pending, not yet added, effect.
+    fn set_text(&mut self, name: &str) -> Result<()> {
+        if self.name.as_deref() != Some(name) || self.pending.is_none() || self.text_set {
+            bail!("unmapped setText on {name}");
+        }
+        self.text_set = true;
+        Ok(())
+    }
+
+    fn add(&mut self, name: &str) -> Result<Effect> {
+        if self.name.as_deref() != Some(name) {
+            bail!("addEffect of an unknown variable {name}");
+        }
+        let effect = self
+            .pending
+            .take()
+            .with_context(|| format!("{name} was already added"))?;
+        self.added += 1;
+        Ok(effect)
+    }
+
+    fn finish(&self) -> Result<()> {
+        if self.pending.is_some() {
+            bail!("a local effect was assigned but never added");
+        }
+        Ok(())
+    }
+}
+
 /// `TargetPermanent()` (any one permanent), or the empty-argument creature/artifact targets.
-fn parse_spell_target(constructor: &str, arguments: &str) -> Result<TargetSpec> {
+fn parse_spell_target(constructor: &str, arguments: &str, source: &str) -> Result<TargetSpec> {
     match constructor {
         "TargetPermanent" if arguments.trim().is_empty() => Ok(crate::ir::any_permanent_target()),
+        // FilterArtifactOrEnchantmentPermanent("artifact or enchantment"): one artifact or
+        // enchantment permanent (`Predicates.or` of the two card types), any controller.
+        "TargetPermanent"
+            if arguments.trim() == "StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT" =>
+        {
+            require_imports(source, &["mage.filter.StaticFilters"])?;
+            Ok(crate::ir::artifact_or_enchantment_target())
+        }
         "TargetCreaturePermanent" | "TargetArtifactPermanent" if arguments.trim().is_empty() => {
             parse_target(constructor, arguments)
         }
@@ -325,6 +530,44 @@ fn parse_spell_effect(
                 ],
             }
         }
+        // Commune with Dinosaurs: five cards, one pick, the pinned local `filter`, to hand,
+        // the rest to the bottom in any order.
+        "LookLibraryAndPickControllerEffect" => {
+            let arguments = crate::xmage_mana::split_arguments(arguments)?;
+            let [count, pick, filter, picked, rest] = arguments.as_slice() else {
+                bail!("unmapped LookLibraryAndPickControllerEffect arguments");
+            };
+            if count.trim() != "5"
+                || pick.trim() != "1"
+                || filter.trim() != utility::COMMUNE_FILTER_VARIABLE
+                || picked.trim() != "PutCards.HAND"
+                || rest.trim() != "PutCards.BOTTOM_ANY"
+            {
+                bail!("unmapped LookLibraryAndPickControllerEffect arguments: {arguments:?}");
+            }
+            utility::verify_fragment(
+                source,
+                utility::COMMUNE_FILTER,
+                utility::COMMUNE_FILTER_VARIABLE,
+                1,
+            )?;
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.LookLibraryAndPickControllerEffect",
+                    "mage.constants.CardType",
+                    "mage.constants.PutCards",
+                    "mage.constants.SubType",
+                    "mage.filter.FilterCard",
+                    "mage.filter.predicate.Predicates",
+                ],
+            )?;
+            mapped.insert("FilterCard".to_owned());
+            Effect::LookAtTopCardsPickToHandRestToBottom {
+                count: 5,
+                filter: crate::ir::dinosaur_or_land_filter(),
+            }
+        }
         "SubterraneanTremorsEffect" if empty => {
             verify_local_class(
                 source,
@@ -388,6 +631,10 @@ mod tests {
         include_str!("../references/xmage/cards/finale-of-devastation/source.java");
     const TREMORS: &str =
         include_str!("../references/xmage/cards/subterranean-tremors/source.java");
+    const HEROIC: &str = include_str!("../references/xmage/cards/heroic-intervention/source.java");
+    const GRIP: &str = include_str!("../references/xmage/cards/krosan-grip/source.java");
+    const COMMUNE: &str =
+        include_str!("../references/xmage/cards/commune-with-dinosaurs/source.java");
 
     fn edited(source: &str, from: &str, to: &str) -> String {
         assert!(source.contains(from), "{from}");
@@ -620,6 +867,248 @@ mod tests {
             assert!(
                 tremors.mapped_constructors.contains(constructor),
                 "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn pinned_utility_sources_extract_exactly() {
+        use crate::ir::Keyword;
+        let heroic = extract_card(HEROIC, "Heroic Intervention", "HeroicIntervention").unwrap();
+        assert_eq!(
+            &heroic.card,
+            crate::generated::heroic_intervention::definition()
+        );
+        assert!(crate::ir::is_heroic_intervention_spell(
+            &heroic.card.abilities[0]
+        ));
+        assert_eq!(
+            heroic.card.abilities[0].effects,
+            [
+                Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                    keyword: Keyword::Hexproof
+                },
+                Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                    keyword: Keyword::Indestructible
+                },
+            ]
+        );
+        assert!(heroic.mapped_constructors.contains("GainAbilityAllEffect"));
+        let grip = extract_card(GRIP, "Krosan Grip", "KrosanGrip").unwrap();
+        assert_eq!(&grip.card, crate::generated::krosan_grip::definition());
+        assert!(crate::ir::is_krosan_grip_card(&grip.card));
+        assert_eq!(grip.card.abilities[0].effects, [Effect::SplitSecond]);
+        for constructor in [
+            "SplitSecondAbility",
+            "TargetPermanent",
+            "DestroyTargetEffect",
+        ] {
+            assert!(
+                grip.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+        let commune =
+            extract_card(COMMUNE, "Commune with Dinosaurs", "CommuneWithDinosaurs").unwrap();
+        assert_eq!(
+            &commune.card,
+            crate::generated::commune_with_dinosaurs::definition()
+        );
+        assert!(crate::ir::is_commune_with_dinosaurs_spell(
+            &commune.card.abilities[0]
+        ));
+        for constructor in ["FilterCard", "LookLibraryAndPickControllerEffect"] {
+            assert!(
+                commune.mapped_constructors.contains(constructor),
+                "{constructor}"
+            );
+        }
+    }
+
+    #[test]
+    fn utility_variants_fail_closed() {
+        let heroic = |from: &str, to: &str| {
+            (
+                "Heroic Intervention",
+                "HeroicIntervention",
+                edited(HEROIC, from, to),
+            )
+        };
+        let grip = |from: &str, to: &str| ("Krosan Grip", "KrosanGrip", edited(GRIP, from, to));
+        let commune = |from: &str, to: &str| {
+            (
+                "Commune with Dinosaurs",
+                "CommuneWithDinosaurs",
+                edited(COMMUNE, from, to),
+            )
+        };
+        let hexproof = "new GainAbilityAllEffect(HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT, false)";
+        let heroic_swapped = {
+            let swapped = HEROIC
+                .replace("HexproofAbility.getInstance()", "@@")
+                .replace(
+                    "IndestructibleAbility.getInstance()",
+                    "HexproofAbility.getInstance()",
+                )
+                .replace("@@", "IndestructibleAbility.getInstance()");
+            ("Heroic Intervention", "HeroicIntervention", swapped)
+        };
+        let cases = [
+            // Heroic Intervention: arguments, duration, filter, effect count and order,
+            // local-variable shape, imports, card type.
+            heroic(
+                "HexproofAbility.getInstance()",
+                "ShroudAbility.getInstance()",
+            ),
+            heroic("Duration.EndOfTurn", "Duration.EndOfGame"),
+            heroic(
+                "StaticFilters.FILTER_CONTROLLED_PERMANENT",
+                "StaticFilters.FILTER_PERMANENT",
+            ),
+            heroic(
+                "FILTER_CONTROLLED_PERMANENT, false",
+                "FILTER_CONTROLLED_PERMANENT, true",
+            ),
+            heroic(
+                "FILTER_CONTROLLED_PERMANENT, false",
+                "FILTER_CONTROLLED_PERMANENT",
+            ),
+            heroic(
+                "new GainAbilityAllEffect(HexproofAbility",
+                "new GainAbilityControlledEffect(HexproofAbility",
+            ),
+            heroic("getSpellAbility().addEffect(effect);", ""),
+            heroic(
+                "getSpellAbility().addEffect(effect);",
+                "getSpellAbility().addEffect(effect); getSpellAbility().addEffect(effect);",
+            ),
+            heroic(
+                "effect.setText(\"permanents you control gain hexproof\");",
+                "effect.setText(\"a\"); effect.setText(\"b\");",
+            ),
+            heroic(
+                "effect.setText(\"and indestructible until end of turn\");",
+                &format!(
+                    "getSpellAbility().addEffect(effect); effect = {hexproof}; effect.setText(\"x\");"
+                ),
+            ),
+            heroic(
+                "effect.setText(\"and indestructible until end of turn\");",
+                &format!(
+                    "effect.setText(\"x\"); getSpellAbility().addEffect(effect); effect = {hexproof};"
+                ),
+            ),
+            heroic(
+                "getSpellAbility().addEffect(effect);\n    }",
+                "getSpellAbility().addEffect(effect); this.getSpellAbility().addEffect(new DestroyTargetEffect());\n    }",
+            ),
+            heroic("Effect effect = new", "ContinuousEffect effect = new"),
+            heroic(
+                "effect = new GainAbilityAllEffect(Indestructible",
+                "other = new GainAbilityAllEffect(Indestructible",
+            ),
+            heroic(
+                "IndestructibleAbility.getInstance()",
+                "HexproofAbility.getInstance()",
+            ),
+            heroic("CardType.INSTANT", "CardType.SORCERY"),
+            heroic(
+                "import mage.abilities.keyword.HexproofAbility;",
+                "import mage.abilities.keyword.ShroudAbility;",
+            ),
+            heroic(
+                "import mage.filter.StaticFilters;",
+                "import mage.filter.common.StaticFilters;",
+            ),
+            heroic(
+                "effect.setText(\"permanents you control gain hexproof\");",
+                "effect.setText(\"a\"); Effect second = effect;",
+            ),
+            heroic_swapped,
+            // Krosan Grip: split second, target filter, effect, card type, imports.
+            grip("this.addAbility(new SplitSecondAbility());", ""),
+            grip(
+                "this.addAbility(new SplitSecondAbility());",
+                "this.addAbility(new SplitSecondAbility()); this.addAbility(new SplitSecondAbility());",
+            ),
+            grip("new SplitSecondAbility()", "new SplitSecondAbility(true)"),
+            grip("new SplitSecondAbility()", "new FlashAbility()"),
+            grip(
+                "StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT",
+                "StaticFilters.FILTER_PERMANENT_ARTIFACT",
+            ),
+            grip(
+                "new TargetPermanent(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT)",
+                "new TargetPermanent()",
+            ),
+            grip(
+                "new TargetPermanent(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT)",
+                "new TargetArtifactPermanent()",
+            ),
+            grip("new DestroyTargetEffect()", "new DestroyTargetEffect(true)"),
+            grip(
+                "this.getSpellAbility().addEffect(new DestroyTargetEffect());",
+                "this.getSpellAbility().addEffect(new DestroyTargetEffect()); this.getSpellAbility().addEffect(new DestroyTargetEffect());",
+            ),
+            grip("CardType.INSTANT", "CardType.SORCERY"),
+            grip(
+                "import mage.abilities.keyword.SplitSecondAbility;",
+                "import mage.abilities.keyword.FlashAbility;",
+            ),
+            grip(
+                "import mage.filter.StaticFilters;",
+                "import mage.filter.common.StaticFilters;",
+            ),
+            // Commune with Dinosaurs: the pinned local filter and every constructor argument.
+            commune("\"a Dinosaur or land card\"", "\"a Dinosaur card\""),
+            commune(
+                "CardType.LAND.getPredicate()",
+                "CardType.CREATURE.getPredicate()",
+            ),
+            commune(
+                "SubType.DINOSAUR.getPredicate()",
+                "SubType.DRAGON.getPredicate()",
+            ),
+            commune("Predicates.or(", "Predicates.and("),
+            commune(
+                "private static final FilterCard filter",
+                "private static FilterCard filter",
+            ),
+            commune("new FilterCard(", "new FilterCreatureCard("),
+            commune(
+                "filter.add(Predicates.or(",
+                "filter.add(CardType.ARTIFACT.getPredicate()); filter.add(Predicates.or(",
+            ),
+            commune(
+                "this.getSpellAbility().addEffect(",
+                "filter.add(CardType.ARTIFACT.getPredicate()); this.getSpellAbility().addEffect(",
+            ),
+            commune("(5, 1, filter,", "(4, 1, filter,"),
+            commune("(5, 1, filter,", "(6, 1, filter,"),
+            commune("(5, 1, filter,", "(5, 2, filter,"),
+            commune("(5, 1, filter,", "(5, 1, StaticFilters.FILTER_CARD,"),
+            commune("PutCards.HAND", "PutCards.GRAVEYARD"),
+            commune("PutCards.BOTTOM_ANY", "PutCards.TOP_ANY"),
+            commune("PutCards.BOTTOM_ANY", "PutCards.BOTTOM_RANDOM"),
+            commune("PutCards.BOTTOM_ANY)", "PutCards.BOTTOM_ANY, true)"),
+            commune("CardType.SORCERY", "CardType.INSTANT"),
+            commune(
+                "import mage.constants.SubType;",
+                "import mage.constants.CardType;",
+            ),
+            commune(
+                "import mage.filter.predicate.Predicates;",
+                "import mage.filter.predicate.mageobject.Predicates;",
+            ),
+            commune(
+                "import mage.abilities.effects.common.LookLibraryAndPickControllerEffect;",
+                "import mage.abilities.effects.common.LookLibraryControllerEffect;",
+            ),
+        ];
+        for (name, class, source) in cases {
+            assert!(
+                extract_card(&source, name, class).is_err(),
+                "{name} variant extracted: {source}"
             );
         }
     }

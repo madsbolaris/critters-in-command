@@ -1,0 +1,56 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3ba778f85b377bb800ce24b24db989da68cc81bb26172515cd13cfe6b9e07663",
+  "adapter_source_sha256": "68b715241c4d9a7793485ce08e2491c0f90cde33d8e5457d7b9c776fde29bbf8",
+  "prompt_sha256": "7335f9d014df1539a5e475edef97e2f9663eafb1e07cfda98b487f73266a934d",
+  "scenarios": {
+    "destroys-artifact": {
+      "method": "destroysTargetArtifact",
+      "status": "passed",
+      "semantics": [
+        "destroy target artifact",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "destroys-enchantment": {
+      "method": "destroysTargetEnchantment",
+      "status": "passed",
+      "semantics": [
+        "destroy target enchantment",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "indestructible-survives": {
+      "method": "indestructibleArtifactSurvives",
+      "status": "passed",
+      "semantics": [
+        "destroy does not destroy an indestructible artifact"
+      ]
+    },
+    "split-second-blocks-spells": {
+      "method": "splitSecondBlocksCastingSpells",
+      "status": "passed",
+      "semantics": [
+        "while Krosan Grip is on the stack players can't cast spells",
+        "an opponent's instant cannot be cast in response"
+      ]
+    },
+    "split-second-blocks-abilities": {
+      "method": "splitSecondBlocksActivatedAbilities",
+      "status": "passed",
+      "semantics": [
+        "while Krosan Grip is on the stack players can't activate abilities that aren't mana abilities",
+        "an opponent's sacrifice ability cannot be activated in response"
+      ]
+    },
+    "split-second-ends": {
+      "method": "splitSecondEndsAfterResolution",
+      "status": "passed",
+      "semantics": [
+        "split second only applies while the spell is on the stack",
+        "after Krosan Grip resolves players can cast spells again"
+      ]
+    }
+  }
+}

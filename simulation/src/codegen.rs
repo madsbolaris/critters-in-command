@@ -852,6 +852,34 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 )
             ),
         ),
+        Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { keyword } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {{ keyword: {} }},",
+                keyword_name(*keyword)
+            ),
+        ),
+        Effect::SplitSecond => line(output, indent, "Effect::SplitSecond,"),
+        Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } => {
+            line(
+                output,
+                indent,
+                "Effect::LookAtTopCardsPickToHandRestToBottom {",
+            );
+            line(output, indent + 1, &format!("count: {count},"));
+            line(output, indent + 1, "filter: CardTypeOrSubtypeFilter {");
+            write_vec(
+                output,
+                indent + 2,
+                "card_types",
+                &filter.card_types,
+                card_type,
+            );
+            write_vec(output, indent + 2, "subtypes", &filter.subtypes, subtype);
+            line(output, indent + 1, "},");
+            line(output, indent, "},");
+        }
         Effect::Modal { modes } => {
             line(output, indent, "Effect::Modal {");
             line(output, indent + 1, "modes: vec![");
@@ -1150,6 +1178,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::FirstStrike => "Keyword::FirstStrike".into(),
         Keyword::Vigilance => "Keyword::Vigilance".into(),
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
+        Keyword::Hexproof => "Keyword::Hexproof".into(),
     }
 }
 

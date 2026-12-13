@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e75a4ca6f4a9d577fc6cf01b36888ba2bddf2fb8fd6b0401870cb41239e92e76",
+  "adapter_source_sha256": "04a55f9e56fdf2b1c456097e10de3da9e61e703da4bc97c621b42fa64dde041f",
+  "prompt_sha256": "432aaba402debc7e9774c254d448d8a85dd114009a5b12cd69f9825a52344279",
+  "scenarios": {
+    "reveals-dinosaur": {
+      "method": "revealsDinosaurFromTopFiveIntoHand",
+      "status": "passed",
+      "semantics": [
+        "look at the top five cards",
+        "reveal a Dinosaur card from among them and put it into your hand",
+        "put the rest on the bottom of the library"
+      ]
+    },
+    "reveals-land": {
+      "method": "revealsLandFromTopFiveIntoHand",
+      "status": "passed",
+      "semantics": [
+        "a land card among the top five may be revealed and put into hand",
+        "the fifth card from the top is among the cards looked at"
+      ]
+    },
+    "declines-reveal": {
+      "method": "declinesRevealAndPutsAllFiveOnBottom",
+      "status": "passed",
+      "semantics": [
+        "the reveal is optional",
+        "declining puts all five looked-at cards on the bottom of the library"
+      ]
+    },
+    "sixth-not-looked-at": {
+      "method": "sixthCardIsNotLookedAt",
+      "status": "passed",
+      "semantics": [
+        "only the top five cards are looked at",
+        "a matching sixth card is not offered and stays in the library"
+      ]
+    },
+    "short-library": {
+      "method": "fewerThanFiveCardsLooksAtAll",
+      "status": "passed",
+      "semantics": [
+        "with fewer than five cards the whole library is looked at",
+        "the rest still go to the bottom"
+      ]
+    },
+    "bottom-order": {
+      "method": "bottomOrderIsChosen",
+      "status": "passed",
+      "semantics": [
+        "the rest go to the bottom of the library in the order chosen",
+        "the last card chosen is the bottommost"
+      ]
+    }
+  }
+}

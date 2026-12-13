@@ -1099,6 +1099,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 || card.abilities.len() != 1
                 || card.abilities[0].kind != AbilityKind::Spell)
             && !is_held_removal_instant(card)
+            && !is_held_utility_spell(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
@@ -1123,8 +1124,34 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
 ///
 /// They stay in hand (and still count toward hand size and discard choices).
 fn is_held_removal_instant(card: &CardDefinition) -> bool {
-    card.card_types == [CardType::Instant]
-        && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_removal_spell(ability))
+    crate::ir::is_krosan_grip_card(card)
+        || (card.card_types == [CardType::Instant]
+            && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_removal_spell(ability)))
+}
+
+/// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
+/// Heroic Intervention (an instant) and Commune with Dinosaurs (a sorcery), `ir::is_utility_spell`
+/// as the single ability. Krosan Grip (`ir::is_krosan_grip_card`, split second) is held as a
+/// removal instant. Conservative documented policy:
+///
+/// - Heroic Intervention: a goldfish opponent never targets or destroys anything, so
+///   hexproof and indestructible protect against nothing and the card is never cast (it is
+///   a pure response card);
+/// - Commune with Dinosaurs: casting it needs the reveal-or-decline choice among five looked-at
+///   cards and the bottom order, and tutoring a land or Dinosaur competes with the turn's
+///   mana for other plays; no simple rule makes that reliably beneficial, so it is not modeled
+///   as a choice and never cast;
+/// - Krosan Grip: a goldfish opponent has no artifacts or enchantments, so destroying its own
+///   is never beneficial; split second has no effect without an opponent holding responses.
+///
+/// They stay in hand (and still count toward hand size and discard choices) and are never
+/// tutored as castable cards. Like the other held spells this under-uses the cards; it never
+/// takes an illegal or approximated action.
+fn is_held_utility_spell(card: &CardDefinition) -> bool {
+    matches!(
+        (card.card_types.as_slice(), card.abilities.as_slice()),
+        ([CardType::Instant | CardType::Sorcery], [ability]) if crate::ir::is_utility_spell(ability)
+    )
 }
 
 /// X sorceries the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -1158,6 +1185,11 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // Held removal instants (`is_held_removal_instant`) are never cast; only the exact
     // shapes are accepted.
     if crate::ir::is_removal_spell(ability) {
+        return Ok(());
+    }
+    // Held utility spells (`is_held_utility_spell`) and Krosan Grip's split second ability
+    // (validated with its card in `CardDefinition::validate`) are never cast either.
+    if crate::ir::is_utility_spell(ability) || crate::ir::is_split_second_ability(ability) {
         return Ok(());
     }
     if ability.kind == AbilityKind::Activated {
@@ -1737,7 +1769,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::IfXAtLeast { .. }
         | Effect::BoostControlledCreaturesByXUntilEndOfTurn
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
-        | Effect::DamageEachCreatureX { .. } => {
+        | Effect::DamageEachCreatureX { .. }
+        | Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { .. }
+        | Effect::SplitSecond
+        | Effect::LookAtTopCardsPickToHandRestToBottom { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4357,7 +4392,9 @@ fn resolve_search_spell(
 
 fn is_castable_card(card: &CardDefinition) -> bool {
     is_nonland_permanent(card)
-        || (card.card_types == vec![CardType::Sorcery] && !is_held_x_sorcery(card))
+        || (card.card_types == vec![CardType::Sorcery]
+            && !is_held_x_sorcery(card)
+            && !is_held_utility_spell(card))
 }
 
 fn is_nonland_permanent(card: &CardDefinition) -> bool {
@@ -4542,6 +4579,9 @@ impl DynamicCharacteristics {
                     self.protection_from.push(color);
                 }
             }
+            // Hexproof only matters to an opponent's targeting, and a goldfish has no
+            // opponent actions; it is only ever granted by held instants anyway.
+            Keyword::Hexproof => {}
         }
     }
 }
@@ -9821,6 +9861,80 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in x_sorceries() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+    fn utility_spells() -> [CardDefinition; 3] {
+        [
+            crate::generated::heroic_intervention::definition().clone(),
+            crate::generated::krosan_grip::definition().clone(),
+            crate::generated::commune_with_dinosaurs::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn utility_spells_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&utility_spells()).unwrap();
+        let [heroic, grip, commune] = utility_spells();
+        let mut one_grant = heroic.clone();
+        one_grant.abilities[0].effects.pop();
+        assert!(validate_runtime_capabilities(&[one_grant]).is_err());
+        let mut sorcery = heroic;
+        sorcery.card_types = vec![CardType::Sorcery];
+        assert!(validate_runtime_capabilities(&[sorcery]).is_err());
+        let mut no_split_second = grip.clone();
+        no_split_second.abilities.remove(0);
+        // Without split second it is a plain held removal instant (a different valid card).
+        validate_runtime_capabilities(&[no_split_second]).unwrap();
+        let mut split_second_only = grip;
+        split_second_only.abilities.remove(1);
+        assert!(validate_runtime_capabilities(&[split_second_only]).is_err());
+        let mut instant = commune.clone();
+        instant.card_types = vec![CardType::Instant];
+        assert!(validate_runtime_capabilities(&[instant]).is_err());
+        let mut wrong_count = commune;
+        if let Effect::LookAtTopCardsPickToHandRestToBottom { count, .. } =
+            &mut wrong_count.abilities[0].effects[0]
+        {
+            *count = 4;
+        }
+        assert!(validate_runtime_capabilities(&[wrong_count]).is_err());
+    }
+
+    #[test]
+    fn utility_spells_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = utility_spells()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 10);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(simulation.state.cards_in(Zone::Battlefield).len(), 1);
+    }
+
+    #[test]
+    fn decks_with_utility_spells_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in utility_spells() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

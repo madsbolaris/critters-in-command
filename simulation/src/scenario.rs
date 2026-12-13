@@ -376,6 +376,9 @@ pub struct ScenarioSnapshot {
     pub permanent_first_strike: Option<bool>,
     #[serde(default)]
     pub permanent_vigilance: Option<bool>,
+    /// Whether the probed permanent has hexproof (granted until end of turn).
+    #[serde(default)]
+    pub permanent_hexproof: Option<bool>,
     /// Colors the probed permanent has protection from (sorted).
     #[serde(default)]
     pub permanent_protection_from: Option<Vec<crate::ir::Color>>,
@@ -1102,6 +1105,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_trample: None,
             permanent_first_strike: None,
             permanent_vigilance: None,
+            permanent_hexproof: None,
             permanent_protection_from: None,
             blocking_legal: None,
             permanent_combat_damage_draw: None,
@@ -1488,6 +1492,7 @@ fn snapshot(
         permanent_trample: characteristics.map(|value| value.trample),
         permanent_first_strike: characteristics.map(|value| value.first_strike),
         permanent_vigilance: characteristics.map(|value| value.vigilance),
+        permanent_hexproof: characteristics.map(|value| value.hexproof),
         permanent_protection_from: characteristics.map(|value| value.protection_from.clone()),
         blocking_legal: None,
         permanent_combat_damage_draw: characteristics.map(|value| value.combat_damage_draw),

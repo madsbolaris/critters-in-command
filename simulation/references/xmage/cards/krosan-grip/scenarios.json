@@ -1,0 +1,53 @@
+{
+  "card": "Krosan Grip",
+  "required_scenarios": [
+    {
+      "id": "destroys-artifact",
+      "method": "destroysTargetArtifact",
+      "semantics": [
+        "destroy target artifact",
+        "the spell goes to the graveyard"
+      ]
+    },
+    {
+      "id": "destroys-enchantment",
+      "method": "destroysTargetEnchantment",
+      "semantics": [
+        "destroy target enchantment",
+        "the spell goes to the graveyard"
+      ]
+    },
+    {
+      "id": "indestructible-survives",
+      "method": "indestructibleArtifactSurvives",
+      "semantics": [
+        "destroy does not destroy an indestructible artifact"
+      ]
+    },
+    {
+      "id": "split-second-blocks-spells",
+      "method": "splitSecondBlocksCastingSpells",
+      "semantics": [
+        "while Krosan Grip is on the stack players can't cast spells",
+        "an opponent's instant cannot be cast in response"
+      ]
+    },
+    {
+      "id": "split-second-blocks-abilities",
+      "method": "splitSecondBlocksActivatedAbilities",
+      "semantics": [
+        "while Krosan Grip is on the stack players can't activate abilities that aren't mana abilities",
+        "an opponent's sacrifice ability cannot be activated in response"
+      ]
+    },
+    {
+      "id": "split-second-ends",
+      "method": "splitSecondEndsAfterResolution",
+      "semantics": [
+        "split second only applies while the spell is on the stack",
+        "after Krosan Grip resolves players can cast spells again"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

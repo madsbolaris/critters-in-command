@@ -466,6 +466,117 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(etb_draw_mutations(card));
     mutations.extend(spell_mutations(card));
     mutations.extend(x_spell_mutations(card));
+    mutations.extend(utility_spell_mutations(card));
+    mutations
+}
+
+/// Mutations for the utility-spell shapes (`ir::is_utility_spell`) and Krosan Grip's split
+/// second: Heroic Intervention (each grant removed, the keywords changed or duplicated, the
+/// spell becoming activated), Commune with Dinosaurs (the count both ways, the filter narrowed
+/// to lands or Dinosaurs, widened to creatures or another subtype, emptied, the spell becoming
+/// activated), and Krosan Grip (split second removed or made an activated ability, plus the
+/// spell mutations from `spell_mutations`). Every one is behavioral: the `spells` scenarios
+/// cast and resolve in a real world, probing keywords, targeting, zones, and library order.
+pub fn utility_spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{CardTypeOrSubtypeFilter, Keyword, Subtype};
+    type Edit = fn(&mut crate::ir::Ability);
+    fn filter(ability: &mut crate::ir::Ability) -> &mut CardTypeOrSubtypeFilter {
+        match &mut ability.effects[0] {
+            Effect::LookAtTopCardsPickToHandRestToBottom { filter, .. } => filter,
+            _ => unreachable!("mutation source looks at the top cards"),
+        }
+    }
+    fn count(ability: &mut crate::ir::Ability) -> &mut u8 {
+        match &mut ability.effects[0] {
+            Effect::LookAtTopCardsPickToHandRestToBottom { count, .. } => count,
+            _ => unreachable!("mutation source looks at the top cards"),
+        }
+    }
+    fn grant(ability: &mut crate::ir::Ability, index: usize, keyword: Keyword) {
+        ability.effects[index] =
+            Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { keyword };
+    }
+    let mut mutations = Vec::new();
+    if crate::ir::is_krosan_grip_card(card) {
+        behavioral(&mut mutations, card, "split second removed", |card| {
+            card.abilities.remove(0);
+        });
+        behavioral(
+            &mut mutations,
+            card,
+            "split second becomes an activated ability",
+            |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+                card.abilities[0].cost = Cost::TapSource;
+            },
+        );
+    }
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let edits: Vec<(&'static str, Edit)> = if crate::ir::is_heroic_intervention_spell(ability) {
+            vec![
+                ("no hexproof", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("no indestructible", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("haste instead of hexproof", |ability| {
+                    grant(ability, 0, Keyword::Haste)
+                }),
+                ("trample instead of indestructible", |ability| {
+                    grant(ability, 1, Keyword::Trample)
+                }),
+                ("hexproof twice", |ability| {
+                    grant(ability, 1, Keyword::Hexproof)
+                }),
+                ("indestructible twice", |ability| {
+                    grant(ability, 0, Keyword::Indestructible)
+                }),
+                ("flying instead of hexproof", |ability| {
+                    grant(ability, 0, Keyword::Flying)
+                }),
+            ]
+        } else if crate::ir::is_commune_with_dinosaurs_spell(ability) {
+            vec![
+                ("look at four cards", |ability| *count(ability) = 4),
+                ("look at six cards", |ability| *count(ability) = 6),
+                ("only lands", |ability| filter(ability).subtypes.clear()),
+                ("only Dinosaurs", |ability| {
+                    filter(ability).card_types.clear()
+                }),
+                ("creatures instead of lands", |ability| {
+                    filter(ability).card_types = vec![CardType::Creature];
+                }),
+                ("another subtype", |ability| {
+                    filter(ability).subtypes = vec![Subtype::Named("Dragon".into())];
+                }),
+                ("artifacts too", |ability| {
+                    filter(ability).card_types.push(CardType::Artifact);
+                }),
+                ("matches nothing", |ability| {
+                    let filter = filter(ability);
+                    filter.card_types.clear();
+                    filter.subtypes.clear();
+                }),
+            ]
+        } else {
+            continue;
+        };
+        behavioral(
+            &mut mutations,
+            card,
+            "spell ability becomes activated",
+            move |card| {
+                card.abilities[ability_index].kind = AbilityKind::Activated;
+                card.abilities[ability_index].cost = Cost::TapSource;
+            },
+        );
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(&mut card.abilities[ability_index])
+            });
+        }
+    }
     mutations
 }
 
@@ -748,6 +859,36 @@ pub fn spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                 }),
                 ("target only creatures", |ability| {
                     ability.targets[0].filter.card_types = vec![CardType::Creature];
+                }),
+                ("target only opponents' permanents", |ability| {
+                    ability.targets[0].filter.controller = Some(ControllerPredicate::Opponent);
+                }),
+                ("target only nontoken permanents", |ability| {
+                    ability.targets[0].filter.token = Some(false);
+                }),
+            ]
+        } else if crate::ir::is_krosan_grip_spell(ability) {
+            vec![
+                ("Grip destroys nothing", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("shuffle instead of destroy", |ability| {
+                    ability.effects[0] = Effect::ShuffleTargetIntoOwnersLibrary;
+                }),
+                ("target only artifacts", |ability| {
+                    ability.targets[0].filter.card_types = vec![CardType::Artifact];
+                }),
+                ("target only enchantments", |ability| {
+                    ability.targets[0].filter.card_types = vec![CardType::Enchantment];
+                }),
+                ("target creatures too", |ability| {
+                    ability.targets[0]
+                        .filter
+                        .card_types
+                        .push(CardType::Creature);
+                }),
+                ("target any permanent", |ability| {
+                    ability.targets[0].filter.card_types.clear();
                 }),
                 ("target only opponents' permanents", |ability| {
                     ability.targets[0].filter.controller = Some(ControllerPredicate::Opponent);

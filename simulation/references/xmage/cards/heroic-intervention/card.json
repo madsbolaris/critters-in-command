@@ -1,0 +1,12 @@
+{
+  "name": "Heroic Intervention",
+  "slug": "heroic-intervention",
+  "xmage_class": "HeroicIntervention",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f3bdea34c43e25c49afdd54d2271c17ef9ff2fab8c79eaf3c2ffb41b90a31eaa",
+  "generated_module": "heroic_intervention",
+  "adapter_class": "CicGeneratedHeroicInterventionTest"
+}

@@ -1,0 +1,55 @@
+{
+  "card": "Commune with Dinosaurs",
+  "required_scenarios": [
+    {
+      "id": "reveals-dinosaur",
+      "method": "revealsDinosaurFromTopFiveIntoHand",
+      "semantics": [
+        "look at the top five cards",
+        "reveal a Dinosaur card from among them and put it into your hand",
+        "put the rest on the bottom of the library"
+      ]
+    },
+    {
+      "id": "reveals-land",
+      "method": "revealsLandFromTopFiveIntoHand",
+      "semantics": [
+        "a land card among the top five may be revealed and put into hand",
+        "the fifth card from the top is among the cards looked at"
+      ]
+    },
+    {
+      "id": "declines-reveal",
+      "method": "declinesRevealAndPutsAllFiveOnBottom",
+      "semantics": [
+        "the reveal is optional",
+        "declining puts all five looked-at cards on the bottom of the library"
+      ]
+    },
+    {
+      "id": "sixth-not-looked-at",
+      "method": "sixthCardIsNotLookedAt",
+      "semantics": [
+        "only the top five cards are looked at",
+        "a matching sixth card is not offered and stays in the library"
+      ]
+    },
+    {
+      "id": "short-library",
+      "method": "fewerThanFiveCardsLooksAtAll",
+      "semantics": [
+        "with fewer than five cards the whole library is looked at",
+        "the rest still go to the bottom"
+      ]
+    },
+    {
+      "id": "bottom-order",
+      "method": "bottomOrderIsChosen",
+      "semantics": [
+        "the rest go to the bottom of the library in the order chosen",
+        "the last card chosen is the bottommost"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -1293,6 +1293,34 @@ impl GameState {
         Ok(new_object)
     }
 
+    /// Move a card that is already in `player`'s library to the bottom of that library (it
+    /// stays in the same zone, so this is a reordering, not a zone change). Fails without
+    /// changing anything if the card is not in that library.
+    pub fn move_within_library_to_bottom(
+        &mut self,
+        player: PlayerId,
+        card: CardInstanceId,
+    ) -> Result<(), GameError> {
+        self.require_player(player)?;
+        let zone = Zone::Library(player);
+        let cards = self
+            .zones
+            .get_mut(&zone)
+            .ok_or_else(|| GameError::InvariantViolation("library zone is absent".into()))?;
+        let index = cards
+            .iter()
+            .position(|candidate| *candidate == card)
+            .ok_or_else(|| {
+                GameError::InvalidEffectChoice(format!(
+                    "card {} is not in that library",
+                    card.get()
+                ))
+            })?;
+        cards.remove(index);
+        cards.insert(0, card);
+        self.validate_invariants()
+    }
+
     pub fn draw_card(&mut self, player: PlayerId) -> Result<CardInstanceId, GameError> {
         self.require_player(player)?;
         let card = self

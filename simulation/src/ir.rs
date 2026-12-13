@@ -521,6 +521,53 @@ pub enum Effect {
     DamageEachCreatureX {
         except_keyword: Option<Keyword>,
     },
+    /// "Permanents you control gain <keyword> until end of turn" (XMage `GainAbilityAllEffect(
+    /// keyword, Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT, false)`): a
+    /// layer 6 effect from a resolving spell, so the affected set is every permanent of any
+    /// type the resolving spell's controller controls at that moment and never changes
+    /// afterward (CR 611.2c): permanents entering later are not affected, permanents that
+    /// change controller stay affected. Only valid as one of Heroic Intervention's two effects
+    /// (`is_heroic_intervention_spell`).
+    GrantKeywordToControlledPermanentsUntilEndOfTurn {
+        keyword: Keyword,
+    },
+    /// Split second (CR 702.61), the static ability of a spell on the stack (XMage
+    /// `SplitSecondAbility`, zone STACK): as long as the spell is on the stack, players can't
+    /// cast spells or activate abilities that aren't mana abilities. Special actions (playing a
+    /// land), mana abilities, and triggered abilities are unaffected. Only valid as the single
+    /// effect of Krosan Grip's static ability (`is_split_second_ability`).
+    SplitSecond,
+    /// "Look at the top `count` cards of your library. You may reveal a card matching
+    /// `filter` from among them and put it into your hand. Put the rest on the bottom of your
+    /// library in any order." (XMage `LookLibraryAndPickControllerEffect(count, 1, filter,
+    /// PutCards.HAND, PutCards.BOTTOM_ANY)`): fewer cards are looked at if the library is
+    /// shorter; the pick is optional and only offered if a looked-at card matches; the rest go
+    /// to the bottom in the order chosen, the last chosen being bottommost. Only valid as the
+    /// single effect of Commune with Dinosaurs (`is_commune_with_dinosaurs_spell`).
+    LookAtTopCardsPickToHandRestToBottom {
+        count: u8,
+        filter: CardTypeOrSubtypeFilter,
+    },
+}
+
+/// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
+/// (XMage `Predicates.or(CardType.X.getPredicate(), SubType.Y.getPredicate(), ...)`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardTypeOrSubtypeFilter {
+    pub card_types: Vec<CardType>,
+    pub subtypes: Vec<Subtype>,
+}
+
+impl CardTypeOrSubtypeFilter {
+    pub fn matches(&self, card: &CardDefinition) -> bool {
+        self.card_types
+            .iter()
+            .any(|kind| card.card_types.contains(kind))
+            || self
+                .subtypes
+                .iter()
+                .any(|subtype| card.subtypes.contains(subtype))
+    }
 }
 
 /// One mode of a modal ability: the targets chosen if this mode is chosen and the effects it
@@ -755,6 +802,10 @@ pub enum Keyword {
     /// such sources is prevented, and it can't be enchanted/equipped/fortified by them. The
     /// engine models the targeting and blocking parts (see `engine::GameState`).
     ProtectionFrom(Color),
+    /// Hexproof (CR 702.11): the permanent can't be the target of spells or abilities opponents
+    /// control. Only ever granted until end of turn (`GrantKeywordToControlledPermanentsUntilEndOfTurn`);
+    /// no printed or static hexproof is mapped.
+    Hexproof,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -970,12 +1021,25 @@ impl CardDefinition {
                 return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
             }
             if is_removal_spell(ability)
-                && (self.card_types != [CardType::Instant] || self.abilities.len() != 1)
+                && !(is_krosan_grip_card(self)
+                    || (self.card_types == [CardType::Instant] && self.abilities.len() == 1))
             {
                 return Err(
-                    "removal spell shapes are only valid as the single ability of an instant"
+                    "removal spell shapes are only valid as the single ability of an instant (Krosan Grip: after its split second ability)"
                         .into(),
                 );
+            }
+            if ability.effects.iter().any(mentions_utility_or_split_second) {
+                let heroic = is_heroic_intervention_spell(ability)
+                    && self.card_types == [CardType::Instant]
+                    && self.abilities.len() == 1;
+                let commune = is_commune_with_dinosaurs_spell(ability)
+                    && self.card_types == [CardType::Sorcery]
+                    && self.abilities.len() == 1;
+                let split_second = is_split_second_ability(ability) && is_krosan_grip_card(self);
+                if !(heroic || commune || split_second) {
+                    return Err("grant-until-end-of-turn, split second, and look-and-pick effects require exactly Heroic Intervention's instant, Krosan Grip's split second ability, or Commune with Dinosaurs' sorcery shape".into());
+                }
             }
             if ability
                 .effects
@@ -1401,11 +1465,119 @@ pub fn is_chaos_warp_spell(ability: &Ability) -> bool {
             ]
 }
 
-/// One of the three targeted removal-spell shapes.
+/// XMage's `TargetPermanent(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT)`: exactly
+/// one artifact or enchantment permanent (an artifact enchantment qualifies once), any
+/// controller.
+pub fn artifact_or_enchantment_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.card_types = vec![CardType::Artifact, CardType::Enchantment];
+    target
+}
+
+/// Krosan Grip's "Destroy target artifact or enchantment.": a spell with exactly one
+/// `artifact_or_enchantment_target` whose single effect is `DestroyTarget`.
+pub fn is_krosan_grip_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [artifact_or_enchantment_target()]
+        && ability.effects == [Effect::DestroyTarget]
+}
+
+/// The static ability "Split second": unconditional, costless, targetless, whose single
+/// effect is `SplitSecond`.
+pub fn is_split_second_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::SplitSecond]
+}
+
+/// Krosan Grip: an instant with exactly the split second static ability then its
+/// `is_krosan_grip_spell` spell ability (the order of its XMage constructor).
+pub fn is_krosan_grip_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && matches!(
+            card.abilities.as_slice(),
+            [split, spell] if is_split_second_ability(split) && is_krosan_grip_spell(spell)
+        )
+}
+
+/// One of the four targeted removal-spell shapes.
 pub fn is_removal_spell(ability: &Ability) -> bool {
     is_destroy_and_beast_spell(ability)
         || is_modal_damage_or_destroy_artifact_spell(ability)
         || is_chaos_warp_spell(ability)
+        || is_krosan_grip_spell(ability)
+}
+
+/// Effects that exist only inside the utility-spell shapes (`is_utility_spell`).
+pub fn is_utility_spell_effect(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { .. }
+            | Effect::LookAtTopCardsPickToHandRestToBottom { .. }
+    )
+}
+
+/// Heroic Intervention's "Permanents you control gain hexproof and indestructible until end of
+/// turn.": a targetless spell whose effects are exactly the hexproof grant then the
+/// indestructible grant.
+pub fn is_heroic_intervention_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                    keyword: Keyword::Hexproof,
+                },
+                Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                    keyword: Keyword::Indestructible,
+                },
+            ]
+}
+
+/// Commune with Dinosaurs' filter: "a Dinosaur or land card".
+pub fn dinosaur_or_land_filter() -> CardTypeOrSubtypeFilter {
+    CardTypeOrSubtypeFilter {
+        card_types: vec![CardType::Land],
+        subtypes: vec![Subtype::Named("Dinosaur".into())],
+    }
+}
+
+/// Commune with Dinosaurs' "Look at the top five cards of your library. You may reveal a
+/// Dinosaur or land card from among them and put it into your hand. Put the rest on the bottom
+/// of your library in any order.": a targetless spell whose single effect is exactly the
+/// five-card look with `dinosaur_or_land_filter`.
+pub fn is_commune_with_dinosaurs_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::LookAtTopCardsPickToHandRestToBottom {
+                count: 5,
+                filter: dinosaur_or_land_filter(),
+            }]
+}
+
+/// One of the two utility-spell shapes.
+pub fn is_utility_spell(ability: &Ability) -> bool {
+    is_heroic_intervention_spell(ability) || is_commune_with_dinosaurs_spell(ability)
+}
+
+/// An effect or any effect nested inside it is a utility-spell effect or `SplitSecond`.
+fn mentions_utility_or_split_second(effect: &Effect) -> bool {
+    is_utility_spell_effect(effect)
+        || matches!(effect, Effect::SplitSecond)
+        || match effect {
+            Effect::DoIfCostPaid { effect, .. } => mentions_utility_or_split_second(effect),
+            Effect::IfXAtLeast { effects, .. } => {
+                effects.iter().any(mentions_utility_or_split_second)
+            }
+            Effect::Modal { modes } => modes
+                .iter()
+                .any(|mode| mode.effects.iter().any(mentions_utility_or_split_second)),
+            _ => false,
+        }
 }
 
 /// Effects that exist only inside the X-spell shapes (`is_x_spell`), at any nesting depth.
@@ -2512,6 +2684,124 @@ mod tests {
                         .find(|ability| ability.kind == AbilityKind::Activated)
                         .unwrap()
                         .cost = Cost::Mana(vec![ManaSymbol::X]);
+                },
+            ),
+        ];
+        for card in invalid {
+            assert!(card.validate().is_err(), "{:?}", card.abilities);
+        }
+    }
+    #[test]
+    fn utility_spell_shapes_are_exact() {
+        let heroic = crate::generated::heroic_intervention::definition().clone();
+        let grip = crate::generated::krosan_grip::definition().clone();
+        let commune = crate::generated::commune_with_dinosaurs::definition().clone();
+        for card in [&heroic, &grip, &commune] {
+            card.validate().unwrap();
+        }
+        assert!(is_heroic_intervention_spell(&heroic.abilities[0]));
+        assert!(is_utility_spell(&commune.abilities[0]));
+        assert!(is_krosan_grip_card(&grip));
+        assert!(is_removal_spell(&grip.abilities[1]));
+        assert!(!is_removal_spell(&grip.abilities[0]));
+        assert!(is_split_second_ability(&grip.abilities[0]));
+        // Without split second the same destroy spell is a different, valid single-ability
+        // instant (Naturalize's shape); its absence is caught by the scenarios and mutations.
+        let mut naturalize = grip.clone();
+        naturalize.abilities.remove(0);
+        naturalize.validate().unwrap();
+        assert!(!is_krosan_grip_card(&naturalize));
+        let edit = |base: &CardDefinition, change: &dyn Fn(&mut CardDefinition)| {
+            let mut card = base.clone();
+            change(&mut card);
+            card
+        };
+        let invalid = [
+            edit(&heroic, &|card| card.card_types = vec![CardType::Sorcery]),
+            edit(&heroic, &|card| {
+                card.abilities[0].effects.pop();
+            }),
+            edit(&heroic, &|card| card.abilities[0].effects.swap(0, 1)),
+            edit(&heroic, &|card| {
+                card.abilities[0].effects[1] =
+                    Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                        keyword: Keyword::Hexproof,
+                    };
+            }),
+            edit(&heroic, &|card| {
+                card.abilities[0].targets = vec![any_permanent_target()]
+            }),
+            edit(&heroic, &|card| {
+                let ability = card.abilities[0].clone();
+                card.abilities.push(ability);
+            }),
+            edit(&grip, &|card| {
+                card.abilities.remove(1);
+            }),
+            edit(&grip, &|card| card.abilities.swap(0, 1)),
+            edit(&grip, &|card| card.card_types = vec![CardType::Sorcery]),
+            edit(&grip, &|card| {
+                card.abilities[0].kind = AbilityKind::Activated
+            }),
+            edit(&grip, &|card| card.abilities[0].cost = Cost::TapSource),
+            edit(&grip, &|card| {
+                card.abilities[1].targets[0].filter.card_types = vec![CardType::Artifact]
+            }),
+            edit(&grip, &|card| {
+                let split = card.abilities[0].clone();
+                card.abilities.insert(0, split);
+            }),
+            // Split second on another instant.
+            edit(&crate::generated::abrade::definition().clone(), &|card| {
+                card.abilities.insert(
+                    0,
+                    Ability {
+                        kind: AbilityKind::Static,
+                        trigger: None,
+                        activation_condition: None,
+                        cost: Cost::None,
+                        targets: vec![],
+                        effects: vec![Effect::SplitSecond],
+                    },
+                );
+            }),
+            edit(&commune, &|card| card.card_types = vec![CardType::Instant]),
+            edit(&commune, &|card| {
+                card.abilities[0].effects = vec![Effect::LookAtTopCardsPickToHandRestToBottom {
+                    count: 6,
+                    filter: dinosaur_or_land_filter(),
+                }];
+            }),
+            edit(&commune, &|card| {
+                card.abilities[0].effects = vec![Effect::LookAtTopCardsPickToHandRestToBottom {
+                    count: 5,
+                    filter: CardTypeOrSubtypeFilter {
+                        card_types: vec![CardType::Land],
+                        subtypes: vec![],
+                    },
+                }];
+            }),
+            edit(&commune, &|card| {
+                card.abilities[0].targets = vec![any_permanent_target()]
+            }),
+            // Utility effects nested elsewhere.
+            edit(&commune, &|card| {
+                let effect = card.abilities[0].effects[0].clone();
+                card.abilities[0].effects = vec![Effect::Modal {
+                    modes: vec![AbilityMode {
+                        targets: vec![],
+                        effects: vec![effect],
+                    }],
+                }];
+            }),
+            edit(
+                &crate::generated::beast_within::definition().clone(),
+                &|card| {
+                    card.abilities[0].effects.push(
+                        Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                            keyword: Keyword::Hexproof,
+                        },
+                    );
                 },
             ),
         ];
