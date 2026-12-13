@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b122ca96bc1b36e16b73a438cefd8af275db38532d9a1efa3d80a5740183a878",
+  "adapter_source_sha256": "a141f2ba58b5318ac1cd28abe4810ea76a1cf914a44c9c73583d330f333f3006",
+  "prompt_sha256": "ad672c6e79bee5283558fa32b74d9a24226fceee8ae71b5551eb3003284a9dc6",
+  "scenarios": {
+    "damage-kills": {
+      "method": "damageModeKillsThreeToughness",
+      "status": "passed",
+      "semantics": [
+        "choose one: 3 damage to target creature",
+        "lethal damage destroys the creature"
+      ]
+    },
+    "damage-amount": {
+      "method": "damageModeDealsExactlyThree",
+      "status": "passed",
+      "semantics": [
+        "the damage mode deals exactly 3 damage",
+        "a 4-toughness creature survives"
+      ]
+    },
+    "damage-indestructible": {
+      "method": "damageModeIndestructibleSurvives",
+      "status": "passed",
+      "semantics": [
+        "damage does not destroy an indestructible creature"
+      ]
+    },
+    "destroy-artifact": {
+      "method": "destroyModeDestroysArtifact",
+      "status": "passed",
+      "semantics": [
+        "choose one: destroy target artifact"
+      ]
+    },
+    "destroy-artifact-creature": {
+      "method": "destroyModeDestroysArtifactCreature",
+      "status": "passed",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    "destroy-indestructible": {
+      "method": "destroyModeIndestructibleArtifactSurvives",
+      "status": "passed",
+      "semantics": [
+        "destroy does not affect an indestructible artifact"
+      ]
+    }
+  }
+}

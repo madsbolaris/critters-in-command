@@ -6,27 +6,24 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## PAUSED on Claude Pro limit Dec 13, 2026 ~04:15 UTC — spells slice in flight; Bello 53/100
+## RUNNING Dec 13, 2026 — spells slice done; Bello 56/100
 
-- Claude hit the 5-hour limit ("resets 8:10am (UTC)", i.e. 08:10 UTC Dec 13)
-  ~19 min into the spells slice (Beast Within + Abrade + Chaos Warp). Pause
-  recorded in cr.py (`bello-coordinator`) + runstate; cron reports READY after
-  reset, main chat spawns next coordinator with COORDINATOR-BRIEF.md + fresh
-  owner token, clears cr.py only after runstate shows running.
-- This window: ETB-draw slice committed c2f911b (Coveted Jewel + Mightstone
-  live 6/6 each, Bello 53/100, extraction 91/860, gates coordinator-verified).
-- PARTIAL spells work uncommitted (slice_base_head c2f911b; do not discard, do
-  not assume correct, gates NOT verified): 11 modified src files (+851/-82),
-  new xmage_spell.rs + xmage_spell/ extractor, scenario/spells.rs, generated
-  abrade/beast_within/chaos_warp modules, bundle dirs with card.json +
-  source.java + scenarios.json + adapter-guidance.md (NO live.json yet).
-  Brief at /tmp/spells-brief-c2f911b.md (may not survive VM replacement;
-  reconstruct from this entry: Beast Within destroy target permanent +
-  controller 3/3 Beast; Abrade modal 3 damage to creature / destroy artifact;
-  Chaos Warp owner shuffles target permanent, reveals top, permanent to
-  battlefield). Resume: review diff, finish live bundles + gates, expect
-  Bello 56/100. Then next family from compile report (47 unsupported at
-  53/100). Trading Post + Unwinding Clock blocked, never waive.
+- Spells slice (first getSpellAbility instants) finished from the partial
+  @c2f911b: Beast Within + Abrade + Chaos Warp live 6/6 each in XMage, no
+  AUTO_SERVER warning. Extractor exact-shape fail-closed (18 negatives;
+  Chaos Warp card-local classes pinned), scenarios 18/22/19, mutations all
+  killed, goldfish holds instants (never casts). Partial bug fixed:
+  adapter-guidance told generated tests to import nonexistent
+  mage.constants.StackClause (it's in the test base class).
+- Gates coordinator-verified: fmt, clippy -D warnings, cargo test 431 pass,
+  Python 33 OK, verify-phase1, compile-deck 56/100, extraction 94/860.
+- 44 unsupported remain. Blocked, never waive: Trading Post + Unwinding
+  Clock (genuine pinned-XMage divergences, no upstream tracker, awaiting
+  Matthew's decision). Next family chosen from dumpster-dig.compile.json
+  blockers (unknown-variable addAbility/addEffect: Aggravated Assault,
+  Boseiju, Wild Growth; no-mapped-constructor: Burgeoning, Cosmic Cube,
+  Displaced Dinosaurs, Mole Module, Rings of Brighthearth, Vandalblast,
+  Yavimaya; X-cost parse: Finale of Devastation, Subterranean Tremors).
 
 ## ETB draw: Coveted Jewel + The Mightstone and Weakstone Dec 13, 2026 — Bello 53/100, extraction 91/860
 

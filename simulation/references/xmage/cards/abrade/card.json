@@ -1,0 +1,12 @@
+{
+  "name": "Abrade",
+  "slug": "abrade",
+  "xmage_class": "Abrade",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b122ca96bc1b36e16b73a438cefd8af275db38532d9a1efa3d80a5740183a878",
+  "generated_module": "abrade",
+  "adapter_class": "CicGeneratedAbradeTest"
+}

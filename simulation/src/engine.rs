@@ -244,6 +244,14 @@ pub enum Event {
     /// The modal triggered ability from this source was put on the stack with this mode
     /// (zero-based).
     ModeChosen(ObjectId, usize),
+    /// A modal spell was cast with this mode (zero-based).
+    SpellModeChosen(CardInstanceId, usize),
+    /// The permanent was put into its owner's library, which was then shuffled
+    /// (`ShuffleTargetIntoOwnersLibrary`).
+    ShuffledIntoLibrary(ObjectId, PlayerId),
+    /// This player revealed this card from the top of their library
+    /// (`OwnerRevealsTopPermanentOntoBattlefield`).
+    TopCardRevealed(PlayerId, CardInstanceId),
 }
 
 /// The mode (zero-based) and targets chosen for the next modal triggered ability put on the
@@ -654,6 +662,15 @@ impl GameState {
         if abilities.iter().any(|ability| !ability.targets.is_empty()) {
             return Err(EngineError::MissingTarget);
         }
+        // A modal spell's mode is chosen as it is cast (`cast_spell_with_choice`).
+        if abilities.iter().any(|ability| {
+            ability
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Modal { .. }))
+        }) {
+            return Err(EngineError::MissingModeChoice);
+        }
         let effects = abilities
             .iter()
             .flat_map(|ability| ability.effects.clone())
@@ -677,6 +694,104 @@ impl GameState {
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
+        Ok(())
+    }
+
+    /// Cast a registered instant or sorcery from its owner's hand with its mode and targets
+    /// chosen as it is put on the stack (CR 601.2b-c). The card must have exactly one spell
+    /// ability. A modal spell (single `Effect::Modal`) needs a valid `choice.mode` and that
+    /// mode's targets; any other spell needs mode 0 and its ability's targets. Targets are
+    /// validated like activated abilities' (count, filter, zone, hexproof/shroud) plus
+    /// protection from the spell's colors (from its mana cost). Only the chosen mode's
+    /// effects, targets, and target specifications go on the stack; resolution rechecks the
+    /// targets and the spell does nothing if they are all illegal (CR 608.2b). Mana costs are
+    /// not paid here (this interpreter casts spells for free, like `cast_spell`). Failure
+    /// leaves the state unchanged.
+    pub fn cast_spell_with_choice(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        let card = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        if !card
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+        {
+            return Err(EngineError::NotSpell);
+        }
+        if self.game.zone_of(spell).map_err(EngineError::Game)?
+            != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let abilities: Vec<_> = card
+            .abilities
+            .iter()
+            .filter(|ability| ability.kind == AbilityKind::Spell)
+            .collect();
+        let [ability] = abilities.as_slice() else {
+            return Err(EngineError::UnknownAbility);
+        };
+        let (effects, specs, mode) = match ability.effects.as_slice() {
+            [Effect::Modal { modes }] => {
+                let mode = modes
+                    .get(choice.mode)
+                    .ok_or(EngineError::IllegalSelection)?;
+                (
+                    mode.effects.clone(),
+                    mode.targets.clone(),
+                    Some(choice.mode),
+                )
+            }
+            _ if choice.mode != 0 => return Err(EngineError::IllegalSelection),
+            effects => (effects.to_vec(), ability.targets.clone(), None),
+        };
+        if specs.is_empty() {
+            if !choice.targets.is_empty() {
+                return Err(EngineError::WrongSelectionCount);
+            }
+        } else {
+            if choice.targets.is_empty() {
+                return Err(EngineError::MissingTarget);
+            }
+            self.validate_targets(&specs, controller, &choice.targets)?;
+        }
+        let source_colors = definition_colors(&card);
+        self.validate_target_protection(&source_colors, &choice.targets)?;
+        let mut next = self.clone();
+        next.game
+            .move_card(spell, game::Zone::Stack)
+            .map_err(EngineError::Game)?;
+        next.game
+            .object_mut(spell)
+            .map_err(EngineError::Game)?
+            .controller = game::PlayerId::new(controller as u32);
+        let source_id = next.legacy_object_id(spell)?;
+        next.stack.push(StackObject {
+            controller,
+            source_id,
+            effects,
+            spell_card: Some(spell),
+            targets: choice.targets,
+            target_specs: specs,
+            intervening_if: None,
+            source_colors,
+        });
+        next.events.push(Event::SpellPutOnStack(spell, controller));
+        if let Some(mode) = mode {
+            next.events.push(Event::SpellModeChosen(spell, mode));
+        }
+        next.sync_zone_counts()?;
+        *self = next;
         Ok(())
     }
 
@@ -983,27 +1098,10 @@ impl GameState {
         if let Some(token) = self.token_definitions.get(&card) {
             return token.colors.clone();
         }
-        let mut colors = Vec::new();
-        for symbol in self
-            .definitions
+        self.definitions
             .get(&card)
-            .map(|definition| definition.mana_cost.as_slice())
+            .map(definition_colors)
             .unwrap_or_default()
-        {
-            let color = match symbol {
-                ManaSymbol::White => Color::White,
-                ManaSymbol::Blue => Color::Blue,
-                ManaSymbol::Black => Color::Black,
-                ManaSymbol::Red => Color::Red,
-                ManaSymbol::Green => Color::Green,
-                ManaSymbol::Colorless | ManaSymbol::Generic(_) => continue,
-            };
-            if !colors.contains(&color) {
-                colors.push(color);
-            }
-        }
-        colors.sort_unstable();
-        colors
     }
 
     /// Every target that is a battlefield permanent must not have protection from any of the
@@ -2686,8 +2784,107 @@ impl GameState {
         search_choice: LibrarySearchChoice,
         entry_choice: game::EntryChoice,
     ) -> Result<(), EngineError> {
+        // Last known information of a single registered battlefield target, captured before
+        // any effect moves it: (card, owner, controller).
+        let target_lki = match targets {
+            [id] => match self.registered_card_on_battlefield(*id) {
+                Some(card) => Some((
+                    card,
+                    self.game.card(card).map_err(EngineError::Game)?.owner.get() as usize,
+                    self.game
+                        .object(card)
+                        .map_err(EngineError::Game)?
+                        .controller
+                        .get() as usize,
+                )),
+                None => None,
+            },
+            _ => None,
+        };
         for effect in effects {
             match effect {
+                Effect::DestroyTarget => {
+                    let (card, id) = self.registered_target(targets)?;
+                    if self.game.card(card).map_err(EngineError::Game)?.commander {
+                        // The commander's graveyard-to-command-zone replacement is not
+                        // modeled.
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    let characteristics =
+                        self.characteristics_for(&self.registered_sources(), id)?;
+                    if !characteristics.indestructible {
+                        self.game
+                            .destroy_permanents(&[card])
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::PermanentDestroyed(id));
+                        self.sync_zone_counts()?;
+                    }
+                }
+                Effect::CreateTokenForTargetController { token, amount } => {
+                    let (card, _, lki_controller) =
+                        target_lki.ok_or(EngineError::UnsupportedTarget)?;
+                    // `getControllerOfFirstTargetOrLKI`: the permanent's current controller if
+                    // it is still the same object on the battlefield, else its last known one.
+                    let receiver = if self
+                        .registered_permanents
+                        .get(&card)
+                        .is_some_and(|id| targets.first() == Some(id))
+                        && self.game.zone_of(card) == Ok(game::Zone::Battlefield)
+                    {
+                        self.game
+                            .object(card)
+                            .map_err(EngineError::Game)?
+                            .controller
+                            .get() as usize
+                    } else {
+                        lki_controller
+                    };
+                    self.create_tokens(token, *amount, receiver)?;
+                }
+                Effect::ShuffleTargetIntoOwnersLibrary => {
+                    let (card, id) = self.registered_target(targets)?;
+                    let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+                    if self.game.card(card).map_err(EngineError::Game)?.commander {
+                        // The commander's library-to-command-zone replacement is not modeled.
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    // Onto the top (XMage `toTop`), then the whole library is shuffled.
+                    self.game
+                        .move_card(card, game::Zone::Library(owner))
+                        .map_err(EngineError::Game)?;
+                    self.game
+                        .shuffle_library(owner)
+                        .map_err(EngineError::Game)?;
+                    self.sync_zone_counts()?;
+                    self.events
+                        .push(Event::ShuffledIntoLibrary(id, owner.get() as usize));
+                }
+                Effect::OwnerRevealsTopPermanentOntoBattlefield => {
+                    let (_, owner, _) = target_lki.ok_or(EngineError::UnsupportedTarget)?;
+                    let library = game::Zone::Library(game::PlayerId::new(owner as u32));
+                    let Some(top) = self.game.cards_in(library).last().copied() else {
+                        continue;
+                    };
+                    let definition = self
+                        .definitions
+                        .get(&top)
+                        .ok_or(EngineError::MissingDefinition)?;
+                    // Putting an Aura onto the battlefield needs an attachment choice
+                    // (CR 303.4f), which is not modeled.
+                    if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    self.events.push(Event::TopCardRevealed(owner, top));
+                    if game::is_permanent_card(definition) {
+                        self.enter_battlefield_without_triggers(
+                            top,
+                            owner,
+                            entry_choice.clone(),
+                            false,
+                        )?;
+                        self.events.push(Event::CardsPutOntoBattlefield(vec![top]));
+                    }
+                }
                 Effect::SearchLibraryPut { .. } => {
                     if self.definitions.is_empty()
                         && self.players.iter().any(|player| player.library_cards > 0)
@@ -3163,28 +3360,7 @@ impl GameState {
                     });
                 }
                 Effect::CreateToken { token, amount } => {
-                    // Tokens need the shared game; a legacy-only world cannot host them.
-                    if self.definitions.is_empty() {
-                        return Err(EngineError::MissingDefinition);
-                    }
-                    token
-                        .validate()
-                        .map_err(|_| EngineError::StaticEffectCannotResolve)?;
-                    let definition = token.card_definition();
-                    self.game.turn.number = u64::from(self.turn);
-                    for _ in 0..*amount {
-                        let created = self
-                            .game
-                            .create_token(
-                                token.name.clone(),
-                                game::PlayerId::new(controller as u32),
-                            )
-                            .map_err(EngineError::Game)?;
-                        self.definitions.insert(created, definition.clone());
-                        self.token_definitions.insert(created, token.clone());
-                        self.events.push(Event::TokenCreated(created, controller));
-                    }
-                    self.sync_zone_counts()?;
+                    self.create_tokens(token, *amount, controller)?;
                 }
                 // Resolved with an explicit pay/decline choice by `resolve_do_if_cost_paid`;
                 // reaching it here (e.g. as a mana-ability effect) fails closed.
@@ -3194,6 +3370,35 @@ impl GameState {
             }
         }
         Ok(())
+    }
+
+    /// `receiver` creates `amount` copies of `token` on the battlefield (they own and control
+    /// them, CR 111.2).
+    fn create_tokens(
+        &mut self,
+        token: &crate::ir::TokenDefinition,
+        amount: u8,
+        receiver: PlayerId,
+    ) -> Result<(), EngineError> {
+        // Tokens need the shared game; a legacy-only world cannot host them.
+        if self.definitions.is_empty() {
+            return Err(EngineError::MissingDefinition);
+        }
+        token
+            .validate()
+            .map_err(|_| EngineError::StaticEffectCannotResolve)?;
+        let definition = token.card_definition();
+        self.game.turn.number = u64::from(self.turn);
+        for _ in 0..amount {
+            let created = self
+                .game
+                .create_token(token.name.clone(), game::PlayerId::new(receiver as u32))
+                .map_err(EngineError::Game)?;
+            self.definitions.insert(created, definition.clone());
+            self.token_definitions.insert(created, token.clone());
+            self.events.push(Event::TokenCreated(created, receiver));
+        }
+        self.sync_zone_counts()
     }
 
     /// `player` draws `amount` cards one at a time (replacement, empty-library attempts).
@@ -3322,6 +3527,26 @@ fn controlled_creature_enters_thresholds(card: &CardDefinition) -> Vec<u8> {
     thresholds
 }
 
+/// A card's colors from its mana cost (no color indicators are modeled), sorted.
+fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
+    let mut colors = Vec::new();
+    for symbol in &definition.mana_cost {
+        let color = match symbol {
+            ManaSymbol::White => Color::White,
+            ManaSymbol::Blue => Color::Blue,
+            ManaSymbol::Black => Color::Black,
+            ManaSymbol::Red => Color::Red,
+            ManaSymbol::Green => Color::Green,
+            ManaSymbol::Colorless | ManaSymbol::Generic(_) => continue,
+        };
+        if !colors.contains(&color) {
+            colors.push(color);
+        }
+    }
+    colors.sort_unstable();
+    colors
+}
+
 /// Effects that act on the stack object's captured target.
 fn effect_uses_target(effect: &Effect) -> bool {
     matches!(
@@ -3331,6 +3556,10 @@ fn effect_uses_target(effect: &Effect) -> bool {
             | Effect::DealDamageToTarget { .. }
             | Effect::ReturnFromGraveyardToHandTarget
             | Effect::BoostTarget { .. }
+            | Effect::DestroyTarget
+            | Effect::CreateTokenForTargetController { .. }
+            | Effect::ShuffleTargetIntoOwnersLibrary
+            | Effect::OwnerRevealsTopPermanentOntoBattlefield
     )
 }
 

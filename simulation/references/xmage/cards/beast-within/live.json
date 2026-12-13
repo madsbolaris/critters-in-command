@@ -1,0 +1,56 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "95989a9a5321235dcf99b8e4ad69f4e2d701a0d3f01b8e286cdf9539237c8d06",
+  "adapter_source_sha256": "feb406d26956a51d33080083a553f69708b6e7426bc1e3b2a4a72efc4b1d0f13",
+  "prompt_sha256": "f7b97f1463c7e1190b0fc51769e3bcc572a95ba282056a5acd96fd0d5177e884",
+  "scenarios": {
+    "destroy-opponent-creature": {
+      "method": "destroyOpponentCreatureGivesBeast",
+      "status": "passed",
+      "semantics": [
+        "destroy target permanent",
+        "its controller creates a Beast token",
+        "the caster does not get the token"
+      ]
+    },
+    "beast-token": {
+      "method": "beastTokenIsThreeThreeGreenBeast",
+      "status": "passed",
+      "semantics": [
+        "the token is a 3/3 green Beast creature"
+      ]
+    },
+    "destroy-own-land": {
+      "method": "destroyOwnLandGivesYouBeast",
+      "status": "passed",
+      "semantics": [
+        "target permanent may be your own noncreature permanent",
+        "the target's controller (you) creates the token"
+      ]
+    },
+    "indestructible": {
+      "method": "indestructibleSurvivesTokenStillCreated",
+      "status": "passed",
+      "semantics": [
+        "an indestructible target is not destroyed",
+        "its controller still creates the token"
+      ]
+    },
+    "destroy-artifact": {
+      "method": "destroyOpponentArtifactGivesBeast",
+      "status": "passed",
+      "semantics": [
+        "target permanent may be an artifact"
+      ]
+    },
+    "fizzle": {
+      "method": "targetGoneSpellDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "if the target is illegal on resolution the spell does nothing",
+        "no token is created"
+      ]
+    }
+  }
+}

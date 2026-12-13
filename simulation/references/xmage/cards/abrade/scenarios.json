@@ -1,0 +1,50 @@
+{
+  "card": "Abrade",
+  "required_scenarios": [
+    {
+      "id": "damage-kills",
+      "method": "damageModeKillsThreeToughness",
+      "semantics": [
+        "choose one: 3 damage to target creature",
+        "lethal damage destroys the creature"
+      ]
+    },
+    {
+      "id": "damage-amount",
+      "method": "damageModeDealsExactlyThree",
+      "semantics": [
+        "the damage mode deals exactly 3 damage",
+        "a 4-toughness creature survives"
+      ]
+    },
+    {
+      "id": "damage-indestructible",
+      "method": "damageModeIndestructibleSurvives",
+      "semantics": [
+        "damage does not destroy an indestructible creature"
+      ]
+    },
+    {
+      "id": "destroy-artifact",
+      "method": "destroyModeDestroysArtifact",
+      "semantics": [
+        "choose one: destroy target artifact"
+      ]
+    },
+    {
+      "id": "destroy-artifact-creature",
+      "method": "destroyModeDestroysArtifactCreature",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    {
+      "id": "destroy-indestructible",
+      "method": "destroyModeIndestructibleArtifactSurvives",
+      "semantics": [
+        "destroy does not affect an indestructible artifact"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

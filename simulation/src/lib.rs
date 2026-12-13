@@ -11,6 +11,7 @@ pub mod scenario;
 pub mod verifier;
 pub mod xmage;
 pub mod xmage_mana;
+pub mod xmage_spell;
 
 #[cfg(test)]
 mod integration_tests {

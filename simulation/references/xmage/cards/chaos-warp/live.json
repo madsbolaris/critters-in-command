@@ -1,0 +1,56 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "001118127ae2b2ea86d33200eff671431414151aebc1a65075278daf08fb3d21",
+  "adapter_source_sha256": "194d0b52180fa7c4420d2baca552ae3b90f4d62d6ee828bda2ec988e8774a875",
+  "prompt_sha256": "e05d4df59345fa5b586d67030ff1debdd656d34098bce70e46ddb895cb0008a9",
+  "scenarios": {
+    "only-card-returns": {
+      "method": "onlyCardInLibraryReturns",
+      "status": "passed",
+      "semantics": [
+        "the owner shuffles the target permanent into their library",
+        "the revealed top card is a permanent card and enters the battlefield"
+      ]
+    },
+    "land-revealed": {
+      "method": "landRevealedFromAllLandLibrary",
+      "status": "passed",
+      "semantics": [
+        "the revealed land is put onto the battlefield under its owner's control"
+      ]
+    },
+    "nonpermanent-stays": {
+      "method": "nonpermanentRevealedStaysInLibrary",
+      "status": "passed",
+      "semantics": [
+        "a token shuffled into a library ceases to exist",
+        "a revealed nonpermanent card stays in the library"
+      ]
+    },
+    "own-permanent": {
+      "method": "ownPermanentGoesToOwnLibrary",
+      "status": "passed",
+      "semantics": [
+        "target permanent may be your own",
+        "it goes into its owner's library"
+      ]
+    },
+    "revealed-enters-triggers": {
+      "method": "revealedCreatureEntersAndTriggers",
+      "status": "passed",
+      "semantics": [
+        "a revealed creature card enters the battlefield",
+        "its enters-the-battlefield ability triggers"
+      ]
+    },
+    "fizzle": {
+      "method": "targetGoneSpellDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "if the target is illegal on resolution the spell does nothing",
+        "nothing is shuffled or revealed"
+      ]
+    }
+  }
+}

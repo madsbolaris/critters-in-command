@@ -121,6 +121,11 @@ struct Family {
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn is_etb_draw_family(ability: &Ability) -> bool {
+    // Modal spells belong to the spell family (`spells`).
+    ability.kind != AbilityKind::Spell && is_etb_draw_family_shape(ability)
+}
+
+fn is_etb_draw_family_shape(ability: &Ability) -> bool {
     ability.effects.iter().any(|effect| {
         matches!(
             effect,

@@ -661,44 +661,26 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         }
         Effect::CreateToken { token, amount } => {
             line(output, indent, "Effect::CreateToken {");
-            line(output, indent + 1, "token: TokenDefinition {");
-            line(
-                output,
-                indent + 2,
-                &format!("name: {:?}.into(),", token.name),
-            );
-            write_vec(
-                output,
-                indent + 2,
-                "card_types",
-                &token.card_types,
-                card_type,
-            );
-            write_vec(output, indent + 2, "subtypes", &token.subtypes, subtype);
-            write_vec(output, indent + 2, "colors", &token.colors, |color| {
-                format!("Color::{color:?}")
-            });
-            line(output, indent + 2, &format!("power: {},", token.power));
-            line(
-                output,
-                indent + 2,
-                &format!("toughness: {},", token.toughness),
-            );
-            write_vec(
-                output,
-                indent + 2,
-                "keywords",
-                &token.keywords,
-                keyword_name,
-            );
-            line(output, indent + 2, "abilities: vec![");
-            for ability in &token.abilities {
-                write_ability(output, ability, indent + 3)?;
-            }
-            line(output, indent + 2, "],");
-            line(output, indent + 1, "},");
+            write_token(output, token, indent + 1)?;
             line(output, indent + 1, &format!("amount: {amount},"));
             line(output, indent, "},");
+        }
+        Effect::CreateTokenForTargetController { token, amount } => {
+            line(output, indent, "Effect::CreateTokenForTargetController {");
+            write_token(output, token, indent + 1)?;
+            line(output, indent + 1, &format!("amount: {amount},"));
+            line(output, indent, "},");
+        }
+        Effect::DestroyTarget => line(output, indent, "Effect::DestroyTarget,"),
+        Effect::ShuffleTargetIntoOwnersLibrary => {
+            line(output, indent, "Effect::ShuffleTargetIntoOwnersLibrary,");
+        }
+        Effect::OwnerRevealsTopPermanentOntoBattlefield => {
+            line(
+                output,
+                indent,
+                "Effect::OwnerRevealsTopPermanentOntoBattlefield,",
+            );
         }
         Effect::StaticSourceKeyword { keyword } => line(
             output,
@@ -964,6 +946,50 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             line(output, indent, "},");
         }
     }
+    Ok(())
+}
+
+fn write_token(
+    output: &mut String,
+    token: &crate::ir::TokenDefinition,
+    indent: usize,
+) -> Result<(), String> {
+    line(output, indent, "token: TokenDefinition {");
+    line(
+        output,
+        indent + 1,
+        &format!("name: {:?}.into(),", token.name),
+    );
+    write_vec(
+        output,
+        indent + 1,
+        "card_types",
+        &token.card_types,
+        card_type,
+    );
+    write_vec(output, indent + 1, "subtypes", &token.subtypes, subtype);
+    write_vec(output, indent + 1, "colors", &token.colors, |color| {
+        format!("Color::{color:?}")
+    });
+    line(output, indent + 1, &format!("power: {},", token.power));
+    line(
+        output,
+        indent + 1,
+        &format!("toughness: {},", token.toughness),
+    );
+    write_vec(
+        output,
+        indent + 1,
+        "keywords",
+        &token.keywords,
+        keyword_name,
+    );
+    line(output, indent + 1, "abilities: vec![");
+    for ability in &token.abilities {
+        write_ability(output, ability, indent + 2)?;
+    }
+    line(output, indent + 1, "],");
+    line(output, indent, "},");
     Ok(())
 }
 

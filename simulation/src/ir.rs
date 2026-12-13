@@ -451,6 +451,33 @@ pub enum Effect {
         token: TokenDefinition,
         amount: u8,
     },
+    /// Destroy the single target permanent (XMage `DestroyTargetEffect()`, CR 701.8): it moves
+    /// to its owner's graveyard unless it is indestructible (regeneration is not represented).
+    /// A commander target fails closed (its command-zone replacement is not modeled). Only
+    /// valid in Beast Within's spell (`is_destroy_and_beast_spell`) and Abrade's second mode
+    /// (`is_modal_damage_or_destroy_artifact_spell`).
+    DestroyTarget,
+    /// "Its controller creates <token>" (XMage `CreateTokenControllerTargetEffect(token)`):
+    /// the controller of the single target permanent creates `amount` tokens, read from the
+    /// permanent if it is still on the battlefield, otherwise from its last known information
+    /// (`getControllerOfFirstTargetOrLKI`). Only valid as Beast Within's second effect.
+    CreateTokenForTargetController {
+        token: TokenDefinition,
+        amount: u8,
+    },
+    /// "The owner of target permanent shuffles it into their library" (Chaos Warp's card-local
+    /// `ChaosWarpShuffleIntoLibraryEffect`): the permanent moves to the top of its owner's
+    /// library (a token ceases to exist there, CR 111.7), then that library is shuffled with
+    /// the shared deterministic RNG. A commander target fails closed. Only valid as Chaos
+    /// Warp's first effect (`is_chaos_warp_spell`).
+    ShuffleTargetIntoOwnersLibrary,
+    /// "…then reveals the top card of their library. If it's a permanent card, they put it
+    /// onto the battlefield." (Chaos Warp's `ChaosWarpRevealEffect`): the target's owner, from
+    /// last known information, reveals the top card of their library (nothing if it is
+    /// empty); a permanent card (`FilterPermanentCard`: not an instant or sorcery) is put onto
+    /// the battlefield under that owner's control, untapped, through the shared entry path.
+    /// Only valid as Chaos Warp's second effect.
+    OwnerRevealsTopPermanentOntoBattlefield,
 }
 
 /// One mode of a modal ability: the targets chosen if this mode is chosen and the effects it
@@ -540,6 +567,20 @@ impl TokenDefinition {
             toughness: 0,
             keywords: vec![],
             abilities: vec![treasure_mana_ability()],
+        }
+    }
+
+    /// XMage's `BeastToken`: "Beast Token", a 3/3 green Beast creature token.
+    pub fn beast() -> Self {
+        Self {
+            name: "Beast Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named("Beast".into())],
+            colors: vec![Color::Green],
+            power: 3,
+            toughness: 3,
+            keywords: vec![],
+            abilities: vec![],
         }
     }
 
@@ -830,11 +871,35 @@ impl CardDefinition {
             if attack_steal_parts && !is_attack_steal_trigger(ability) {
                 return Err("opponent-attack control-change triggers require exactly Coveted Jewel's shape: an unconditional controller-scoped targetless trigger whose effects are the active player drawing at least one card, gaining control of the source, then untapping it".into());
             }
+            let spell_parts = ability.kind == AbilityKind::Spell
+                && (!ability.targets.is_empty()
+                    || ability
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::Modal { .. })))
+                || ability.effects.iter().any(is_removal_spell_effect)
+                || ability.effects.iter().any(|effect| {
+                    matches!(effect, Effect::Modal { modes } if modes
+                        .iter()
+                        .any(|mode| mode.effects.iter().any(is_removal_spell_effect)))
+                });
+            if spell_parts && !is_removal_spell(ability) {
+                return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
+            }
+            if is_removal_spell(ability)
+                && (self.card_types != [CardType::Instant] || self.abilities.len() != 1)
+            {
+                return Err(
+                    "removal spell shapes are only valid as the single ability of an instant"
+                        .into(),
+                );
+            }
             if ability
                 .effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Modal { .. } | Effect::BoostTarget { .. }))
                 && !is_modal_draw_or_boost_trigger(ability)
+                && !is_modal_damage_or_destroy_artifact_spell(ability)
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -1154,6 +1219,110 @@ pub fn is_modal_draw_or_boost_trigger(ability: &Ability) -> bool {
                         [Effect::BoostTarget { duration: Duration::EndOfTurn, .. }]
                     )
         )
+}
+
+/// Effects that exist only inside the removal-spell shapes (`is_removal_spell`).
+pub fn is_removal_spell_effect(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::DestroyTarget
+            | Effect::CreateTokenForTargetController { .. }
+            | Effect::ShuffleTargetIntoOwnersLibrary
+            | Effect::OwnerRevealsTopPermanentOntoBattlefield
+    )
+}
+
+/// XMage's `TargetPermanent()`: exactly one permanent on the battlefield, any controller.
+pub fn any_permanent_target() -> TargetSpec {
+    TargetSpec {
+        zones: vec![Zone::Battlefield],
+        filter: ObjectFilter {
+            controller: None,
+            owner: None,
+            card_types: vec![],
+            subtypes: vec![],
+            excluded_card_types: vec![],
+            excluded_subtypes: vec![],
+            token: None,
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+        },
+        minimum: 1,
+        maximum: 1,
+    }
+}
+
+/// XMage's `TargetArtifactPermanent()`: exactly one artifact permanent, any controller.
+pub fn artifact_permanent_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.card_types = vec![CardType::Artifact];
+    target
+}
+
+/// A spell ability (no trigger, cost, or activation condition).
+fn is_plain_spell_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Spell
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+}
+
+/// Beast Within's "Destroy target permanent. Its controller creates a 3/3 green Beast creature
+/// token.": a spell with exactly one `any_permanent_target` whose effects are, in XMage's
+/// order, `DestroyTarget` then the target's controller creating exactly one valid creature
+/// token.
+pub fn is_destroy_and_beast_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [any_permanent_target()]
+        && matches!(
+            ability.effects.as_slice(),
+            [
+                Effect::DestroyTarget,
+                Effect::CreateTokenForTargetController { token, amount: 1 },
+            ] if token.validate().is_ok() && token.abilities.is_empty()
+        )
+}
+
+/// Abrade's "Choose one — • Abrade deals N damage to target creature. • Destroy target
+/// artifact.": a targetless spell whose single effect is a `Modal` with exactly those two modes
+/// in XMage's order (N >= 1 damage to one `creature_permanent_target`; `DestroyTarget` of one
+/// `artifact_permanent_target`).
+pub fn is_modal_damage_or_destroy_artifact_spell(ability: &Ability) -> bool {
+    let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+        return false;
+    };
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            modes.as_slice(),
+            [damage, destroy]
+                if damage.targets == [creature_permanent_target()]
+                    && matches!(damage.effects.as_slice(), [Effect::DealDamageToTarget { amount }] if *amount > 0)
+                    && destroy.targets == [artifact_permanent_target()]
+                    && destroy.effects == [Effect::DestroyTarget]
+        )
+}
+
+/// Chaos Warp's "The owner of target permanent shuffles it into their library, then reveals
+/// the top card of their library. If it's a permanent card, they put it onto the
+/// battlefield.": a spell with exactly one `any_permanent_target` whose effects are exactly
+/// `ShuffleTargetIntoOwnersLibrary` then `OwnerRevealsTopPermanentOntoBattlefield`.
+pub fn is_chaos_warp_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [any_permanent_target()]
+        && ability.effects
+            == [
+                Effect::ShuffleTargetIntoOwnersLibrary,
+                Effect::OwnerRevealsTopPermanentOntoBattlefield,
+            ]
+}
+
+/// One of the three targeted removal-spell shapes.
+pub fn is_removal_spell(ability: &Ability) -> bool {
+    is_destroy_and_beast_spell(ability)
+        || is_modal_damage_or_destroy_artifact_spell(ability)
+        || is_chaos_warp_spell(ability)
 }
 
 /// A Powerstone-style mana ability: unconditional, `{T}`, targetless, whose single effect adds
@@ -1971,6 +2140,70 @@ mod tests {
             }),
             change(2, &|ability| ability.targets = vec![target()]),
         ] {
+            assert!(card.validate().is_err(), "{:?}", card.abilities);
+        }
+    }
+
+    #[test]
+    fn removal_spell_shapes_are_exact() {
+        let beast = crate::generated::beast_within::definition().clone();
+        let abrade = crate::generated::abrade::definition().clone();
+        let warp = crate::generated::chaos_warp::definition().clone();
+        for card in [&beast, &abrade, &warp] {
+            card.validate().unwrap();
+            assert!(is_removal_spell(&card.abilities[0]), "{}", card.name);
+        }
+        let edit = |base: &CardDefinition, change: &dyn Fn(&mut CardDefinition)| {
+            let mut card = base.clone();
+            change(&mut card);
+            card
+        };
+        let invalid = [
+            edit(&beast, &|card| card.card_types = vec![CardType::Sorcery]),
+            edit(&beast, &|card| {
+                let ability = card.abilities[0].clone();
+                card.abilities.push(ability);
+            }),
+            edit(&beast, &|card| card.abilities[0].effects.swap(0, 1)),
+            edit(&beast, &|card| {
+                card.abilities[0].targets = vec![creature_permanent_target()]
+            }),
+            edit(&beast, &|card| {
+                if let Effect::CreateTokenForTargetController { amount, .. } =
+                    &mut card.abilities[0].effects[1]
+                {
+                    *amount = 2;
+                }
+            }),
+            edit(&beast, &|card| card.abilities[0].cost = Cost::TapSource),
+            edit(&beast, &|card| {
+                card.abilities[0].kind = AbilityKind::Activated
+            }),
+            edit(&abrade, &|card| {
+                let Effect::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    unreachable!()
+                };
+                modes.swap(0, 1);
+            }),
+            edit(&abrade, &|card| {
+                let Effect::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    unreachable!()
+                };
+                modes[1].targets = vec![any_permanent_target()];
+            }),
+            edit(&abrade, &|card| {
+                card.abilities[0].targets = vec![any_permanent_target()];
+            }),
+            edit(&warp, &|card| card.abilities[0].effects.swap(0, 1)),
+            edit(&warp, &|card| {
+                card.abilities[0].effects.pop();
+            }),
+            edit(&warp, &|card| card.abilities[0].targets.clear()),
+            edit(&warp, &|card| {
+                card.abilities[0].effects = vec![Effect::DestroyTarget];
+            }),
+        ];
+        for card in invalid {
             assert!(card.validate().is_err(), "{:?}", card.abilities);
         }
     }

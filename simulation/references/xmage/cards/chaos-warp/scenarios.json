@@ -1,0 +1,53 @@
+{
+  "card": "Chaos Warp",
+  "required_scenarios": [
+    {
+      "id": "only-card-returns",
+      "method": "onlyCardInLibraryReturns",
+      "semantics": [
+        "the owner shuffles the target permanent into their library",
+        "the revealed top card is a permanent card and enters the battlefield"
+      ]
+    },
+    {
+      "id": "land-revealed",
+      "method": "landRevealedFromAllLandLibrary",
+      "semantics": [
+        "the revealed land is put onto the battlefield under its owner's control"
+      ]
+    },
+    {
+      "id": "nonpermanent-stays",
+      "method": "nonpermanentRevealedStaysInLibrary",
+      "semantics": [
+        "a token shuffled into a library ceases to exist",
+        "a revealed nonpermanent card stays in the library"
+      ]
+    },
+    {
+      "id": "own-permanent",
+      "method": "ownPermanentGoesToOwnLibrary",
+      "semantics": [
+        "target permanent may be your own",
+        "it goes into its owner's library"
+      ]
+    },
+    {
+      "id": "revealed-enters-triggers",
+      "method": "revealedCreatureEntersAndTriggers",
+      "semantics": [
+        "a revealed creature card enters the battlefield",
+        "its enters-the-battlefield ability triggers"
+      ]
+    },
+    {
+      "id": "fizzle",
+      "method": "targetGoneSpellDoesNothing",
+      "semantics": [
+        "if the target is illegal on resolution the spell does nothing",
+        "nothing is shuffled or revealed"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

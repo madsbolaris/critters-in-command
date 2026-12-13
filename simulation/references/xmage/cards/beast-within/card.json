@@ -1,0 +1,12 @@
+{
+  "name": "Beast Within",
+  "slug": "beast-within",
+  "xmage_class": "BeastWithin",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "95989a9a5321235dcf99b8e4ad69f4e2d701a0d3f01b8e286cdf9539237c8d06",
+  "generated_module": "beast_within",
+  "adapter_class": "CicGeneratedBeastWithinTest"
+}

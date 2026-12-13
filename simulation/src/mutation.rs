@@ -464,6 +464,164 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(metalcraft_mutations(card));
     mutations.extend(costed_mutations(card));
     mutations.extend(etb_draw_mutations(card));
+    mutations.extend(spell_mutations(card));
+    mutations
+}
+
+/// Mutations for the three removal-instant shapes (`ir::is_removal_spell`): Beast Within (each
+/// effect removed, their order, the token's recipient becoming the caster via a plain
+/// `CreateToken`, the token's amount, power, toughness, color, and subtype, and narrowed
+/// target filters), Abrade (mode order, a mode removed, damage amount both ways, widened
+/// target filters, the destroy mode dealing damage, always the damage mode), and Chaos Warp
+/// (each effect removed, their order, the shuffle replaced by destruction, narrowed target
+/// filters). The structural mana-cost mutation comes from the generic family.
+/// Every one is behavioral: the `spells` scenarios cast and resolve in a real world.
+pub fn spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Color, ControllerPredicate};
+    type Edit = fn(&mut crate::ir::Ability);
+    fn modes(ability: &mut crate::ir::Ability) -> &mut Vec<crate::ir::AbilityMode> {
+        match &mut ability.effects[0] {
+            Effect::Modal { modes } => modes,
+            _ => unreachable!("mutation source is modal"),
+        }
+    }
+    fn token(ability: &mut crate::ir::Ability) -> &mut crate::ir::TokenDefinition {
+        match &mut ability.effects[1] {
+            Effect::CreateTokenForTargetController { token, .. } => token,
+            _ => unreachable!("mutation source creates a token"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let edits: Vec<(&'static str, Edit)> = if crate::ir::is_destroy_and_beast_spell(ability) {
+            vec![
+                ("Beast Within destroys nothing", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("Beast Within creates no token", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("token is created before the destruction", |ability| {
+                    ability.effects.swap(0, 1);
+                }),
+                ("the caster creates the token", |ability| {
+                    if let Effect::CreateTokenForTargetController { token, amount } =
+                        ability.effects[1].clone()
+                    {
+                        ability.effects[1] = Effect::CreateToken { token, amount };
+                    }
+                }),
+                ("two tokens", |ability| {
+                    if let Effect::CreateTokenForTargetController { amount, .. } =
+                        &mut ability.effects[1]
+                    {
+                        *amount = 2;
+                    }
+                }),
+                ("token power", |ability| token(ability).power += 1),
+                ("token toughness", |ability| token(ability).toughness -= 1),
+                ("token color", |ability| {
+                    token(ability).colors = vec![Color::Red];
+                }),
+                ("token subtype", |ability| {
+                    token(ability).subtypes = vec![crate::ir::Subtype::Named("Wolf".into())];
+                }),
+                ("target only creatures", |ability| {
+                    ability.targets[0].filter.card_types = vec![CardType::Creature];
+                }),
+                ("target only opponents' permanents", |ability| {
+                    ability.targets[0].filter.controller = Some(ControllerPredicate::Opponent);
+                }),
+                ("target only nontoken permanents", |ability| {
+                    ability.targets[0].filter.token = Some(false);
+                }),
+            ]
+        } else if crate::ir::is_modal_damage_or_destroy_artifact_spell(ability) {
+            vec![
+                ("swap the two modes", |ability| modes(ability).swap(0, 1)),
+                ("remove the destroy mode", |ability| {
+                    modes(ability).pop();
+                }),
+                ("more damage", |ability| {
+                    if let Effect::DealDamageToTarget { amount } = &mut modes(ability)[0].effects[0]
+                    {
+                        *amount += 1;
+                    }
+                }),
+                ("less damage", |ability| {
+                    if let Effect::DealDamageToTarget { amount } = &mut modes(ability)[0].effects[0]
+                    {
+                        *amount -= 1;
+                    }
+                }),
+                ("damage targets any permanent", |ability| {
+                    modes(ability)[0].targets[0].filter.card_types.clear();
+                }),
+                ("destroy targets any permanent", |ability| {
+                    modes(ability)[1].targets[0].filter.card_types.clear();
+                }),
+                ("destroy targets creatures", |ability| {
+                    modes(ability)[1].targets[0].filter.card_types = vec![CardType::Creature];
+                }),
+                ("damage only opponents' creatures", |ability| {
+                    modes(ability)[0].targets[0].filter.controller =
+                        Some(ControllerPredicate::Opponent);
+                }),
+                ("destroy only opponents' artifacts", |ability| {
+                    modes(ability)[1].targets[0].filter.controller =
+                        Some(ControllerPredicate::Opponent);
+                }),
+                ("destroy mode deals damage", |ability| {
+                    modes(ability)[1].effects = vec![Effect::DealDamageToTarget { amount: 3 }];
+                }),
+                ("Abrade always deals damage", |ability| {
+                    let damage = modes(ability)[0].clone();
+                    ability.targets = damage.targets;
+                    ability.effects = damage.effects;
+                }),
+            ]
+        } else if crate::ir::is_chaos_warp_spell(ability) {
+            vec![
+                ("Chaos Warp does not shuffle", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("Chaos Warp reveals nothing", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("reveal before the shuffle", |ability| {
+                    ability.effects.swap(0, 1);
+                }),
+                ("destroy instead of shuffle", |ability| {
+                    ability.effects[0] = Effect::DestroyTarget;
+                }),
+                ("target only creatures", |ability| {
+                    ability.targets[0].filter.card_types = vec![CardType::Creature];
+                }),
+                ("target only opponents' permanents", |ability| {
+                    ability.targets[0].filter.controller = Some(ControllerPredicate::Opponent);
+                }),
+                ("target only nontoken permanents", |ability| {
+                    ability.targets[0].filter.token = Some(false);
+                }),
+            ]
+        } else {
+            continue;
+        };
+        behavioral(
+            &mut mutations,
+            card,
+            "spell ability becomes activated",
+            move |card| {
+                card.abilities[ability_index].kind = AbilityKind::Activated;
+                card.abilities[ability_index].cost = Cost::TapSource;
+            },
+        );
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(&mut card.abilities[ability_index])
+            });
+        }
+    }
     mutations
 }
 

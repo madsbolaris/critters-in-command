@@ -1902,7 +1902,7 @@ fn verify_inventors_fair_shape(
 
 /// Require exactly one top-level declaration of the card-local class `name` whose tokens
 /// equal `expected`'s.
-fn verify_local_class(source: &str, name: &str, expected: &str) -> Result<()> {
+pub(crate) fn verify_local_class(source: &str, name: &str, expected: &str) -> Result<()> {
     let source = strip_comments(source);
     let source = source.as_str();
     let declaration = Regex::new(&format!(
@@ -2352,7 +2352,7 @@ fn parse_activated_effect(
 ///   `CardType.CREATURE` (in that order), `SubType.GOLEM`, no color, power 3, toughness 3.
 ///
 /// Neither has abilities.
-fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
+pub(crate) fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
     use crate::ir::{Color, TokenDefinition};
     Ok(match class {
         "GoatToken" => TokenDefinition {
@@ -2379,11 +2379,12 @@ fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
             keywords: vec![],
             abilities: vec![],
         },
+        "BeastToken" => TokenDefinition::beast(),
         other => bail!("unmapped XMage token class {other}"),
     })
 }
 
-fn parse_target(constructor: &str, arguments: &str) -> Result<TargetSpec> {
+pub(crate) fn parse_target(constructor: &str, arguments: &str) -> Result<TargetSpec> {
     let empty = arguments.trim().is_empty();
     let single = |zone: Zone, filter: ObjectFilter| TargetSpec {
         zones: vec![zone],
@@ -2621,7 +2622,7 @@ fn parse_bool(expression: &str) -> Option<bool> {
 }
 
 /// Parses an argument that must be exactly one `new Ctor(...)` (or `new Ctor<>(...)`) expression.
-fn parse_constructor_expression(expression: &str) -> Result<(String, String)> {
+pub(crate) fn parse_constructor_expression(expression: &str) -> Result<(String, String)> {
     let expression = expression.trim();
     let captures =
         Regex::new(r"^new\s+([A-Za-z][A-Za-z0-9_]*)\s*(?:<\s*>)?\s*\(")?.captures(expression);
@@ -2742,7 +2743,7 @@ pub(crate) fn split_statements(source: &str) -> Result<Vec<String>> {
 }
 
 /// Splits a constructor argument list on its top-level commas.
-fn split_arguments(arguments: &str) -> Result<Vec<String>> {
+pub(crate) fn split_arguments(arguments: &str) -> Result<Vec<String>> {
     if arguments.trim().is_empty() {
         return Ok(vec![]);
     }

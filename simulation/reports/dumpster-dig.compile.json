@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 53,
-  "unsupported_cards": 47,
+  "supported_cards": 56,
+  "unsupported_cards": 44,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -73,9 +73,101 @@
     {
       "name": "Abrade",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addTarget called on unknown ability variable mode",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Abrade",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Creature"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        {
+                          "DealDamageToTarget": {
+                            "amount": 3
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Artifact"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "DestroyTarget"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Aggravated Assault",
@@ -227,9 +319,78 @@
     {
       "name": "Beast Within",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Beast Within",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget",
+              {
+                "CreateTokenForTargetController": {
+                  "token": {
+                    "name": "Beast Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Beast"
+                      }
+                    ],
+                    "colors": [
+                      "Green"
+                    ],
+                    "power": 3,
+                    "toughness": 3,
+                    "keywords": []
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Belbe's Portal",
@@ -509,9 +670,57 @@
     {
       "name": "Chaos Warp",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Chaos Warp",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ShuffleTargetIntoOwnersLibrary",
+              "OwnerRevealsTopPermanentOntoBattlefield"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "City of Brass",
@@ -616,7 +825,7 @@
       "name": "Commune with Dinosaurs",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LookLibraryAndPickControllerEffect(5, 1, filter, PutCards.HAND, PutCards.BOTTOM_ANY)",
       "definition": null
     },
     {
@@ -724,7 +933,7 @@
       "name": "Deflecting Swat",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "definition": null
     },
     {
@@ -857,7 +1066,7 @@
       "name": "Force of Vigor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new ExileFromHandCost(new TargetCardInHand(filter)), NotMyTurnCondition.instance,\n                \"If it's not your turn, you may exile a green card from \" +\n                        \"your hand rather than pay this spell's mana cost.\"\n        ).addHint(NotMyTurnHint.instance))",
       "definition": null
     },
     {
@@ -1295,7 +1504,7 @@
       "name": "Heroic Intervention",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: Effect effect = new GainAbilityAllEffect(HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT, false)",
       "definition": null
     },
     {
@@ -1477,7 +1686,7 @@
       "name": "Krosan Grip",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new SplitSecondAbility())",
       "definition": null
     },
     {
@@ -2144,7 +2353,7 @@
       "name": "Reckless Handling",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped expression after SearchLibraryPutInHandEffect constructor",
       "definition": null
     },
     {
@@ -2794,7 +3003,7 @@
       "name": "Tibalt's Trickery",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect TibaltsTrickeryEffect()",
       "definition": null
     },
     {
@@ -2822,7 +3031,7 @@
       "name": "Untimely Malfunction",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
+      "detail": "unmapped spell statement: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
       "definition": null
     },
     {

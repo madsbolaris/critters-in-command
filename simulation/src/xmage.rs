@@ -268,6 +268,9 @@ pub fn extract_card(
                 .map(str::to_owned)
                 .collect(),
         )
+    } else if let Some(spell) = crate::xmage_spell::extract_removal_spell(source, &characteristics)?
+    {
+        spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {
         if !extraction.diagnostics.is_empty() {
             let constructors = extraction

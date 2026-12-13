@@ -1,14 +1,13 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 91,
-  "unsupported_cards": 764,
+  "supported_cards": 94,
+  "unsupported_cards": 761,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
     "AbilityPredicate": 14,
     "AbilityResolvedWatcher": 2,
-    "Abrade": 1,
     "AbruptDecay": 1,
     "AbundantGrowth": 1,
     "AbzanBattlePriest": 1,
@@ -111,8 +110,6 @@
     "BastionOfRemembrance": 1,
     "BastionProtector": 1,
     "Beast44Token": 1,
-    "BeastToken": 1,
-    "BeastWithin": 1,
     "BecomesClassLevelTriggeredAbility": 2,
     "BecomesColorlessForestLandEffect": 1,
     "BecomesCreatureAllEffect": 2,
@@ -221,7 +218,7 @@
     "CaptainOfTheWatch": 1,
     "CardIdPredicate": 1,
     "CardsDrawnDuringDrawStepWatcher": 2,
-    "CardsImpl": 25,
+    "CardsImpl": 24,
     "CardsInAllGraveyardsCount": 1,
     "CardsInHandCondition": 1,
     "CardsPutIntoGraveyardWatcher": 2,
@@ -260,9 +257,6 @@
     "ChangelingAbility": 3,
     "ChangelingOutcast": 1,
     "ChannelAbility": 5,
-    "ChaosWarp": 1,
-    "ChaosWarpRevealEffect": 1,
-    "ChaosWarpShuffleIntoLibraryEffect": 1,
     "ChatterfangSquirrelGeneral": 1,
     "ChatterfangSquirrelGeneralReplacementEffect": 1,
     "ChivalricAlliance": 1,
@@ -350,7 +344,7 @@
     "CragcrownPathway": 1,
     "CraterhoofBehemoth": 1,
     "CreateDelayedTriggeredAbilityEffect": 3,
-    "CreateTokenControllerTargetEffect": 5,
+    "CreateTokenControllerTargetEffect": 4,
     "CreateTokenCopySourceEffect": 3,
     "CreateTokenCopyTargetEffect": 16,
     "CreateTokenEffect": 106,
@@ -377,7 +371,7 @@
     "DamageCantBePreventedEffect": 1,
     "DamageEverythingEffect": 1,
     "DamagePlayersEffect": 7,
-    "DamageTargetEffect": 18,
+    "DamageTargetEffect": 17,
     "DamageWithPowerFromOneToAnotherTargetEffect": 1,
     "DarkRitual": 1,
     "DaruWarchief": 1,
@@ -417,7 +411,7 @@
     "DesertedBeach": 1,
     "DesertedTemple": 1,
     "DestroyAllEffect": 5,
-    "DestroyTargetEffect": 36,
+    "DestroyTargetEffect": 34,
     "DetainTargetEffect": 1,
     "Detritivore": 1,
     "DevourAbility": 2,
@@ -612,7 +606,7 @@
     "FilterOpponentsCreaturePermanent": 2,
     "FilterOwnedCard": 2,
     "FilterPermanent": 38,
-    "FilterPermanentCard": 10,
+    "FilterPermanentCard": 9,
     "FilterSpell": 14,
     "FilterStackObject": 6,
     "FinaleOfDevastation": 1,
@@ -954,7 +948,7 @@
     "MobRule": 1,
     "Mockingbird": 1,
     "MockingbirdEffect": 1,
-    "Mode": 29,
+    "Mode": 28,
     "MoleModule": 1,
     "MoleModuleEffect": 1,
     "MomentousFall": 1,
@@ -1440,7 +1434,7 @@
     "TapVariableTargetCost": 1,
     "TargetActivatedOrTriggeredAbility": 1,
     "TargetAnyTarget": 4,
-    "TargetArtifactPermanent": 7,
+    "TargetArtifactPermanent": 6,
     "TargetAttackingCreature": 2,
     "TargetAttackingOrBlockingCreature": 1,
     "TargetCard": 9,
@@ -1453,7 +1447,7 @@
     "TargetControlledCreaturePermanent": 15,
     "TargetControlledPermanent": 9,
     "TargetCreatureOrPlaneswalker": 5,
-    "TargetCreaturePermanent": 35,
+    "TargetCreaturePermanent": 34,
     "TargetDiscard": 1,
     "TargetEnchantmentPermanent": 4,
     "TargetLandPermanent": 5,
@@ -1462,7 +1456,7 @@
     "TargetOpponent": 20,
     "TargetOpponentsChoicePermanent": 1,
     "TargetOpponentsCreaturePermanent": 2,
-    "TargetPermanent": 63,
+    "TargetPermanent": 61,
     "TargetPermanentAmount": 1,
     "TargetPlayer": 17,
     "TargetPlayerOrPlaneswalker": 1,
@@ -1665,10 +1659,10 @@
   "cards": [
     {
       "name": "Abrade",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "Abrade",
       "source": "Mage.Sets/src/mage/cards/a/Abrade.java",
-      "detail": "addTarget called on unknown ability variable mode",
+      "detail": null,
       "constructors": [
         "Abrade",
         "DamageTargetEffect",
@@ -1683,7 +1677,7 @@
       "status": "unsupported",
       "xmage_class": "AbruptDecay",
       "source": "Mage.Sets/src/mage/cards/a/AbruptDecay.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new CantBeCounteredSourceAbility().setRuleAtTheTop(true))",
       "constructors": [
         "AbruptDecay",
         "CantBeCounteredSourceAbility",
@@ -1889,7 +1883,7 @@
       "status": "unsupported",
       "xmage_class": "AnOfferYouCantRefuse",
       "source": "Mage.Sets/src/mage/cards/a/AnOfferYouCantRefuse.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "constructors": [
         "AnOfferYouCantRefuse",
         "CounterTargetEffect",
@@ -1931,7 +1925,7 @@
       "status": "unsupported",
       "xmage_class": "ApproachOfTheSecondSun",
       "source": "Mage.Sets/src/mage/cards/a/ApproachOfTheSecondSun.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ApproachOfTheSecondSunEffect()",
       "constructors": [
         "ApproachOfTheSecondSun",
         "ApproachOfTheSecondSunEffect",
@@ -1993,7 +1987,7 @@
       "status": "unsupported",
       "xmage_class": "ArchdruidsCharm",
       "source": "Mage.Sets/src/mage/cards/a/ArchdruidsCharm.java",
-      "detail": "addTarget called on unknown ability variable mode2",
+      "detail": "unmapped spell effect ArchdruidsCharmMode1Effect(new TargetCardInLibrary(creatureOrLandFilter), true, new FilterLandCard())",
       "constructors": [
         "AddCountersTargetEffect",
         "ArchdruidsCharm",
@@ -2058,7 +2052,7 @@
       "status": "unsupported",
       "xmage_class": "AssassinsTrophy",
       "source": "Mage.Sets/src/mage/cards/a/AssassinsTrophy.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInPlayTargetControllerEffect(false)",
       "constructors": [
         "AssassinsTrophy",
         "DestroyTargetEffect",
@@ -2362,10 +2356,10 @@
     },
     {
       "name": "Beast Within",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "BeastWithin",
       "source": "Mage.Sets/src/mage/cards/b/BeastWithin.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": null,
       "constructors": [
         "BeastToken",
         "BeastWithin",
@@ -2412,7 +2406,7 @@
       "status": "unsupported",
       "xmage_class": "Berserk",
       "source": "Mage.Sets/src/mage/cards/b/Berserk.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new SimpleStaticAbility(Zone.ALL, new BerserkReplacementEffect()), new CombatDamageStepStartedWatcher())",
       "constructors": [
         "AtTheBeginOfNextEndStepDelayedTriggeredAbility",
         "Berserk",
@@ -2448,7 +2442,7 @@
       "status": "unsupported",
       "xmage_class": "BeseechTheMirror",
       "source": "Mage.Sets/src/mage/cards/b/BeseechTheMirror.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new BargainAbility())",
       "constructors": [
         "BargainAbility",
         "BeseechTheMirror",
@@ -2794,7 +2788,7 @@
       "status": "unsupported",
       "xmage_class": "BoltBend",
       "source": "Mage.Sets/src/mage/cards/b/BoltBend.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new SimpleStaticAbility(\n                Zone.ALL, new SpellCostReductionSourceEffect(3, FerociousCondition.instance)\n        ).setRuleAtTheTop(true).addHint(FerociousHint.instance))",
       "constructors": [
         "BoltBend",
         "ChooseNewTargetsTargetEffect",
@@ -3215,7 +3209,7 @@
       "status": "unsupported",
       "xmage_class": "CallInAProfessional",
       "source": "Mage.Sets/src/mage/cards/c/CallInAProfessional.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CantGainLifeAllEffect(Duration.EndOfTurn)",
       "constructors": [
         "CallInAProfessional",
         "CantGainLifeAllEffect",
@@ -3506,10 +3500,10 @@
     },
     {
       "name": "Chaos Warp",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "ChaosWarp",
       "source": "Mage.Sets/src/mage/cards/c/ChaosWarp.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": null,
       "constructors": [
         "CardsImpl",
         "ChaosWarp",
@@ -3640,7 +3634,7 @@
       "status": "unsupported",
       "xmage_class": "ClaimTheFirstborn",
       "source": "Mage.Sets/src/mage/cards/c/ClaimTheFirstborn.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect GainControlTargetEffect(Duration.EndOfTurn)",
       "constructors": [
         "ClaimTheFirstborn",
         "FilterCreaturePermanent",
@@ -3699,7 +3693,7 @@
       "status": "unsupported",
       "xmage_class": "CleverConcealment",
       "source": "Mage.Sets/src/mage/cards/c/CleverConcealment.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
       "constructors": [
         "CleverConcealment",
         "ConvokeAbility",
@@ -3787,7 +3781,7 @@
       "status": "unsupported",
       "xmage_class": "CollectiveResistance",
       "source": "Mage.Sets/src/mage/cards/c/CollectiveResistance.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new DestroyTargetEffect()).addTarget(new TargetEnchantmentPermanent()))",
+      "detail": "unmapped spell statement: this.addAbility(new EscalateAbility(new ManaCostsImpl<>(\"{G}\")))",
       "constructors": [
         "CollectiveResistance",
         "DestroyTargetEffect",
@@ -3830,7 +3824,7 @@
       "status": "unsupported",
       "xmage_class": "CommuneWithDinosaurs",
       "source": "Mage.Sets/src/mage/cards/c/CommuneWithDinosaurs.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LookLibraryAndPickControllerEffect(5, 1, filter, PutCards.HAND, PutCards.BOTTOM_ANY)",
       "constructors": [
         "CommuneWithDinosaurs",
         "FilterCard",
@@ -3881,7 +3875,7 @@
       "status": "unsupported",
       "xmage_class": "ConstantMists",
       "source": "Mage.Sets/src/mage/cards/c/ConstantMists.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new BuybackAbility(new SacrificeTargetCost(StaticFilters.FILTER_LAND)))",
       "constructors": [
         "BuybackAbility",
         "ConstantMists",
@@ -3942,7 +3936,7 @@
       "status": "unsupported",
       "xmage_class": "Counterspell",
       "source": "Mage.Sets/src/mage/cards/c/Counterspell.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "constructors": [
         "CounterTargetEffect",
         "Counterspell",
@@ -4028,7 +4022,7 @@
       "status": "unsupported",
       "xmage_class": "CripplingFear",
       "source": "Mage.Sets/src/mage/cards/c/CripplingFear.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ChooseCreatureTypeEffect(Outcome.Neutral)",
       "constructors": [
         "BoostAllEffect",
         "ChooseCreatureTypeEffect",
@@ -4119,7 +4113,7 @@
       "status": "unsupported",
       "xmage_class": "CullingTheWeak",
       "source": "Mage.Sets/src/mage/cards/c/CullingTheWeak.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE))",
       "constructors": [
         "BasicManaEffect",
         "CullingTheWeak",
@@ -4144,7 +4138,7 @@
       "status": "unsupported",
       "xmage_class": "DarkRitual",
       "source": "Mage.Sets/src/mage/cards/d/DarkRitual.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect BasicManaEffect(Mana.BlackMana(3))",
       "constructors": [
         "BasicManaEffect",
         "DarkRitual"
@@ -4204,7 +4198,7 @@
       "status": "unsupported",
       "xmage_class": "DawnsTruce",
       "source": "Mage.Sets/src/mage/cards/d/DawnsTruce.java",
-      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(\n                HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_PERMANENTS\n        ).concatBy(\"and\"))",
+      "detail": "unmapped spell statement: this.addAbility(new GiftAbility(this, GiftType.CARD))",
       "constructors": [
         "AddContinuousEffectToGame",
         "ConditionalOneShotEffect",
@@ -4234,7 +4228,7 @@
       "status": "unsupported",
       "xmage_class": "DeadlyDispute",
       "source": "Mage.Sets/src/mage/cards/d/DeadlyDispute.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_CREATURE))",
       "constructors": [
         "CreateTokenEffect",
         "DeadlyDispute",
@@ -4248,7 +4242,7 @@
       "status": "unsupported",
       "xmage_class": "DeadlyRollick",
       "source": "Mage.Sets/src/mage/cards/d/DeadlyRollick.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "constructors": [
         "AlternativeCostSourceAbility",
         "DeadlyRollick",
@@ -4330,7 +4324,7 @@
       "status": "unsupported",
       "xmage_class": "DeflectingSwat",
       "source": "Mage.Sets/src/mage/cards/d/DeflectingSwat.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "constructors": [
         "AlternativeCostSourceAbility",
         "ChooseNewTargetsTargetEffect",
@@ -4343,7 +4337,7 @@
       "status": "unsupported",
       "xmage_class": "Delay",
       "source": "Mage.Sets/src/mage/cards/d/Delay.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DelayEffect()",
       "constructors": [
         "Delay",
         "DelayEffect",
@@ -4355,7 +4349,7 @@
       "status": "unsupported",
       "xmage_class": "DelayedBlastFireball",
       "source": "Mage.Sets/src/mage/cards/d/DelayedBlastFireball.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DamagePlayersEffect(\n                Outcome.Damage, DelayedBlastFireballValue.instance, TargetController.OPPONENT\n        )",
       "constructors": [
         "DamageAllEffect",
         "DamagePlayersEffect",
@@ -4403,7 +4397,7 @@
       "status": "unsupported",
       "xmage_class": "DemonicTutor",
       "source": "Mage.Sets/src/mage/cards/d/DemonicTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true)",
       "constructors": [
         "DemonicTutor",
         "SearchLibraryPutInHandEffect",
@@ -4463,7 +4457,7 @@
       "status": "unsupported",
       "xmage_class": "DiabolicIntent",
       "source": "Mage.Sets/src/mage/cards/d/DiabolicIntent.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE))",
       "constructors": [
         "DiabolicIntent",
         "SacrificeTargetCost",
@@ -4694,7 +4688,7 @@
       "status": "unsupported",
       "xmage_class": "EladamrisCall",
       "source": "Mage.Sets/src/mage/cards/e/EladamrisCall.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true, true)",
       "constructors": [
         "EladamrisCall",
         "FilterCard",
@@ -4725,7 +4719,7 @@
       "status": "unsupported",
       "xmage_class": "EldritchEvolution",
       "source": "Mage.Sets/src/mage/cards/e/EldritchEvolution.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE))",
       "constructors": [
         "EldritchEvolution",
         "EldritchEvolutionEffect",
@@ -4741,7 +4735,7 @@
       "status": "unsupported",
       "xmage_class": "ElementalTeachings",
       "source": "Mage.Sets/src/mage/cards/e/ElementalTeachings.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.subtype.add(SubType.LESSON)",
       "constructors": [
         "ElementalTeachings",
         "SearchLibraryForFourDifferentCardsEffect"
@@ -4845,7 +4839,7 @@
       "status": "unsupported",
       "xmage_class": "EmergentSequence",
       "source": "Mage.Sets/src/mage/cards/e/EmergentSequence.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect EmergentSequenceEffect()",
       "constructors": [
         "BecomesCreatureTargetEffect",
         "EmergentSequence",
@@ -4875,7 +4869,7 @@
       "status": "unsupported",
       "xmage_class": "EndTheFestivities",
       "source": "Mage.Sets/src/mage/cards/e/EndTheFestivities.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DamagePlayersEffect(1, TargetController.OPPONENT)",
       "constructors": [
         "DamageAllEffect",
         "DamagePlayersEffect",
@@ -4902,7 +4896,7 @@
       "status": "unsupported",
       "xmage_class": "EnlightenedTutor",
       "source": "Mage.Sets/src/mage/cards/e/EnlightenedTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOnLibraryEffect(new TargetCardInLibrary(filter), true)",
       "constructors": [
         "EnlightenedTutor",
         "FilterCard",
@@ -5113,7 +5107,7 @@
       "status": "unsupported",
       "xmage_class": "Expropriate",
       "source": "Mage.Sets/src/mage/cards/e/Expropriate.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ExpropriateEffect()",
       "constructors": [
         "ControllerIdPredicate",
         "ExileSpellEffect",
@@ -5160,7 +5154,7 @@
       "status": "unsupported",
       "xmage_class": "Fabricate",
       "source": "Mage.Sets/src/mage/cards/f/Fabricate.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(\n                new TargetCardInLibrary(1, StaticFilters.FILTER_CARD_ARTIFACT), true\n        )",
       "constructors": [
         "Fabricate",
         "SearchLibraryPutInHandEffect",
@@ -5275,7 +5269,7 @@
       "status": "unsupported",
       "xmage_class": "FeedTheCycle",
       "source": "Mage.Sets/src/mage/cards/f/FeedTheCycle.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new OrCost(\n                \"forage or pay {B}\", new ForageCost(), new ManaCostsImpl<>(\"{B}\")\n        ))",
       "constructors": [
         "DestroyTargetEffect",
         "FeedTheCycle",
@@ -5420,7 +5414,7 @@
       "status": "unsupported",
       "xmage_class": "FlareOfFortitude",
       "source": "Mage.Sets/src/mage/cards/f/FlareOfFortitude.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(new SacrificeTargetCost(filter)).setRuleAtTheTop(true))",
       "constructors": [
         "AlternativeCostSourceAbility",
         "ColorPredicate",
@@ -5436,7 +5430,7 @@
       "status": "unsupported",
       "xmage_class": "FlawlessManeuver",
       "source": "Mage.Sets/src/mage/cards/f/FlawlessManeuver.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "constructors": [
         "AlternativeCostSourceAbility",
         "FlawlessManeuver",
@@ -5538,7 +5532,7 @@
       "status": "unsupported",
       "xmage_class": "ForceOfNegation",
       "source": "Mage.Sets/src/mage/cards/f/ForceOfNegation.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new ExileFromHandCost(new TargetCardInHand(filter)), NotMyTurnCondition.instance,\n                \"If it's not your turn, you may exile a blue card from \" +\n                        \"your hand rather than pay this spell's mana cost.\"\n        ).addHint(NotMyTurnHint.instance))",
       "constructors": [
         "AlternativeCostSourceAbility",
         "ColorPredicate",
@@ -5555,7 +5549,7 @@
       "status": "unsupported",
       "xmage_class": "ForceOfVigor",
       "source": "Mage.Sets/src/mage/cards/f/ForceOfVigor.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new ExileFromHandCost(new TargetCardInHand(filter)), NotMyTurnCondition.instance,\n                \"If it's not your turn, you may exile a green card from \" +\n                        \"your hand rather than pay this spell's mana cost.\"\n        ).addHint(NotMyTurnHint.instance))",
       "constructors": [
         "AlternativeCostSourceAbility",
         "ColorPredicate",
@@ -5627,7 +5621,7 @@
       "status": "unsupported",
       "xmage_class": "FranticSearch",
       "source": "Mage.Sets/src/mage/cards/f/FranticSearch.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DrawDiscardControllerEffect(2, 2)",
       "constructors": [
         "DrawDiscardControllerEffect",
         "FranticSearch",
@@ -5655,7 +5649,7 @@
       "status": "unsupported",
       "xmage_class": "FromTheAshes",
       "source": "Mage.Sets/src/mage/cards/f/FromTheAshes.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect FromTheAshesEffect()",
       "constructors": [
         "CardsImpl",
         "FromTheAshes",
@@ -5686,7 +5680,7 @@
       "status": "unsupported",
       "xmage_class": "GaeasBlessing",
       "source": "Mage.Sets/src/mage/cards/g/GaeasBlessing.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect TargetPlayerShufflesTargetCardsEffect()",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GaeasBlessing",
@@ -5713,7 +5707,7 @@
       "status": "unsupported",
       "xmage_class": "Gamble",
       "source": "Mage.Sets/src/mage/cards/g/Gamble.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: Effect effect = new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false)",
       "constructors": [
         "DiscardControllerEffect",
         "Gamble",
@@ -5743,7 +5737,7 @@
       "status": "unsupported",
       "xmage_class": "GatherThePack",
       "source": "Mage.Sets/src/mage/cards/g/GatherThePack.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ConditionalOneShotEffect(\n                new RevealLibraryPickControllerEffect(5, 2, StaticFilters.FILTER_CARD_CREATURE_A, PutCards.HAND, PutCards.GRAVEYARD),\n                new RevealLibraryPickControllerEffect(5, 1, StaticFilters.FILTER_CARD_CREATURE_A, PutCards.HAND, PutCards.GRAVEYARD),\n                SpellMasteryCondition.instance, rule\n        )",
       "constructors": [
         "ConditionalOneShotEffect",
         "GatherThePack",
@@ -5807,7 +5801,7 @@
       "status": "unsupported",
       "xmage_class": "GenerousGift",
       "source": "Mage.Sets/src/mage/cards/g/GenerousGift.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped XMage token class ElephantToken",
       "constructors": [
         "CreateTokenControllerTargetEffect",
         "DestroyTargetEffect",
@@ -5879,7 +5873,7 @@
       "status": "unsupported",
       "xmage_class": "GetLost",
       "source": "Mage.Sets/src/mage/cards/g/GetLost.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped expression after MapToken constructor",
       "constructors": [
         "CreateTokenControllerTargetEffect",
         "DestroyTargetEffect",
@@ -6027,7 +6021,7 @@
       "status": "unsupported",
       "xmage_class": "GolgariCharm",
       "source": "Mage.Sets/src/mage/cards/g/GolgariCharm.java",
-      "detail": "addTarget called on unknown ability variable mode",
+      "detail": "unmapped spell effect BoostAllEffect(-1, -1, Duration.EndOfTurn)",
       "constructors": [
         "BoostAllEffect",
         "DestroyTargetEffect",
@@ -6264,7 +6258,7 @@
       "status": "unsupported",
       "xmage_class": "GrimTutor",
       "source": "Mage.Sets/src/mage/cards/g/GrimTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true)",
       "constructors": [
         "GrimTutor",
         "LoseLifeSourceControllerEffect",
@@ -6310,7 +6304,7 @@
       "status": "unsupported",
       "xmage_class": "GrowthSpiral",
       "source": "Mage.Sets/src/mage/cards/g/GrowthSpiral.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DrawCardSourceControllerEffect(1)",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GrowthSpiral",
@@ -6791,7 +6785,7 @@
       "status": "unsupported",
       "xmage_class": "HeroicIntervention",
       "source": "Mage.Sets/src/mage/cards/h/HeroicIntervention.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: Effect effect = new GainAbilityAllEffect(HexproofAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_PERMANENT, false)",
       "constructors": [
         "GainAbilityAllEffect",
         "HeroicIntervention"
@@ -6912,7 +6906,7 @@
       "status": "unsupported",
       "xmage_class": "HopToIt",
       "source": "Mage.Sets/src/mage/cards/h/HopToIt.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CreateTokenEffect(new RabbitToken(), 3)",
       "constructors": [
         "CreateTokenEffect",
         "HopToIt",
@@ -6992,7 +6986,7 @@
       "status": "unsupported",
       "xmage_class": "HourOfReckoning",
       "source": "Mage.Sets/src/mage/cards/h/HourOfReckoning.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
       "constructors": [
         "ConvokeAbility",
         "DestroyAllEffect",
@@ -7055,7 +7049,7 @@
       "status": "unsupported",
       "xmage_class": "IdyllicTutor",
       "source": "Mage.Sets/src/mage/cards/i/IdyllicTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true)",
       "constructors": [
         "FilterEnchantmentCard",
         "IdyllicTutor",
@@ -7085,7 +7079,7 @@
       "status": "unsupported",
       "xmage_class": "ImpsMischief",
       "source": "Mage.Sets/src/mage/cards/i/ImpsMischief.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ChooseNewTargetsTargetEffect(true, true)",
       "constructors": [
         "ChooseNewTargetsTargetEffect",
         "FilterSpell",
@@ -7165,7 +7159,7 @@
       "status": "unsupported",
       "xmage_class": "InsatiableAvarice",
       "source": "Mage.Sets/src/mage/cards/i/InsatiableAvarice.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new DrawCardTargetEffect(3))\n                .addEffect(new LoseLifeTargetEffect(3).withTargetDescription(\"and\"))\n                .addTarget(new TargetPlayer())\n                .withCost(new ManaCostsImpl<>(\"{B}{B}\")))",
+      "detail": "unmapped spell statement: this.addAbility(new SpreeAbility(this))",
       "constructors": [
         "DrawCardTargetEffect",
         "GenericManaCost",
@@ -7204,7 +7198,7 @@
       "status": "unsupported",
       "xmage_class": "InspiringCall",
       "source": "Mage.Sets/src/mage/cards/i/InspiringCall.java",
-      "detail": "unmapped GainAbilityControlledEffect statement: Effect effect = new GainAbilityControlledEffect(\n                IndestructibleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURE_P1P1)",
+      "detail": "unmapped spell effect DrawCardSourceControllerEffect(\n                new PermanentsOnBattlefieldCount(StaticFilters.FILTER_CONTROLLED_CREATURE_P1P1))",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "GainAbilityControlledEffect",
@@ -7217,7 +7211,7 @@
       "status": "unsupported",
       "xmage_class": "InterventionPact",
       "source": "Mage.Sets/src/mage/cards/i/InterventionPact.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.color.setWhite(true)",
       "constructors": [
         "CreateDelayedTriggeredAbilityEffect",
         "InterventionPact",
@@ -7350,7 +7344,7 @@
       "status": "unsupported",
       "xmage_class": "JeskasWill",
       "source": "Mage.Sets/src/mage/cards/j/JeskasWill.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ExileTopXMayPlayUntilEffect(3, Duration.EndOfTurn)\n                .withTextOptions(\"them\", true)))",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setChooseText(\n                \"Choose one. If you control a commander as you cast this spell, you may choose both instead.\"\n        )",
       "constructors": [
         "ExileTopXMayPlayUntilEffect",
         "JeskasWill",
@@ -7513,7 +7507,7 @@
       "status": "unsupported",
       "xmage_class": "KeepWatch",
       "source": "Mage.Sets/src/mage/cards/k/KeepWatch.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped expression after DrawCardSourceControllerEffect constructor",
       "constructors": [
         "AttackingCreatureCount",
         "DrawCardSourceControllerEffect",
@@ -7575,7 +7569,7 @@
       "status": "unsupported",
       "xmage_class": "KindredCharge",
       "source": "Mage.Sets/src/mage/cards/k/KindredCharge.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ChooseCreatureTypeEffect(Outcome.Copy)",
       "constructors": [
         "AtTheBeginOfNextEndStepDelayedTriggeredAbility",
         "ChooseCreatureTypeEffect",
@@ -7694,7 +7688,7 @@
       "status": "unsupported",
       "xmage_class": "KrosanGrip",
       "source": "Mage.Sets/src/mage/cards/k/KrosanGrip.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new SplitSecondAbility())",
       "constructors": [
         "DestroyTargetEffect",
         "KrosanGrip",
@@ -7867,7 +7861,7 @@
       "status": "unsupported",
       "xmage_class": "LifeFromTheLoam",
       "source": "Mage.Sets/src/mage/cards/l/LifeFromTheLoam.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnFromGraveyardToHandTargetEffect()",
       "constructors": [
         "DredgeAbility",
         "FilterLandCard",
@@ -7895,7 +7889,7 @@
       "status": "unsupported",
       "xmage_class": "LivingDeath",
       "source": "Mage.Sets/src/mage/cards/l/LivingDeath.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LivingDeathEffect()",
       "constructors": [
         "LivingDeath",
         "LivingDeathEffect"
@@ -7933,7 +7927,7 @@
       "status": "unsupported",
       "xmage_class": "LongTermPlans",
       "source": "Mage.Sets/src/mage/cards/l/LongTermPlans.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LongTermPlansEffect()",
       "constructors": [
         "LongTermPlans",
         "LongTermPlansEffect",
@@ -8001,7 +7995,7 @@
       "status": "unsupported",
       "xmage_class": "MaddeningCacophony",
       "source": "Mage.Sets/src/mage/cards/m/MaddeningCacophony.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new KickerAbility(\"{3}{U}\"))",
       "constructors": [
         "KickerAbility",
         "MaddeningCacophony",
@@ -8068,7 +8062,7 @@
       "status": "unsupported",
       "xmage_class": "ManaDrain",
       "source": "Mage.Sets/src/mage/cards/m/ManaDrain.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetSpell()",
       "constructors": [
         "AddManaToManaPoolTargetControllerEffect",
         "AtTheBeginOfMainPhaseDelayedTriggeredAbility",
@@ -8095,7 +8089,7 @@
       "status": "unsupported",
       "xmage_class": "ManaSculpt",
       "source": "Mage.Sets/src/mage/cards/m/ManaSculpt.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ManaSculptEffect()",
       "constructors": [
         "AddManaToManaPoolTargetControllerEffect",
         "AtTheBeginOfMainPhaseDelayedTriggeredAbility",
@@ -8159,7 +8153,7 @@
       "status": "unsupported",
       "xmage_class": "ManyPartings",
       "source": "Mage.Sets/src/mage/cards/m/ManyPartings.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(\n                new TargetCardInLibrary(StaticFilters.FILTER_CARD_BASIC_LAND), true\n        )",
       "constructors": [
         "CreateTokenEffect",
         "FoodToken",
@@ -8313,7 +8307,7 @@
       "status": "unsupported",
       "xmage_class": "MerchantScroll",
       "source": "Mage.Sets/src/mage/cards/m/MerchantScroll.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(1, 1, filter), true, true)",
       "constructors": [
         "ColorPredicate",
         "FilterCard",
@@ -8342,7 +8336,7 @@
       "status": "unsupported",
       "xmage_class": "MidnightTilling",
       "source": "Mage.Sets/src/mage/cards/m/MidnightTilling.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect MillThenPutInHandEffect(4, StaticFilters.FILTER_CARD_PERMANENT)",
       "constructors": [
         "MidnightTilling",
         "MillThenPutInHandEffect"
@@ -8450,7 +8444,7 @@
       "status": "unsupported",
       "xmage_class": "MineCollapse",
       "source": "Mage.Sets/src/mage/cards/m/MineCollapse.java",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new SacrificeTargetCost(filter),\n                MyTurnCondition.instance,\n                \"If it's your turn, you may sacrifice a Mountain rather than pay this spell's mana cost.\"\n        ).addHint(MyTurnHint.instance))",
       "constructors": [
         "AlternativeCostSourceAbility",
         "DamageTargetEffect",
@@ -8545,7 +8539,7 @@
       "status": "unsupported",
       "xmage_class": "MobRule",
       "source": "Mage.Sets/src/mage/cards/m/MobRule.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new GainControlAllUntapGainHasteEffect(filter3orLess).withTextOptions(\"those creatures\")))",
+      "detail": "unmapped expression after GainControlAllUntapGainHasteEffect constructor",
       "constructors": [
         "FilterCreaturePermanent",
         "GainControlAllUntapGainHasteEffect",
@@ -8591,7 +8585,7 @@
       "status": "unsupported",
       "xmage_class": "MomentousFall",
       "source": "Mage.Sets/src/mage/cards/m/MomentousFall.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE))",
       "constructors": [
         "MomentousFall",
         "MomentousFallEffect",
@@ -8774,7 +8768,7 @@
       "status": "unsupported",
       "xmage_class": "MuddleTheMixture",
       "source": "Mage.Sets/src/mage/cards/m/MuddleTheMixture.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetSpell(filter)",
       "constructors": [
         "CounterTargetEffect",
         "FilterSpell",
@@ -9064,7 +9058,7 @@
       "status": "unsupported",
       "xmage_class": "MysticalTutor",
       "source": "Mage.Sets/src/mage/cards/m/MysticalTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOnLibraryEffect(new TargetCardInLibrary(filter), true)",
       "constructors": [
         "FilterCard",
         "MysticalTutor",
@@ -9089,7 +9083,7 @@
       "status": "unsupported",
       "xmage_class": "NaturesClaim",
       "source": "Mage.Sets/src/mage/cards/n/NaturesClaim.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect GainLifeTargetControllerEffect(4)",
       "constructors": [
         "DestroyTargetEffect",
         "GainLifeTargetControllerEffect",
@@ -9564,7 +9558,7 @@
       "status": "unsupported",
       "xmage_class": "Oversimplify",
       "source": "Mage.Sets/src/mage/cards/o/Oversimplify.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect OversimplifyEffect()",
       "constructors": [
         "CardsImpl",
         "FractalToken",
@@ -9577,7 +9571,7 @@
       "status": "unsupported",
       "xmage_class": "OverwhelmingStampede",
       "source": "Mage.Sets/src/mage/cards/o/OverwhelmingStampede.java",
-      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(\n                TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURES\n        ).setText(\"Until end of turn, creatures you control gain trample\"))",
+      "detail": "unmapped expression after GainAbilityControlledEffect constructor",
       "constructors": [
         "BoostControlledEffect",
         "GainAbilityControlledEffect",
@@ -9647,7 +9641,7 @@
       "status": "unsupported",
       "xmage_class": "PathToExile",
       "source": "Mage.Sets/src/mage/cards/p/PathToExile.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ExileTargetEffect()",
       "constructors": [
         "ExileTargetEffect",
         "PathToExile",
@@ -9660,7 +9654,7 @@
       "status": "unsupported",
       "xmage_class": "PatriarchsBidding",
       "source": "Mage.Sets/src/mage/cards/p/PatriarchsBidding.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect PatriarchsBiddingEffect()",
       "constructors": [
         "ChoiceCreatureType",
         "FilterCreatureCard",
@@ -9673,7 +9667,7 @@
       "status": "unsupported",
       "xmage_class": "PawpatchFormation",
       "source": "Mage.Sets/src/mage/cards/p/PawpatchFormation.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new DestroyTargetEffect()).addTarget(new TargetEnchantmentPermanent()))",
+      "detail": "unmapped spell target TargetPermanent(StaticFilters.FILTER_CREATURE_FLYING)",
       "constructors": [
         "CreateTokenEffect",
         "DestroyTargetEffect",
@@ -9703,7 +9697,7 @@
       "status": "unsupported",
       "xmage_class": "PerchProtection",
       "source": "Mage.Sets/src/mage/cards/p/PerchProtection.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new GiftAbility(this, GiftType.EXTRA_TURN))",
       "constructors": [
         "CreateTokenEffect",
         "ExileSpellEffect",
@@ -9756,7 +9750,7 @@
       "status": "unsupported",
       "xmage_class": "PerplexingTest",
       "source": "Mage.Sets/src/mage/cards/p/PerplexingTest.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ReturnToHandFromBattlefieldAllEffect(filter)))",
+      "detail": "unmapped spell effect ReturnToHandFromBattlefieldAllEffect(StaticFilters.FILTER_CREATURE_TOKENS)",
       "constructors": [
         "FilterCreaturePermanent",
         "Mode",
@@ -9769,7 +9763,7 @@
       "status": "unsupported",
       "xmage_class": "PersonalTutor",
       "source": "Mage.Sets/src/mage/cards/p/PersonalTutor.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOnLibraryEffect(new TargetCardInLibrary(filter), true)",
       "constructors": [
         "FilterCard",
         "PersonalTutor",
@@ -10099,7 +10093,7 @@
       "status": "unsupported",
       "xmage_class": "ProtectTheNegotiators",
       "source": "Mage.Sets/src/mage/cards/p/ProtectTheNegotiators.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new KickerAbility(\"{W}\"))",
       "constructors": [
         "ConditionalOneShotEffect",
         "CounterUnlessPaysEffect",
@@ -10145,7 +10139,7 @@
       "status": "unsupported",
       "xmage_class": "PsychicSpiral",
       "source": "Mage.Sets/src/mage/cards/p/PsychicSpiral.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect PsychicSpiralEffect()",
       "constructors": [
         "PsychicSpiral",
         "PsychicSpiralEffect",
@@ -10157,7 +10151,7 @@
       "status": "unsupported",
       "xmage_class": "QuandrixCommand",
       "source": "Mage.Sets/src/mage/cards/q/QuandrixCommand.java",
-      "detail": "addTarget called on unknown ability variable mode",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setMinModes(2)",
       "constructors": [
         "AddCountersTargetEffect",
         "CounterTargetEffect",
@@ -10223,7 +10217,7 @@
       "status": "unsupported",
       "xmage_class": "RainOfFilth",
       "source": "Mage.Sets/src/mage/cards/r/RainOfFilth.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: ActivatedManaAbilityImpl ability = new SimpleManaAbility(Zone.BATTLEFIELD, Mana.BlackMana(1), new SacrificeSourceCost().setText(\"sacrifice this land\"))",
       "constructors": [
         "GainAbilityAllEffect",
         "RainOfFilth",
@@ -10236,7 +10230,7 @@
       "status": "unsupported",
       "xmage_class": "RaiseThePalisade",
       "source": "Mage.Sets/src/mage/cards/r/RaiseThePalisade.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ChooseCreatureTypeEffect(Outcome.Neutral)",
       "constructors": [
         "ChooseCreatureTypeEffect",
         "FilterCreaturePermanent",
@@ -10249,7 +10243,7 @@
       "status": "unsupported",
       "xmage_class": "RaiseThePast",
       "source": "Mage.Sets/src/mage/cards/r/RaiseThePast.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnFromYourGraveyardToBattlefieldAllEffect(filter)",
       "constructors": [
         "FilterCreatureCard",
         "ManaValuePredicate",
@@ -10262,7 +10256,7 @@
       "status": "unsupported",
       "xmage_class": "RakdosCharm",
       "source": "Mage.Sets/src/mage/cards/r/RakdosCharm.java",
-      "detail": "addTarget called on unknown ability variable mode",
+      "detail": "unmapped spell effect ExileGraveyardAllTargetPlayerEffect()",
       "constructors": [
         "DestroyTargetEffect",
         "ExileGraveyardAllTargetPlayerEffect",
@@ -10279,7 +10273,7 @@
       "status": "unsupported",
       "xmage_class": "RallyOfWings",
       "source": "Mage.Sets/src/mage/cards/r/RallyOfWings.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect UntapAllControllerEffect(StaticFilters.FILTER_PERMANENT_CREATURES)",
       "constructors": [
         "AbilityPredicate",
         "BoostAllEffect",
@@ -10293,7 +10287,7 @@
       "status": "unsupported",
       "xmage_class": "RamThrough",
       "source": "Mage.Sets/src/mage/cards/r/RamThrough.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect RamThroughEffect()",
       "constructors": [
         "EachTargetPointer",
         "RamThrough",
@@ -10367,7 +10361,7 @@
       "status": "unsupported",
       "xmage_class": "RapidHybridization",
       "source": "Mage.Sets/src/mage/cards/r/RapidHybridization.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DestroyTargetEffect(true)",
       "constructors": [
         "DestroyTargetEffect",
         "FrogLizardToken",
@@ -10422,7 +10416,7 @@
       "status": "unsupported",
       "xmage_class": "RealmsUncharted",
       "source": "Mage.Sets/src/mage/cards/r/RealmsUncharted.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryForFourDifferentCardsEffect(\n                StaticFilters.FILTER_CARD_LANDS, PutCards.HAND, false\n        )",
       "constructors": [
         "RealmsUncharted",
         "SearchLibraryForFourDifferentCardsEffect"
@@ -10433,7 +10427,7 @@
       "status": "unsupported",
       "xmage_class": "Reanimate",
       "source": "Mage.Sets/src/mage/cards/r/Reanimate.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetCardInGraveyard(StaticFilters.FILTER_CARD_CREATURE)",
       "constructors": [
         "LoseLifeSourceControllerEffect",
         "Reanimate",
@@ -10446,7 +10440,7 @@
       "status": "unsupported",
       "xmage_class": "RecklessHandling",
       "source": "Mage.Sets/src/mage/cards/r/RecklessHandling.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped expression after SearchLibraryPutInHandEffect constructor",
       "constructors": [
         "RecklessHandling",
         "RecklessHandlingEffect",
@@ -10574,7 +10568,7 @@
       "status": "unsupported",
       "xmage_class": "Replenish",
       "source": "Mage.Sets/src/mage/cards/r/Replenish.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnFromYourGraveyardToBattlefieldAllEffect(StaticFilters.FILTER_CARD_ENCHANTMENTS)",
       "constructors": [
         "Replenish",
         "ReturnFromYourGraveyardToBattlefieldAllEffect"
@@ -10585,7 +10579,7 @@
       "status": "unsupported",
       "xmage_class": "Reprieve",
       "source": "Mage.Sets/src/mage/cards/r/Reprieve.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnToHandTargetEffect()",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "Reprieve",
@@ -10649,7 +10643,7 @@
       "status": "unsupported",
       "xmage_class": "ReturnTheFavor",
       "source": "Mage.Sets/src/mage/cards/r/ReturnTheFavor.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter2))\n                .withCost(new GenericManaCost(1)))",
+      "detail": "unmapped spell statement: this.addAbility(new SpreeAbility(this))",
       "constructors": [
         "ChooseNewTargetsTargetEffect",
         "CopyTargetStackObjectEffect",
@@ -10686,7 +10680,7 @@
       "status": "unsupported",
       "xmage_class": "ReviveTheShire",
       "source": "Mage.Sets/src/mage/cards/r/ReviveTheShire.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnFromGraveyardToHandTargetEffect()",
       "constructors": [
         "CreateTokenEffect",
         "FilterPermanentCard",
@@ -10743,7 +10737,7 @@
       "status": "unsupported",
       "xmage_class": "RishkarsExpertise",
       "source": "Mage.Sets/src/mage/cards/r/RishkarsExpertise.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: Effect effect = new DrawCardSourceControllerEffect(GreatestAmongPermanentsValue.POWER_CONTROLLED_CREATURES)",
       "constructors": [
         "CastFromHandForFreeEffect",
         "DrawCardSourceControllerEffect",
@@ -10889,7 +10883,7 @@
       "status": "unsupported",
       "xmage_class": "RootcastApprenticeship",
       "source": "Mage.Sets/src/mage/cards/r/RootcastApprenticeship.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new CreateTokenCopyTargetEffect()).addTarget(new TargetPermanent(filter)))",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setMinModes(3)",
       "constructors": [
         "AddCountersTargetEffect",
         "CreateTokenCopyTargetEffect",
@@ -10943,7 +10937,7 @@
       "status": "unsupported",
       "xmage_class": "RudeAwakening",
       "source": "Mage.Sets/src/mage/cards/r/RudeAwakening.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(mode)",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setMinModes(1)",
       "constructors": [
         "BecomesCreatureAllEffect",
         "CreatureToken",
@@ -10959,7 +10953,7 @@
       "status": "unsupported",
       "xmage_class": "Ruination",
       "source": "Mage.Sets/src/mage/cards/r/Ruination.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DestroyAllEffect(FilterLandPermanent.nonbasicLands())",
       "constructors": [
         "DestroyAllEffect",
         "Ruination"
@@ -11102,7 +11096,7 @@
       "status": "unsupported",
       "xmage_class": "SavorTheMoment",
       "source": "Mage.Sets/src/mage/cards/s/SavorTheMoment.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect AddExtraTurnControllerEffect()",
       "constructors": [
         "AddExtraTurnControllerEffect",
         "SavorTheMoment",
@@ -11132,7 +11126,7 @@
       "status": "unsupported",
       "xmage_class": "SawInHalf",
       "source": "Mage.Sets/src/mage/cards/s/SawInHalf.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SawInHalfEffect()",
       "constructors": [
         "CreateTokenCopyTargetEffect",
         "SawInHalf",
@@ -11157,7 +11151,7 @@
       "status": "unsupported",
       "xmage_class": "ScalesOfShale",
       "source": "Mage.Sets/src/mage/cards/s/ScalesOfShale.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new AffinityAbility(AffinityType.LIZARDS))",
       "constructors": [
         "AffinityAbility",
         "BoostTargetEffect",
@@ -11171,7 +11165,7 @@
       "status": "unsupported",
       "xmage_class": "Scapeshift",
       "source": "Mage.Sets/src/mage/cards/s/Scapeshift.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ScapeshiftEffect()",
       "constructors": [
         "CardsImpl",
         "FilterLandCard",
@@ -11347,7 +11341,7 @@
       "status": "unsupported",
       "xmage_class": "SeasonOfTheBurrow",
       "source": "Mage.Sets/src/mage/cards/s/SeasonOfTheBurrow.java",
-      "detail": "addTarget called on unknown ability variable mode2",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setMaxPawPrints(5)",
       "constructors": [
         "CreateTokenEffect",
         "DrawCardTargetControllerEffect",
@@ -11385,7 +11379,7 @@
       "status": "unsupported",
       "xmage_class": "SecondHarvest",
       "source": "Mage.Sets/src/mage/cards/s/SecondHarvest.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SecondHarvestEffect()",
       "constructors": [
         "CreateTokenCopyTargetEffect",
         "FilterControlledPermanent",
@@ -11481,7 +11475,7 @@
       "status": "unsupported",
       "xmage_class": "SeveredStrands",
       "source": "Mage.Sets/src/mage/cards/s/SeveredStrands.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new SacrificeTargetCost(StaticFilters.FILTER_PERMANENT_CREATURE))",
       "constructors": [
         "DestroyTargetEffect",
         "GainLifeEffect",
@@ -11575,7 +11569,7 @@
       "status": "unsupported",
       "xmage_class": "ShootTheSheriff",
       "source": "Mage.Sets/src/mage/cards/s/ShootTheSheriff.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetPermanent(filter)",
       "constructors": [
         "DestroyTargetEffect",
         "FilterCreaturePermanent",
@@ -11615,7 +11609,7 @@
       "status": "unsupported",
       "xmage_class": "Silence",
       "source": "Mage.Sets/src/mage/cards/s/Silence.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SilenceEffect()",
       "constructors": [
         "Silence",
         "SilenceEffect"
@@ -11777,7 +11771,7 @@
       "status": "unsupported",
       "xmage_class": "SolveTheEquation",
       "source": "Mage.Sets/src/mage/cards/s/SolveTheEquation.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(\n                new TargetCardInLibrary(StaticFilters.FILTER_CARD_INSTANT_OR_SORCERY), true\n        )",
       "constructors": [
         "SearchLibraryPutInHandEffect",
         "SolveTheEquation",
@@ -11919,7 +11913,7 @@
       "status": "unsupported",
       "xmage_class": "SplendidReclamation",
       "source": "Mage.Sets/src/mage/cards/s/SplendidReclamation.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ReturnFromYourGraveyardToBattlefieldAllEffect(StaticFilters.FILTER_CARD_LANDS, true)",
       "constructors": [
         "ReturnFromYourGraveyardToBattlefieldAllEffect",
         "SplendidReclamation"
@@ -12116,7 +12110,7 @@
       "status": "unsupported",
       "xmage_class": "StormOfSouls",
       "source": "Mage.Sets/src/mage/cards/s/StormOfSouls.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect StormOfSoulsReturnEffect()",
       "constructors": [
         "CardsImpl",
         "ExileSpellEffect",
@@ -12173,7 +12167,7 @@
       "status": "unsupported",
       "xmage_class": "StrikeItRich",
       "source": "Mage.Sets/src/mage/cards/s/StrikeItRich.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CreateTokenEffect(new TreasureToken())",
       "constructors": [
         "CreateTokenEffect",
         "FlashbackAbility",
@@ -12245,7 +12239,7 @@
       "status": "unsupported",
       "xmage_class": "SummerBloom",
       "source": "Mage.Sets/src/mage/cards/s/SummerBloom.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect PlayAdditionalLandsControllerEffect(3, Duration.EndOfTurn)",
       "constructors": [
         "PlayAdditionalLandsControllerEffect",
         "SummerBloom"
@@ -12378,7 +12372,7 @@
       "status": "unsupported",
       "xmage_class": "SwanSong",
       "source": "Mage.Sets/src/mage/cards/s/SwanSong.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "constructors": [
         "CounterTargetEffect",
         "CreateTokenControllerTargetEffect",
@@ -12407,7 +12401,7 @@
       "status": "unsupported",
       "xmage_class": "SwordsToPlowshares",
       "source": "Mage.Sets/src/mage/cards/s/SwordsToPlowshares.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ExileAndGainLifeEqualPowerTargetEffect()",
       "constructors": [
         "ExileAndGainLifeEqualPowerTargetEffect",
         "SwordsToPlowshares",
@@ -12419,7 +12413,7 @@
       "status": "unsupported",
       "xmage_class": "SylvanAwakening",
       "source": "Mage.Sets/src/mage/cards/s/SylvanAwakening.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect BecomesCreatureAllEffect(\n                new CreatureToken(2, 2, \"2/2 Elemental creatures with reach, indestructible, and haste\")\n                .withSubType(SubType.ELEMENTAL)\n                .withAbility(ReachAbility.getInstance())\n                .withAbility(IndestructibleAbility.getInstance())\n                .withAbility(HasteAbility.getInstance()),\n                \"lands\",\n                new FilterControlledLandPermanent(\"all lands you control\"),\n                Duration.UntilYourNextTurn,\n                false)",
       "constructors": [
         "BecomesCreatureAllEffect",
         "CreatureToken",
@@ -12466,7 +12460,7 @@
       "status": "unsupported",
       "xmage_class": "SylvanScrying",
       "source": "Mage.Sets/src/mage/cards/s/SylvanScrying.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true)",
       "constructors": [
         "FilterLandCard",
         "SearchLibraryPutInHandEffect",
@@ -12668,7 +12662,7 @@
       "status": "unsupported",
       "xmage_class": "TasteOfDeath",
       "source": "Mage.Sets/src/mage/cards/t/TasteOfDeath.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SacrificeAllEffect(3, StaticFilters.FILTER_PERMANENT_CREATURES)",
       "constructors": [
         "CreateTokenEffect",
         "FoodToken",
@@ -12797,7 +12791,7 @@
       "status": "unsupported",
       "xmage_class": "TemporalExtortion",
       "source": "Mage.Sets/src/mage/cards/t/TemporalExtortion.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new CastSourceTriggeredAbility(new TemporalExtortionCounterSourceEffect()))",
       "constructors": [
         "AddExtraTurnControllerEffect",
         "CastSourceTriggeredAbility",
@@ -12810,7 +12804,7 @@
       "status": "unsupported",
       "xmage_class": "TemptWithDiscovery",
       "source": "Mage.Sets/src/mage/cards/t/TemptWithDiscovery.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect TemptWithDiscoveryEffect()",
       "constructors": [
         "FilterLandCard",
         "TargetCardInLibrary",
@@ -12863,7 +12857,7 @@
       "status": "unsupported",
       "xmage_class": "TestOfTalents",
       "source": "Mage.Sets/src/mage/cards/t/TestOfTalents.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetAndSearchGraveyardHandLibraryEffect(true, \"its controller's\", \"any number of cards with the same name as that spell\", true)",
       "constructors": [
         "CounterTargetAndSearchGraveyardHandLibraryEffect",
         "TargetSpell",
@@ -13213,7 +13207,7 @@
       "status": "unsupported",
       "xmage_class": "TibaltsTrickery",
       "source": "Mage.Sets/src/mage/cards/t/TibaltsTrickery.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect TibaltsTrickeryEffect()",
       "constructors": [
         "ApprovingObject",
         "FilterCard",
@@ -13357,7 +13351,7 @@
       "status": "unsupported",
       "xmage_class": "ToxicDeluge",
       "source": "Mage.Sets/src/mage/cards/t/ToxicDeluge.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.getSpellAbility().addCost(new PayVariableLifeCost(true))",
       "constructors": [
         "BoostAllEffect",
         "PayVariableLifeCost",
@@ -13437,7 +13431,7 @@
       "status": "unsupported",
       "xmage_class": "Traumatize",
       "source": "Mage.Sets/src/mage/cards/t/Traumatize.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetPlayer()",
       "constructors": [
         "MillHalfLibraryTargetEffect",
         "TargetPlayer",
@@ -13449,7 +13443,7 @@
       "status": "unsupported",
       "xmage_class": "TraverseTheUlvenwald",
       "source": "Mage.Sets/src/mage/cards/t/TraverseTheUlvenwald.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ConditionalOneShotEffect(\n                new SearchLibraryPutInHandEffect(new TargetCardInLibrary(1, 1, StaticFilters.FILTER_CARD_CREATURE_OR_LAND), true),\n                new SearchLibraryPutInHandEffect(new TargetCardInLibrary(1, 1, StaticFilters.FILTER_CARD_BASIC_LAND), true),\n                DeliriumCondition.instance, rule\n        )",
       "constructors": [
         "ConditionalOneShotEffect",
         "SearchLibraryPutInHandEffect",
@@ -13493,7 +13487,7 @@
       "status": "unsupported",
       "xmage_class": "TriumphOfTheHordes",
       "source": "Mage.Sets/src/mage/cards/t/TriumphOfTheHordes.java",
-      "detail": "unmapped GainAbilityControlledEffect statement: this.getSpellAbility().addEffect(new GainAbilityControlledEffect(TrampleAbility.getInstance(),\n                Duration.EndOfTurn, StaticFilters.FILTER_PERMANENT_CREATURES).setText(\"and gain trample\"))",
+      "detail": "unmapped expression after BoostControlledEffect constructor",
       "constructors": [
         "BoostControlledEffect",
         "GainAbilityControlledEffect",
@@ -13671,7 +13665,7 @@
       "status": "unsupported",
       "xmage_class": "UntimelyMalfunction",
       "source": "Mage.Sets/src/mage/cards/u/UntimelyMalfunction.java",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
+      "detail": "unmapped spell statement: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
       "constructors": [
         "CantBlockTargetEffect",
         "ChooseNewTargetsTargetEffect",
@@ -13873,7 +13867,7 @@
       "status": "unsupported",
       "xmage_class": "VerdantCommand",
       "source": "Mage.Sets/src/mage/cards/v/VerdantCommand.java",
-      "detail": "addTarget called on unknown ability variable mode",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setMinModes(2)",
       "constructors": [
         "CounterTargetEffect",
         "CreateTokenTargetEffect",
@@ -13934,7 +13928,7 @@
       "status": "unsupported",
       "xmage_class": "Vitalize",
       "source": "Mage.Sets/src/mage/cards/v/Vitalize.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect UntapAllControllerEffect(StaticFilters.FILTER_PERMANENT_CREATURE, \"Untap all creatures you control\")",
       "constructors": [
         "UntapAllControllerEffect",
         "Vitalize"
@@ -13957,7 +13951,7 @@
       "status": "unsupported",
       "xmage_class": "VolcanicOffering",
       "source": "Mage.Sets/src/mage/cards/v/VolcanicOffering.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect VolcanicOfferingEffect()",
       "constructors": [
         "ControllerIdPredicate",
         "FilterCreaturePermanent",
@@ -14305,7 +14299,7 @@
       "status": "unsupported",
       "xmage_class": "Windfall",
       "source": "Mage.Sets/src/mage/cards/w/Windfall.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect WindfallEffect()",
       "constructors": [
         "Windfall",
         "WindfallEffect"
@@ -14316,7 +14310,7 @@
       "status": "unsupported",
       "xmage_class": "WindingWay",
       "source": "Mage.Sets/src/mage/cards/w/WindingWay.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect WindingWayEffect()",
       "constructors": [
         "CardsImpl",
         "WindingWay",
@@ -14370,7 +14364,7 @@
       "status": "unsupported",
       "xmage_class": "WitheringTorment",
       "source": "Mage.Sets/src/mage/cards/w/WitheringTorment.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LoseLifeSourceControllerEffect(2)",
       "constructors": [
         "DestroyTargetEffect",
         "LoseLifeSourceControllerEffect",
@@ -14421,7 +14415,7 @@
       "status": "unsupported",
       "xmage_class": "WorthyCause",
       "source": "Mage.Sets/src/mage/cards/w/WorthyCause.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new BuybackAbility(\"{2}\"))",
       "constructors": [
         "BuybackAbility",
         "GainLifeEffect",

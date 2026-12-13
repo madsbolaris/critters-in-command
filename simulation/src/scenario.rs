@@ -14,6 +14,7 @@ mod activated;
 mod entered;
 mod etb_draw;
 mod metalcraft;
+mod spells;
 mod stash;
 mod tokens;
 mod triggered;
@@ -23,6 +24,7 @@ pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard,
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
+pub use spells::{SpellRole, SpellScenario, SpellStep};
 pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
@@ -166,6 +168,11 @@ pub enum ScenarioAction {
     /// Mightstone and Weakstone's modal ETB and Powerstone mana, in a registered world.
     EtbDraw {
         case: EtbDrawScenario,
+    },
+    /// Beast Within's, Abrade's, and Chaos Warp's targeted (and modal) removal instants cast
+    /// and resolved in a registered world.
+    Spell {
+        case: SpellScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -415,6 +422,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(etb_draw) = etb_draw::generate(card) else {
         return scenarios;
     };
+    let Some(spells) = spells::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -423,6 +433,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(costed);
     scenarios.extend(stash);
     scenarios.extend(etb_draw);
+    scenarios.extend(spells);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1170,6 +1181,9 @@ pub fn execute(
     }
     if let ScenarioAction::EtbDraw { case } = action {
         return etb_draw::execute(card, case);
+    }
+    if let ScenarioAction::Spell { case } = action {
+        return spells::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

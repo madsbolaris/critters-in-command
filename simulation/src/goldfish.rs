@@ -1098,6 +1098,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             && (card.card_types != vec![CardType::Sorcery]
                 || card.abilities.len() != 1
                 || card.abilities[0].kind != AbilityKind::Spell)
+            && !is_held_removal_instant(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
@@ -1108,8 +1109,31 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
     Ok(())
 }
 
+/// Targeted removal instants the goldfish holds and never casts (`is_castable_card` is false
+/// for every instant): Beast Within, Abrade, and Chaos Warp (`ir::is_removal_spell`, exactly
+/// one spell ability on an instant). Conservative documented policy — a goldfish opponent has
+/// no permanents, so every legal target is the goldfish player's own:
+///
+/// - Beast Within: destroying one of its own permanents for a 3/3 Beast is never cast (a land
+///   or mana rock traded for a vanilla creature is not reliably beneficial and is not
+///   modeled as a choice);
+/// - Abrade: damaging its own creature or destroying its own artifact is never beneficial;
+/// - Chaos Warp: shuffling its own permanent away for a random top card is a gamble the
+///   goldfish never takes.
+///
+/// They stay in hand (and still count toward hand size and discard choices).
+fn is_held_removal_instant(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_removal_spell(ability))
+}
+
 fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if supported_search_activation(ability) {
+        return Ok(());
+    }
+    // Held removal instants (`is_held_removal_instant`) are never cast; only the exact
+    // shapes are accepted.
+    if crate::ir::is_removal_spell(ability) {
         return Ok(());
     }
     if ability.kind == AbilityKind::Activated {
@@ -1680,7 +1704,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::GainAbilityTarget { .. }
         | Effect::ReturnFromGraveyardToHandTarget
         | Effect::DealDamageToTarget { .. }
-        | Effect::CreateToken { .. } => {
+        | Effect::CreateToken { .. }
+        | Effect::DestroyTarget
+        | Effect::CreateTokenForTargetController { .. }
+        | Effect::ShuffleTargetIntoOwnersLibrary
+        | Effect::OwnerRevealsTopPermanentOntoBattlefield => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -9640,5 +9668,73 @@ mod tests {
             drawn += first.cards_drawn;
         }
         assert!(drawn > 0);
+    }
+
+    fn removal_instants() -> [CardDefinition; 3] {
+        [
+            crate::generated::beast_within::definition().clone(),
+            crate::generated::abrade::definition().clone(),
+            crate::generated::chaos_warp::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn removal_instants_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&removal_instants()).unwrap();
+        let [beast, abrade, warp] = removal_instants();
+        let mut sorcery = beast.clone();
+        sorcery.card_types = vec![CardType::Sorcery];
+        assert!(validate_runtime_capabilities(&[sorcery]).is_err());
+        let mut reversed = warp.clone();
+        reversed.abilities[0].effects.swap(0, 1);
+        assert!(validate_runtime_capabilities(&[reversed]).is_err());
+        let mut damage_only = abrade.clone();
+        if let Effect::Modal { modes } = &mut damage_only.abilities[0].effects[0] {
+            modes.pop();
+        }
+        assert!(validate_runtime_capabilities(&[damage_only]).is_err());
+        // A plain targetless instant is still unsupported.
+        let mut plain = warp;
+        plain.abilities[0].targets.clear();
+        plain.abilities[0].effects = vec![Effect::DrawCards { amount: 1 }];
+        assert!(validate_runtime_capabilities(&[plain]).is_err());
+    }
+
+    #[test]
+    fn removal_instants_are_held_never_cast_at_own_permanents() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = removal_instants()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 10);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(simulation.state.cards_in(Zone::Battlefield).len(), 1);
+    }
+
+    #[test]
+    fn decks_with_removal_instants_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in removal_instants() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
     }
 }
