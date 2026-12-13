@@ -160,6 +160,11 @@ enum Shape {
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
 /// modes, or a removal-spell effect.
 pub(super) fn is_spell_family(ability: &Ability) -> bool {
+    if crate::ir::is_aura_attach_land_spell(ability)
+        || crate::ir::is_boseiju_channel_ability(ability)
+    {
+        return false;
+    }
     ability.kind == AbilityKind::Spell
         && (!ability.targets.is_empty()
             || ability.effects.iter().any(|effect| {

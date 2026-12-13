@@ -1,0 +1,68 @@
+{
+  "card": "Boseiju, Who Endures",
+  "required_scenarios": [
+    {
+      "id": "destroys-artifact-search-declined",
+      "method": "destroysArtifactOpponentDeclinesSearch",
+      "semantics": [
+        "channel: activated from hand by paying {1}{G} and discarding Boseiju",
+        "destroy target artifact an opponent controls",
+        "that player may search; declining searches nothing"
+      ]
+    },
+    {
+      "id": "destroys-nonbasic-land-opponent-searches",
+      "method": "destroysNonbasicLandOpponentSearches",
+      "semantics": [
+        "destroy target nonbasic land an opponent controls",
+        "that player searches their library for a land card with a basic land type and puts it onto the battlefield untapped"
+      ]
+    },
+    {
+      "id": "no-legal-target",
+      "method": "noChannelWithoutLegalTarget",
+      "semantics": [
+        "target must be an artifact, enchantment, or nonbasic land an opponent controls",
+        "an opponent's basic land, an opponent's creature, and the activator's own artifact are not legal targets"
+      ]
+    },
+    {
+      "id": "legendary-creature-reduces-cost",
+      "method": "legendaryCreatureReducesCost",
+      "semantics": [
+        "this ability costs {1} less to activate for each legendary creature you control",
+        "with one legendary creature channel costs only {G}"
+      ]
+    },
+    {
+      "id": "colored-cost-not-reduced",
+      "method": "coloredCostNotReduced",
+      "semantics": [
+        "the reduction applies to generic mana only: with two legendary creatures {G} is still required"
+      ]
+    },
+    {
+      "id": "nonlegendary-does-not-count",
+      "method": "nonlegendaryCreatureDoesNotReduce",
+      "semantics": [
+        "a nonlegendary creature does not reduce the cost: {1}{G} is still required"
+      ]
+    },
+    {
+      "id": "indestructible-search-still-offered",
+      "method": "indestructibleTargetSearchStillOffered",
+      "semantics": [
+        "destroy does not destroy an indestructible artifact",
+        "its controller may still search for a land with a basic land type"
+      ]
+    },
+    {
+      "id": "taps-for-green",
+      "method": "tapsForGreen",
+      "semantics": [
+        "{T}: Add {G}: Boseiju on the battlefield pays for a green spell"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

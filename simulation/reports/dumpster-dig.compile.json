@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 61,
-  "unsupported_cards": 39,
+  "supported_cards": 64,
+  "unsupported_cards": 36,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -172,9 +172,45 @@
     {
       "name": "Aggravated Assault",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addEffect called on unknown ability variable ability",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Aggravated Assault",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": "SorcerySpeed",
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 3
+                },
+                "Red",
+                "Red"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "UntapAllControlledCreatures",
+              "AdditionalCombatAndMainPhase"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Akroma's Memorial",
@@ -656,9 +692,86 @@
     {
       "name": "Boseiju, Who Endures",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addEffect called on unknown ability variable ability",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Boseiju, Who Endures",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "ManaReducedPerLegendaryCreature": [
+                    {
+                      "Generic": 1
+                    },
+                    "Green"
+                  ]
+                },
+                "DiscardSource"
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "Opponent",
+                  "owner": null,
+                  "card_types": [
+                    "Artifact",
+                    "Enchantment",
+                    "Land"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null,
+                  "land_alternative_nonbasic": true
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget",
+              "TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Burgeoning",
@@ -2684,7 +2797,7 @@
       "name": "Sokenzan, Crucible of Defiance",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped semantic statements in recognized mana family: [\"Ability ability = new ChannelAbility(\\\"{3}{R}\\\", new SokenzanCrucibleOfDefianceEffect())\", \"ability.setCostAdjuster(LegendaryCreatureCostAdjuster.instance)\", \"this.addAbility(ability.addHint(LegendaryCreatureCostAdjuster.getHint()))\"]",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ChannelAbility(\"{3}{R}\", new SokenzanCrucibleOfDefianceEffect())",
       "definition": null
     },
     {
@@ -3311,7 +3424,7 @@
       "name": "Utopia Sprawl",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor EnchantedTappedTriggeredManaAbility",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: this.getSpellAbility().addTarget(auraTarget)",
       "definition": null
     },
     {
@@ -3457,9 +3570,86 @@
     {
       "name": "Wild Growth",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Wild Growth",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [
+          "Aura"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Land"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "AttachToTarget"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EnchantLand"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EnchantedPermanentTappedForMana",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaToEnchantedPermanentController": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Windswept Heath",

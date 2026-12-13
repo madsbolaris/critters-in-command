@@ -14,6 +14,7 @@ mod activated;
 mod entered;
 mod etb_draw;
 mod metalcraft;
+mod phase_channel_aura;
 mod spells;
 mod stash;
 mod tokens;
@@ -24,6 +25,7 @@ pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard,
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
+pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
 pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
@@ -173,6 +175,11 @@ pub enum ScenarioAction {
     /// and resolved in a registered world.
     Spell {
         case: SpellScenario,
+    },
+    /// Aggravated Assault's sorcery-speed untap and extra phases, Boseiju's channel from
+    /// hand, and Wild Growth's Aura and enchanted-land mana trigger, in a registered world.
+    PhaseChannelAura {
+        case: PcaScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -428,6 +435,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(spells) = spells::generate(card) else {
         return scenarios;
     };
+    let Some(phase_channel_aura) = phase_channel_aura::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -437,6 +447,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(stash);
     scenarios.extend(etb_draw);
     scenarios.extend(spells);
+    scenarios.extend(phase_channel_aura);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1034,7 +1045,12 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
             }
             Some(selected)
         }
-        Cost::None | Cost::Mana(_) | Cost::Discard { .. } | Cost::RemoveCounters { .. } => None,
+        Cost::None
+        | Cost::Mana(_)
+        | Cost::Discard { .. }
+        | Cost::RemoveCounters { .. }
+        | Cost::DiscardSource
+        | Cost::ManaReducedPerLegendaryCreature(_) => None,
         // TODO(step 3): Cost::SacrificeTarget selection count for scenarios.
         Cost::SacrificeTarget { .. } => None,
     }
@@ -1188,6 +1204,9 @@ pub fn execute(
     }
     if let ScenarioAction::Spell { case } = action {
         return spells::execute(card, case);
+    }
+    if let ScenarioAction::PhaseChannelAura { case } = action {
+        return phase_channel_aura::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
@@ -3775,6 +3794,7 @@ mod tests {
                 basic: None,
                 minimum_mana_value: None,
                 maximum_mana_value: None,
+                land_alternative_nonbasic: false,
             },
             minimum: 1,
             maximum: 1,

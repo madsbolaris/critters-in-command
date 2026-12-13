@@ -1103,11 +1103,69 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
+        if card.abilities.iter().any(is_held_phase_channel_aura_part)
+            && !is_held_phase_channel_aura_card(card)
+            && !is_channel_land(card)
+        {
+            bail!("{card_path}: unsupported activate-as-sorcery, channel, or aura configuration");
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
     }
     Ok(())
+}
+
+/// The parts of Aggravated Assault, Boseiju, Who Endures' channel, and Wild Growth that the
+/// goldfish never uses (validated with their cards in `CardDefinition::validate`; the
+/// card-level preflight requires one of the exact cards below).
+fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
+    crate::ir::is_aggravated_assault_ability(ability)
+        || crate::ir::is_boseiju_channel_ability(ability)
+        || crate::ir::is_aura_attach_land_spell(ability)
+        || crate::ir::is_enchant_land_ability(ability)
+        || crate::ir::is_enchanted_land_mana_trigger(ability)
+}
+
+/// Permanent cards the goldfish holds and never casts (`is_castable_card` is false for them).
+/// Conservative documented policy:
+///
+/// - Aggravated Assault (exactly one `ir::is_aggravated_assault_ability` on a plain
+///   enchantment): its only use is the {3}{R}{R} sorcery-speed untap plus an additional combat
+///   and main phase, and the goldfish's turn loop plays exactly one combat per turn; planning
+///   extra combats (when to spend five mana, re-attacking with untapped creatures) is not
+///   modeled, and casting it only to never activate it would waste mana, so it is held;
+/// - Wild Growth (`ir::is_wild_growth_card`): an Aura needs a land target and an attachment
+///   the goldfish's battlefield model does not track, and the extra {G} trigger is not part of
+///   its mana model, so it is held rather than approximated.
+///
+/// They stay in hand (and still count toward hand size and discard choices) and are never
+/// tutored as castable cards. This under-uses the cards; it never takes an illegal or
+/// approximated action.
+fn is_held_phase_channel_aura_card(card: &CardDefinition) -> bool {
+    crate::ir::is_wild_growth_card(card)
+        || (card.card_types == [CardType::Enchantment]
+            && card.supertypes.is_empty()
+            && card.subtypes.is_empty()
+            && matches!(
+                card.abilities.as_slice(),
+                [ability] if crate::ir::is_aggravated_assault_ability(ability)
+            ))
+}
+
+/// Boseiju, Who Endures: a land (played and tapped for {G} like any land with a mana ability)
+/// whose second ability is the hand-only channel (`ir::is_boseiju_channel_ability`). The
+/// goldfish never channels it: channel functions only from the hand, its target must be an
+/// artifact, enchantment, or nonbasic land an opponent controls, and goldfish opponents never
+/// have permanents, so it never has a legal target (exact, not an approximation). On the
+/// battlefield the channel ability does nothing and is skipped by `activate_next_ability`.
+fn is_channel_land(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, channel] if mana.kind == AbilityKind::Mana
+                && crate::ir::is_boseiju_channel_ability(channel)
+        )
 }
 
 /// Targeted removal instants the goldfish holds and never casts (`is_castable_card` is false
@@ -1185,6 +1243,11 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // Held removal instants (`is_held_removal_instant`) are never cast; only the exact
     // shapes are accepted.
     if crate::ir::is_removal_spell(ability) {
+        return Ok(());
+    }
+    // Held Aggravated Assault and Wild Growth parts and Boseiju's hand-only channel
+    // (`is_held_phase_channel_aura_part`, card shape checked by the preflight) are never used.
+    if is_held_phase_channel_aura_part(ability) {
         return Ok(());
     }
     // Held utility spells (`is_held_utility_spell`) and Krosan Grip's split second ability
@@ -1666,7 +1729,8 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         Condition::Threshold { .. }
         | Condition::ControlsArtifactsAtLeast(_)
         | Condition::ManaValueAtLeast(_)
-        | Condition::XAtLeast(_) => {
+        | Condition::XAtLeast(_)
+        | Condition::SorcerySpeed => {
             bail!("{path}: condition {condition:?} is unsupported")
         }
     }
@@ -1772,7 +1836,13 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::DamageEachCreatureX { .. }
         | Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { .. }
         | Effect::SplitSecond
-        | Effect::LookAtTopCardsPickToHandRestToBottom { .. } => {
+        | Effect::LookAtTopCardsPickToHandRestToBottom { .. }
+        | Effect::UntapAllControlledCreatures
+        | Effect::AdditionalCombatAndMainPhase
+        | Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
+        | Effect::EnchantLand
+        | Effect::AttachToTarget
+        | Effect::AddManaToEnchantedPermanentController { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -2916,7 +2986,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                 .iter()
                 .enumerate()
                 .filter(|(_, ability)| {
-                    ability.kind == AbilityKind::Activated && !supported_search_activation(ability)
+                    ability.kind == AbilityKind::Activated
+                        && !supported_search_activation(ability)
+                        && !crate::ir::is_boseiju_channel_ability(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -4048,7 +4120,10 @@ fn activation_condition_holds(
             source,
             Some(condition),
         )?),
-        Condition::Threshold { .. } | Condition::ManaValueAtLeast(_) | Condition::XAtLeast(_) => {
+        Condition::Threshold { .. }
+        | Condition::ManaValueAtLeast(_)
+        | Condition::XAtLeast(_)
+        | Condition::SorcerySpeed => {
             bail!("unsupported activation condition reached runtime: {condition:?}")
         }
     }
@@ -4391,7 +4466,7 @@ fn resolve_search_spell(
 }
 
 fn is_castable_card(card: &CardDefinition) -> bool {
-    is_nonland_permanent(card)
+    (is_nonland_permanent(card) && !is_held_phase_channel_aura_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_x_sorcery(card)
             && !is_held_utility_spell(card))
@@ -7847,6 +7922,7 @@ mod tests {
                 basic: None,
                 minimum_mana_value: None,
                 maximum_mana_value: None,
+                land_alternative_nonbasic: false,
             },
             minimum: 1,
             maximum: 1,
@@ -9871,6 +9947,100 @@ mod tests {
             assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
         }
     }
+    fn phase_channel_aura_cards() -> [CardDefinition; 3] {
+        [
+            crate::generated::aggravated_assault::definition().clone(),
+            crate::generated::boseiju_who_endures::definition().clone(),
+            crate::generated::wild_growth::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn phase_channel_aura_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&phase_channel_aura_cards()).unwrap();
+        let [assault, boseiju, growth] = phase_channel_aura_cards();
+        let mut creature_assault = assault.clone();
+        creature_assault.card_types.push(CardType::Creature);
+        creature_assault.power = 1;
+        creature_assault.toughness = 1;
+        assert!(validate_runtime_capabilities(&[creature_assault]).is_err());
+        let mut legendary_assault = assault;
+        legendary_assault.supertypes.push(Supertype::Legendary);
+        assert!(validate_runtime_capabilities(&[legendary_assault]).is_err());
+        let mut channel_only = boseiju.clone();
+        channel_only.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[channel_only]).is_err());
+        let mut artifact_channel = boseiju;
+        artifact_channel.card_types = vec![CardType::Artifact];
+        assert!(validate_runtime_capabilities(&[artifact_channel]).is_err());
+        let mut no_trigger = growth.clone();
+        no_trigger.abilities.pop();
+        assert!(validate_runtime_capabilities(&[no_trigger]).is_err());
+        let mut no_enchant = growth;
+        no_enchant.abilities.remove(1);
+        assert!(validate_runtime_capabilities(&[no_enchant]).is_err());
+    }
+
+    #[test]
+    fn aggravated_assault_and_wild_growth_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        let [assault, _, growth] = phase_channel_aura_cards();
+        let held: Vec<_> = [assault, growth]
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 6)
+            .unwrap();
+        // 12 mana: enough for both cards, less than the 20-mana test commander.
+        add_green(&mut simulation, 6);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert!(simulation.state.cards_in(Zone::Battlefield).is_empty());
+    }
+
+    #[test]
+    fn boseiju_is_played_as_a_land_and_never_channeled() {
+        let mut simulation = uprising_game(8);
+        let [_, boseiju, _] = phase_channel_aura_cards();
+        assert!(!is_castable_card(&boseiju));
+        let land = hand_card(&mut simulation, boseiju);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        add_green(&mut simulation, 5);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        assert!(!simulation.state.object(land).unwrap().tapped);
+    }
+
+    #[test]
+    fn decks_with_phase_channel_aura_cards_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in phase_channel_aura_cards() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
     fn utility_spells() -> [CardDefinition; 3] {
         [
             crate::generated::heroic_intervention::definition().clone(),

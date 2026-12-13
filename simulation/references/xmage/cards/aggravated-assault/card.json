@@ -1,0 +1,12 @@
+{
+  "name": "Aggravated Assault",
+  "slug": "aggravated-assault",
+  "xmage_class": "AggravatedAssault",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d08f9faef08b28196220a9127f2a8fcff983ffccc34b0fc2e4bb9a8ccb5c66a2",
+  "generated_module": "aggravated_assault",
+  "adapter_class": "CicGeneratedAggravatedAssaultTest"
+}

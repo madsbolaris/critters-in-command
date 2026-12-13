@@ -1,0 +1,55 @@
+{
+  "card": "Aggravated Assault",
+  "required_scenarios": [
+    {
+      "id": "postcombat-activation-second-combat",
+      "method": "postcombatActivationGivesSecondCombat",
+      "semantics": [
+        "activated only as a sorcery: in the postcombat main phase",
+        "untap all creatures you control: the creature that attacked is untapped",
+        "after this main phase there is an additional combat phase: the creature attacks a second time"
+      ]
+    },
+    {
+      "id": "precombat-activation-untaps-mana-creature",
+      "method": "precombatActivationUntapsManaCreature",
+      "semantics": [
+        "{3}{R}{R} is paid by tapping four lands and a mana creature",
+        "untap all creatures you control untaps the mana creature but not the lands",
+        "an activation in the precombat main phase adds a combat after the first postcombat main phase"
+      ]
+    },
+    {
+      "id": "not-during-combat",
+      "method": "cannotActivateDuringCombat",
+      "semantics": [
+        "activate only as a sorcery: playable in the controller's main phase with an empty stack",
+        "not playable during the beginning of combat step"
+      ]
+    },
+    {
+      "id": "not-on-opponents-turn",
+      "method": "cannotActivateOnOpponentsTurn",
+      "semantics": [
+        "activate only as a sorcery: not playable during an opponent's main phase"
+      ]
+    },
+    {
+      "id": "opponents-creature-stays-tapped",
+      "method": "opponentsTappedCreatureStaysTapped",
+      "semantics": [
+        "untap all creatures you control untaps only the activator's creatures",
+        "an opponent's tapped creature stays tapped"
+      ]
+    },
+    {
+      "id": "two-activations-three-combats",
+      "method": "twoActivationsGiveThreeCombats",
+      "semantics": [
+        "each resolution adds one additional combat phase followed by an additional main phase",
+        "two activations give three combat phases"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

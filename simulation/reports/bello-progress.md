@@ -6,6 +6,25 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Unknown-variable addAbility: Aggravated Assault + Boseiju + Wild Growth Dec 13, 2026 — Bello 64/100, extraction 102/860; then PAUSED on Pro limit
+
+- Claude (Opus) did extractor/IR/engine/scenarios/mutations/goldfish/bundles;
+  Wild Growth extra {G} only when tapped land actually produced mana (XMage
+  ManaEffect parity). Live: Aggravated Assault 6/6 attempt 2, Boseiju 8/8
+  attempt 1, Wild Growth live.json landed. No AUTO_SERVER warning, no waivers.
+- Claude hit Pro limit ("resets 6:10pm (UTC)", 18:10 UTC Dec 13) after live
+  runs, before final gates; coordinator ran all gates: fmt, clippy
+  -D warnings, cargo test (408 lib + all groups), Python 33 OK,
+  verify-phase1 OK, compile-deck 64/100, audit-decks 102/860.
+- PAUSED: pause recorded cr.py + runstate; cron reports READY after 18:10
+  UTC, main chat spawns coordinator with COORDINATOR-BRIEF.md + fresh owner
+  token, clears cr.py only after runstate running. Message Matthew on pause
+  and resume. Tree clean at slice commit; no partial work.
+- Next: no-mapped-constructor family (Burgeoning, Cosmic Cube, Displaced
+  Dinosaurs, Mole Module, Rings of Brighthearth, Vandalblast, Yavimaya),
+  batch 2-3; re-derive from dumpster-dig.compile.json (36 unsupported).
+  Trading Post + Unwinding Clock blocked, unwaived, awaiting Matthew.
+
 ## Spells-2: Heroic Intervention + Krosan Grip + Commune with Dinosaurs Dec 13, 2026 — Bello 61/100, extraction 99/860
 
 - Resumed Dec 13 13:15 UTC; reviewed partial work (no Rust defects found).

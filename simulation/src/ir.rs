@@ -140,6 +140,12 @@ pub enum TriggerEvent {
     /// the active player until the ability resolves in the same step. Validated to exactly
     /// Coveted Jewel's shape (`is_attack_steal_trigger`).
     OpponentCreaturesAttackYouUnblocked,
+    /// "Whenever enchanted land is tapped for mana" (XMage `EnchantedTappedTriggeredManaAbility`,
+    /// a `TriggeredManaAbility`): the permanent the source Aura is attached to is tapped to pay
+    /// the `{T}` cost of one of its mana abilities, by whoever controls it. The ability is a
+    /// mana ability (CR 605.1b): it does not use the stack and resolves immediately after the
+    /// triggering mana ability. Only valid in Wild Growth's shape (`is_wild_growth_card`).
+    EnchantedPermanentTappedForMana,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +179,17 @@ pub struct ObjectFilter {
     pub basic: Option<bool>,
     pub minimum_mana_value: Option<u8>,
     pub maximum_mana_value: Option<u8>,
+    /// The `Land` entry of `card_types` admits only nonbasic lands, while every other listed
+    /// card type still admits any object of that type (XMage `Predicates.or(ARTIFACT,
+    /// ENCHANTMENT, Predicates.and(Predicates.not(BASIC), LAND))`, Boseiju, Who Endures): a
+    /// basic land that is also an artifact still matches as an artifact. Requires `Land` in
+    /// `card_types` and no `basic` restriction; only valid in `boseiju_channel_target`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub land_alternative_nonbasic: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +215,16 @@ pub enum Cost {
         amount: u8,
     },
     Composite(Vec<Cost>),
+    /// "Discard this card" (XMage `DiscardSourceCost`): the source card is discarded from its
+    /// controller's hand as a cost, so the ability can only be activated from the hand.
+    /// Only valid in Boseiju's channel shape (`is_boseiju_channel_ability`).
+    DiscardSource,
+    /// A mana cost whose generic part costs {1} less for each legendary creature the
+    /// activating player controls (XMage `LegendaryCreatureCostAdjuster`: `CardUtil.reduceCost`
+    /// by the count of `FilterControlledCreaturePermanent` + legendary, read from the current
+    /// battlefield as the cost is determined), never below {0}; colored symbols are never
+    /// reduced. Only valid in Boseiju's channel shape.
+    ManaReducedPerLegendaryCreature(Vec<ManaSymbol>),
     TapPermanents {
         count: usize,
         filter: PermanentFilter,
@@ -254,6 +281,10 @@ pub enum Condition {
     And(Vec<Condition>),
     Or(Vec<Condition>),
     Not(Box<Condition>),
+    /// "Activate only as a sorcery" (CR 602.5d, XMage `TimingRule.SORCERY`): the activating
+    /// player is the active player, it is a main phase, and the stack is empty. Only valid as
+    /// the activation condition of Aggravated Assault's shape (`is_aggravated_assault_ability`).
+    SorcerySpeed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -459,8 +490,9 @@ pub enum Effect {
     /// Destroy the single target permanent (XMage `DestroyTargetEffect()`, CR 701.8): it moves
     /// to its owner's graveyard unless it is indestructible (regeneration is not represented).
     /// A commander target fails closed (its command-zone replacement is not modeled). Only
-    /// valid in Beast Within's spell (`is_destroy_and_beast_spell`) and Abrade's second mode
-    /// (`is_modal_damage_or_destroy_artifact_spell`).
+    /// valid in Beast Within's spell (`is_destroy_and_beast_spell`), Abrade's second mode
+    /// (`is_modal_damage_or_destroy_artifact_spell`), Krosan Grip, and Boseiju, Who Endures'
+    /// channel (`is_boseiju_channel_ability`).
     DestroyTarget,
     /// "Its controller creates <token>" (XMage `CreateTokenControllerTargetEffect(token)`):
     /// the controller of the single target permanent creates `amount` tokens, read from the
@@ -547,6 +579,44 @@ pub enum Effect {
     LookAtTopCardsPickToHandRestToBottom {
         count: u8,
         filter: CardTypeOrSubtypeFilter,
+    },
+    /// "Untap all creatures you control" (XMage `UntapAllControllerEffect(
+    /// FILTER_CONTROLLED_CREATURES)`, source included): on resolution every creature the
+    /// ability's controller controls at that moment untaps; creatures entering or changing
+    /// control afterward are unaffected. Only valid in Aggravated Assault's shape.
+    UntapAllControlledCreatures,
+    /// "After this main phase, there is an additional combat phase followed by an additional
+    /// main phase" (XMage `AddCombatAndMainPhaseEffect`). Does nothing unless it resolves in a
+    /// main phase. XMage inserts the pair after the next postcombat main phase played (this
+    /// one if it is postcombat, else the regular postcombat main): the phase-type sequence of
+    /// the turn is the same as the rules' (CR 500.8, 505.1a: an additional main phase after
+    /// combat is a postcombat main phase). Only valid in Aggravated Assault's shape.
+    AdditionalCombatAndMainPhase,
+    /// "That player may search their library for a land card with a basic land type, put it
+    /// onto the battlefield, then shuffle." (XMage `SearchLibraryPutInPlayTargetControllerEffect(
+    /// new TargetCardInLibrary(land with Plains/Island/Swamp/Mountain/Forest), false, ...)`):
+    /// the controller of the single target, read from the permanent if it is still there or
+    /// from last known information, chooses whether to search; if they do, they may find one
+    /// such land card, which enters untapped under their control, then they shuffle. Declining
+    /// skips the shuffle. Only valid as the second effect of Boseiju's channel shape.
+    TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield,
+    /// "Enchant land" (XMage `EnchantAbility(new TargetLandPermanent())`): this Aura can only
+    /// be attached to a land; it is put into its owner's graveyard as a state-based action if
+    /// it is attached to an illegal object or to nothing (CR 303.4d, 704.5m). Only valid in
+    /// Wild Growth's shape.
+    EnchantLand,
+    /// An Aura spell's resolution (XMage `AttachEffect(Outcome.AddAbility)` on the spell
+    /// ability): the Aura enters the battlefield attached to its single target (CR 303.4f,
+    /// 608.3a); if the target is illegal on resolution the spell does nothing and goes to the
+    /// graveyard (CR 608.3b). Only valid in Wild Growth's shape.
+    AttachToTarget,
+    /// "Its controller adds an additional `mana`" (XMage `AddManaToManaPoolTargetControllerEffect`
+    /// fixed to the controller of the enchanted permanent when the trigger is checked): adds
+    /// `amount` `mana` to the pool of the player who controls the enchanted permanent. Only
+    /// valid in Wild Growth's mana trigger.
+    AddManaToEnchantedPermanentController {
+        mana: ManaSymbol,
+        amount: u8,
     },
 }
 
@@ -1017,7 +1087,12 @@ impl CardDefinition {
                         .iter()
                         .any(|mode| mode.effects.iter().any(is_removal_spell_effect)))
                 });
-            if spell_parts && !is_removal_spell(ability) {
+            validate_phase_channel_aura_parts(self, ability)?;
+            if spell_parts
+                && !is_removal_spell(ability)
+                && !is_aura_attach_land_spell(ability)
+                && !is_boseiju_channel_ability(ability)
+            {
                 return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
             }
             if is_removal_spell(ability)
@@ -1330,6 +1405,7 @@ pub fn creature_permanent_target() -> TargetSpec {
             basic: None,
             minimum_mana_value: None,
             maximum_mana_value: None,
+            land_alternative_nonbasic: false,
         },
         minimum: 1,
         maximum: 1,
@@ -1394,6 +1470,7 @@ pub fn any_permanent_target() -> TargetSpec {
             basic: None,
             minimum_mana_value: None,
             maximum_mana_value: None,
+            land_alternative_nonbasic: false,
         },
         minimum: 1,
         maximum: 1,
@@ -1774,6 +1851,7 @@ pub fn any_card_filter() -> ObjectFilter {
         basic: None,
         minimum_mana_value: None,
         maximum_mana_value: None,
+        land_alternative_nonbasic: false,
     }
 }
 
@@ -1908,9 +1986,292 @@ fn is_metalcraft_tutor(ability: &Ability) -> bool {
         )
 }
 
+/// Aggravated Assault's "{3}{R}{R}: Untap all creatures you control. After this main phase,
+/// there is an additional combat phase followed by an additional main phase. Activate only as
+/// a sorcery.": an untargeted activated ability whose cost is a nonempty mana cost without
+/// {X}, whose activation condition is `SorcerySpeed`, and whose effects are exactly
+/// `UntapAllControlledCreatures` then `AdditionalCombatAndMainPhase` (XMage's order).
+pub fn is_aggravated_assault_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition == Some(Condition::SorcerySpeed)
+        && ability.targets.is_empty()
+        && matches!(&ability.cost, Cost::Mana(symbols) if is_plain_mana_cost(symbols))
+        && ability.effects
+            == [
+                Effect::UntapAllControlledCreatures,
+                Effect::AdditionalCombatAndMainPhase,
+            ]
+}
+
+/// A nonempty mana cost with no {X} and no zero generic symbol.
+fn is_plain_mana_cost(symbols: &[ManaSymbol]) -> bool {
+    !symbols.is_empty()
+        && symbols
+            .iter()
+            .all(|symbol| !matches!(symbol, ManaSymbol::X | ManaSymbol::Generic(0)))
+}
+
+/// Boseiju, Who Endures' channel target, XMage's card-local `filterDestroy`: "artifact,
+/// enchantment, or nonbasic land an opponent controls" (exactly one permanent).
+pub fn boseiju_channel_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::Opponent);
+    target.filter.card_types = vec![CardType::Artifact, CardType::Enchantment, CardType::Land];
+    target.filter.land_alternative_nonbasic = true;
+    target
+}
+
+/// Boseiju, Who Endures' "Channel — {1}{G}, Discard this card: Destroy target artifact,
+/// enchantment, or nonbasic land an opponent controls. That player may search their library
+/// for a land card with a basic land type, put it onto the battlefield, then shuffle. This
+/// ability costs {1} less to activate for each legendary creature you control." (XMage
+/// `ChannelAbility`: zone HAND, instant timing, `ManaCostsImpl` then `DiscardSourceCost`):
+/// an unconditional activated ability with exactly one `boseiju_channel_target`, cost
+/// `Composite([ManaReducedPerLegendaryCreature(<plain mana>), DiscardSource])`, and effects
+/// exactly `DestroyTarget` then `TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield`.
+pub fn is_boseiju_channel_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets == [boseiju_channel_target()]
+        && matches!(
+            &ability.cost,
+            Cost::Composite(costs) if matches!(
+                costs.as_slice(),
+                [Cost::ManaReducedPerLegendaryCreature(symbols), Cost::DiscardSource]
+                    if is_plain_mana_cost(symbols)
+            )
+        )
+        && ability.effects
+            == [
+                Effect::DestroyTarget,
+                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield,
+            ]
+}
+
+/// Boseiju's search filter, XMage's card-local `filterSearch`: "land card with a basic land
+/// type" (a land card with any of the subtypes Plains, Island, Swamp, Mountain, Forest).
+pub fn land_with_basic_land_type_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![CardType::Land],
+        subtypes_any: vec![
+            Subtype::Named("Plains".into()),
+            Subtype::Named("Island".into()),
+            Subtype::Named("Swamp".into()),
+            Subtype::Mountain,
+            Subtype::Forest,
+        ],
+        basic: None,
+    }
+}
+
+/// XMage's `TargetLandPermanent()`: exactly one land permanent, any controller.
+pub fn land_permanent_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.card_types = vec![CardType::Land];
+    target
+}
+
+/// An Aura spell's "enchant land" spell ability (XMage `getSpellAbility().addTarget(
+/// new TargetLandPermanent())` + `addEffect(new AttachEffect(Outcome.AddAbility))`): a spell
+/// ability with exactly one `land_permanent_target` whose single effect is `AttachToTarget`.
+pub fn is_aura_attach_land_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [land_permanent_target()]
+        && ability.effects == [Effect::AttachToTarget]
+}
+
+/// The static "Enchant land" ability: unconditional, costless, targetless, whose single effect
+/// is `EnchantLand`.
+pub fn is_enchant_land_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::EnchantLand]
+}
+
+/// "Whenever enchanted land is tapped for mana, its controller adds an additional <mana>.": an
+/// unconditional, controller-scoped, targetless, cost-free trigger on
+/// `EnchantedPermanentTappedForMana` whose single effect adds at least one non-generic,
+/// non-X mana to the enchanted permanent's controller.
+pub fn is_enchanted_land_mana_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EnchantedPermanentTappedForMana,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::AddManaToEnchantedPermanentController { mana, amount }]
+                if *amount > 0 && !matches!(mana, ManaSymbol::Generic(_) | ManaSymbol::X)
+        )
+}
+
+/// Wild Growth: a supertype-less Aura enchantment whose abilities are exactly, in XMage's
+/// constructor order, the enchant-land spell ability (`is_aura_attach_land_spell`), the
+/// "Enchant land" static ability, and the enchanted-land mana trigger.
+pub fn is_wild_growth_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.subtypes == [Subtype::Aura]
+        && card.supertypes.is_empty()
+        && matches!(
+            card.abilities.as_slice(),
+            [spell, enchant, trigger]
+                if is_aura_attach_land_spell(spell)
+                    && is_enchant_land_ability(enchant)
+                    && is_enchanted_land_mana_trigger(trigger)
+        )
+}
+
+/// Whether the cost is or contains a channel-only part (`DiscardSource`,
+/// `ManaReducedPerLegendaryCreature`).
+fn cost_mentions_channel(cost: &Cost) -> bool {
+    match cost {
+        Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_channel),
+        _ => false,
+    }
+}
+
+/// Whether the condition is or contains `SorcerySpeed`.
+fn condition_mentions_sorcery_speed(condition: &Condition) -> bool {
+    match condition {
+        Condition::SorcerySpeed => true,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            conditions.iter().any(condition_mentions_sorcery_speed)
+        }
+        Condition::Not(condition) => condition_mentions_sorcery_speed(condition),
+        _ => false,
+    }
+}
+
+/// Validate the Aggravated Assault, Boseiju, and Wild Growth parts: each may appear only in its
+/// exact shape.
+fn validate_phase_channel_aura_parts(
+    card: &CardDefinition,
+    ability: &Ability,
+) -> Result<(), String> {
+    let sorcery_speed = ability
+        .activation_condition
+        .as_ref()
+        .is_some_and(condition_mentions_sorcery_speed)
+        || ability
+            .trigger
+            .as_ref()
+            .and_then(|trigger| trigger.condition.as_ref())
+            .is_some_and(condition_mentions_sorcery_speed)
+        || ability.effects.iter().any(|effect| {
+            matches!(effect, Effect::SelfEntry {
+                replacement: EntryReplacement::TappedUnless { condition },
+            } if condition_mentions_sorcery_speed(condition))
+        });
+    let assault_parts = sorcery_speed
+        || ability.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::UntapAllControlledCreatures | Effect::AdditionalCombatAndMainPhase
+            )
+        });
+    if assault_parts && !is_aggravated_assault_ability(ability) {
+        return Err("sorcery-speed activation, untap-all-creatures, and additional combat-and-main-phase require exactly Aggravated Assault's shape: an untargeted activated ability with a mana cost, activated only as a sorcery, that untaps all creatures you control then adds an additional combat phase followed by an additional main phase".into());
+    }
+    let channel_parts = cost_mentions_channel(&ability.cost)
+        || ability.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
+            )
+        })
+        || ability
+            .targets
+            .iter()
+            .any(|target| target.filter.land_alternative_nonbasic);
+    if channel_parts && !is_boseiju_channel_ability(ability) {
+        return Err("discard-this-card costs, legendary-creature cost reduction, nonbasic-land target alternatives, and target-controller land searches require exactly Boseiju, Who Endures' channel shape".into());
+    }
+    let aura_parts = ability
+        .trigger
+        .as_ref()
+        .is_some_and(|trigger| trigger.event == TriggerEvent::EnchantedPermanentTappedForMana)
+        || ability.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::EnchantLand
+                    | Effect::AttachToTarget
+                    | Effect::AddManaToEnchantedPermanentController { .. }
+            )
+        });
+    if aura_parts && !is_wild_growth_card(card) {
+        return Err("enchant land, attach-to-target, and enchanted-land mana triggers require exactly Wild Growth's shape: an Aura enchantment with an enchant-land spell, Enchant land, and a whenever-enchanted-land-is-tapped-for-mana trigger adding mana to its controller".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phase_channel_aura_parts_validate_only_exact_shapes() {
+        let assault = crate::generated::aggravated_assault::definition().clone();
+        let boseiju = crate::generated::boseiju_who_endures::definition().clone();
+        let growth = crate::generated::wild_growth::definition().clone();
+        for card in [&assault, &boseiju, &growth] {
+            card.validate().unwrap();
+        }
+        let rejects = |card: CardDefinition| assert!(card.validate().is_err(), "{card:?}");
+        let mut swapped = assault.clone();
+        swapped.abilities[0].effects.swap(0, 1);
+        rejects(swapped);
+        let mut targeted = assault.clone();
+        targeted.abilities[0].targets.push(any_permanent_target());
+        rejects(targeted);
+        let mut x_cost = assault.clone();
+        x_cost.abilities[0].cost = Cost::Mana(vec![ManaSymbol::X, ManaSymbol::Red]);
+        rejects(x_cost);
+        let mut sorcery_mana = assault.clone();
+        sorcery_mana.abilities[0].effects = vec![Effect::AddMana {
+            mana: ManaSymbol::Red,
+            amount: 1,
+        }];
+        rejects(sorcery_mana);
+        let mut untap_only = assault;
+        untap_only.abilities[0].activation_condition = None;
+        rejects(untap_only);
+        let mut no_discard = boseiju.clone();
+        no_discard.abilities[1].cost =
+            Cost::ManaReducedPerLegendaryCreature(vec![ManaSymbol::Generic(1), ManaSymbol::Green]);
+        rejects(no_discard);
+        let mut basic_alternative_elsewhere = boseiju.clone();
+        basic_alternative_elsewhere.abilities[1].effects.pop();
+        rejects(basic_alternative_elsewhere);
+        let mut wrong_target = boseiju;
+        wrong_target.abilities[1].targets[0].filter.controller = None;
+        rejects(wrong_target);
+        let mut not_aura = growth.clone();
+        not_aura.subtypes.clear();
+        rejects(not_aura);
+        let mut creature_target = growth.clone();
+        creature_target.abilities[0].targets[0].filter.card_types = vec![CardType::Creature];
+        rejects(creature_target);
+        let mut generic_bonus = growth.clone();
+        generic_bonus.abilities[2].effects = vec![Effect::AddManaToEnchantedPermanentController {
+            mana: ManaSymbol::Generic(1),
+            amount: 1,
+        }];
+        rejects(generic_bonus);
+        let mut no_trigger = growth;
+        no_trigger.abilities.pop();
+        rejects(no_trigger);
+    }
 
     const TARGETED: &str = "targeted activated effects";
     const TARGETLESS: &str = "targetless activated effects";
@@ -1950,6 +2311,7 @@ mod tests {
                 basic: None,
                 minimum_mana_value: None,
                 maximum_mana_value: None,
+                land_alternative_nonbasic: false,
             },
             minimum: 1,
             maximum: 1,

@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b12ec43b6892af6ab80baba483dfcea9495bd719efab566a73d4e4d8db334a41",
+  "adapter_source_sha256": "0e6057b0a7f7f67abb27f4293c30134211284b9946e8e4917a523ff4b544226b",
+  "prompt_sha256": "4f97cff96e21f8a769aeed7600bc2caca1244e713df42a673b53e3d20c93e332",
+  "scenarios": {
+    "adds-additional-green": {
+      "method": "enchantedLandAddsAdditionalGreen",
+      "status": "passed",
+      "semantics": [
+        "enchant land: Wild Growth is cast targeting a land and attached to it",
+        "whenever enchanted land is tapped for mana its controller adds an additional {G}"
+      ]
+    },
+    "opponents-land-gives-opponent-mana": {
+      "method": "opponentsEnchantedLandGivesOpponentMana",
+      "status": "passed",
+      "semantics": [
+        "the additional {G} goes to the enchanted land's controller, not Wild Growth's controller"
+      ]
+    },
+    "creature-not-targetable": {
+      "method": "cannotEnchantCreature",
+      "status": "passed",
+      "semantics": [
+        "enchant land: Wild Growth cannot be cast without a land to target"
+      ]
+    },
+    "aura-dies-with-land": {
+      "method": "auraGoesToGraveyardWhenLandDestroyed",
+      "status": "passed",
+      "semantics": [
+        "when the enchanted land leaves the battlefield Wild Growth is put into its owner's graveyard"
+      ]
+    },
+    "two-auras-stack": {
+      "method": "twoWildGrowthsAddTwoAdditionalGreen",
+      "status": "passed",
+      "semantics": [
+        "each Wild Growth on the same land adds an additional {G}",
+        "other lands are unaffected"
+      ]
+    },
+    "producing-nothing-no-trigger": {
+      "method": "landProducingNoManaDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a land tapped for mana that produced no mana does not trigger Wild Growth"
+      ]
+    }
+  }
+}

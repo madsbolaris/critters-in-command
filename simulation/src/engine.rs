@@ -271,6 +271,15 @@ pub enum Event {
     CardRevealedAndPutIntoHand(PlayerId, CardInstanceId),
     /// This player put these cards on the bottom of their library; the last is bottommost.
     CardsPutOnLibraryBottom(PlayerId, Vec<CardInstanceId>),
+    /// An additional combat phase followed by an additional main phase was added to this turn
+    /// (`AdditionalCombatAndMainPhase`).
+    AdditionalCombatAndMainPhaseAdded,
+    /// This player discarded this card to pay an activation cost (`Cost::DiscardSource`).
+    CardDiscardedAsCost(PlayerId, CardInstanceId),
+    /// This player declined the target controller's optional land search.
+    TargetControllerSearchDeclined(PlayerId),
+    /// The Aura entered the battlefield attached to this permanent (`AttachToTarget`).
+    AuraAttached(CardInstanceId, ObjectId),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -278,6 +287,15 @@ pub enum Event {
 /// hand (`None`: decline, which is the only legal answer if no looked-at card matches), and
 /// the order the other looked-at cards go to the bottom of the library in (the last is
 /// bottommost; it must list each other looked-at card exactly once).
+/// The target controller's answer to Boseiju's "that player may search their library for a
+/// land card with a basic land type, put it onto the battlefield, then shuffle" (see
+/// `Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetControllerSearchChoice {
+    pub search: bool,
+    pub card: Option<CardInstanceId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LookPickChoice {
     pub pick: Option<CardInstanceId>,
@@ -624,6 +642,10 @@ impl GameState {
         {
             return Err(EngineError::NotSpell);
         }
+        // An Aura spell needs its target (`cast_spell_with_choice`).
+        if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
+            return Err(EngineError::MissingTarget);
+        }
         if self.game.zone_of(card).map_err(EngineError::Game)?
             != game::Zone::Hand(game::PlayerId::new(controller as u32))
         {
@@ -785,10 +807,12 @@ impl GameState {
             .get(&spell)
             .ok_or(EngineError::MissingDefinition)?
             .clone();
+        // Wild Growth's Aura spell targets the land it will enchant (CR 303.4a).
         if !card
             .card_types
             .iter()
             .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+            && !crate::ir::is_wild_growth_card(&card)
         {
             return Err(EngineError::NotSpell);
         }
@@ -1039,10 +1063,13 @@ impl GameState {
             .get(&card)
             .ok_or(EngineError::MissingDefinition)?;
         let view = self.card_view(card, definition)?;
-        Ok(matches_object_filter(&view, activating_player, filter)
-            && filter.basic.is_none_or(|basic| {
-                definition.supertypes.contains(&crate::ir::Supertype::Basic) == basic
-            }))
+        let basic = definition.supertypes.contains(&crate::ir::Supertype::Basic);
+        Ok(
+            matches_object_filter_with_basic(&view, activating_player, filter, Some(basic))
+                && filter.basic.is_none_or(|basic| {
+                    definition.supertypes.contains(&crate::ir::Supertype::Basic) == basic
+                }),
+        )
     }
 
     /// Cards in `player`'s hand matching `filter`, as legacy object ids.
@@ -1416,7 +1443,9 @@ impl GameState {
             Cost::PayLife(_)
             | Cost::SacrificeSource
             | Cost::Mana(_)
-            | Cost::RemoveCounters { .. } => {
+            | Cost::RemoveCounters { .. }
+            | Cost::DiscardSource
+            | Cost::ManaReducedPerLegendaryCreature(_) => {
                 if !selected.is_empty() {
                     return Err(EngineError::WrongSelectionCount);
                 }
@@ -1566,8 +1595,21 @@ impl GameState {
         self.pay_cost(&ability.cost, controller, source_id, selected)?;
 
         if ability.kind == AbilityKind::Mana {
+            let events_before = self.events.len();
             self.apply_effects(controller, source_id, &ability.effects, mana_choice)?;
+            // Like XMage (`TappedForManaRelatedTest`: a Gaea's Cradle that produced nothing
+            // does not trigger Wild Growth), "tapped for mana" requires mana to be produced.
+            let produced = self.events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    Event::ManaAdded(_, _, amount) | Event::RestrictedManaAdded(_, amount)
+                        if *amount > 0
+                )
+            });
             if cost_taps_source(&ability.cost) {
+                if produced {
+                    self.resolve_enchanted_tapped_for_mana(source_id)?;
+                }
                 self.queue_source_triggers(
                     card,
                     TriggerEvent::PermanentTappedForMana,
@@ -1780,6 +1822,11 @@ impl GameState {
             Cost::Mana(symbols) => {
                 self.mana_payment_plan(controller, symbols)?;
             }
+            // Channel costs are only payable from the hand (`activate_from_hand`); a
+            // battlefield source can't discard itself.
+            Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
+                return Err(EngineError::IllegalSelection);
+            }
             Cost::Discard { count, filter } => {
                 if self.matching_hand_cards(controller, filter)?.len() < *count {
                     return Err(EngineError::IllegalSelection);
@@ -1847,7 +1894,18 @@ impl GameState {
         source_id: ObjectId,
         selected: &[ObjectId],
     ) -> Result<(), EngineError> {
-        let (plan, restricted) = self.mana_payment_plan(controller, &cost_mana_symbols(cost))?;
+        self.spend_activation_mana(controller, &cost_mana_symbols(cost))?;
+        self.pay_non_mana_cost(cost, controller, source_id, selected)
+    }
+
+    /// Spend `symbols` (an activation cost) from the controller's pool per
+    /// `mana_payment_plan`, or `CannotPayMana` without spending anything.
+    fn spend_activation_mana(
+        &mut self,
+        controller: PlayerId,
+        symbols: &[ManaSymbol],
+    ) -> Result<(), EngineError> {
+        let (plan, restricted) = self.mana_payment_plan(controller, symbols)?;
         let player = &mut self.players[controller];
         player.restricted_mana = player
             .restricted_mana
@@ -1863,7 +1921,7 @@ impl GameState {
                 pool.remove(&color);
             }
         }
-        self.pay_non_mana_cost(cost, controller, source_id, selected)
+        Ok(())
     }
 
     fn pay_non_mana_cost(
@@ -1904,6 +1962,10 @@ impl GameState {
             Cost::None => return Err(EngineError::StaticAbility),
             // Paid up front by `pay_cost`.
             Cost::Mana(_) => {}
+            // Only payable through `activate_from_hand`.
+            Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
+                return Err(EngineError::IllegalSelection);
+            }
             Cost::Discard { .. } => {
                 for id in selected {
                     let card = self
@@ -2286,11 +2348,438 @@ impl GameState {
             Condition::Not(condition) => {
                 Ok(!self.activation_condition_matches(condition, controller, source_id)?)
             }
+            // CR 602.5d / XMage `TimingRule.SORCERY`: the activating player's own main phase
+            // with an empty stack.
+            Condition::SorcerySpeed => Ok(self.active_player == controller
+                && matches!(
+                    self.game.turn.phase,
+                    game::Phase::PrecombatMain | game::Phase::PostcombatMain
+                )
+                && self.game.turn.step == game::Step::Main
+                && self.stack.is_empty()),
             Condition::SourceOnBattlefield
             | Condition::Threshold { .. }
             | Condition::ManaValueAtLeast(_)
             | Condition::XAtLeast(_) => Err(EngineError::UnsupportedCondition),
         }
+    }
+
+    /// "Untap all creatures you control" for `controller`: every registered battlefield
+    /// permanent they control whose current characteristics include creature untaps through
+    /// the shared untap (stun counters and can't-untap restrictions still apply), as does
+    /// every unregistered legacy creature permanent they control.
+    fn untap_all_controlled_creatures(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        let sources = self.registered_sources();
+        let mut registered = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield)
+                || self
+                    .game
+                    .object(*card)
+                    .map_err(EngineError::Game)?
+                    .controller
+                    != game::PlayerId::new(controller as u32)
+            {
+                continue;
+            }
+            if self
+                .characteristics_for(&sources, *id)?
+                .card_types
+                .contains(&CardType::Creature)
+            {
+                registered.push((*card, *id));
+            }
+        }
+        let registered_ids: BTreeSet<ObjectId> =
+            self.registered_permanents.values().copied().collect();
+        for (card, id) in registered {
+            if self.game.untap(card).map_err(EngineError::Game)? {
+                if let Some(permanent) = self.permanents.get_mut(&id) {
+                    permanent.tapped = false;
+                }
+                self.events.push(Event::PermanentUntapped(id));
+            }
+        }
+        for permanent in self.permanents.values_mut() {
+            if !registered_ids.contains(&permanent.id)
+                && permanent.controller == controller
+                && permanent.card_types.contains(&CardType::Creature)
+                && permanent.tapped
+            {
+                permanent.tapped = false;
+                self.events.push(Event::PermanentUntapped(permanent.id));
+            }
+        }
+        self.sync_zone_counts()
+    }
+
+    /// The number of legendary creatures `controller` controls now (XMage
+    /// `LegendaryCreatureCostAdjuster`: `FilterControlledCreaturePermanent` + legendary), read
+    /// from current card types and the definition's supertypes. An unregistered legacy
+    /// creature has no supertypes to read, so it fails closed.
+    fn legendary_creatures_controlled(&self, controller: PlayerId) -> Result<usize, EngineError> {
+        let sources = self.registered_sources();
+        let registered_ids: BTreeSet<ObjectId> =
+            self.registered_permanents.values().copied().collect();
+        if self.permanents.values().any(|permanent| {
+            !registered_ids.contains(&permanent.id)
+                && permanent.controller == controller
+                && permanent.card_types.contains(&CardType::Creature)
+        }) {
+            return Err(EngineError::UnsupportedCost);
+        }
+        let mut count = 0;
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield)
+                || self
+                    .game
+                    .object(*card)
+                    .map_err(EngineError::Game)?
+                    .controller
+                    != game::PlayerId::new(controller as u32)
+            {
+                continue;
+            }
+            let legendary = self.definitions.get(card).is_some_and(|definition| {
+                definition
+                    .supertypes
+                    .contains(&crate::ir::Supertype::Legendary)
+            });
+            if legendary
+                && self
+                    .characteristics_for(&sources, *id)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// The mana symbols `controller` must pay for a hand-activated (channel) cost: plain
+    /// `Mana` symbols as printed, and `ManaReducedPerLegendaryCreature` with its generic part
+    /// reduced by one per legendary creature they control (never below zero; colored symbols
+    /// unchanged). `None` if the cost has a part other than mana and `DiscardSource`.
+    fn hand_activation_mana(
+        &self,
+        cost: &Cost,
+        controller: PlayerId,
+    ) -> Result<Option<Vec<ManaSymbol>>, EngineError> {
+        let parts = match cost {
+            Cost::Composite(costs) => costs.as_slice(),
+            other => std::slice::from_ref(other),
+        };
+        let mut symbols = Vec::new();
+        for part in parts {
+            match part {
+                Cost::DiscardSource => {}
+                Cost::Mana(mana) => symbols.extend(mana.iter().copied()),
+                Cost::ManaReducedPerLegendaryCreature(mana) => {
+                    let mut reduction = self.legendary_creatures_controlled(controller)?;
+                    for symbol in mana {
+                        match symbol {
+                            ManaSymbol::Generic(amount) => {
+                                let taken = usize::from(*amount).min(reduction);
+                                reduction -= taken;
+                                let remaining = *amount - taken as u8;
+                                if remaining > 0 {
+                                    symbols.push(ManaSymbol::Generic(remaining));
+                                }
+                            }
+                            other => symbols.push(*other),
+                        }
+                    }
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(symbols))
+    }
+
+    /// Activate a registered card's ability from its controller's hand whose cost includes
+    /// "discard this card" (Channel, XMage `ChannelAbility`: zone HAND, instant timing): the
+    /// card must be in `controller`'s hand; targets are chosen and validated as for other
+    /// activated abilities (including protection from the card's colors); the mana is paid
+    /// (`hand_activation_mana`) and the card is discarded to its owner's graveyard as costs;
+    /// then the ability goes on the stack. Split second and activated-ability prohibitions
+    /// apply. Failure leaves the state unchanged.
+    pub fn activate_from_hand(
+        &mut self,
+        card: CardInstanceId,
+        ability_index: usize,
+        controller: PlayerId,
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len()
+            || self
+                .game
+                .player(game::PlayerId::new(controller as u32))
+                .map_err(EngineError::Game)?
+                .eliminated
+        {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        let ability = definition
+            .abilities
+            .get(ability_index)
+            .ok_or(EngineError::UnknownAbility)?
+            .clone();
+        if ability.kind != AbilityKind::Activated || !cost_discards_source(&ability.cost) {
+            return Err(EngineError::IllegalSelection);
+        }
+        if self.game.zone_of(card).map_err(EngineError::Game)?
+            != game::Zone::Hand(game::PlayerId::new(controller as u32))
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if self.modifiers.named_activated_abilities_prohibited {
+            return Err(EngineError::ActivatedAbilityProhibited);
+        }
+        if let Some(condition) = &ability.activation_condition
+            && !self.activation_condition_matches(condition, controller, None)?
+        {
+            return Err(EngineError::ActivationConditionNotMet);
+        }
+        if ability.targets.is_empty() {
+            if !targets.is_empty() {
+                return Err(EngineError::WrongSelectionCount);
+            }
+        } else {
+            if targets.is_empty() {
+                return Err(EngineError::MissingTarget);
+            }
+            self.validate_targets(&ability.targets, controller, targets)?;
+        }
+        let source_colors = definition_colors(&definition);
+        self.validate_target_protection(&source_colors, targets)?;
+        let symbols = self
+            .hand_activation_mana(&ability.cost, controller)?
+            .ok_or(EngineError::UnsupportedCost)?;
+        let mut next = self.clone();
+        next.spend_activation_mana(controller, &symbols)?;
+        let owner = next.game.card(card).map_err(EngineError::Game)?.owner;
+        next.game
+            .move_card(card, game::Zone::Graveyard(owner))
+            .map_err(EngineError::Game)?;
+        next.events
+            .push(Event::CardDiscardedAsCost(controller, card));
+        let source_id = next.legacy_object_id(card)?;
+        next.stack.push(StackObject {
+            controller,
+            source_id,
+            effects: ability.effects.clone(),
+            spell_card: None,
+            targets: targets.to_vec(),
+            target_specs: ability.targets.clone(),
+            intervening_if: None,
+            source_colors,
+            x_value: None,
+        });
+        next.events.push(Event::AbilityPutOnStack(ability_index));
+        next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Resolve the top object, answering the target controller's optional land search
+    /// (`TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield`) with `choice`.
+    pub fn resolve_top_with_target_controller_search(
+        &mut self,
+        choice: TargetControllerSearchChoice,
+    ) -> Result<(), EngineError> {
+        self.resolve_top_with_all_choices(
+            None,
+            LibrarySearchChoice::FirstLegal,
+            game::EntryChoice::FirstLegal,
+            None,
+            None,
+            None,
+            Some(choice),
+        )
+    }
+
+    /// The searching player's answer: `search` is whether they search at all (declining
+    /// skips the shuffle); `card` is the land card with a basic land type they find in their
+    /// library (`None`: they search and find nothing, CR 701.19b).
+    fn resolve_target_controller_search(
+        &mut self,
+        searcher: PlayerId,
+        choice: &TargetControllerSearchChoice,
+        entry_choice: game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(searcher as u32);
+        if self
+            .game
+            .player(player)
+            .map_err(EngineError::Game)?
+            .eliminated
+        {
+            return Ok(());
+        }
+        if !choice.search {
+            if choice.card.is_some() {
+                return Err(EngineError::IllegalSelection);
+            }
+            self.events
+                .push(Event::TargetControllerSearchDeclined(searcher));
+            return Ok(());
+        }
+        if let Some(card) = choice.card {
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Library(player)
+                || !crate::ir::land_with_basic_land_type_filter().matches(definition)
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+            self.enter_battlefield_without_triggers(card, searcher, entry_choice, false)?;
+            self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
+        }
+        self.game
+            .shuffle_library(player)
+            .map_err(EngineError::Game)?;
+        self.events
+            .push(Event::LibrarySearchedAndShuffled(searcher));
+        self.sync_zone_counts()
+    }
+
+    /// The registered battlefield Auras attached to the registered permanent `card`'s
+    /// current object.
+    fn auras_attached_to(&self, card: CardInstanceId) -> Result<Vec<CardInstanceId>, EngineError> {
+        let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+        let mut auras = Vec::new();
+        for aura in self.game.cards_in(game::Zone::Battlefield) {
+            if self
+                .game
+                .object(*aura)
+                .map_err(EngineError::Game)?
+                .attached_to
+                == Some(object)
+            {
+                auras.push(*aura);
+            }
+        }
+        Ok(auras)
+    }
+
+    /// Triggered mana abilities of Auras attached to a permanent that was just tapped for
+    /// mana (`TriggerEvent::EnchantedPermanentTappedForMana`, CR 605.1b): each resolves
+    /// immediately, adding its mana to the enchanted permanent's current controller.
+    fn resolve_enchanted_tapped_for_mana(
+        &mut self,
+        source_id: ObjectId,
+    ) -> Result<(), EngineError> {
+        let Some(card) = self.registered_card_on_battlefield(source_id) else {
+            return Ok(());
+        };
+        let enchanted_controller = self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .controller
+            .get() as usize;
+        for aura in self.auras_attached_to(card)? {
+            if self
+                .game
+                .object(aura)
+                .map_err(EngineError::Game)?
+                .abilities_removed
+            {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(&aura) else {
+                continue;
+            };
+            let mut added = Vec::new();
+            for ability in &definition.abilities {
+                if ability.trigger.as_ref().map(|trigger| trigger.event)
+                    != Some(TriggerEvent::EnchantedPermanentTappedForMana)
+                {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    match effect {
+                        Effect::AddManaToEnchantedPermanentController { mana, amount } => {
+                            added.push((ColoredMana::try_from(*mana)?, *amount));
+                        }
+                        _ => return Err(EngineError::StaticEffectCannotResolve),
+                    }
+                }
+            }
+            for (color, amount) in added {
+                let pool = self.players[enchanted_controller]
+                    .mana
+                    .entry(color)
+                    .or_default();
+                *pool = pool
+                    .checked_add(amount)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
+                self.events
+                    .push(Event::ManaAdded(enchanted_controller, color, amount));
+            }
+        }
+        Ok(())
+    }
+
+    /// State-based action for Auras (CR 704.5m): a registered battlefield Aura attached to
+    /// nothing, to an object that is no longer on the battlefield, or to a permanent its
+    /// enchant ability doesn't allow (only "Enchant land" is modeled: a land) is put into its
+    /// owner's graveyard.
+    pub(crate) fn aura_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let sources = self.registered_sources();
+        let mut illegal = Vec::new();
+        for aura in self.game.cards_in(game::Zone::Battlefield).to_vec() {
+            let Some(definition) = self.definitions.get(&aura) else {
+                continue;
+            };
+            if !definition.subtypes.contains(&crate::ir::Subtype::Aura) {
+                continue;
+            }
+            let attached = self
+                .game
+                .object(aura)
+                .map_err(EngineError::Game)?
+                .attached_to
+                .and_then(|object| self.game.card_for_object(object))
+                .filter(|card| self.game.zone_of(*card) == Ok(game::Zone::Battlefield));
+            // Legal objects come from the Aura's own enchant ability ("Enchant land"); an
+            // Aura without one can't legally be attached to anything.
+            let enchants_land = definition
+                .abilities
+                .iter()
+                .any(crate::ir::is_enchant_land_ability);
+            let legal = match attached {
+                Some(card) if enchants_land => match self.registered_permanents.get(&card) {
+                    Some(id) => self
+                        .characteristics_for(&sources, *id)?
+                        .card_types
+                        .contains(&CardType::Land),
+                    None => false,
+                },
+                _ => false,
+            };
+            if !legal {
+                illegal.push(aura);
+            }
+        }
+        for aura in illegal {
+            let id = self.legacy_object_id(aura)?;
+            let owner = self.game.card(aura).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(aura, game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::PermanentPutIntoGraveyard(id));
+        }
+        self.sync_zone_counts()
     }
 
     pub fn counter_top(&mut self) -> Result<(), EngineError> {
@@ -2389,6 +2878,29 @@ impl GameState {
         x_search: Option<LibraryOrGraveyardChoice>,
         look_pick: Option<LookPickChoice>,
     ) -> Result<(), EngineError> {
+        self.resolve_top_with_all_choices(
+            mana_choice,
+            search_choice,
+            entry_choice,
+            cost_choice,
+            x_search,
+            look_pick,
+            None,
+        )
+    }
+
+    // Eight parameters: each resolution prompt has its own independent answer.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_top_with_all_choices(
+        &mut self,
+        mana_choice: Option<ColoredMana>,
+        search_choice: LibrarySearchChoice,
+        entry_choice: game::EntryChoice,
+        cost_choice: Option<bool>,
+        x_search: Option<LibraryOrGraveyardChoice>,
+        look_pick: Option<LookPickChoice>,
+        controller_search: Option<TargetControllerSearchChoice>,
+    ) -> Result<(), EngineError> {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
         next.stack.pop();
@@ -2402,12 +2914,16 @@ impl GameState {
                 .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
         {
             if next.game.zone_of(spell).map_err(EngineError::Game)? == game::Zone::Stack {
-                next.enter_battlefield_without_triggers(
-                    spell,
-                    object.controller,
-                    entry_choice,
-                    false,
-                )?;
+                if object.targets.is_empty() {
+                    next.enter_battlefield_without_triggers(
+                        spell,
+                        object.controller,
+                        entry_choice,
+                        false,
+                    )?;
+                } else {
+                    next.resolve_aura_spell(spell, &object, entry_choice)?;
+                }
             }
         } else {
             next.resolve_ability_object(
@@ -2418,6 +2934,7 @@ impl GameState {
                 cost_choice,
                 x_search,
                 look_pick,
+                controller_search,
             )?;
         }
         next.finish_spell(object.spell_card)?;
@@ -2701,6 +3218,8 @@ impl GameState {
     /// if every target is now illegal (gone, changed zones, or no longer matching), the object
     /// does nothing (CR 608.2b); targeted effects then apply only to the captured objects.
     #[allow(clippy::too_many_arguments)]
+    // Nine parameters: each resolution prompt has its own independent answer.
+    #[allow(clippy::too_many_arguments)]
     fn resolve_ability_object(
         &mut self,
         object: &StackObject,
@@ -2710,6 +3229,7 @@ impl GameState {
         cost_choice: Option<bool>,
         x_search: Option<LibraryOrGraveyardChoice>,
         look_pick: Option<LookPickChoice>,
+        controller_search: Option<TargetControllerSearchChoice>,
     ) -> Result<(), EngineError> {
         // Intervening-if recheck on resolution (CR 603.4): if the condition no longer holds,
         // the ability does nothing.
@@ -2769,6 +3289,36 @@ impl GameState {
                 Err(error) => return Err(error),
             }
         }
+        if let Some(index) = object.effects.iter().position(|effect| {
+            matches!(
+                effect,
+                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
+            )
+        }) {
+            // "That player": the target's controller, read before the earlier effects (the
+            // destroy) move it; a permanent still on the battlefield keeps that controller.
+            if index + 1 != object.effects.len() {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            let choice = controller_search.ok_or(EngineError::MissingSearchChoice)?;
+            let (card, _) = self.registered_target(&object.targets)?;
+            let searcher = self
+                .game
+                .object(card)
+                .map_err(EngineError::Game)?
+                .controller
+                .get() as usize;
+            self.apply_effects_inner(
+                object.controller,
+                object.source_id,
+                &object.effects[..index],
+                &object.targets,
+                mana_choice,
+                search_choice,
+                entry_choice.clone(),
+            )?;
+            return self.resolve_target_controller_search(searcher, &choice, entry_choice);
+        }
         self.apply_effects_inner(
             object.controller,
             object.source_id,
@@ -2778,6 +3328,45 @@ impl GameState {
             search_choice,
             entry_choice,
         )
+    }
+
+    /// Resolve an Aura spell (CR 608.3): if its target is still legal (CR 608.2b, including
+    /// protection from the Aura's colors), the Aura enters the battlefield under its
+    /// controller's control attached to that permanent (CR 303.4f); otherwise it doesn't
+    /// resolve and goes to its owner's graveyard (`finish_spell`).
+    fn resolve_aura_spell(
+        &mut self,
+        spell: CardInstanceId,
+        object: &StackObject,
+        entry_choice: game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let definition = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?;
+        if !definition
+            .abilities
+            .iter()
+            .any(|ability| ability.effects.contains(&Effect::AttachToTarget))
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        match self
+            .validate_targets(&object.target_specs, object.controller, &object.targets)
+            .and_then(|()| self.validate_target_protection(&object.source_colors, &object.targets))
+        {
+            Ok(()) => {}
+            Err(EngineError::IllegalSelection | EngineError::UnknownPermanent) => {
+                self.events.push(Event::AbilityFizzled);
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
+        let (target, target_id) = self.registered_target(&object.targets)?;
+        self.enter_battlefield_without_triggers(spell, object.controller, entry_choice, false)?;
+        self.game.attach(spell, target).map_err(EngineError::Game)?;
+        self.events.push(Event::AuraAttached(spell, target_id));
+        Ok(())
     }
 
     /// An intervening-if condition on resolution. Like XMage's `SourceTappedCondition`, a
@@ -3170,6 +3759,11 @@ impl GameState {
     /// simultaneously: 0 or less toughness puts it into its owner's graveyard even if
     /// indestructible; lethal marked damage destroys it unless it is indestructible.
     pub(crate) fn creature_state_based_actions(&mut self) -> Result<(), EngineError> {
+        self.creature_toughness_and_damage_sba()?;
+        self.aura_state_based_actions()
+    }
+
+    fn creature_toughness_and_damage_sba(&mut self) -> Result<(), EngineError> {
         let sources = self.registered_sources();
         let mut zero_toughness = Vec::new();
         let mut lethal = Vec::new();
@@ -3356,6 +3950,33 @@ impl GameState {
         };
         for effect in effects {
             match effect {
+                Effect::UntapAllControlledCreatures => {
+                    self.untap_all_controlled_creatures(controller)?
+                }
+                Effect::AdditionalCombatAndMainPhase => {
+                    // XMage: "If it's somehow not a main phase when [it] resolves, all it does
+                    // is [the other effects]. No new phases are created."
+                    if matches!(
+                        self.game.turn.phase,
+                        game::Phase::PrecombatMain | game::Phase::PostcombatMain
+                    ) {
+                        self.game
+                            .turn
+                            .add_combat_and_main()
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::AdditionalCombatAndMainPhaseAdded);
+                    }
+                }
+                // Resolved by `resolve_ability_object` with the searching player's answer.
+                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield => {
+                    return Err(EngineError::MissingSearchChoice);
+                }
+                // Static, attachment, and mana-trigger parts never resolve from the stack.
+                Effect::EnchantLand
+                | Effect::AttachToTarget
+                | Effect::AddManaToEnchantedPermanentController { .. } => {
+                    return Err(EngineError::StaticEffectCannotResolve);
+                }
                 Effect::DestroyTarget => {
                     let (card, id) = self.registered_target(targets)?;
                     if self.game.card(card).map_err(EngineError::Game)?.commander {
@@ -4169,6 +4790,11 @@ fn effect_uses_target(effect: &Effect) -> bool {
     )
 }
 
+fn cost_discards_source(cost: &Cost) -> bool {
+    matches!(cost, Cost::DiscardSource)
+        || matches!(cost, Cost::Composite(costs) if costs.iter().any(cost_discards_source))
+}
+
 fn cost_taps_source(cost: &Cost) -> bool {
     matches!(cost, Cost::TapSource)
         || matches!(cost, Cost::Composite(costs) if costs.iter().any(cost_taps_source))
@@ -4337,6 +4963,30 @@ fn matches_object_filter(
     activating_player: PlayerId,
     filter: &ObjectFilter,
 ) -> bool {
+    matches_object_filter_with_basic(permanent, activating_player, filter, None)
+}
+
+/// `matches_object_filter` given whether the object is basic (`None`: unknown, as for an
+/// unregistered legacy permanent, which then fails a `land_alternative_nonbasic` filter
+/// closed). With `land_alternative_nonbasic`, the `Land` alternative of `card_types` admits
+/// only a nonbasic land; the other listed types admit any object of that type.
+fn matches_object_filter_with_basic(
+    permanent: &Permanent,
+    activating_player: PlayerId,
+    filter: &ObjectFilter,
+    basic: Option<bool>,
+) -> bool {
+    if filter.land_alternative_nonbasic {
+        let Some(basic) = basic else {
+            return false;
+        };
+        let alternative = filter.card_types.iter().any(|card_type| {
+            permanent.card_types.contains(card_type) && !(*card_type == CardType::Land && basic)
+        });
+        if !alternative {
+            return false;
+        }
+    }
     let predicate_matches = |predicate: ControllerPredicate, player: PlayerId| match predicate {
         ControllerPredicate::You => player == activating_player,
         ControllerPredicate::Opponent => player != activating_player,
@@ -5472,6 +6122,7 @@ mod tests {
             basic: None,
             minimum_mana_value: None,
             maximum_mana_value: None,
+            land_alternative_nonbasic: false,
         }
     }
 
@@ -6303,6 +6954,7 @@ mod activated_resolution_tests {
                 basic: None,
                 minimum_mana_value: None,
                 maximum_mana_value: None,
+                land_alternative_nonbasic: false,
             },
             minimum: 1,
             maximum: 1,

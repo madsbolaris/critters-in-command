@@ -1,0 +1,50 @@
+{
+  "card": "Wild Growth",
+  "required_scenarios": [
+    {
+      "id": "adds-additional-green",
+      "method": "enchantedLandAddsAdditionalGreen",
+      "semantics": [
+        "enchant land: Wild Growth is cast targeting a land and attached to it",
+        "whenever enchanted land is tapped for mana its controller adds an additional {G}"
+      ]
+    },
+    {
+      "id": "opponents-land-gives-opponent-mana",
+      "method": "opponentsEnchantedLandGivesOpponentMana",
+      "semantics": [
+        "the additional {G} goes to the enchanted land's controller, not Wild Growth's controller"
+      ]
+    },
+    {
+      "id": "creature-not-targetable",
+      "method": "cannotEnchantCreature",
+      "semantics": [
+        "enchant land: Wild Growth cannot be cast without a land to target"
+      ]
+    },
+    {
+      "id": "aura-dies-with-land",
+      "method": "auraGoesToGraveyardWhenLandDestroyed",
+      "semantics": [
+        "when the enchanted land leaves the battlefield Wild Growth is put into its owner's graveyard"
+      ]
+    },
+    {
+      "id": "two-auras-stack",
+      "method": "twoWildGrowthsAddTwoAdditionalGreen",
+      "semantics": [
+        "each Wild Growth on the same land adds an additional {G}",
+        "other lands are unaffected"
+      ]
+    },
+    {
+      "id": "producing-nothing-no-trigger",
+      "method": "landProducingNoManaDoesNotTrigger",
+      "semantics": [
+        "a land tapped for mana that produced no mana does not trigger Wild Growth"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

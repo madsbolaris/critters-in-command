@@ -10,6 +10,8 @@ use crate::ir::{
 };
 use crate::xmage::parse_mana_symbols;
 
+mod phase_channel_aura;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManaPermanentExtraction {
     pub card: CardDefinition,
@@ -95,9 +97,19 @@ pub fn extract_mana_permanent(
     // (with whether their single mapped `addMode` was seen), and the meld statements seen.
     let mut etb_pending = BTreeMap::<String, (Ability, bool)>::new();
     let mut meld_seen = [0usize; MELD_STATEMENTS.len()];
+    // Aggravated Assault's, Boseiju's, and Wild Growth's local ability variables.
+    let mut phase_channel_aura = phase_channel_aura::PhaseChannelAura::default();
 
     for statement in statements {
         let statement = statement.trim();
+        // Routed first: a channel ability variable's cost-reduction `InfoEffect` is not a meld
+        // reminder.
+        if let Some((routed, mapped)) = phase_channel_aura.route(statement, source)? {
+            recognized_family = true;
+            mapped_constructors.extend(mapped);
+            abilities.extend(routed);
+            continue;
+        }
         if is_meld_statement(statement) {
             recognized_family = true;
             meld_seen[parse_meld_statement(statement)?] += 1;
@@ -469,6 +481,7 @@ pub fn extract_mana_permanent(
     if !recognized_family {
         return Ok(None);
     }
+    phase_channel_aura.finish()?;
     if superclass_calls != 1 {
         bail!("recognized family requires exactly one mapped superclass constructor");
     }
@@ -2610,6 +2623,7 @@ fn card_filter(card_types: Vec<CardType>, owner: Option<ControllerPredicate>) ->
         basic: None,
         minimum_mana_value: None,
         maximum_mana_value: None,
+        land_alternative_nonbasic: false,
     }
 }
 

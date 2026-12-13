@@ -117,6 +117,11 @@ pub struct ObjectState {
     /// object when it changes zones (CR 400.7); losing all abilities does not end it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boost_until_end_of_turn: Option<(i32, i32)>,
+    /// The object this Aura is attached to (CR 303.4). Object ids are never reused, so an
+    /// enchanted permanent that changes zones becomes a new object and the Aura is then
+    /// attached to nothing (a state-based action puts it into its graveyard, CR 704.5m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached_to: Option<ObjectId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -141,6 +146,7 @@ impl ObjectState {
             card_types_override: None,
             granted_keywords: BTreeSet::new(),
             boost_until_end_of_turn: None,
+            attached_to: None,
         }
     }
 }
@@ -252,6 +258,12 @@ pub struct TurnState {
     pub step: Step,
     pub combat_number: u32,
     pub additional_combats_remaining: u32,
+    /// Pending "additional combat phase followed by an additional main phase" pairs
+    /// (`Effect::AdditionalCombatAndMainPhase`). Like XMage's `TurnMod(COMBAT, after
+    /// POSTCOMBAT_MAIN)` plus its delayed extra `POSTCOMBAT_MAIN`, each pair is played after
+    /// the next postcombat main phase ends (`finish_main`), one pair at a time.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub additional_combat_main_pairs: u32,
 }
 
 impl TurnState {
@@ -263,7 +275,43 @@ impl TurnState {
             step: Step::Untap,
             combat_number: 0,
             additional_combats_remaining: 0,
+            additional_combat_main_pairs: 0,
         }
+    }
+
+    /// Record an additional combat phase followed by an additional main phase (see
+    /// `additional_combat_main_pairs`).
+    pub fn add_combat_and_main(&mut self) -> Result<(), GameError> {
+        self.additional_combat_main_pairs = self
+            .additional_combat_main_pairs
+            .checked_add(1)
+            .ok_or(GameError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    /// End the current main phase: a precombat main phase is followed by the regular combat
+    /// phase; a postcombat main phase (regular or additional) by the next pending additional
+    /// combat phase, whose end leads to its additional (postcombat) main phase through
+    /// `finish_combat`, or else by the ending phase. Fails outside a main phase.
+    pub fn finish_main(&mut self) -> Result<(), GameError> {
+        match (self.phase, self.step) {
+            (Phase::PrecombatMain, Step::Main) => self.begin_combat(),
+            (Phase::PostcombatMain, Step::Main) => {
+                if self.additional_combat_main_pairs > 0 {
+                    self.additional_combat_main_pairs -= 1;
+                    self.begin_combat();
+                } else {
+                    self.phase = Phase::Ending;
+                    self.step = Step::End;
+                }
+            }
+            _ => {
+                return Err(GameError::InvariantViolation(
+                    "finish_main requires a main phase".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn add_combat(&mut self) -> Result<(), GameError> {
@@ -1819,6 +1867,26 @@ impl GameState {
         Ok(())
     }
 
+    /// The card whose current object is `object`, if that object still exists.
+    pub fn card_for_object(&self, object: ObjectId) -> Option<CardInstanceId> {
+        self.cards
+            .iter()
+            .find_map(|(id, card)| (card.object_id == object).then_some(*id))
+    }
+
+    /// Attach the Aura permanent `aura` to the permanent `target` (both on the battlefield).
+    pub fn attach(
+        &mut self,
+        aura: CardInstanceId,
+        target: CardInstanceId,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(aura)?;
+        self.require_battlefield(target)?;
+        let object = self.card(target)?.object_id;
+        self.object_mut(aura)?.attached_to = Some(object);
+        Ok(())
+    }
+
     pub fn set_tapped(&mut self, card: CardInstanceId, tapped: bool) -> Result<(), GameError> {
         self.require_battlefield(card)?;
         self.object_mut(card)?.tapped = tapped;
@@ -1917,6 +1985,7 @@ impl GameState {
             step: Step::Untap,
             combat_number: 0,
             additional_combats_remaining: 0,
+            additional_combat_main_pairs: 0,
         };
         let next = self.player_mut(next_player)?;
         next.land_plays_used = 0;

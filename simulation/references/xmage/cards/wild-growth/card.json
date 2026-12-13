@@ -1,0 +1,12 @@
+{
+  "name": "Wild Growth",
+  "slug": "wild-growth",
+  "xmage_class": "WildGrowth",
+  "xmage_package": "mage.cards.w",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b12ec43b6892af6ab80baba483dfcea9495bd719efab566a73d4e4d8db334a41",
+  "generated_module": "wild_growth",
+  "adapter_class": "CicGeneratedWildGrowthTest"
+}

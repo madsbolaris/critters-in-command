@@ -1,0 +1,71 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "fd96e1869c946d60b515633b76499161b9468c79b46f421f46794bc41795b074",
+  "adapter_source_sha256": "b81863f259f834163ea387f2948f02ef1c3adda261cd55dda6f456c273289d19",
+  "prompt_sha256": "022c5a3091301d9dd1a014866ff35a04d9c20bc6f0fddf75c623c078c4842cf2",
+  "scenarios": {
+    "destroys-artifact-search-declined": {
+      "method": "destroysArtifactOpponentDeclinesSearch",
+      "status": "passed",
+      "semantics": [
+        "channel: activated from hand by paying {1}{G} and discarding Boseiju",
+        "destroy target artifact an opponent controls",
+        "that player may search; declining searches nothing"
+      ]
+    },
+    "destroys-nonbasic-land-opponent-searches": {
+      "method": "destroysNonbasicLandOpponentSearches",
+      "status": "passed",
+      "semantics": [
+        "destroy target nonbasic land an opponent controls",
+        "that player searches their library for a land card with a basic land type and puts it onto the battlefield untapped"
+      ]
+    },
+    "no-legal-target": {
+      "method": "noChannelWithoutLegalTarget",
+      "status": "passed",
+      "semantics": [
+        "target must be an artifact, enchantment, or nonbasic land an opponent controls",
+        "an opponent's basic land, an opponent's creature, and the activator's own artifact are not legal targets"
+      ]
+    },
+    "legendary-creature-reduces-cost": {
+      "method": "legendaryCreatureReducesCost",
+      "status": "passed",
+      "semantics": [
+        "this ability costs {1} less to activate for each legendary creature you control",
+        "with one legendary creature channel costs only {G}"
+      ]
+    },
+    "colored-cost-not-reduced": {
+      "method": "coloredCostNotReduced",
+      "status": "passed",
+      "semantics": [
+        "the reduction applies to generic mana only: with two legendary creatures {G} is still required"
+      ]
+    },
+    "nonlegendary-does-not-count": {
+      "method": "nonlegendaryCreatureDoesNotReduce",
+      "status": "passed",
+      "semantics": [
+        "a nonlegendary creature does not reduce the cost: {1}{G} is still required"
+      ]
+    },
+    "indestructible-search-still-offered": {
+      "method": "indestructibleTargetSearchStillOffered",
+      "status": "passed",
+      "semantics": [
+        "destroy does not destroy an indestructible artifact",
+        "its controller may still search for a land with a basic land type"
+      ]
+    },
+    "taps-for-green": {
+      "method": "tapsForGreen",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {G}: Boseiju on the battlefield pays for a green spell"
+      ]
+    }
+  }
+}

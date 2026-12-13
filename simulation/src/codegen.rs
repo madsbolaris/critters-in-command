@@ -170,6 +170,9 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
         }
         Cost::PayLife(amount) => line(output, indent, &format!("cost: Cost::PayLife({amount}),")),
         Cost::SacrificeSource => line(output, indent, "cost: Cost::SacrificeSource,"),
+        Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
+            line(output, indent, &format!("cost: {},", cost_expression(cost)))
+        }
         Cost::Discard { count, filter } => {
             line(
                 output,
@@ -265,6 +268,15 @@ fn cost_expression(cost: &Cost) -> String {
         ),
         Cost::PayLife(amount) => format!("Cost::PayLife({amount})"),
         Cost::SacrificeSource => "Cost::SacrificeSource".into(),
+        Cost::DiscardSource => "Cost::DiscardSource".into(),
+        Cost::ManaReducedPerLegendaryCreature(mana) => format!(
+            "Cost::ManaReducedPerLegendaryCreature(vec![{}])",
+            mana.iter()
+                .copied()
+                .map(mana_symbol)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Cost::Discard { count, filter } => format!(
             "Cost::Discard {{ count: {count}, filter: {} }}",
             object_filter(filter)
@@ -342,7 +354,7 @@ fn object_filter(filter: &crate::ir::ObjectFilter) -> String {
     format!(
         "ObjectFilter {{ controller: {}, owner: {}, card_types: vec![{}], subtypes: vec![{}], \
                  excluded_card_types: vec![{}], excluded_subtypes: vec![{}], token: {}, basic: {}, \
-                 minimum_mana_value: {}, maximum_mana_value: {} }}",
+                 minimum_mana_value: {}, maximum_mana_value: {}, land_alternative_nonbasic: {} }}",
         filter
             .controller
             .map(controller_predicate)
@@ -383,6 +395,7 @@ fn object_filter(filter: &crate::ir::ObjectFilter) -> String {
         option_bool(filter.basic),
         option_u8(filter.minimum_mana_value),
         option_u8(filter.maximum_mana_value),
+        filter.land_alternative_nonbasic,
     )
 }
 
@@ -470,6 +483,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
                 condition_expression(condition)
             )
         }
+        Condition::SorcerySpeed => "Condition::SorcerySpeed".into(),
     }
 }
 
@@ -496,6 +510,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::AbilityActivated => "TriggerEvent::AbilityActivated",
         TriggerEvent::OpponentCreaturesAttackYouUnblocked => {
             "TriggerEvent::OpponentCreaturesAttackYouUnblocked"
+        }
+        TriggerEvent::EnchantedPermanentTappedForMana => {
+            "TriggerEvent::EnchantedPermanentTappedForMana"
         }
     }
     .into()
@@ -861,6 +878,27 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             ),
         ),
         Effect::SplitSecond => line(output, indent, "Effect::SplitSecond,"),
+        Effect::UntapAllControlledCreatures => {
+            line(output, indent, "Effect::UntapAllControlledCreatures,")
+        }
+        Effect::AdditionalCombatAndMainPhase => {
+            line(output, indent, "Effect::AdditionalCombatAndMainPhase,")
+        }
+        Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield => line(
+            output,
+            indent,
+            "Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield,",
+        ),
+        Effect::EnchantLand => line(output, indent, "Effect::EnchantLand,"),
+        Effect::AttachToTarget => line(output, indent, "Effect::AttachToTarget,"),
+        Effect::AddManaToEnchantedPermanentController { mana, amount } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddManaToEnchantedPermanentController {{ mana: {}, amount: {amount} }},",
+                mana_symbol(*mana)
+            ),
+        ),
         Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } => {
             line(
                 output,
@@ -1352,6 +1390,7 @@ mod tests {
                 basic: None,
                 minimum_mana_value: None,
                 maximum_mana_value: None,
+                land_alternative_nonbasic: false,
             },
             minimum: 1,
             maximum: 1,

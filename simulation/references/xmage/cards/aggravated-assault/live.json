@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d08f9faef08b28196220a9127f2a8fcff983ffccc34b0fc2e4bb9a8ccb5c66a2",
+  "adapter_source_sha256": "30532fe2eca9ec737cf0aff68fd49baa4987c0f6579a387da422c4ac69e33ea7",
+  "prompt_sha256": "f4eb631298fe6f22f396ef015cfe0e6670ca9d02f2d14a5f3fbe72cf23b577ef",
+  "scenarios": {
+    "postcombat-activation-second-combat": {
+      "method": "postcombatActivationGivesSecondCombat",
+      "status": "passed",
+      "semantics": [
+        "activated only as a sorcery: in the postcombat main phase",
+        "untap all creatures you control: the creature that attacked is untapped",
+        "after this main phase there is an additional combat phase: the creature attacks a second time"
+      ]
+    },
+    "precombat-activation-untaps-mana-creature": {
+      "method": "precombatActivationUntapsManaCreature",
+      "status": "passed",
+      "semantics": [
+        "{3}{R}{R} is paid by tapping four lands and a mana creature",
+        "untap all creatures you control untaps the mana creature but not the lands",
+        "an activation in the precombat main phase adds a combat after the first postcombat main phase"
+      ]
+    },
+    "not-during-combat": {
+      "method": "cannotActivateDuringCombat",
+      "status": "passed",
+      "semantics": [
+        "activate only as a sorcery: playable in the controller's main phase with an empty stack",
+        "not playable during the beginning of combat step"
+      ]
+    },
+    "not-on-opponents-turn": {
+      "method": "cannotActivateOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "activate only as a sorcery: not playable during an opponent's main phase"
+      ]
+    },
+    "opponents-creature-stays-tapped": {
+      "method": "opponentsTappedCreatureStaysTapped",
+      "status": "passed",
+      "semantics": [
+        "untap all creatures you control untaps only the activator's creatures",
+        "an opponent's tapped creature stays tapped"
+      ]
+    },
+    "two-activations-three-combats": {
+      "method": "twoActivationsGiveThreeCombats",
+      "status": "passed",
+      "semantics": [
+        "each resolution adds one additional combat phase followed by an additional main phase",
+        "two activations give three combat phases"
+      ]
+    }
+  }
+}

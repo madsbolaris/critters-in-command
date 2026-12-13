@@ -467,6 +467,170 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(spell_mutations(card));
     mutations.extend(x_spell_mutations(card));
     mutations.extend(utility_spell_mutations(card));
+    mutations.extend(phase_channel_aura_mutations(card));
+    mutations
+}
+
+/// Mutations for the local-ability-variable shapes: Aggravated Assault (each effect removed,
+/// the phases doubled, the mana cost changed both ways and recolored, the activation made
+/// unrestricted or targeted), Boseiju, Who Endures' channel (the legendary reduction dropped,
+/// the reduced cost changed, each effect removed or reordered, the target filter widened to
+/// basic lands, creatures, or any controller, the search swapped for the activator's own),
+/// and Wild Growth (the bonus mana's color, amount, and recipient, the Aura's target widened,
+/// its attachment or "Enchant land" removed). Ability-kind, composite-cost, condition, and
+/// trigger-event swaps come from the generic families. Every one is behavioral: the
+/// `phase_channel_aura` scenarios activate, channel, cast, attach, and tap in a real world.
+pub fn phase_channel_aura_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{ControllerPredicate, Effect as E};
+    type Edit = fn(&mut CardDefinition);
+    fn channel_mana(card: &mut CardDefinition) -> &mut Vec<ManaSymbol> {
+        match &mut card.abilities[1].cost {
+            Cost::Composite(costs) => match &mut costs[0] {
+                Cost::ManaReducedPerLegendaryCreature(symbols) => symbols,
+                _ => unreachable!("mutation source has a reduced channel cost"),
+            },
+            _ => unreachable!("mutation source has a composite channel cost"),
+        }
+    }
+    fn assault_mana(card: &mut CardDefinition) -> &mut Vec<ManaSymbol> {
+        match &mut card.abilities[0].cost {
+            Cost::Mana(symbols) => symbols,
+            _ => unreachable!("mutation source has a mana cost"),
+        }
+    }
+    fn bonus(card: &mut CardDefinition) -> (&mut ManaSymbol, &mut u8) {
+        match &mut card.abilities[2].effects[0] {
+            E::AddManaToEnchantedPermanentController { mana, amount } => (mana, amount),
+            _ => unreachable!("mutation source adds mana to the enchanted controller"),
+        }
+    }
+    let edits: Vec<(&'static str, Edit)> = if matches!(
+        card.abilities.as_slice(),
+        [ability] if crate::ir::is_aggravated_assault_ability(ability)
+    ) {
+        vec![
+            ("Aggravated Assault untaps nothing", |card| {
+                card.abilities[0].effects.remove(0);
+            }),
+            ("Aggravated Assault adds no phases", |card| {
+                card.abilities[0].effects.remove(1);
+            }),
+            ("Aggravated Assault adds two phase pairs", |card| {
+                card.abilities[0]
+                    .effects
+                    .push(E::AdditionalCombatAndMainPhase);
+            }),
+            ("Aggravated Assault costs one generic less", |card| {
+                assault_mana(card)[0] = ManaSymbol::Generic(2);
+            }),
+            ("Aggravated Assault costs one generic more", |card| {
+                assault_mana(card)[0] = ManaSymbol::Generic(4);
+            }),
+            ("Aggravated Assault costs one red less", |card| {
+                assault_mana(card).pop();
+            }),
+            ("Aggravated Assault costs green", |card| {
+                *assault_mana(card).last_mut().expect("red symbol") = ManaSymbol::Green;
+            }),
+            ("Aggravated Assault becomes a mana ability", |card| {
+                card.abilities[0].kind = AbilityKind::Mana;
+            }),
+        ]
+    } else if matches!(
+        card.abilities.as_slice(),
+        [_, channel] if crate::ir::is_boseiju_channel_ability(channel)
+    ) {
+        vec![
+            ("channel cost is not reduced", |card| {
+                let symbols = channel_mana(card).clone();
+                if let Cost::Composite(costs) = &mut card.abilities[1].cost {
+                    costs[0] = Cost::Mana(symbols);
+                }
+            }),
+            ("channel costs one generic more", |card| {
+                channel_mana(card)[0] = ManaSymbol::Generic(2);
+            }),
+            ("channel costs no generic", |card| {
+                channel_mana(card).remove(0);
+            }),
+            ("channel costs black", |card| {
+                channel_mana(card)[1] = ManaSymbol::Black;
+            }),
+            ("channel destroys nothing", |card| {
+                card.abilities[1].effects.remove(0);
+            }),
+            ("channel offers no search", |card| {
+                card.abilities[1].effects.remove(1);
+            }),
+            ("channel searches before destroying", |card| {
+                card.abilities[1].effects.swap(0, 1);
+            }),
+            ("channel shuffles the target away instead", |card| {
+                card.abilities[1].effects[0] = E::ShuffleTargetIntoOwnersLibrary;
+            }),
+            ("channel targets basic lands too", |card| {
+                card.abilities[1].targets[0]
+                    .filter
+                    .land_alternative_nonbasic = false;
+            }),
+            ("channel targets creatures too", |card| {
+                card.abilities[1].targets[0]
+                    .filter
+                    .card_types
+                    .push(CardType::Creature);
+            }),
+            ("channel targets any controller", |card| {
+                card.abilities[1].targets[0].filter.controller = None;
+            }),
+            ("channel targets only your permanents", |card| {
+                card.abilities[1].targets[0].filter.controller = Some(ControllerPredicate::You);
+            }),
+            ("channel discards nothing", |card| {
+                let symbols = channel_mana(card).clone();
+                card.abilities[1].cost = Cost::ManaReducedPerLegendaryCreature(symbols);
+            }),
+        ]
+    } else if crate::ir::is_wild_growth_card(card) {
+        vec![
+            ("Wild Growth adds red", |card| {
+                *bonus(card).0 = ManaSymbol::Red
+            }),
+            ("Wild Growth adds two", |card| *bonus(card).1 = 2),
+            ("Wild Growth's controller gets the mana", |card| {
+                card.abilities[2].effects[0] = E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                };
+            }),
+            ("Wild Growth adds no mana", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("Wild Growth enchants any permanent", |card| {
+                card.abilities[0].targets[0].filter.card_types.clear();
+            }),
+            ("Wild Growth enchants creatures", |card| {
+                card.abilities[0].targets[0].filter.card_types = vec![CardType::Creature];
+            }),
+            ("Wild Growth enchants only your lands", |card| {
+                card.abilities[0].targets[0].filter.controller = Some(ControllerPredicate::You);
+            }),
+            ("Wild Growth does not attach", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Wild Growth loses Enchant land", |card| {
+                card.abilities.remove(1);
+            }),
+            ("Wild Growth targets nothing", |card| {
+                card.abilities[0].targets.clear();
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 
