@@ -1,0 +1,52 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "61f89a25b0cce3edf4809e609632f7375964e35ae7707876f285734a0a61c870",
+  "adapter_source_sha256": "193b89c0c6f1b314cbca06355f34166c36269e52af27f1ec330f2c3a6d07355c",
+  "prompt_sha256": "09471858df9f4b5e40249f725342db111b01096862c47ed16c42d144cf43c3e5",
+  "scenarios": {
+    "yavimaya-taps-for-green": {
+      "method": "yavimayaItselfTapsForGreen",
+      "status": "passed",
+      "semantics": [
+        "Yavimaya is a Forest through its own effect and taps for {G}"
+      ]
+    },
+    "your-land-is-also-a-forest": {
+      "method": "yourMountainIsAlsoAForest",
+      "status": "passed",
+      "semantics": [
+        "each land, including lands of the player who doesn't control Yavimaya, is a Forest in addition to its other land types",
+        "a Mountain gains the Forest's {T}: Add {G} and stays a Mountain"
+      ]
+    },
+    "opponent-land-taps-for-green": {
+      "method": "opponentLandTapsForGreen",
+      "status": "passed",
+      "semantics": [
+        "the opponent's land is a Forest and its controller taps it for {G}"
+      ]
+    },
+    "nonland-unaffected": {
+      "method": "nonlandIsNotAForest",
+      "status": "passed",
+      "semantics": [
+        "only lands become Forests: an artifact is not a Forest"
+      ]
+    },
+    "gone-no-green": {
+      "method": "noGreenAfterYavimayaLeaves",
+      "status": "passed",
+      "semantics": [
+        "the effect lasts only while Yavimaya is on the battlefield"
+      ]
+    },
+    "later-land-is-a-forest": {
+      "method": "landPlayedLaterIsAForest",
+      "status": "passed",
+      "semantics": [
+        "a land that enters later is also a Forest and taps for {G}"
+      ]
+    }
+  }
+}

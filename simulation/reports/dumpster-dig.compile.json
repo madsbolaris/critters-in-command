@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 64,
-  "unsupported_cards": 36,
+  "supported_cards": 67,
+  "unsupported_cards": 33,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -776,9 +776,50 @@
     {
       "name": "Burgeoning",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Burgeoning",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "OpponentPlaysLand",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "PutFromHandOntoBattlefield": {
+                  "filter": {
+                    "card_types": [
+                      "Land"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "optional": true,
+                  "tapped": false,
+                  "maximum": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Chaos Warp",
@@ -3430,9 +3471,89 @@
     {
       "name": "Vandalblast",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Vandalblast",
+        "mana_cost": [
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "Opponent",
+                  "owner": null,
+                  "card_types": [
+                    "Artifact"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget"
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 4
+                },
+                "Red"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DestroyEach": {
+                  "filter": {
+                    "controller": "Opponent",
+                    "owner": null,
+                    "card_types": [
+                      "Artifact"
+                    ],
+                    "subtypes": [],
+                    "excluded_card_types": [],
+                    "excluded_subtypes": [],
+                    "token": null,
+                    "basic": null,
+                    "minimum_mana_value": null,
+                    "maximum_mana_value": null
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Vaultborn Tyrant",
@@ -3772,9 +3893,37 @@
     {
       "name": "Yavimaya, Cradle of Growth",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Yavimaya, Cradle of Growth",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AllLandsHaveBasicLandType": {
+                  "subtype": "Forest"
+                }
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

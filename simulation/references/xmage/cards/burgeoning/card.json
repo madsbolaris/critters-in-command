@@ -1,0 +1,12 @@
+{
+  "name": "Burgeoning",
+  "slug": "burgeoning",
+  "xmage_class": "Burgeoning",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5fdbdde6c930993bc671b75c2e4591973a5beeb79da901c0bf85e81e01a06587",
+  "generated_module": "burgeoning",
+  "adapter_class": "CicGeneratedBurgeoningTest"
+}

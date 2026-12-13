@@ -468,6 +468,159 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(x_spell_mutations(card));
     mutations.extend(utility_spell_mutations(card));
     mutations.extend(phase_channel_aura_mutations(card));
+    mutations.extend(land_trigger_overload_mutations(card));
+    mutations
+}
+
+/// Mutations for Yavimaya, Cradle of Growth (lands become Mountains instead, the effect gone,
+/// the ability made non-static), Burgeoning (the put tapped, mandatory, unbounded, of any
+/// permanent card or of creature cards, the trigger on any land entering or on your own land
+/// plays, the effect gone), and Vandalblast (the target widened to any controller, narrowed to
+/// your artifacts, or to creatures; the overload's cost changed both ways and recolored; the
+/// overload destroying your artifacts too, creatures, or nothing; the overload targeting; the
+/// normal spell destroying nothing). Every one is behavioral: the `land_trigger_overload`
+/// scenarios tap, play, put, cast, and resolve in a real world.
+pub fn land_trigger_overload_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{ControllerPredicate, Effect as E, TriggerEvent};
+    type Edit = fn(&mut CardDefinition);
+    fn put(card: &mut CardDefinition) -> &mut E {
+        &mut card.abilities[0].effects[0]
+    }
+    fn overload_mana(card: &mut CardDefinition) -> &mut Vec<ManaSymbol> {
+        match &mut card.abilities[1].cost {
+            Cost::Mana(symbols) => symbols,
+            _ => unreachable!("mutation source has an overload mana cost"),
+        }
+    }
+    fn each_filter(card: &mut CardDefinition) -> &mut crate::ir::ObjectFilter {
+        match &mut card.abilities[1].effects[0] {
+            E::DestroyEach { filter } => filter,
+            _ => unreachable!("mutation source destroys each"),
+        }
+    }
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_yavimaya_card(card) {
+        vec![
+            ("Yavimaya makes lands Mountains", |card| {
+                card.abilities[0].effects[0] = E::AllLandsHaveBasicLandType {
+                    subtype: crate::ir::Subtype::Mountain,
+                };
+            }),
+            ("Yavimaya does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Yavimaya's ability is activated", |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+                card.abilities[0].cost = Cost::TapSource;
+            }),
+            ("Yavimaya taps for green itself only", |card| {
+                card.abilities[0] = crate::ir::forest_mana_ability();
+            }),
+        ]
+    } else if crate::ir::is_burgeoning_card(card) {
+        vec![
+            ("Burgeoning puts the land tapped", |card| {
+                if let E::PutFromHandOntoBattlefield { tapped, .. } = put(card) {
+                    *tapped = true;
+                }
+            }),
+            ("Burgeoning's put is mandatory", |card| {
+                if let E::PutFromHandOntoBattlefield { optional, .. } = put(card) {
+                    *optional = false;
+                }
+            }),
+            ("Burgeoning puts every land", |card| {
+                if let E::PutFromHandOntoBattlefield { maximum, .. } = put(card) {
+                    *maximum = None;
+                }
+            }),
+            ("Burgeoning puts two lands", |card| {
+                if let E::PutFromHandOntoBattlefield { maximum, .. } = put(card) {
+                    *maximum = Some(2);
+                }
+            }),
+            ("Burgeoning puts any permanent card", |card| {
+                if let E::PutFromHandOntoBattlefield { filter, .. } = put(card) {
+                    filter.card_types.clear();
+                }
+            }),
+            ("Burgeoning puts creature cards", |card| {
+                if let E::PutFromHandOntoBattlefield { filter, .. } = put(card) {
+                    filter.card_types = vec![CardType::Creature];
+                }
+            }),
+            ("Burgeoning puts nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Burgeoning triggers on any permanent entering", |card| {
+                if let Some(trigger) = &mut card.abilities[0].trigger {
+                    trigger.event = TriggerEvent::EntersBattlefield;
+                }
+            }),
+            ("Burgeoning triggers on land plays generally", |card| {
+                if let Some(trigger) = &mut card.abilities[0].trigger {
+                    trigger.event = TriggerEvent::LandPlayed;
+                }
+            }),
+        ]
+    } else if crate::ir::is_vandalblast_card(card) {
+        vec![
+            ("Vandalblast targets any artifact", |card| {
+                card.abilities[0].targets[0].filter.controller = None;
+            }),
+            ("Vandalblast targets only your artifacts", |card| {
+                card.abilities[0].targets[0].filter.controller = Some(ControllerPredicate::You);
+            }),
+            (
+                "Vandalblast targets any permanent you don't control",
+                |card| {
+                    card.abilities[0].targets[0].filter.card_types.clear();
+                },
+            ),
+            ("Vandalblast targets creatures", |card| {
+                card.abilities[0].targets[0].filter.card_types = vec![CardType::Creature];
+            }),
+            ("Vandalblast destroys nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("overload costs one generic less", |card| {
+                overload_mana(card)[0] = ManaSymbol::Generic(3);
+            }),
+            ("overload costs one generic more", |card| {
+                overload_mana(card)[0] = ManaSymbol::Generic(5);
+            }),
+            ("overload costs green", |card| {
+                overload_mana(card)[1] = ManaSymbol::Green;
+            }),
+            ("overload costs no red", |card| {
+                overload_mana(card).pop();
+            }),
+            ("overload destroys your artifacts too", |card| {
+                each_filter(card).controller = None;
+            }),
+            ("overload destroys only your artifacts", |card| {
+                each_filter(card).controller = Some(ControllerPredicate::You);
+            }),
+            (
+                "overload destroys every permanent you don't control",
+                |card| {
+                    each_filter(card).card_types.clear();
+                },
+            ),
+            ("overload destroys nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("overload targets like the normal spell", |card| {
+                card.abilities[1].targets = card.abilities[0].targets.clone();
+                card.abilities[1].effects = vec![E::DestroyTarget];
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

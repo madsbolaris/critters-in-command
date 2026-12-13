@@ -146,6 +146,13 @@ pub enum TriggerEvent {
     /// mana ability (CR 605.1b): it does not use the stack and resolves immediately after the
     /// triggering mana ability. Only valid in Wild Growth's shape (`is_wild_growth_card`).
     EnchantedPermanentTappedForMana,
+    /// "Whenever an opponent plays a land" (Burgeoning's card-local
+    /// `BurgeoningTriggeredAbility` at the pinned XMage commit: `LAND_PLAYED`, triggering if the
+    /// played land's permanent exists and its controller is an opponent of the source's
+    /// controller). Only playing a land (CR 305.1, the special action) is this event; a land
+    /// put onto the battlefield by an effect is not played. Only valid in Burgeoning's shape
+    /// (`is_burgeoning_trigger`).
+    OpponentPlaysLand,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -491,8 +498,9 @@ pub enum Effect {
     /// to its owner's graveyard unless it is indestructible (regeneration is not represented).
     /// A commander target fails closed (its command-zone replacement is not modeled). Only
     /// valid in Beast Within's spell (`is_destroy_and_beast_spell`), Abrade's second mode
-    /// (`is_modal_damage_or_destroy_artifact_spell`), Krosan Grip, and Boseiju, Who Endures'
-    /// channel (`is_boseiju_channel_ability`).
+    /// (`is_modal_damage_or_destroy_artifact_spell`), Krosan Grip, Boseiju, Who Endures'
+    /// channel (`is_boseiju_channel_ability`), and Vandalblast's normal spell ability
+    /// (`is_vandalblast_spell`).
     DestroyTarget,
     /// "Its controller creates <token>" (XMage `CreateTokenControllerTargetEffect(token)`):
     /// the controller of the single target permanent creates `amount` tokens, read from the
@@ -617,6 +625,27 @@ pub enum Effect {
     AddManaToEnchantedPermanentController {
         mana: ManaSymbol,
         amount: u8,
+    },
+    /// "Each land is a <subtype> in addition to its other land types" (XMage
+    /// `AddBasicLandTypeAllLandsEffect(subtype)`, layer 4, `Duration.WhileOnBattlefield`): while
+    /// the source is on the battlefield with its abilities, every land permanent (any
+    /// controller, the source included) has the subtype and the basic land type's intrinsic
+    /// mana ability (CR 305.6: Forest, "{T}: Add {G}."), which XMage adds only if the land does
+    /// not already have that exact ability (`containsRule`). Only `Subtype::Forest` is valid,
+    /// as the single effect of Yavimaya, Cradle of Growth's static ability
+    /// (`is_all_lands_forest_ability`).
+    AllLandsHaveBasicLandType {
+        subtype: Subtype,
+    },
+    /// "Destroy each <filter>" — an overloaded "destroy target" (XMage `OverloadAbility`'s
+    /// `OverloadedEffect` wrapping `DestroyTargetEffect` with the spell's target made
+    /// not-targeting): on resolution every battlefield permanent matching `filter` relative to
+    /// the spell's controller is destroyed simultaneously, except indestructible ones.
+    /// Nothing is targeted (CR 702.96b), so hexproof, shroud, and protection don't apply. A
+    /// matching commander fails closed (its command-zone replacement is not modeled). Only
+    /// valid as the single effect of Vandalblast's overload spell ability (`is_vandalblast_card`).
+    DestroyEach {
+        filter: ObjectFilter,
     },
 }
 
@@ -1088,10 +1117,12 @@ impl CardDefinition {
                         .any(|mode| mode.effects.iter().any(is_removal_spell_effect)))
                 });
             validate_phase_channel_aura_parts(self, ability)?;
+            validate_land_trigger_overload_parts(self, ability)?;
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_boseiju_channel_ability(ability)
+                && !is_vandalblast_card_spell(self, ability)
             {
                 return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
             }
@@ -2131,6 +2162,177 @@ pub fn is_wild_growth_card(card: &CardDefinition) -> bool {
         )
 }
 
+/// Yavimaya, Cradle of Growth's "Each land is a Forest in addition to its other land types.":
+/// an unconditional, costless, targetless static ability whose single effect is
+/// `AllLandsHaveBasicLandType { subtype: Forest }`.
+pub fn is_all_lands_forest_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::AllLandsHaveBasicLandType {
+                subtype: Subtype::Forest,
+            }]
+}
+
+/// Yavimaya, Cradle of Growth: a subtype-less land (no intrinsic mana ability of its own; it
+/// is a Forest through its own effect) whose single ability is `is_all_lands_forest_ability`.
+pub fn is_yavimaya_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && matches!(card.abilities.as_slice(), [ability] if is_all_lands_forest_ability(ability))
+}
+
+/// The intrinsic mana ability of a Forest (CR 305.6): "{T}: Add {G}." — what
+/// `AllLandsHaveBasicLandType { subtype: Forest }` gives every land.
+pub fn forest_mana_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::AddMana {
+            mana: ManaSymbol::Green,
+            amount: 1,
+        }],
+    }
+}
+
+/// XMage's `StaticFilters.FILTER_CARD_LAND_A` ("a land card") as a hand filter.
+pub fn land_card_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![CardType::Land],
+        subtypes_any: vec![],
+        basic: None,
+    }
+}
+
+/// Burgeoning's "Whenever an opponent plays a land, you may put a land card from your hand
+/// onto the battlefield." (XMage `BurgeoningTriggeredAbility` with
+/// `PutCardFromHandOntoBattlefieldEffect(FILTER_CARD_LAND_A)`: `chooseUse`, then one land card
+/// from the controller's hand, put onto the battlefield untapped under their control): an
+/// unconditional, controller-scoped, targetless, cost-free trigger on `OpponentPlaysLand` whose
+/// single effect is an optional, untapped, at-most-one `PutFromHandOntoBattlefield` of a land
+/// card. The put land is not played (no land drop used, no `OpponentPlaysLand` event).
+pub fn is_burgeoning_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::OpponentPlaysLand,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::PutFromHandOntoBattlefield {
+                filter: land_card_filter(),
+                optional: true,
+                tapped: false,
+                maximum: Some(1),
+            }]
+}
+
+/// Burgeoning: a supertype- and subtype-less enchantment whose single ability is
+/// `is_burgeoning_trigger`.
+pub fn is_burgeoning_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && matches!(card.abilities.as_slice(), [ability] if is_burgeoning_trigger(ability))
+}
+
+/// Vandalblast's local `FILTER` ("artifact you don't control": `FilterArtifactPermanent` +
+/// `TargetController.NOT_YOU`) as a single-permanent target: exactly one artifact permanent a
+/// player other than the spell's controller controls.
+pub fn artifact_you_dont_control_target() -> TargetSpec {
+    let mut target = artifact_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::Opponent);
+    target
+}
+
+/// Vandalblast's normal spell ability, "Destroy target artifact you don't control.": a plain
+/// spell ability with exactly one `artifact_you_dont_control_target` whose single effect is
+/// `DestroyTarget`.
+pub fn is_vandalblast_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [artifact_you_dont_control_target()]
+        && ability.effects == [Effect::DestroyTarget]
+}
+
+/// Vandalblast's overload spell ability, "Overload {4}{R}" (XMage `OverloadAbility`, a
+/// `SpellAbility` with `SpellAbilityType.BASE_ALTERNATE`): a spell ability whose `cost` is the
+/// alternative mana cost paid instead of the card's mana cost (CR 702.96a; a nonempty mana
+/// cost without {X}), untargeted, whose single effect destroys each permanent matching the
+/// normal ability's target filter (`DestroyEach`).
+pub fn is_vandalblast_overload(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Spell
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(&ability.cost, Cost::Mana(symbols) if is_plain_mana_cost(symbols))
+        && ability.effects
+            == [Effect::DestroyEach {
+                filter: artifact_you_dont_control_target().filter,
+            }]
+}
+
+/// Vandalblast: a sorcery whose abilities are exactly, in XMage's order, the normal targeted
+/// spell ability (`is_vandalblast_spell`) and the overload spell ability
+/// (`is_vandalblast_overload`). The two are alternative ways to cast the one card.
+pub fn is_vandalblast_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.subtypes.is_empty()
+        && card.supertypes.is_empty()
+        && matches!(
+            card.abilities.as_slice(),
+            [spell, overload] if is_vandalblast_spell(spell) && is_vandalblast_overload(overload)
+        )
+}
+
+/// Vandalblast's normal spell ability on exactly Vandalblast's card.
+fn is_vandalblast_card_spell(card: &CardDefinition, ability: &Ability) -> bool {
+    is_vandalblast_spell(ability) && is_vandalblast_card(card)
+}
+
+/// Validate the Yavimaya, Burgeoning, and Vandalblast parts: each may appear only in its exact
+/// card shape.
+fn validate_land_trigger_overload_parts(
+    card: &CardDefinition,
+    ability: &Ability,
+) -> Result<(), String> {
+    if ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::AllLandsHaveBasicLandType { .. }))
+        && !is_yavimaya_card(card)
+    {
+        return Err("all-lands-have-a-basic-land-type requires exactly Yavimaya, Cradle of Growth's shape: a subtype-less land whose single static ability makes each land a Forest".into());
+    }
+    if ability
+        .trigger
+        .as_ref()
+        .is_some_and(|trigger| trigger.event == TriggerEvent::OpponentPlaysLand)
+        && !(is_burgeoning_trigger(ability) && is_burgeoning_card(card))
+    {
+        return Err("opponent-plays-a-land triggers require exactly Burgeoning's shape: an enchantment whose single ability is \"whenever an opponent plays a land, you may put a land card from your hand onto the battlefield\"".into());
+    }
+    let overload_parts = (ability.kind == AbilityKind::Spell && ability.cost != Cost::None)
+        || ability
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::DestroyEach { .. }));
+    if (overload_parts || is_vandalblast_spell(ability)) && !is_vandalblast_card(card) {
+        return Err("alternative-cost spell abilities, destroy-each, and destroy-target-artifact-you-don't-control require exactly Vandalblast's shape: a sorcery with the targeted spell ability and its overload".into());
+    }
+    Ok(())
+}
+
 /// Whether the cost is or contains a channel-only part (`DiscardSource`,
 /// `ManaReducedPerLegendaryCreature`).
 fn cost_mentions_channel(cost: &Cost) -> bool {
@@ -2218,6 +2420,88 @@ fn validate_phase_channel_aura_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn land_trigger_overload_parts_validate_only_exact_shapes() {
+        let yavimaya = crate::generated::yavimaya_cradle_of_growth::definition().clone();
+        let burgeoning = crate::generated::burgeoning::definition().clone();
+        let vandalblast = crate::generated::vandalblast::definition().clone();
+        for card in [&yavimaya, &burgeoning, &vandalblast] {
+            card.validate().unwrap();
+        }
+        let rejects = |card: CardDefinition| assert!(card.validate().is_err(), "{card:?}");
+        let mut island = yavimaya.clone();
+        island.abilities[0].effects[0] = Effect::AllLandsHaveBasicLandType {
+            subtype: Subtype::Named("Island".into()),
+        };
+        rejects(island);
+        let mut on_artifact = yavimaya.clone();
+        on_artifact.card_types = vec![CardType::Artifact];
+        rejects(on_artifact);
+        let mut with_mana = yavimaya.clone();
+        with_mana.abilities.push(forest_mana_ability());
+        rejects(with_mana);
+        let mut triggered = yavimaya;
+        triggered.abilities[0].kind = AbilityKind::Activated;
+        triggered.abilities[0].cost = Cost::TapSource;
+        rejects(triggered);
+        let mut tapped = burgeoning.clone();
+        if let Effect::PutFromHandOntoBattlefield { tapped, .. } =
+            &mut tapped.abilities[0].effects[0]
+        {
+            *tapped = true;
+        }
+        rejects(tapped);
+        let mut any_card = burgeoning.clone();
+        if let Effect::PutFromHandOntoBattlefield { filter, .. } =
+            &mut any_card.abilities[0].effects[0]
+        {
+            filter.card_types.clear();
+        }
+        rejects(any_card);
+        let mut conditional = burgeoning.clone();
+        conditional.abilities[0].trigger.as_mut().unwrap().condition = Some(Condition::YourTurn);
+        rejects(conditional);
+        let mut creature = burgeoning;
+        creature.card_types.push(CardType::Creature);
+        rejects(creature);
+        let mut instant = vandalblast.clone();
+        instant.card_types = vec![CardType::Instant];
+        rejects(instant);
+        let mut no_overload = vandalblast.clone();
+        no_overload.abilities.pop();
+        rejects(no_overload);
+        let mut overload_only = vandalblast.clone();
+        overload_only.abilities.remove(0);
+        rejects(overload_only);
+        let mut x_overload = vandalblast.clone();
+        x_overload.abilities[1].cost = Cost::Mana(vec![ManaSymbol::X, ManaSymbol::Red]);
+        rejects(x_overload);
+        let mut wide_each = vandalblast.clone();
+        wide_each.abilities[1].effects[0] = Effect::DestroyEach {
+            filter: artifact_permanent_target().filter,
+        };
+        rejects(wide_each);
+        let mut wide_target = vandalblast.clone();
+        wide_target.abilities[0].targets = vec![artifact_permanent_target()];
+        rejects(wide_target);
+        let mut costed_spell = vandalblast;
+        costed_spell.abilities[0].cost = Cost::Mana(vec![ManaSymbol::Red]);
+        rejects(costed_spell);
+        // The parts are rejected on any other card.
+        let mut stray = crate::generated::abrade::definition().clone();
+        stray.abilities.push(Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::AllLandsHaveBasicLandType {
+                subtype: Subtype::Forest,
+            }],
+        });
+        rejects(stray);
+    }
 
     #[test]
     fn phase_channel_aura_parts_validate_only_exact_shapes() {

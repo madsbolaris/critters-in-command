@@ -1,0 +1,50 @@
+{
+  "card": "Vandalblast",
+  "required_scenarios": [
+    {
+      "id": "destroys-target",
+      "method": "destroysTargetArtifactYouDontControl",
+      "semantics": [
+        "destroy target artifact you don't control",
+        "other artifacts are unaffected"
+      ]
+    },
+    {
+      "id": "cannot-target-own",
+      "method": "cannotTargetOwnArtifact",
+      "semantics": [
+        "the target must be an artifact you don't control: your own artifact and a creature are not legal targets"
+      ]
+    },
+    {
+      "id": "overload-destroys-each",
+      "method": "overloadDestroysEachArtifactYouDontControl",
+      "semantics": [
+        "overload {4}{R}: destroy each artifact you don't control with no target chosen",
+        "your artifacts survive"
+      ]
+    },
+    {
+      "id": "overload-indestructible",
+      "method": "overloadIndestructibleSurvives",
+      "semantics": [
+        "indestructible artifacts are not destroyed by the overload"
+      ]
+    },
+    {
+      "id": "overload-cost",
+      "method": "overloadNeedsFullCost",
+      "semantics": [
+        "the overload cost {4}{R} must be paid in full; the normal cast costs {R}"
+      ]
+    },
+    {
+      "id": "indestructible-target",
+      "method": "indestructibleTargetSurvives",
+      "semantics": [
+        "an indestructible target is not destroyed; the spell still resolves"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

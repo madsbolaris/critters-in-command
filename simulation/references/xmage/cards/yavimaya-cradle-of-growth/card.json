@@ -1,0 +1,12 @@
+{
+  "name": "Yavimaya, Cradle of Growth",
+  "slug": "yavimaya-cradle-of-growth",
+  "xmage_class": "YavimayaCradleOfGrowth",
+  "xmage_package": "mage.cards.y",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "61f89a25b0cce3edf4809e609632f7375964e35ae7707876f285734a0a61c870",
+  "generated_module": "yavimaya_cradle_of_growth",
+  "adapter_class": "CicGeneratedYavimayaCradleOfGrowthTest"
+}

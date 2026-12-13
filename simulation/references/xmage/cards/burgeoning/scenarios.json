@@ -1,0 +1,50 @@
+{
+  "card": "Burgeoning",
+  "required_scenarios": [
+    {
+      "id": "opponent-plays-land-put-land",
+      "method": "opponentPlaysLandYouPutLand",
+      "semantics": [
+        "whenever an opponent plays a land the trigger goes on the stack",
+        "you may put a land card from your hand onto the battlefield untapped"
+      ]
+    },
+    {
+      "id": "may-decline",
+      "method": "mayDecline",
+      "semantics": [
+        "the put is optional: declining leaves the land in hand"
+      ]
+    },
+    {
+      "id": "own-land-no-trigger",
+      "method": "ownLandPlayDoesNotTrigger",
+      "semantics": [
+        "your own land plays do not trigger Burgeoning"
+      ]
+    },
+    {
+      "id": "chooses-one-land",
+      "method": "choosesOneLandCard",
+      "semantics": [
+        "you choose which land card to put and only one is put",
+        "nonland cards cannot be put"
+      ]
+    },
+    {
+      "id": "put-is-not-played",
+      "method": "putLandIsNotPlayed",
+      "semantics": [
+        "a land put onto the battlefield by Burgeoning is not played: the opponent's Burgeoning does not trigger"
+      ]
+    },
+    {
+      "id": "opponents-burgeoning",
+      "method": "opponentsBurgeoningOnYourLandPlay",
+      "semantics": [
+        "the opponent's Burgeoning triggers on your land play and puts the opponent's land under their control"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

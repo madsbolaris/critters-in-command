@@ -162,6 +162,8 @@ enum Shape {
 pub(super) fn is_spell_family(ability: &Ability) -> bool {
     if crate::ir::is_aura_attach_land_spell(ability)
         || crate::ir::is_boseiju_channel_ability(ability)
+        || crate::ir::is_vandalblast_spell(ability)
+        || crate::ir::is_vandalblast_overload(ability)
     {
         return false;
     }

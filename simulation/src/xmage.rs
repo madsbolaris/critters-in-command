@@ -268,6 +268,10 @@ pub fn extract_card(
                 .map(str::to_owned)
                 .collect(),
         )
+    } else if let Some(extraction) =
+        crate::xmage_land_trigger_overload::extract_land_trigger_overload(source, &characteristics)?
+    {
+        extraction
     } else if let Some(spell) = crate::xmage_spell::extract_spell(source, &characteristics)? {
         spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {

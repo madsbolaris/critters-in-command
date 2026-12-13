@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "667b886c2d2d9fc29058f755b530d1ae2e7e0b94160924fe1241e924d543cb5f",
+  "adapter_source_sha256": "a46841dfda1d6f3c514e8c68f695d66080f1f9e567bf184e0927c37ca9ec98e2",
+  "prompt_sha256": "8221cbaaf446b3f47161bb3d1a1c8cbf06019b73ad5a7f3752909bb8b1706feb",
+  "scenarios": {
+    "destroys-target": {
+      "method": "destroysTargetArtifactYouDontControl",
+      "status": "passed",
+      "semantics": [
+        "destroy target artifact you don't control",
+        "other artifacts are unaffected"
+      ]
+    },
+    "cannot-target-own": {
+      "method": "cannotTargetOwnArtifact",
+      "status": "passed",
+      "semantics": [
+        "the target must be an artifact you don't control: your own artifact and a creature are not legal targets"
+      ]
+    },
+    "overload-destroys-each": {
+      "method": "overloadDestroysEachArtifactYouDontControl",
+      "status": "passed",
+      "semantics": [
+        "overload {4}{R}: destroy each artifact you don't control with no target chosen",
+        "your artifacts survive"
+      ]
+    },
+    "overload-indestructible": {
+      "method": "overloadIndestructibleSurvives",
+      "status": "passed",
+      "semantics": [
+        "indestructible artifacts are not destroyed by the overload"
+      ]
+    },
+    "overload-cost": {
+      "method": "overloadNeedsFullCost",
+      "status": "passed",
+      "semantics": [
+        "the overload cost {4}{R} must be paid in full; the normal cast costs {R}"
+      ]
+    },
+    "indestructible-target": {
+      "method": "indestructibleTargetSurvives",
+      "status": "passed",
+      "semantics": [
+        "an indestructible target is not destroyed; the spell still resolves"
+      ]
+    }
+  }
+}

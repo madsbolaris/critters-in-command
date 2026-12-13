@@ -757,11 +757,13 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         // ETB triggers (even with a family effect such as put-from-hand) belong to
         // `entered`, which fails closed on its own unsupported shapes.
         // Metalcraft-restricted abilities (Inventors' Fair) belong to `metalcraft`; discard,
-        // pay-life, and sacrifice costs (Trading Post) belong to `tokens`.
+        // pay-life, and sacrifice costs (Trading Post) belong to `tokens`; Burgeoning's
+        // land-played put-from-hand trigger belongs to `land_trigger_overload`.
         if !is_activated_family(ability)
             || super::entered::is_enters_family(ability)
             || super::metalcraft::is_metalcraft_family(ability)
             || super::tokens::is_costed_family(ability)
+            || super::land_trigger_overload::owns_ability(ability)
         {
             continue;
         }

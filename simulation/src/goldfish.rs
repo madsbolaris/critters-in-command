@@ -1100,8 +1100,17 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 || card.abilities[0].kind != AbilityKind::Spell)
             && !is_held_removal_instant(card)
             && !is_held_utility_spell(card)
+            && !crate::ir::is_vandalblast_card(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
+        }
+        if card.abilities.iter().any(is_land_trigger_overload_part)
+            && !crate::ir::is_yavimaya_card(card)
+            && !is_held_land_trigger_overload_card(card)
+        {
+            bail!(
+                "{card_path}: unsupported all-lands-Forest, land-played, or overload configuration"
+            );
         }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
@@ -1166,6 +1175,33 @@ fn is_channel_land(card: &CardDefinition) -> bool {
             [mana, channel] if mana.kind == AbilityKind::Mana
                 && crate::ir::is_boseiju_channel_ability(channel)
         )
+}
+
+/// The parts of Yavimaya, Cradle of Growth, Burgeoning, and Vandalblast (validated with their
+/// cards in `CardDefinition::validate`; the card-level preflight requires one of the exact
+/// cards).
+fn is_land_trigger_overload_part(ability: &Ability) -> bool {
+    crate::ir::is_all_lands_forest_ability(ability)
+        || crate::ir::is_burgeoning_trigger(ability)
+        || crate::ir::is_vandalblast_spell(ability)
+        || crate::ir::is_vandalblast_overload(ability)
+}
+
+/// Cards the goldfish holds and never casts (`is_castable_card` is false for them).
+/// Conservative documented policy:
+///
+/// - Burgeoning (`ir::is_burgeoning_card`): its only ability triggers when an opponent plays a
+///   land, and goldfish opponents never play lands, so it would never trigger; casting it
+///   would only spend {G}, so it is held (exact: it never does anything in a goldfish game);
+/// - Vandalblast (`ir::is_vandalblast_card`): both modes affect only artifacts the caster
+///   doesn't control, and goldfish opponents never have permanents, so the normal spell never
+///   has a legal target and the overload would destroy nothing; it is never cast (exact).
+///
+/// They stay in hand (and still count toward hand size and discard choices) and are never
+/// tutored as castable cards. Yavimaya, Cradle of Growth is a land and is played normally;
+/// every land then taps for {G} (`battlefield_mana_abilities`).
+fn is_held_land_trigger_overload_card(card: &CardDefinition) -> bool {
+    crate::ir::is_burgeoning_card(card) || crate::ir::is_vandalblast_card(card)
 }
 
 /// Targeted removal instants the goldfish holds and never casts (`is_castable_card` is false
@@ -1248,6 +1284,11 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // Held Aggravated Assault and Wild Growth parts and Boseiju's hand-only channel
     // (`is_held_phase_channel_aura_part`, card shape checked by the preflight) are never used.
     if is_held_phase_channel_aura_part(ability) {
+        return Ok(());
+    }
+    // Held Burgeoning and Vandalblast parts are never used (card shape checked by the
+    // preflight); Yavimaya's static ability goes through `validate_static_effect`.
+    if is_land_trigger_overload_part(ability) && !crate::ir::is_all_lands_forest_ability(ability) {
         return Ok(());
     }
     // Held utility spells (`is_held_utility_spell`) and Krosan Grip's split second ability
@@ -1663,6 +1704,14 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
     {
         return Ok(());
     }
+    // Each land is a Forest (Yavimaya, Cradle of Growth): `dynamic_characteristics` adds the
+    // subtype and `battlefield_mana_abilities` the Forest's "{T}: Add {G}." to every land.
+    if let Effect::AllLandsHaveBasicLandType {
+        subtype: Subtype::Forest,
+    } = effect
+    {
+        return Ok(());
+    }
     // Lands you control have "{T}: Create a Treasure token." (Bootleggers' Stash): see
     // `bank_idle_lands_as_treasure` for when lands make Treasures instead of mana.
     if let Effect::GrantAbilityToControlledLands { ability } = effect
@@ -1842,7 +1891,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
         | Effect::EnchantLand
         | Effect::AttachToTarget
-        | Effect::AddManaToEnchantedPermanentController { .. } => {
+        | Effect::AddManaToEnchantedPermanentController { .. }
+        | Effect::AllLandsHaveBasicLandType { .. }
+        | Effect::DestroyEach { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -2728,7 +2779,7 @@ fn castable_card_waiting_for_mana(simulation: &Simulation) -> Result<bool> {
 /// Total mana a permanent's best plain `{T}` mana ability produces, if it has one usable now.
 fn plain_tap_mana_yield(simulation: &Simulation, card: CardInstanceId) -> Result<u32> {
     let mut best = 0;
-    for ability in &simulation.definitions[&card].abilities {
+    for ability in &battlefield_mana_abilities(simulation, card)? {
         if !supported_mana_ability(ability)
             || ability.cost != Cost::TapSource
             || !activation_condition_holds(simulation, card, ability.activation_condition.as_ref())?
@@ -3690,8 +3741,9 @@ fn plan_mana_sources_excluding(
             continue;
         }
         let definition = &simulation.definitions[&card];
+        let abilities = battlefield_mana_abilities(simulation, card)?;
         let mut best = None;
-        for candidate in &definition.abilities {
+        for candidate in &abilities {
             if supported_mana_ability(candidate)
                 && (restricted || !adds_restricted_mana(candidate))
                 && activation_condition_holds(
@@ -3750,6 +3802,48 @@ fn plan_mana_sources_excluding(
         }
     }
     Ok(None)
+}
+
+/// The abilities a battlefield card has for the goldfish's mana planning: its own, then the
+/// Forest's intrinsic "{T}: Add {G}." (`ir::forest_mana_ability`) if it is a land (current
+/// characteristics) while any permanent with Yavimaya, Cradle of Growth's
+/// `AllLandsHaveBasicLandType { Forest }` is on the battlefield with its abilities (any
+/// controller), unless the land already has that exact ability (XMage `containsRule`; once
+/// however many Yavimayas). Yavimaya itself, a land, taps for {G} this way.
+fn battlefield_mana_abilities(
+    simulation: &Simulation,
+    card: CardInstanceId,
+) -> Result<Vec<Ability>> {
+    let mut abilities = simulation.definitions[&card].abilities.clone();
+    let forest = crate::ir::forest_mana_ability();
+    if abilities.contains(&forest)
+        || !all_lands_are_forests(simulation)?
+        || !dynamic_characteristics(simulation, card)?
+            .card_types
+            .contains(&CardType::Land)
+    {
+        return Ok(abilities);
+    }
+    abilities.push(forest);
+    Ok(abilities)
+}
+
+/// Whether a permanent with `AllLandsHaveBasicLandType { Forest }` (Yavimaya) is on the
+/// battlefield with its abilities, so every land is a Forest.
+fn all_lands_are_forests(simulation: &Simulation) -> Result<bool> {
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.abilities_removed {
+            continue;
+        }
+        if simulation.definitions[card]
+            .abilities
+            .iter()
+            .any(crate::ir::is_all_lands_forest_ability)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a battlefield object is a Treasure token (`TokenDefinition::treasure`).
@@ -4466,10 +4560,13 @@ fn resolve_search_spell(
 }
 
 fn is_castable_card(card: &CardDefinition) -> bool {
-    (is_nonland_permanent(card) && !is_held_phase_channel_aura_card(card))
+    (is_nonland_permanent(card)
+        && !is_held_phase_channel_aura_card(card)
+        && !is_held_land_trigger_overload_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_x_sorcery(card)
-            && !is_held_utility_spell(card))
+            && !is_held_utility_spell(card)
+            && !is_held_land_trigger_overload_card(card))
 }
 
 fn is_nonland_permanent(card: &CardDefinition) -> bool {
@@ -4701,6 +4798,8 @@ fn dynamic_characteristics(
     let target_object = simulation.state.object(card)?;
     // Keyword grants to creatures (layer 6) apply after animation (layer 4).
     let mut creature_grants = Vec::new();
+    // Basic land types every land gains (layer 4, Yavimaya, Cradle of Growth).
+    let mut land_types = Vec::new();
 
     for source in simulation.state.cards_in(Zone::Battlefield) {
         let source_definition = &simulation.definitions[source];
@@ -4714,6 +4813,10 @@ fn dynamic_characteristics(
                 continue;
             }
             for effect in &ability.effects {
+                if let Effect::AllLandsHaveBasicLandType { subtype } = effect {
+                    land_types.push(subtype.clone());
+                    continue;
+                }
                 if let Effect::StaticSourceKeyword { keyword } = effect {
                     if *source == card {
                         result.add_keyword(*keyword);
@@ -4801,6 +4904,13 @@ fn dynamic_characteristics(
         }
     }
 
+    if result.card_types.contains(&CardType::Land) {
+        for subtype in land_types {
+            if !result.subtypes.contains(&subtype) {
+                result.subtypes.push(subtype);
+            }
+        }
+    }
     if result.card_types.contains(&CardType::Creature) {
         for keyword in creature_grants {
             result.add_keyword(keyword);
@@ -10030,6 +10140,161 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in phase_channel_aura_cards() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    fn land_trigger_overload_cards() -> [CardDefinition; 3] {
+        [
+            crate::generated::yavimaya_cradle_of_growth::definition().clone(),
+            crate::generated::burgeoning::definition().clone(),
+            crate::generated::vandalblast::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn land_trigger_overload_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&land_trigger_overload_cards()).unwrap();
+        let [yavimaya, burgeoning, vandalblast] = land_trigger_overload_cards();
+        let mut forest_yavimaya = yavimaya.clone();
+        forest_yavimaya.subtypes.push(Subtype::Forest);
+        assert!(validate_runtime_capabilities(&[forest_yavimaya]).is_err());
+        let mut mountain_yavimaya = yavimaya;
+        mountain_yavimaya.abilities[0].effects[0] = Effect::AllLandsHaveBasicLandType {
+            subtype: Subtype::Mountain,
+        };
+        assert!(validate_runtime_capabilities(&[mountain_yavimaya]).is_err());
+        let mut artifact_burgeoning = burgeoning.clone();
+        artifact_burgeoning.card_types = vec![CardType::Artifact];
+        assert!(validate_runtime_capabilities(&[artifact_burgeoning]).is_err());
+        let mut tapped_burgeoning = burgeoning;
+        if let Effect::PutFromHandOntoBattlefield { tapped, .. } =
+            &mut tapped_burgeoning.abilities[0].effects[0]
+        {
+            *tapped = true;
+        }
+        assert!(validate_runtime_capabilities(&[tapped_burgeoning]).is_err());
+        let mut instant_blast = vandalblast.clone();
+        instant_blast.card_types = vec![CardType::Instant];
+        assert!(validate_runtime_capabilities(&[instant_blast]).is_err());
+        let mut overload_only = vandalblast;
+        overload_only.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[overload_only]).is_err());
+    }
+
+    #[test]
+    fn burgeoning_and_vandalblast_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        let [_, burgeoning, vandalblast] = land_trigger_overload_cards();
+        let held: Vec<_> = [burgeoning, vandalblast]
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 6)
+            .unwrap();
+        add_green(&mut simulation, 6);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert!(simulation.state.cards_in(Zone::Battlefield).is_empty());
+    }
+
+    #[test]
+    fn yavimaya_makes_every_land_tap_for_green() {
+        let mut simulation = uprising_game(8);
+        let [yavimaya, _, _] = land_trigger_overload_cards();
+        let mountain = register_zone(
+            &mut simulation,
+            basic_land("Mountain", Subtype::Mountain, ManaSymbol::Red),
+            GOLDFISH_PLAYER,
+            Zone::Battlefield,
+        );
+        let forest = register_zone(
+            &mut simulation,
+            basic_land("Forest", Subtype::Forest, ManaSymbol::Green),
+            GOLDFISH_PLAYER,
+            Zone::Battlefield,
+        );
+        let green = [ManaSymbol::Green, ManaSymbol::Green];
+        // Without Yavimaya only the Forest makes {G}.
+        assert!(plan_mana_sources(&simulation, &green, 0).unwrap().is_none());
+        assert_eq!(
+            battlefield_mana_abilities(&simulation, mountain)
+                .unwrap()
+                .len(),
+            1
+        );
+        let land = hand_card(&mut simulation, yavimaya);
+        assert!(!is_castable_card(&simulation.definitions[&land]));
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        // Every land is a Forest: the Mountain also taps for {G}, the Forest gets no second
+        // ability, and Yavimaya itself taps for {G}.
+        assert!(
+            dynamic_characteristics(&simulation, mountain)
+                .unwrap()
+                .subtypes
+                .contains(&Subtype::Forest)
+        );
+        assert_eq!(
+            battlefield_mana_abilities(&simulation, mountain)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            battlefield_mana_abilities(&simulation, forest)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            battlefield_mana_abilities(&simulation, land).unwrap()[1..],
+            [crate::ir::forest_mana_ability()]
+        );
+        let plan = plan_mana_sources(
+            &simulation,
+            &[ManaSymbol::Green, ManaSymbol::Green, ManaSymbol::Green],
+            0,
+        )
+        .unwrap()
+        .expect("three lands make {G}{G}{G}");
+        assert_eq!(plan.len(), 3);
+        // Yavimaya without its abilities grants nothing.
+        simulation.state.object_mut(land).unwrap().abilities_removed = true;
+        assert_eq!(
+            battlefield_mana_abilities(&simulation, mountain)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(plan_mana_sources(&simulation, &green, 0).unwrap().is_none());
+    }
+
+    #[test]
+    fn decks_with_land_trigger_overload_cards_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in land_trigger_overload_cards() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

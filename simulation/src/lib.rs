@@ -10,6 +10,7 @@ pub mod mutation;
 pub mod scenario;
 pub mod verifier;
 pub mod xmage;
+pub mod xmage_land_trigger_overload;
 pub mod xmage_mana;
 pub mod xmage_spell;
 

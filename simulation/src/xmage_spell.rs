@@ -55,7 +55,7 @@ use crate::xmage_mana::{
 };
 
 mod chaos_warp;
-mod utility;
+pub(crate) mod utility;
 mod x_spells;
 
 /// One spell mode under construction: its targets and effects in source order.

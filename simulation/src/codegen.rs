@@ -514,6 +514,7 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::EnchantedPermanentTappedForMana => {
             "TriggerEvent::EnchantedPermanentTappedForMana"
         }
+        TriggerEvent::OpponentPlaysLand => "TriggerEvent::OpponentPlaysLand",
     }
     .into()
 }
@@ -897,6 +898,22 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             &format!(
                 "Effect::AddManaToEnchantedPermanentController {{ mana: {}, amount: {amount} }},",
                 mana_symbol(*mana)
+            ),
+        ),
+        Effect::AllLandsHaveBasicLandType { subtype: value } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AllLandsHaveBasicLandType {{ subtype: {} }},",
+                subtype(value.clone())
+            ),
+        ),
+        Effect::DestroyEach { filter } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::DestroyEach {{ filter: {} }},",
+                object_filter(filter)
             ),
         ),
         Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } => {

@@ -511,8 +511,63 @@ impl GameState {
         next.players[controller].life = next.game.player(player).map_err(EngineError::Game)?.life;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_land_played_triggers(card)?;
         *self = next;
         Ok(result)
+    }
+
+    /// After a land is played (the special action only; never for a land put onto the
+    /// battlefield by an effect), put every "whenever an opponent plays a land" trigger
+    /// (`TriggerEvent::OpponentPlaysLand`, Burgeoning) on the stack: XMage checks the played
+    /// land's permanent and triggers for each source whose controller is an opponent of the
+    /// land's controller. Sources with their abilities removed don't trigger. Triggers are put
+    /// on the stack in APNAP order (CR 603.3b) after the land's own entry triggers: each
+    /// player's in turn order starting from the active player, in battlefield order, so the
+    /// last nonactive player's are on top.
+    fn queue_land_played_triggers(&mut self, land: CardInstanceId) -> Result<(), EngineError> {
+        if self.game.zone_of(land).map_err(EngineError::Game)? != game::Zone::Battlefield {
+            return Ok(());
+        }
+        let land_controller = self
+            .game
+            .object(land)
+            .map_err(EngineError::Game)?
+            .controller
+            .get() as usize;
+        let players = self.players.len();
+        let mut watchers = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            if !definition.abilities.iter().any(|ability| {
+                ability
+                    .trigger
+                    .as_ref()
+                    .is_some_and(|trigger| trigger.event == TriggerEvent::OpponentPlaysLand)
+            }) {
+                continue;
+            }
+            let object = self.game.object(*card).map_err(EngineError::Game)?;
+            let controller = object.controller.get() as usize;
+            if object.abilities_removed || controller == land_controller {
+                continue;
+            }
+            let order = (controller + players - self.active_player) % players;
+            watchers.push((order, *card, controller, definition.clone()));
+        }
+        // Stable: battlefield order within each player.
+        watchers.sort_by_key(|(order, ..)| *order);
+        for (_, card, controller, definition) in watchers {
+            let source_id = self.legacy_object_id(card)?;
+            self.queue_source_triggers(
+                &definition,
+                TriggerEvent::OpponentPlaysLand,
+                controller,
+                source_id,
+            )?;
+        }
+        Ok(())
     }
 
     /// Put the entry triggers for every registered permanent that entered the battlefield
@@ -826,8 +881,12 @@ impl GameState {
             .iter()
             .filter(|ability| ability.kind == AbilityKind::Spell)
             .collect();
-        let [ability] = abilities.as_slice() else {
-            return Err(EngineError::UnknownAbility);
+        // Vandalblast is cast normally with its first spell ability; its overload is cast
+        // with `cast_spell_overloaded`.
+        let ability = match abilities.as_slice() {
+            [ability] => *ability,
+            [ability, _] if crate::ir::is_vandalblast_card(&card) => *ability,
+            _ => return Err(EngineError::UnknownAbility),
         };
         match (card.mana_cost.contains(&ManaSymbol::X), x) {
             (true, None) => return Err(EngineError::MissingXChoice),
@@ -887,6 +946,79 @@ impl GameState {
         if let Some(x) = x {
             next.events.push(Event::XAnnounced(spell, x));
         }
+        next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Cast a registered spell from its owner's hand for its overload cost (CR 702.96a, XMage
+    /// `OverloadAbility`, an alternative cost): the card must be exactly Vandalblast's shape
+    /// (`ir::is_vandalblast_card`). Unlike every other spell this interpreter casts, the
+    /// alternative mana cost is paid from the caster's pool (colored symbols first, then
+    /// generic, never restricted Powerstone mana, which can't pay for a nonartifact spell);
+    /// `CannotPayMana` leaves the state unchanged. The spell has no targets (CR 702.96b) and
+    /// goes on the stack with the overload ability's effects (`Effect::DestroyEach`).
+    pub fn cast_spell_overloaded(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        let card = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        if !crate::ir::is_vandalblast_card(&card) {
+            return Err(EngineError::UnknownAbility);
+        }
+        if self.game.zone_of(spell).map_err(EngineError::Game)?
+            != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let overload = &card.abilities[1];
+        let Cost::Mana(symbols) = &overload.cost else {
+            return Err(EngineError::UnsupportedCost);
+        };
+        let player = &self.players[controller];
+        let plan = plan_mana_payment(&player.mana, symbols).ok_or(EngineError::CannotPayMana)?;
+        let mut next = self.clone();
+        let resources_before = next.players.clone();
+        let pool = &mut next.players[controller].mana;
+        for (color, amount) in plan {
+            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
+            *available = available
+                .checked_sub(amount)
+                .ok_or(EngineError::CannotPayMana)?;
+            if *available == 0 {
+                pool.remove(&color);
+            }
+        }
+        next.sync_player_resources(&resources_before)?;
+        next.game
+            .move_card(spell, game::Zone::Stack)
+            .map_err(EngineError::Game)?;
+        next.game
+            .object_mut(spell)
+            .map_err(EngineError::Game)?
+            .controller = game::PlayerId::new(controller as u32);
+        let source_id = next.legacy_object_id(spell)?;
+        next.stack.push(StackObject {
+            controller,
+            source_id,
+            effects: overload.effects.clone(),
+            spell_card: Some(spell),
+            targets: Vec::new(),
+            target_specs: Vec::new(),
+            intervening_if: None,
+            source_colors: definition_colors(&card),
+            x_value: None,
+        });
+        next.events.push(Event::SpellPutOnStack(spell, controller));
         next.sync_zone_counts()?;
         *self = next;
         Ok(())
@@ -1039,6 +1171,17 @@ impl GameState {
         );
         permanent.card_types = definition.card_types.clone();
         permanent.subtypes = definition.subtypes.clone();
+        // A land on the battlefield also has every basic land type a registered Yavimaya
+        // gives all lands (layer 4), so "target Forest" sees it.
+        if permanent.card_types.contains(&CardType::Land)
+            && self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield
+        {
+            for subtype in self.all_land_types() {
+                if !permanent.subtypes.contains(&subtype) {
+                    permanent.subtypes.push(subtype);
+                }
+            }
+        }
         permanent.power = definition.power;
         permanent.toughness = definition.toughness;
         permanent.token = self.game.is_token(card);
@@ -1240,11 +1383,13 @@ impl GameState {
         Ok(())
     }
 
-    /// Activated abilities granted to a battlefield permanent by registered static effects
-    /// (layer 6): Bootleggers' Stash's `GrantAbilityToControlledLands` gives every land
-    /// controlled by the source's controller its ability while the source is on the
-    /// battlefield and has its abilities. Granted abilities follow the permanent's own, in
-    /// source registration order.
+    /// Abilities granted to a battlefield permanent by registered static effects: Bootleggers'
+    /// Stash's `GrantAbilityToControlledLands` (layer 6) gives every land controlled by the
+    /// source's controller its ability, and Yavimaya's `AllLandsHaveBasicLandType { Forest }`
+    /// (layer 4) gives every land of any controller the Forest's "{T}: Add {G}." unless the
+    /// land already has that exact ability (once, however many sources), while the source is
+    /// on the battlefield and has its abilities. Granted abilities follow the permanent's own,
+    /// in source registration order.
     pub fn granted_abilities(&self, permanent_id: ObjectId) -> Result<Vec<Ability>, EngineError> {
         let permanent = self
             .permanents
@@ -1271,6 +1416,33 @@ impl GameState {
                     continue;
                 }
                 for effect in &ability.effects {
+                    if let Effect::AllLandsHaveBasicLandType {
+                        subtype: Subtype::Forest,
+                    } = effect
+                    {
+                        // Every land, any controller; XMage adds the intrinsic ability only
+                        // if the land does not already have it (`containsRule`).
+                        let land = match is_land {
+                            Some(value) => value,
+                            None => {
+                                let value = self
+                                    .characteristics_for(&sources, permanent_id)?
+                                    .card_types
+                                    .contains(&CardType::Land);
+                                is_land = Some(value);
+                                value
+                            }
+                        };
+                        let forest = crate::ir::forest_mana_ability();
+                        let own = self
+                            .registered_card_for(permanent_id)
+                            .and_then(|card| self.definitions.get(&card))
+                            .is_some_and(|definition| definition.abilities.contains(&forest));
+                        if land && !own && !granted.contains(&forest) {
+                            granted.push(forest);
+                        }
+                        continue;
+                    }
                     let Effect::GrantAbilityToControlledLands { ability } = effect else {
                         continue;
                     };
@@ -1295,6 +1467,42 @@ impl GameState {
             }
         }
         Ok(granted)
+    }
+
+    /// The basic land types every land has from registered `AllLandsHaveBasicLandType` sources
+    /// on the battlefield with their abilities (Yavimaya, Cradle of Growth), in source order.
+    fn all_land_types(&self) -> Vec<Subtype> {
+        let mut types = Vec::new();
+        for (source_id, definition) in self.registered_sources() {
+            if !self.permanents.contains_key(&source_id)
+                || self.modifiers.source_abilities_removed
+                || self.modifiers.abilities_removed_from.contains(&source_id)
+                || self.registered_source_lost_abilities(source_id)
+            {
+                continue;
+            }
+            for ability in &definition.abilities {
+                if ability.kind != AbilityKind::Static {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    if let Effect::AllLandsHaveBasicLandType { subtype } = effect
+                        && !types.contains(subtype)
+                    {
+                        types.push(subtype.clone());
+                    }
+                }
+            }
+        }
+        types
+    }
+
+    /// Whether a registered battlefield source has lost all its abilities (its shared object's
+    /// `abilities_removed`). Unregistered legacy sources never have.
+    fn registered_source_lost_abilities(&self, source_id: ObjectId) -> bool {
+        self.registered_card_on_battlefield(source_id)
+            .and_then(|card| self.game.object(card).ok())
+            .is_some_and(|object| object.abilities_removed)
     }
 
     /// A registered battlefield card's effective definition: its own abilities followed by
@@ -2364,6 +2572,60 @@ impl GameState {
         }
     }
 
+    /// Overload's "destroy each <filter>" (`Effect::DestroyEach`) for the spell's `controller`:
+    /// every registered battlefield permanent matching `filter` from its current
+    /// characteristics is destroyed simultaneously unless it is indestructible. Nothing is
+    /// targeted, so hexproof, shroud, and protection are ignored. Unregistered legacy
+    /// permanents (no definitions) and a matching commander that would be destroyed (its
+    /// command-zone replacement is not modeled) fail closed.
+    fn destroy_each(
+        &mut self,
+        controller: PlayerId,
+        filter: &ObjectFilter,
+    ) -> Result<(), EngineError> {
+        if self
+            .permanents
+            .keys()
+            .any(|id| self.registered_card_for(*id).is_none())
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let sources = self.registered_sources();
+        let mut destroyed = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                continue;
+            }
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            let mut view = self.card_view(*card, definition)?;
+            view.card_types = characteristics.card_types.clone();
+            view.subtypes = characteristics.subtypes.clone();
+            let basic = definition.supertypes.contains(&crate::ir::Supertype::Basic);
+            if !matches_object_filter_with_basic(&view, controller, filter, Some(basic))
+                || filter.basic.is_some_and(|wanted| wanted != basic)
+                || characteristics.indestructible
+            {
+                continue;
+            }
+            if self.game.card(*card).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            destroyed.push((*card, *id));
+        }
+        let cards: Vec<_> = destroyed.iter().map(|(card, _)| *card).collect();
+        self.game
+            .destroy_permanents(&cards)
+            .map_err(EngineError::Game)?;
+        for (_, id) in &destroyed {
+            self.events.push(Event::PermanentDestroyed(*id));
+        }
+        self.sync_zone_counts()
+    }
+
     /// "Untap all creatures you control" for `controller`: every registered battlefield
     /// permanent they control whose current characteristics include creature untaps through
     /// the shared untap (stun counters and can't-untap restrictions still apply), as does
@@ -3022,6 +3284,8 @@ impl GameState {
         // Keyword grants to creatures (layer 6) apply after every type-changing effect
         // (layer 4), so a permanent animated into a creature also gains them.
         let mut creature_grants = Vec::new();
+        // Basic land types every land gains (layer 4, Yavimaya, Cradle of Growth).
+        let mut land_types = Vec::new();
         for (source_id, card) in sources {
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
@@ -3034,6 +3298,13 @@ impl GameState {
                     continue;
                 }
                 for effect in &ability.effects {
+                    if let Effect::AllLandsHaveBasicLandType { subtype } = effect {
+                        // A registered source that lost all its abilities adds nothing.
+                        if !self.registered_source_lost_abilities(*source_id) {
+                            land_types.push(subtype.clone());
+                        }
+                        continue;
+                    }
                     if let Effect::StaticSourceKeyword { keyword } = effect {
                         if *source_id == permanent_id {
                             result.add_keyword(*keyword);
@@ -3091,6 +3362,13 @@ impl GameState {
                         result.add_keyword(*keyword);
                     }
                     result.combat_damage_draw = *combat_damage_draw;
+                }
+            }
+        }
+        if result.card_types.contains(&CardType::Land) {
+            for subtype in land_types {
+                if !result.subtypes.contains(&subtype) {
+                    result.subtypes.push(subtype);
                 }
             }
         }
@@ -3974,9 +4252,11 @@ impl GameState {
                 // Static, attachment, and mana-trigger parts never resolve from the stack.
                 Effect::EnchantLand
                 | Effect::AttachToTarget
-                | Effect::AddManaToEnchantedPermanentController { .. } => {
+                | Effect::AddManaToEnchantedPermanentController { .. }
+                | Effect::AllLandsHaveBasicLandType { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
+                Effect::DestroyEach { filter } => self.destroy_each(controller, filter)?,
                 Effect::DestroyTarget => {
                     let (card, id) = self.registered_target(targets)?;
                     if self.game.card(card).map_err(EngineError::Game)?.commander {

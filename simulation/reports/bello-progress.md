@@ -6,6 +6,20 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## No-mapped-constructor 1: Yavimaya + Burgeoning + Vandalblast Dec 13, 2026 — Bello 67/100, extraction 105/860
+
+- Resumed Dec 13 18:14 UTC (owner coord-c217c9d46627480d); Claude Opus slice,
+  coordinator-verified gates: fmt, clippy -D warnings, cargo test (421 lib +
+  all groups), Python 33 OK, verify-phase1 OK, compile-deck 67/100,
+  audit-decks 105/860. Live XMage 6/6 attempt 1 each, no AUTO_SERVER warning,
+  no waivers.
+- Yavimaya: all lands also Forests (tap {G}); Burgeoning: opponent-plays-land
+  trigger, may put land from hand; Vandalblast: overload destroy each artifact
+  you don't control (goldfish holds Burgeoning/Vandalblast, documented).
+- Next: remaining no-mapped-constructor (Cosmic Cube, Displaced Dinosaurs,
+  Mole Module, Rings of Brighthearth), batch 2-3; 33 unsupported.
+  Trading Post + Unwinding Clock blocked, unwaived, awaiting Matthew.
+
 ## Unknown-variable addAbility: Aggravated Assault + Boseiju + Wild Growth Dec 13, 2026 — Bello 64/100, extraction 102/860; then PAUSED on Pro limit
 
 - Claude (Opus) did extractor/IR/engine/scenarios/mutations/goldfish/bundles;

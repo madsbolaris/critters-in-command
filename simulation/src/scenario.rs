@@ -13,6 +13,7 @@ use crate::{
 mod activated;
 mod entered;
 mod etb_draw;
+mod land_trigger_overload;
 mod metalcraft;
 mod phase_channel_aura;
 mod spells;
@@ -24,6 +25,7 @@ mod uprising;
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
+pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
@@ -180,6 +182,12 @@ pub enum ScenarioAction {
     /// hand, and Wild Growth's Aura and enchanted-land mana trigger, in a registered world.
     PhaseChannelAura {
         case: PcaScenario,
+    },
+    /// Yavimaya, Cradle of Growth's all-lands-are-Forests static ability, Burgeoning's
+    /// opponent-plays-a-land trigger, and Vandalblast's targeted and overloaded casts, in a
+    /// registered world.
+    LandTriggerOverload {
+        case: LtoScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -438,6 +446,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(phase_channel_aura) = phase_channel_aura::generate(card) else {
         return scenarios;
     };
+    let Some(land_trigger_overload) = land_trigger_overload::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -448,6 +459,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(etb_draw);
     scenarios.extend(spells);
     scenarios.extend(phase_channel_aura);
+    scenarios.extend(land_trigger_overload);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1207,6 +1219,9 @@ pub fn execute(
     }
     if let ScenarioAction::PhaseChannelAura { case } = action {
         return phase_channel_aura::execute(card, case);
+    }
+    if let ScenarioAction::LandTriggerOverload { case } = action {
+        return land_trigger_overload::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

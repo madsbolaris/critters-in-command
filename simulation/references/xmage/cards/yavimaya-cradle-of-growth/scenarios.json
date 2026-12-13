@@ -1,0 +1,49 @@
+{
+  "card": "Yavimaya, Cradle of Growth",
+  "required_scenarios": [
+    {
+      "id": "yavimaya-taps-for-green",
+      "method": "yavimayaItselfTapsForGreen",
+      "semantics": [
+        "Yavimaya is a Forest through its own effect and taps for {G}"
+      ]
+    },
+    {
+      "id": "your-land-is-also-a-forest",
+      "method": "yourMountainIsAlsoAForest",
+      "semantics": [
+        "each land, including lands of the player who doesn't control Yavimaya, is a Forest in addition to its other land types",
+        "a Mountain gains the Forest's {T}: Add {G} and stays a Mountain"
+      ]
+    },
+    {
+      "id": "opponent-land-taps-for-green",
+      "method": "opponentLandTapsForGreen",
+      "semantics": [
+        "the opponent's land is a Forest and its controller taps it for {G}"
+      ]
+    },
+    {
+      "id": "nonland-unaffected",
+      "method": "nonlandIsNotAForest",
+      "semantics": [
+        "only lands become Forests: an artifact is not a Forest"
+      ]
+    },
+    {
+      "id": "gone-no-green",
+      "method": "noGreenAfterYavimayaLeaves",
+      "semantics": [
+        "the effect lasts only while Yavimaya is on the battlefield"
+      ]
+    },
+    {
+      "id": "later-land-is-a-forest",
+      "method": "landPlayedLaterIsAForest",
+      "semantics": [
+        "a land that enters later is also a Forest and taps for {G}"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

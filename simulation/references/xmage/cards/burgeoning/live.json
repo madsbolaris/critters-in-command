@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5fdbdde6c930993bc671b75c2e4591973a5beeb79da901c0bf85e81e01a06587",
+  "adapter_source_sha256": "882431ea0920c8810dd369f0c251e11777803e623c388dadfcc164241e8dc7b9",
+  "prompt_sha256": "69f0aae258e80506fd3424b1c08f1bc53ba6e5f25d1496bdf8b9de72834463dd",
+  "scenarios": {
+    "opponent-plays-land-put-land": {
+      "method": "opponentPlaysLandYouPutLand",
+      "status": "passed",
+      "semantics": [
+        "whenever an opponent plays a land the trigger goes on the stack",
+        "you may put a land card from your hand onto the battlefield untapped"
+      ]
+    },
+    "may-decline": {
+      "method": "mayDecline",
+      "status": "passed",
+      "semantics": [
+        "the put is optional: declining leaves the land in hand"
+      ]
+    },
+    "own-land-no-trigger": {
+      "method": "ownLandPlayDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "your own land plays do not trigger Burgeoning"
+      ]
+    },
+    "chooses-one-land": {
+      "method": "choosesOneLandCard",
+      "status": "passed",
+      "semantics": [
+        "you choose which land card to put and only one is put",
+        "nonland cards cannot be put"
+      ]
+    },
+    "put-is-not-played": {
+      "method": "putLandIsNotPlayed",
+      "status": "passed",
+      "semantics": [
+        "a land put onto the battlefield by Burgeoning is not played: the opponent's Burgeoning does not trigger"
+      ]
+    },
+    "opponents-burgeoning": {
+      "method": "opponentsBurgeoningOnYourLandPlay",
+      "status": "passed",
+      "semantics": [
+        "the opponent's Burgeoning triggers on your land play and puts the opponent's land under their control"
+      ]
+    }
+  }
+}

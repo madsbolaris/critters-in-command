@@ -1,0 +1,12 @@
+{
+  "name": "Vandalblast",
+  "slug": "vandalblast",
+  "xmage_class": "Vandalblast",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "667b886c2d2d9fc29058f755b530d1ae2e7e0b94160924fe1241e924d543cb5f",
+  "generated_module": "vandalblast",
+  "adapter_class": "CicGeneratedVandalblastTest"
+}
