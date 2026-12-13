@@ -61,7 +61,7 @@ impl TryFrom<ManaSymbol> for ColoredMana {
             ManaSymbol::Red => Ok(Self::Red),
             ManaSymbol::Green => Ok(Self::Green),
             ManaSymbol::Colorless => Ok(Self::Colorless),
-            ManaSymbol::Generic(_) => Err(EngineError::InvalidManaChoice),
+            ManaSymbol::Generic(_) | ManaSymbol::X => Err(EngineError::InvalidManaChoice),
         }
     }
 }
@@ -196,6 +196,10 @@ pub struct StackObject {
     /// (CR 702.16b, 608.2b). Empty for colorless and unregistered sources.
     #[serde(default)]
     pub source_colors: Vec<Color>,
+    /// The X announced when this spell was cast (CR 601.2b, 107.3a), read by X-dependent
+    /// effects on resolution. `None` for every object without `{X}` in its cost.
+    #[serde(default)]
+    pub x_value: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,6 +256,21 @@ pub enum Event {
     /// This player revealed this card from the top of their library
     /// (`OwnerRevealsTopPermanentOntoBattlefield`).
     TopCardRevealed(PlayerId, CardInstanceId),
+    /// A spell with `{X}` in its cost was cast with this X.
+    XAnnounced(CardInstanceId, u16),
+    /// This player searched their library for Finale of Devastation's search and shuffled it.
+    LibrarySearchedAndShuffled(PlayerId),
+}
+
+/// The controller's answers to Finale of Devastation's "search your library and/or graveyard"
+/// (`Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX`), in XMage's order: whether to
+/// search the library (it is then shuffled), the library card found (`None`: fail to find),
+/// and, only if no library card was found, the graveyard card chosen (`None`: none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryOrGraveyardChoice {
+    pub search_library: bool,
+    pub library_card: Option<CardInstanceId>,
+    pub graveyard_card: Option<CardInstanceId>,
 }
 
 /// The mode (zero-based) and targets chosen for the next modal triggered ability put on the
@@ -621,6 +640,7 @@ impl GameState {
             target_specs: Vec::new(),
             intervening_if: None,
             source_colors: Vec::new(),
+            x_value: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -662,6 +682,10 @@ impl GameState {
         if abilities.iter().any(|ability| !ability.targets.is_empty()) {
             return Err(EngineError::MissingTarget);
         }
+        // X is announced as the spell is cast (`cast_spell_with_x`).
+        if card.mana_cost.contains(&ManaSymbol::X) {
+            return Err(EngineError::MissingXChoice);
+        }
         // A modal spell's mode is chosen as it is cast (`cast_spell_with_choice`).
         if abilities.iter().any(|ability| {
             ability
@@ -691,6 +715,7 @@ impl GameState {
             target_specs: Vec::new(),
             intervening_if: None,
             source_colors: Vec::new(),
+            x_value: None,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -712,6 +737,20 @@ impl GameState {
         spell: CardInstanceId,
         controller: PlayerId,
         choice: ModeChoice,
+    ) -> Result<(), EngineError> {
+        self.cast_spell_with_x(spell, controller, choice, None)
+    }
+
+    /// `cast_spell_with_choice` that also announces X (CR 601.2b). A spell with `{X}` in its
+    /// mana cost needs `Some(x)` (`MissingXChoice` otherwise); any other spell needs `None`
+    /// (`UnexpectedXChoice`). X is stored on the stack object for its effects to read; it is
+    /// not paid (this interpreter casts spells for free).
+    pub fn cast_spell_with_x(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+        x: Option<u16>,
     ) -> Result<(), EngineError> {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
@@ -741,6 +780,11 @@ impl GameState {
         let [ability] = abilities.as_slice() else {
             return Err(EngineError::UnknownAbility);
         };
+        match (card.mana_cost.contains(&ManaSymbol::X), x) {
+            (true, None) => return Err(EngineError::MissingXChoice),
+            (false, Some(_)) => return Err(EngineError::UnexpectedXChoice),
+            _ => {}
+        }
         let (effects, specs, mode) = match ability.effects.as_slice() {
             [Effect::Modal { modes }] => {
                 let mode = modes
@@ -785,10 +829,14 @@ impl GameState {
             target_specs: specs,
             intervening_if: None,
             source_colors,
+            x_value: x,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         if let Some(mode) = mode {
             next.events.push(Event::SpellModeChosen(spell, mode));
+        }
+        if let Some(x) = x {
+            next.events.push(Event::XAnnounced(spell, x));
         }
         next.sync_zone_counts()?;
         *self = next;
@@ -924,6 +972,8 @@ impl GameState {
         let mana_value = definition.mana_cost.iter().try_fold(0u8, |sum, symbol| {
             sum.checked_add(match symbol {
                 ManaSymbol::Generic(amount) => *amount,
+                // X is 0 everywhere but on the stack (CR 202.3e).
+                ManaSymbol::X => 0,
                 _ => 1,
             })
             .ok_or(EngineError::ArithmeticOverflow)
@@ -1474,6 +1524,7 @@ impl GameState {
                 target_specs: ability.targets.clone(),
                 intervening_if: None,
                 source_colors,
+                x_value: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1913,6 +1964,7 @@ impl GameState {
                 target_specs: Vec::new(),
                 intervening_if: trigger.condition.clone(),
                 source_colors: Vec::new(),
+                x_value: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -1956,6 +2008,7 @@ impl GameState {
             target_specs: mode.targets.clone(),
             intervening_if,
             source_colors,
+            x_value: None,
         });
         self.events.push(Event::ModeChosen(source_id, choice.mode));
         Ok(())
@@ -2075,6 +2128,7 @@ impl GameState {
                         target_specs: Vec::new(),
                         intervening_if: None,
                         source_colors: Vec::new(),
+                        x_value: None,
                     });
                     next.events.push(Event::AbilityPutOnStack(ability_index));
                 }
@@ -2199,6 +2253,23 @@ impl GameState {
             search_choice,
             game::EntryChoice::FirstLegal,
             None,
+            None,
+        )
+    }
+
+    /// Resolve the top object, answering Finale of Devastation's library/graveyard search
+    /// with `choice`. Every other resolution path has no answer and fails closed with
+    /// `MissingSearchChoice` if it reaches that search.
+    pub fn resolve_top_with_library_or_graveyard_choice(
+        &mut self,
+        choice: LibraryOrGraveyardChoice,
+    ) -> Result<(), EngineError> {
+        self.resolve_top_with_choices(
+            None,
+            LibrarySearchChoice::FirstLegal,
+            game::EntryChoice::FirstLegal,
+            None,
+            Some(choice),
         )
     }
 
@@ -2206,7 +2277,7 @@ impl GameState {
         &mut self,
         choice: game::EntryChoice,
     ) -> Result<(), EngineError> {
-        self.resolve_top_with_choices(None, LibrarySearchChoice::FirstLegal, choice, None)
+        self.resolve_top_with_choices(None, LibrarySearchChoice::FirstLegal, choice, None, None)
     }
 
     /// Resolve the top object, answering an optional "you may pay" (`DoIfCostPaid`) prompt
@@ -2218,6 +2289,7 @@ impl GameState {
             LibrarySearchChoice::FirstLegal,
             game::EntryChoice::FirstLegal,
             Some(pay),
+            None,
         )
     }
 
@@ -2227,6 +2299,7 @@ impl GameState {
         search_choice: LibrarySearchChoice,
         entry_choice: game::EntryChoice,
         cost_choice: Option<bool>,
+        x_search: Option<LibraryOrGraveyardChoice>,
     ) -> Result<(), EngineError> {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
@@ -2255,6 +2328,7 @@ impl GameState {
                 search_choice,
                 entry_choice,
                 cost_choice,
+                x_search,
             )?;
         }
         next.finish_spell(object.spell_card)?;
@@ -2543,6 +2617,7 @@ impl GameState {
         search_choice: LibrarySearchChoice,
         entry_choice: game::EntryChoice,
         cost_choice: Option<bool>,
+        x_search: Option<LibraryOrGraveyardChoice>,
     ) -> Result<(), EngineError> {
         // Intervening-if recheck on resolution (CR 603.4): if the condition no longer holds,
         // the ability does nothing.
@@ -2559,6 +2634,9 @@ impl GameState {
             .any(|effect| matches!(effect, Effect::DoIfCostPaid { .. }))
         {
             return self.resolve_do_if_cost_paid(object, cost_choice);
+        }
+        if object.effects.iter().any(crate::ir::is_x_spell_effect) {
+            return self.resolve_x_spell(object, x_search, entry_choice);
         }
         let targeted = object.effects.iter().any(effect_uses_target);
         if targeted && object.targets.is_empty() {
@@ -2659,6 +2737,278 @@ impl GameState {
             LibrarySearchChoice::FirstLegal,
             game::EntryChoice::FirstLegal,
         )
+    }
+
+    /// Resolve an X spell (`ir::is_x_spell`): its effects in order with the X announced on
+    /// cast, then state-based actions for creatures (lethal damage, 0 or less toughness;
+    /// CR 704.5f-g), since Subterranean Tremors' damage is only checked after the whole spell
+    /// resolved. Targeted X spells and a missing X fail closed.
+    fn resolve_x_spell(
+        &mut self,
+        object: &StackObject,
+        mut x_search: Option<LibraryOrGraveyardChoice>,
+        entry_choice: game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let x = object.x_value.ok_or(EngineError::MissingXChoice)?;
+        if !object.targets.is_empty() || !object.target_specs.is_empty() {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        self.apply_x_effects(object, x, &object.effects, &mut x_search, &entry_choice)?;
+        self.creature_state_based_actions()
+    }
+
+    fn apply_x_effects(
+        &mut self,
+        object: &StackObject,
+        x: u16,
+        effects: &[Effect],
+        x_search: &mut Option<LibraryOrGraveyardChoice>,
+        entry_choice: &game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let controller = object.controller;
+        for effect in effects {
+            match effect {
+                Effect::IfXAtLeast { threshold, effects } => {
+                    if x >= *threshold {
+                        self.apply_x_effects(object, x, effects, x_search, entry_choice)?;
+                    }
+                }
+                Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { card_types } => {
+                    let choice = x_search.take().ok_or(EngineError::MissingSearchChoice)?;
+                    self.resolve_library_or_graveyard_search(
+                        controller,
+                        x,
+                        card_types,
+                        &choice,
+                        entry_choice,
+                    )?;
+                }
+                Effect::BoostControlledCreaturesByXUntilEndOfTurn => {
+                    let amount = i32::from(x);
+                    for (card, id) in self.controlled_creatures(controller)? {
+                        self.game
+                            .boost_until_end_of_turn(card, amount, amount)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::PermanentBoosted(id, amount, amount));
+                    }
+                }
+                Effect::GainKeywordControlledCreaturesUntilEndOfTurn { keyword } => {
+                    for (card, id) in self.controlled_creatures(controller)? {
+                        self.game
+                            .grant_keyword_until_end_of_turn(card, *keyword)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::KeywordGranted(id, *keyword, Duration::EndOfTurn));
+                    }
+                }
+                Effect::DamageEachCreatureX { except_keyword } => {
+                    self.fail_closed_on_unregistered_permanents()?;
+                    let sources = self.registered_sources();
+                    let mut damaged = Vec::new();
+                    for (card, id) in &self.registered_permanents {
+                        let characteristics = self.characteristics_for(&sources, *id)?;
+                        if !characteristics.card_types.contains(&CardType::Creature)
+                            || except_keyword
+                                .is_some_and(|keyword| has_keyword(&characteristics, keyword))
+                        {
+                            continue;
+                        }
+                        // Loyalty and defense damage are not modeled.
+                        if characteristics
+                            .card_types
+                            .iter()
+                            .any(|kind| matches!(kind, CardType::Planeswalker | CardType::Battle))
+                        {
+                            return Err(EngineError::UnsupportedTarget);
+                        }
+                        // Protection prevents damage from a source of that color (CR 702.16e).
+                        let prevented = object
+                            .source_colors
+                            .iter()
+                            .any(|color| characteristics.protection_from.contains(color));
+                        if x > 0 && !prevented {
+                            damaged.push((*card, *id));
+                        }
+                    }
+                    for (card, id) in damaged {
+                        self.game
+                            .mark_damage(card, u32::from(x))
+                            .map_err(EngineError::Game)?;
+                        self.events.push(Event::DamageDealt(id, x));
+                    }
+                }
+                Effect::DestroyAll { .. } | Effect::CreateToken { .. } => self
+                    .apply_effects_inner(
+                        controller,
+                        object.source_id,
+                        std::slice::from_ref(effect),
+                        &[],
+                        None,
+                        LibrarySearchChoice::FirstLegal,
+                        entry_choice.clone(),
+                    )?,
+                _ => return Err(EngineError::StaticEffectCannotResolve),
+            }
+        }
+        Ok(())
+    }
+
+    /// Finale of Devastation's search (`SearchLibraryOrGraveyardPutWithManaValueAtMostX`), in
+    /// XMage's order: an optional library search (the library is shuffled whenever it was
+    /// searched), then, only if it found nothing, an optional graveyard choice. A chosen card
+    /// must be the controller's, in that zone, have one of `card_types`, and have mana value
+    /// at most X (`{X}` counts 0 there); it is revealed and put onto the battlefield under
+    /// the controller's control. The found card moves before the shuffle (CR 701.24: the
+    /// put-onto-battlefield instruction precedes "then shuffle"); XMage shuffles first, which
+    /// leaves an equally random library. Illegal answers fail closed (`IllegalSelection`).
+    fn resolve_library_or_graveyard_search(
+        &mut self,
+        controller: PlayerId,
+        x: u16,
+        card_types: &[CardType],
+        choice: &LibraryOrGraveyardChoice,
+        entry_choice: &game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        if (choice.library_card.is_some() && !choice.search_library)
+            || (choice.library_card.is_some() && choice.graveyard_card.is_some())
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let eligible = |state: &Self, card: CardInstanceId, zone: game::Zone| {
+            if !state.game.contains_card(card) || state.game.zone_of(card) != Ok(zone) {
+                return Ok(false);
+            }
+            let definition = state
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            Ok::<_, EngineError>(
+                definition
+                    .card_types
+                    .iter()
+                    .any(|kind| card_types.contains(kind))
+                    && definition_mana_value(definition)? <= u32::from(x),
+            )
+        };
+        let found = match (choice.library_card, choice.graveyard_card) {
+            (Some(card), None) => {
+                if !eligible(self, card, game::Zone::Library(player))? {
+                    return Err(EngineError::IllegalSelection);
+                }
+                Some(card)
+            }
+            (None, Some(card)) => {
+                if !eligible(self, card, game::Zone::Graveyard(player))? {
+                    return Err(EngineError::IllegalSelection);
+                }
+                Some(card)
+            }
+            _ => None,
+        };
+        if let Some(card) = found {
+            self.enter_battlefield_without_triggers(card, controller, entry_choice.clone(), false)?;
+            self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
+        }
+        if choice.search_library {
+            self.game
+                .shuffle_library(player)
+                .map_err(EngineError::Game)?;
+            self.events
+                .push(Event::LibrarySearchedAndShuffled(controller));
+        }
+        self.sync_zone_counts()
+    }
+
+    /// Registered battlefield creatures `controller` controls now (CR 611.2c: an effect from a
+    /// resolving spell fixes its affected set here). Unregistered legacy permanents fail
+    /// closed.
+    fn controlled_creatures(
+        &self,
+        controller: PlayerId,
+    ) -> Result<Vec<(CardInstanceId, ObjectId)>, EngineError> {
+        self.fail_closed_on_unregistered_permanents()?;
+        let sources = self.registered_sources();
+        let mut creatures = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self
+                .game
+                .object(*card)
+                .map_err(EngineError::Game)?
+                .controller
+                .get() as usize
+                == controller
+                && self
+                    .characteristics_for(&sources, *id)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            {
+                creatures.push((*card, *id));
+            }
+        }
+        Ok(creatures)
+    }
+
+    /// Unregistered legacy permanents carry no definition, so "each creature" effects cannot
+    /// see their characteristics and fail closed.
+    fn fail_closed_on_unregistered_permanents(&self) -> Result<(), EngineError> {
+        if self
+            .permanents
+            .keys()
+            .any(|id| self.registered_card_for(*id).is_none())
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        Ok(())
+    }
+
+    /// State-based actions for every registered creature (CR 704.5f-g), performed
+    /// simultaneously: 0 or less toughness puts it into its owner's graveyard even if
+    /// indestructible; lethal marked damage destroys it unless it is indestructible.
+    fn creature_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let sources = self.registered_sources();
+        let mut zero_toughness = Vec::new();
+        let mut lethal = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            if !characteristics.card_types.contains(&CardType::Creature) {
+                continue;
+            }
+            let damage = self
+                .game
+                .object(*card)
+                .map_err(EngineError::Game)?
+                .marked_damage;
+            if characteristics.toughness <= 0 {
+                zero_toughness.push((*card, *id));
+            } else if i64::from(damage) >= i64::from(characteristics.toughness)
+                && !characteristics.indestructible
+            {
+                lethal.push((*card, *id));
+            }
+        }
+        if zero_toughness.is_empty() && lethal.is_empty() {
+            return Ok(());
+        }
+        let cards: Vec<_> = zero_toughness
+            .iter()
+            .chain(&lethal)
+            .map(|(card, _)| *card)
+            .collect();
+        self.game
+            .destroy_permanents(&cards)
+            .map_err(EngineError::Game)?;
+        for (_, id) in zero_toughness {
+            self.events.push(Event::PermanentPutIntoGraveyard(id));
+        }
+        for (_, id) in lethal {
+            self.events.push(Event::PermanentDestroyed(id));
+        }
+        self.sync_zone_counts()
     }
 
     /// Queue the "at the beginning of your upkeep/draw step / [each player's] first main
@@ -3367,6 +3717,15 @@ impl GameState {
                 Effect::DoIfCostPaid { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
+                // Resolved with the spell's announced X by `resolve_x_spell`; reaching them
+                // anywhere else (no X) fails closed.
+                Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+                | Effect::IfXAtLeast { .. }
+                | Effect::BoostControlledCreaturesByXUntilEndOfTurn
+                | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
+                | Effect::DamageEachCreatureX { .. } => {
+                    return Err(EngineError::MissingXChoice);
+                }
             }
         }
         Ok(())
@@ -3527,6 +3886,32 @@ fn controlled_creature_enters_thresholds(card: &CardDefinition) -> Vec<u8> {
     thresholds
 }
 
+/// A card's mana value off the stack: `{X}` counts 0 (CR 202.3e).
+fn definition_mana_value(definition: &CardDefinition) -> Result<u32, EngineError> {
+    definition.mana_cost.iter().try_fold(0u32, |sum, symbol| {
+        sum.checked_add(match symbol {
+            ManaSymbol::Generic(amount) => u32::from(*amount),
+            ManaSymbol::X => 0,
+            _ => 1,
+        })
+        .ok_or(EngineError::ArithmeticOverflow)
+    })
+}
+
+/// The permanent has `keyword` (printed or granted).
+fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> bool {
+    match keyword {
+        Keyword::Flying => characteristics.flying,
+        Keyword::Reach => characteristics.reach,
+        Keyword::Trample => characteristics.trample,
+        Keyword::Indestructible => characteristics.indestructible,
+        Keyword::Haste => characteristics.haste,
+        Keyword::FirstStrike => characteristics.first_strike,
+        Keyword::Vigilance => characteristics.vigilance,
+        Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
+    }
+}
+
 /// A card's colors from its mana cost (no color indicators are modeled), sorted.
 fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
     let mut colors = Vec::new();
@@ -3537,7 +3922,7 @@ fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
             ManaSymbol::Black => Color::Black,
             ManaSymbol::Red => Color::Red,
             ManaSymbol::Green => Color::Green,
-            ManaSymbol::Colorless | ManaSymbol::Generic(_) => continue,
+            ManaSymbol::Colorless | ManaSymbol::Generic(_) | ManaSymbol::X => continue,
         };
         if !colors.contains(&color) {
             colors.push(color);
@@ -3816,6 +4201,14 @@ pub enum EngineError {
     /// A declared attack names something that is not an attacking creature of the active
     /// player, or a defender that cannot be attacked.
     InvalidAttack,
+    /// A spell with `{X}` in its cost was cast without announcing X, or an X-dependent effect
+    /// resolved without one.
+    MissingXChoice,
+    /// X was announced for a spell without `{X}` in its cost.
+    UnexpectedXChoice,
+    /// Resolution reached Finale of Devastation's library/graveyard search with no
+    /// `LibraryOrGraveyardChoice`.
+    MissingSearchChoice,
 }
 
 #[cfg(test)]
@@ -6551,6 +6944,7 @@ mod activated_resolution_tests {
             target_specs: vec![],
             intervening_if: None,
             source_colors: Vec::new(),
+            x_value: None,
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];

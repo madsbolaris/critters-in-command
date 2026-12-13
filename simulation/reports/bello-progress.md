@@ -6,24 +6,25 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## RUNNING Dec 13, 2026 — spells slice done; Bello 56/100
+## RUNNING Dec 13, 2026 — X-spells done; Bello 58/100
 
-- Spells slice (first getSpellAbility instants) finished from the partial
-  @c2f911b: Beast Within + Abrade + Chaos Warp live 6/6 each in XMage, no
-  AUTO_SERVER warning. Extractor exact-shape fail-closed (18 negatives;
-  Chaos Warp card-local classes pinned), scenarios 18/22/19, mutations all
-  killed, goldfish holds instants (never casts). Partial bug fixed:
-  adapter-guidance told generated tests to import nonexistent
-  mage.constants.StackClause (it's in the test base class).
-- Gates coordinator-verified: fmt, clippy -D warnings, cargo test 431 pass,
-  Python 33 OK, verify-phase1, compile-deck 56/100, extraction 94/860.
-- 44 unsupported remain. Blocked, never waive: Trading Post + Unwinding
-  Clock (genuine pinned-XMage divergences, no upstream tracker, awaiting
-  Matthew's decision). Next family chosen from dumpster-dig.compile.json
-  blockers (unknown-variable addAbility/addEffect: Aggravated Assault,
-  Boseiju, Wild Growth; no-mapped-constructor: Burgeoning, Cosmic Cube,
-  Displaced Dinosaurs, Mole Module, Rings of Brighthearth, Vandalblast,
-  Yavimaya; X-cost parse: Finale of Devastation, Subterranean Tremors).
+- X-spells slice committed: Finale of Devastation + Subterranean Tremors
+  live 6/6 each attempt 1, no AUTO_SERVER warning. {X} single leading cost
+  symbol, MV 0 off-stack, cast_spell_with_x, fail-closed elsewhere;
+  card-local effect classes pinned word-for-word, 24 extractor negatives,
+  scenarios 28/18, mutations 13+21 all killed, goldfish holds both.
+  NOTE Tremors oracle (per pinned source): X damage to each creature
+  without flying; X>=4 destroy all artifacts; X>=8 create 8/8 red Lizard.
+  Finale ordering: put onto battlefield then shuffle (rules order; XMage
+  shuffles first — equally random).
+- Gates coordinator-verified: fmt, clippy -D warnings, cargo test 440 pass,
+  Python 33 OK, verify-phase1, compile 58/100, extraction 96/860.
+  compile-deck/audit need ~/.cargo/bin (rustfmt) on PATH or report 0/100.
+- 42 unsupported remain. Blocked, never waive: Trading Post + Unwinding
+  Clock (pinned-XMage divergences, no tracker, awaiting Matthew).
+- Next: spells-2 (Heroic Intervention, Krosan Grip, Commune with
+  Dinosaurs), then unknown-variable addAbility family (Aggravated Assault,
+  Boseiju Who Endures, Wild Growth), no-mapped-constructor family.
 
 ## ETB draw: Coveted Jewel + The Mightstone and Weakstone Dec 13, 2026 — Bello 53/100, extraction 91/860
 

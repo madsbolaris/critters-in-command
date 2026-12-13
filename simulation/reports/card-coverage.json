@@ -1,12 +1,12 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 860,
-  "supported_cards": 94,
-  "unsupported_cards": 761,
+  "supported_cards": 96,
+  "unsupported_cards": 759,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
-    "AbilityPredicate": 14,
+    "AbilityPredicate": 13,
     "AbilityResolvedWatcher": 2,
     "AbruptDecay": 1,
     "AbundantGrowth": 1,
@@ -168,7 +168,7 @@
     "BontusMonument": 1,
     "BoostAllEffect": 12,
     "BoostAllOfChosenSubtypeEffect": 1,
-    "BoostControlledEffect": 24,
+    "BoostControlledEffect": 23,
     "BoostEnchantedEffect": 1,
     "BoostEquippedEffect": 4,
     "BoostSourceEffect": 7,
@@ -584,7 +584,7 @@
     "FilterActivatedOrTriggeredAbility": 3,
     "FilterArtifactCard": 5,
     "FilterArtifactOrEnchantmentPermanent": 2,
-    "FilterArtifactPermanent": 5,
+    "FilterArtifactPermanent": 4,
     "FilterAttackingCreature": 1,
     "FilterCard": 45,
     "FilterControlledArtifactPermanent": 8,
@@ -594,7 +594,7 @@
     "FilterCoverOfDarkness": 1,
     "FilterCreatureCard": 11,
     "FilterCreatureOrPlaneswalkerPermanent": 1,
-    "FilterCreaturePermanent": 43,
+    "FilterCreaturePermanent": 41,
     "FilterEnchantmentCard": 5,
     "FilterEnchantmentPermanent": 1,
     "FilterInstantOrSorcerySpell": 1,
@@ -609,8 +609,6 @@
     "FilterPermanentCard": 9,
     "FilterSpell": 14,
     "FilterStackObject": 6,
-    "FinaleOfDevastation": 1,
-    "FinaleOfDevastationEffect": 1,
     "FinneasAceArcher": 1,
     "FirdochCore": 1,
     "FireglassMentor": 1,
@@ -657,7 +655,7 @@
     "GaeasCradle": 1,
     "GainAbilityAllEffect": 12,
     "GainAbilityAttachedEffect": 7,
-    "GainAbilityControlledEffect": 35,
+    "GainAbilityControlledEffect": 34,
     "GainAbilityControlledSpellsEffect": 2,
     "GainAbilityControllerEffect": 3,
     "GainAbilitySourceEffect": 5,
@@ -1268,7 +1266,6 @@
     "ScuteSwarm": 1,
     "SeaOfClouds": 1,
     "SearchLibraryForFourDifferentCardsEffect": 2,
-    "SearchLibraryGraveyardWithLessMVPutIntoPlay": 1,
     "SearchLibraryPutInHandEffect": 21,
     "SearchLibraryPutInPlayEffect": 15,
     "SearchLibraryPutInPlayTargetControllerEffect": 3,
@@ -1395,9 +1392,6 @@
     "StripMine": 1,
     "StumpsquallHydra": 1,
     "StumpsquallHydraEffect": 1,
-    "SubterraneanTremors": 1,
-    "SubterraneanTremorsEffect": 1,
-    "SubterraneanTremorsLizardToken": 1,
     "SummerBloom": 1,
     "SunbillowVerge": 1,
     "SunderingGrowth": 1,
@@ -2081,7 +2075,7 @@
       "status": "unsupported",
       "xmage_class": "AstralCornucopia",
       "source": "Mage.Sets/src/mage/cards/a/AstralCornucopia.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}{X}: only one leading {X} is mapped",
       "constructors": [
         "AstralCornucopia",
         "AstralCornucopiaManaEffect",
@@ -2154,7 +2148,7 @@
       "status": "unsupported",
       "xmage_class": "AwakenTheWoods",
       "source": "Mage.Sets/src/mage/cards/a/AwakenTheWoods.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect CreateTokenEffect(new ForestDryadToken(), GetXValue.instance)",
       "constructors": [
         "AwakenTheWoods",
         "CreateTokenEffect",
@@ -3073,7 +3067,7 @@
       "status": "unsupported",
       "xmage_class": "BroodguardElite",
       "source": "Mage.Sets/src/mage/cards/b/BroodguardElite.java",
-      "detail": "invalid digit found in string",
+      "detail": "addTarget called on unknown ability variable ability",
       "constructors": [
         "BroodguardElite",
         "EntersBattlefieldAbility",
@@ -3563,7 +3557,7 @@
       "status": "unsupported",
       "xmage_class": "ChordOfCalling",
       "source": "Mage.Sets/src/mage/cards/c/ChordOfCalling.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
       "constructors": [
         "ChordOfCalling",
         "ConvokeAbility",
@@ -4283,7 +4277,7 @@
       "status": "unsupported",
       "xmage_class": "DebtToTheDeathless",
       "source": "Mage.Sets/src/mage/cards/d/DebtToTheDeathless.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect LoseLifeOpponentsYouGainLifeLostEffect(xValue, \"two times X life\")",
       "constructors": [
         "DebtToTheDeathless",
         "LoseLifeOpponentsYouGainLifeLostEffect",
@@ -5038,7 +5032,7 @@
       "status": "unsupported",
       "xmage_class": "ExpansionAlgorithm",
       "source": "Mage.Sets/src/mage/cards/e/ExpansionAlgorithm.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect ExpansionAlgorithmEffect()",
       "constructors": [
         "ExpansionAlgorithm",
         "ExpansionAlgorithmEffect",
@@ -5094,7 +5088,7 @@
       "status": "unsupported",
       "xmage_class": "ExponentialGrowth",
       "source": "Mage.Sets/src/mage/cards/e/ExponentialGrowth.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}{G}{G}: only one leading {X} is mapped",
       "constructors": [
         "BoostTargetEffect",
         "ExponentialGrowth",
@@ -5126,7 +5120,7 @@
       "status": "unsupported",
       "xmage_class": "Exsanguinate",
       "source": "Mage.Sets/src/mage/cards/e/Exsanguinate.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect LoseLifeOpponentsYouGainLifeLostEffect(GetXValue.instance, \"X life\")",
       "constructors": [
         "Exsanguinate",
         "LoseLifeOpponentsYouGainLifeLostEffect"
@@ -5202,7 +5196,7 @@
       "status": "unsupported",
       "xmage_class": "FarmerCotton",
       "source": "Mage.Sets/src/mage/cards/f/FarmerCotton.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HalflingToken(),\n                GetXValue.instance).withAdditionalTokens(new FoodToken())",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -5229,7 +5223,7 @@
       "status": "unsupported",
       "xmage_class": "Fascination",
       "source": "Mage.Sets/src/mage/cards/f/Fascination.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect DrawCardAllEffect(GetXValue.instance)",
       "constructors": [
         "DrawCardAllEffect",
         "Fascination",
@@ -5322,10 +5316,10 @@
     },
     {
       "name": "Finale of Devastation",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "FinaleOfDevastation",
       "source": "Mage.Sets/src/mage/cards/f/FinaleOfDevastation.java",
-      "detail": "invalid digit found in string",
+      "detail": null,
       "constructors": [
         "BoostControlledEffect",
         "FilterCreaturePermanent",
@@ -5514,7 +5508,7 @@
       "status": "unsupported",
       "xmage_class": "ForTheCommonGood",
       "source": "Mage.Sets/src/mage/cards/f/ForTheCommonGood.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}{G}: only one leading {X} is mapped",
       "constructors": [
         "CreateTokenCopyTargetEffect",
         "FilterControlledPermanent",
@@ -5662,7 +5656,7 @@
       "status": "unsupported",
       "xmage_class": "GadwickTheWizened",
       "source": "Mage.Sets/src/mage/cards/g/GadwickTheWizened.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DrawCardSourceControllerEffect(GetXValue.instance)",
       "constructors": [
         "ColorPredicate",
         "DrawCardSourceControllerEffect",
@@ -5841,7 +5835,7 @@
       "status": "unsupported",
       "xmage_class": "GenesisHydra",
       "source": "Mage.Sets/src/mage/cards/g/GenesisHydra.java",
-      "detail": "invalid digit found in string",
+      "detail": "card has no mapped XMage ability constructor",
       "constructors": [
         "CardsImpl",
         "CastSourceTriggeredAbility",
@@ -6084,7 +6078,7 @@
       "status": "unsupported",
       "xmage_class": "GrandCrescendo",
       "source": "Mage.Sets/src/mage/cards/g/GrandCrescendo.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect CreateTokenEffect(\n                new CitizenGreenWhiteToken(), GetXValue.instance\n        )",
       "constructors": [
         "CitizenGreenWhiteToken",
         "CreateTokenEffect",
@@ -6206,7 +6200,7 @@
       "status": "unsupported",
       "xmage_class": "GreenSunsZenith",
       "source": "Mage.Sets/src/mage/cards/g/GreenSunsZenith.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect SearchLibraryWithLessCMCPutInPlayEffect(filter)",
       "constructors": [
         "ColorPredicate",
         "FilterCard",
@@ -6452,7 +6446,7 @@
       "status": "unsupported",
       "xmage_class": "HangarbackWalker",
       "source": "Mage.Sets/src/mage/cards/h/HangarbackWalker.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}: only one leading {X} is mapped",
       "constructors": [
         "AddCountersSourceEffect",
         "CountersSourceCount",
@@ -6691,7 +6685,7 @@
       "status": "unsupported",
       "xmage_class": "HeliodsIntervention",
       "source": "Mage.Sets/src/mage/cards/h/HeliodsIntervention.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped expression after DestroyTargetEffect constructor",
       "constructors": [
         "DestroyTargetEffect",
         "GainLifeTargetEffect",
@@ -7016,7 +7010,7 @@
       "status": "unsupported",
       "xmage_class": "HydroidKrasis",
       "source": "Mage.Sets/src/mage/cards/h/HydroidKrasis.java",
-      "detail": "invalid digit found in string",
+      "detail": "{X} mana costs require exactly Finale of Devastation's or Subterranean Tremors' spell shape",
       "constructors": [
         "CastSourceTriggeredAbility",
         "EntersBattlefieldAbility",
@@ -7316,7 +7310,7 @@
       "status": "unsupported",
       "xmage_class": "JackedRabbit",
       "source": "Mage.Sets/src/mage/cards/j/JackedRabbit.java",
-      "detail": "invalid digit found in string",
+      "detail": "card has no mapped XMage ability constructor",
       "constructors": [
         "AttacksTriggeredAbility",
         "CreateTokenEffect",
@@ -7601,7 +7595,7 @@
       "status": "unsupported",
       "xmage_class": "KineticOoze",
       "source": "Mage.Sets/src/mage/cards/k/KineticOoze.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n            new DestroyTargetEffect()\n                .setText(\"destroy up to one target artifact or enchantment with mana value X or less\")\n        )",
       "constructors": [
         "ConditionalOneShotEffect",
         "DestroyTargetEffect",
@@ -7743,7 +7737,7 @@
       "status": "unsupported",
       "xmage_class": "LatticeLibrary",
       "source": "Mage.Sets/src/mage/cards/l/LatticeLibrary.java",
-      "detail": "invalid digit found in string",
+      "detail": "malformed this.addAbility constructor expression",
       "constructors": [
         "CountersSourceCount",
         "EntersBattlefieldAbility",
@@ -8167,7 +8161,7 @@
       "status": "unsupported",
       "xmage_class": "MarchOfTheMultitudes",
       "source": "Mage.Sets/src/mage/cards/m/MarchOfTheMultitudes.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
       "constructors": [
         "ConvokeAbility",
         "CreateTokenEffect",
@@ -8278,7 +8272,7 @@
       "status": "unsupported",
       "xmage_class": "Mathemagics",
       "source": "Mage.Sets/src/mage/cards/m/Mathemagics.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}{U}{U}: only one leading {X} is mapped",
       "constructors": [
         "DrawCardTargetEffect",
         "InfoEffect",
@@ -8431,7 +8425,7 @@
       "status": "unsupported",
       "xmage_class": "MindIntoMatter",
       "source": "Mage.Sets/src/mage/cards/m/MindIntoMatter.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect DrawCardSourceControllerEffect(GetXValue.instance)",
       "constructors": [
         "DrawCardSourceControllerEffect",
         "FilterPermanentCard",
@@ -8553,7 +8547,7 @@
       "status": "unsupported",
       "xmage_class": "Mockingbird",
       "source": "Mage.Sets/src/mage/cards/m/Mockingbird.java",
-      "detail": "invalid digit found in string",
+      "detail": "{X} mana costs require exactly Finale of Devastation's or Subterranean Tremors' spell shape",
       "constructors": [
         "CopyApplier",
         "CopyPermanentEffect",
@@ -8852,7 +8846,7 @@
       "status": "unsupported",
       "xmage_class": "MutagenManLivingOoze",
       "source": "Mage.Sets/src/mage/cards/m/MutagenManLivingOoze.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new MutagenToken(), GetXValue.instance)",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -9413,7 +9407,7 @@
       "status": "unsupported",
       "xmage_class": "OpenTheWay",
       "source": "Mage.Sets/src/mage/cards/o/OpenTheWay.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell statement: this.addAbility(new SimpleStaticAbility(\n                Zone.ALL, new InfoEffect(\"X can't be greater than the number of players in the game\")\n        ).setRuleAtTheTop(true))",
       "constructors": [
         "CardsImpl",
         "InfoEffect",
@@ -10068,7 +10062,7 @@
       "status": "unsupported",
       "xmage_class": "Prosperity",
       "source": "Mage.Sets/src/mage/cards/p/Prosperity.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect DrawCardAllEffect(GetXValue.instance)",
       "constructors": [
         "DrawCardAllEffect",
         "Prosperity"
@@ -11393,7 +11387,7 @@
       "status": "unsupported",
       "xmage_class": "SecureTheWastes",
       "source": "Mage.Sets/src/mage/cards/s/SecureTheWastes.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect CreateTokenEffect(new WarriorToken(), GetXValue.instance)",
       "constructors": [
         "CreateTokenEffect",
         "SecureTheWastes",
@@ -11924,7 +11918,7 @@
       "status": "unsupported",
       "xmage_class": "Sporocyst",
       "source": "Mage.Sets/src/mage/cards/s/Sporocyst.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped mana cost {X}{X}{G}: only one leading {X} is mapped",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "RavenousAbility",
@@ -11970,7 +11964,7 @@
       "status": "unsupported",
       "xmage_class": "SpringleafParade",
       "source": "Mage.Sets/src/mage/cards/s/SpringleafParade.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new ShapeshifterColorlessToken(), GetXValue.instance)\n            .setText(\"create X 1/1 colorless Shapeshifter creature tokens with changeling.\")",
       "constructors": [
         "AnyColorManaAbility",
         "CreateTokenEffect",
@@ -12196,7 +12190,7 @@
       "status": "unsupported",
       "xmage_class": "StumpsquallHydra",
       "source": "Mage.Sets/src/mage/cards/s/StumpsquallHydra.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new StumpsquallHydraEffect()",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "FilterPermanent",
@@ -12207,10 +12201,10 @@
     },
     {
       "name": "Subterranean Tremors",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "SubterraneanTremors",
       "source": "Mage.Sets/src/mage/cards/s/SubterraneanTremors.java",
-      "detail": "invalid digit found in string",
+      "detail": null,
       "constructors": [
         "AbilityPredicate",
         "FilterArtifactPermanent",
@@ -13997,7 +13991,7 @@
       "status": "unsupported",
       "xmage_class": "VoraciousHydra",
       "source": "Mage.Sets/src/mage/cards/v/VoraciousHydra.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new DoubleCountersSourceEffect(CounterType.P1P1), false)",
       "constructors": [
         "DoubleCountersSourceEffect",
         "EntersBattlefieldAbility",
@@ -14058,7 +14052,7 @@
       "status": "unsupported",
       "xmage_class": "WanShiTongLibrarian",
       "source": "Mage.Sets/src/mage/cards/w/WanShiTongLibrarian.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(\n                new AddCountersSourceEffect(CounterType.P1P1.createInstance(), GetXValue.instance)\n                        .setText(\"put X +1/+1 counters on him\")\n        )",
       "constructors": [
         "AddCountersSourceEffect",
         "DrawCardSourceControllerEffect",
@@ -14227,7 +14221,7 @@
       "status": "unsupported",
       "xmage_class": "WeirdHarvest",
       "source": "Mage.Sets/src/mage/cards/w/WeirdHarvest.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect WeirdHarvestEffect()",
       "constructors": [
         "CardsImpl",
         "TargetCardInLibrary",
@@ -14253,7 +14247,7 @@
       "status": "unsupported",
       "xmage_class": "WhirOfInvention",
       "source": "Mage.Sets/src/mage/cards/w/WhirOfInvention.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell statement: this.addAbility(new ImproviseAbility())",
       "constructors": [
         "ImproviseAbility",
         "SearchLibraryWithLessCMCPutInPlayEffect",

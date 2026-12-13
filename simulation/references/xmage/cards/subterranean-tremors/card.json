@@ -1,0 +1,12 @@
+{
+  "name": "Subterranean Tremors",
+  "slug": "subterranean-tremors",
+  "xmage_class": "SubterraneanTremors",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f29667be9cb80593192209d9fb1b5b0a76012ff678a7b591c81bef30d46c2724",
+  "generated_module": "subterranean_tremors",
+  "adapter_class": "CicGeneratedSubterraneanTremorsTest"
+}

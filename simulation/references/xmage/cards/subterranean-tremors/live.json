@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f29667be9cb80593192209d9fb1b5b0a76012ff678a7b591c81bef30d46c2724",
+  "adapter_source_sha256": "a629ed9c9cc154d67c1649ef840cd29f9943aeac03610bbd2b9942d622cde306",
+  "prompt_sha256": "73b3936db52a8e1d4f8990b9448e2b307b4fb8110ade7440631545af363a77af",
+  "scenarios": {
+    "x0-no-damage": {
+      "method": "xZeroDealsNoDamage",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {R}",
+        "0 damage destroys nothing",
+        "no Lizard below X = 8"
+      ]
+    },
+    "x2-without-flying": {
+      "method": "xTwoDamagesEachCreatureWithoutFlying",
+      "status": "passed",
+      "semantics": [
+        "deals X damage to each creature without flying, both players'",
+        "creatures with flying are not damaged",
+        "damage from a red source to a creature with protection from red is prevented"
+      ]
+    },
+    "x3-artifacts-stay": {
+      "method": "xThreeLeavesArtifacts",
+      "status": "passed",
+      "semantics": [
+        "below X = 4 artifacts are not destroyed"
+      ]
+    },
+    "x4-destroy-artifacts": {
+      "method": "xFourDestroysAllArtifacts",
+      "status": "passed",
+      "semantics": [
+        "if X is 4 or more, destroy all artifacts, including flying artifact creatures",
+        "indestructible artifacts survive"
+      ]
+    },
+    "x7-no-lizard": {
+      "method": "xSevenCreatesNoLizard",
+      "status": "passed",
+      "semantics": [
+        "below X = 8 no Lizard token is created"
+      ]
+    },
+    "x8-lizard": {
+      "method": "xEightCreatesUndamagedLizard",
+      "status": "passed",
+      "semantics": [
+        "if X is 8 or more, its controller creates an 8/8 red Lizard creature token",
+        "the token is created after the damage and is not damaged"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Finale of Devastation",
+  "slug": "finale-of-devastation",
+  "xmage_class": "FinaleOfDevastation",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b61093f1228f5eba891edd8b1af1b024c3aff9cea2d4b2d19c61dc82f0db27a3",
+  "generated_module": "finale_of_devastation",
+  "adapter_class": "CicGeneratedFinaleOfDevastationTest"
+}

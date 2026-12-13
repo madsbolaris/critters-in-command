@@ -21,6 +21,11 @@ pub enum ManaSymbol {
     Green,
     Colorless,
     Generic(u8),
+    /// `{X}` in a spell's mana cost (CR 107.3): the caster announces X as the spell is cast
+    /// (`engine::GameState::cast_spell_with_x`) and it is 0 everywhere else (CR 202.3e, 107.3b),
+    /// so it adds 0 to mana value off the stack. Only valid as the single `{X}` of an X spell's
+    /// printed cost (`is_x_spell`); never in an activation or optional cost.
+    X,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -478,6 +483,44 @@ pub enum Effect {
     /// the battlefield under that owner's control, untapped, through the shared entry path.
     /// Only valid as Chaos Warp's second effect.
     OwnerRevealsTopPermanentOntoBattlefield,
+    /// "Search your library and/or graveyard for a <card_types> card with mana value X or less
+    /// and put it onto the battlefield. If you search your library this way, shuffle." (XMage
+    /// `SearchLibraryGraveyardWithLessMVPutIntoPlay(filter)`): on resolution the controller
+    /// may search their library (then it is shuffled, whether or not a card was found); only
+    /// if no card was found that way may they choose a card from their graveyard. The card
+    /// (mana value counting `{X}` as 0) is revealed and put onto the battlefield under the
+    /// controller's control through the shared entry path. Only valid as Finale of
+    /// Devastation's first effect (`is_finale_of_devastation_spell`).
+    SearchLibraryOrGraveyardPutWithManaValueAtMostX {
+        card_types: Vec<CardType>,
+    },
+    /// "If X is `threshold` or more, <effects>": performs `effects` in order only if the
+    /// resolving spell's announced X is at least `threshold`. Only valid inside the X-spell
+    /// shapes (`is_x_spell`).
+    IfXAtLeast {
+        threshold: u16,
+        effects: Vec<Effect>,
+    },
+    /// "Creatures you control get +X/+X until end of turn" (XMage `BoostControlledEffect(x, x,
+    /// Duration.EndOfTurn)`): the affected creatures are fixed on resolution (CR 611.2c), X is
+    /// the resolving spell's. Only valid inside Finale of Devastation's `IfXAtLeast`.
+    BoostControlledCreaturesByXUntilEndOfTurn,
+    /// "Creatures you control gain <keyword> until end of turn" (XMage
+    /// `GainAbilityControlledEffect(keyword, Duration.EndOfTurn, new FilterCreaturePermanent())`):
+    /// the affected creatures are fixed on resolution (CR 611.2c). Only valid inside Finale of
+    /// Devastation's `IfXAtLeast`.
+    GainKeywordControlledCreaturesUntilEndOfTurn {
+        keyword: Keyword,
+    },
+    /// "Deals X damage to each creature without <keyword>" (Subterranean Tremors' card-local
+    /// effect: `permanent.damage(x, …, preventable = true)` to every active creature lacking
+    /// `except_keyword`, including granted keywords). Damage from a red source to a creature
+    /// with protection from red is prevented (CR 702.16e); X = 0 deals no damage. Lethal
+    /// damage is checked as a state-based action after the whole spell resolves. Only valid
+    /// as Subterranean Tremors' first effect (`is_subterranean_tremors_spell`).
+    DamageEachCreatureX {
+        except_keyword: Option<Keyword>,
+    },
 }
 
 /// One mode of a modal ability: the targets chosen if this mode is chosen and the effects it
@@ -579,6 +622,21 @@ impl TokenDefinition {
             colors: vec![Color::Green],
             power: 3,
             toughness: 3,
+            keywords: vec![],
+            abilities: vec![],
+        }
+    }
+
+    /// XMage's `SubterraneanTremorsLizardToken`: "Lizard Token", an 8/8 red Lizard creature
+    /// token.
+    pub fn subterranean_tremors_lizard() -> Self {
+        Self {
+            name: "Lizard Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named("Lizard".into())],
+            colors: vec![Color::Red],
+            power: 8,
+            toughness: 8,
             keywords: vec![],
             abilities: vec![],
         }
@@ -720,6 +778,31 @@ impl CardDefinition {
         }
         if self.abilities.is_empty() {
             return Err("card must have at least one ability".into());
+        }
+        let x_symbols = self
+            .mana_cost
+            .iter()
+            .filter(|symbol| **symbol == ManaSymbol::X)
+            .count();
+        let x_spell = self.abilities.iter().any(is_x_spell);
+        if x_spell
+            && (self.card_types != [CardType::Sorcery]
+                || self.abilities.len() != 1
+                || x_symbols != 1)
+        {
+            return Err("X-spell shapes are only valid as the single ability of a sorcery whose mana cost has exactly one {X}".into());
+        }
+        if x_symbols > 0 && !x_spell {
+            return Err("{X} mana costs require exactly Finale of Devastation's or Subterranean Tremors' spell shape".into());
+        }
+        for ability in &self.abilities {
+            let mentions_x = cost_mentions_x(&ability.cost)
+                || ability.effects.iter().any(|effect| {
+                    effect_mentions_x(effect) && !(is_x_spell(ability) && is_x_spell_effect(effect))
+                });
+            if mentions_x {
+                return Err("{X} and X-dependent effects are only valid inside Finale of Devastation's or Subterranean Tremors' spell shape".into());
+            }
         }
         for ability in &self.abilities {
             // Every EntryReplacement, including AlwaysTapped, lives only inside SelfEntry, so
@@ -1323,6 +1406,136 @@ pub fn is_removal_spell(ability: &Ability) -> bool {
     is_destroy_and_beast_spell(ability)
         || is_modal_damage_or_destroy_artifact_spell(ability)
         || is_chaos_warp_spell(ability)
+}
+
+/// Effects that exist only inside the X-spell shapes (`is_x_spell`), at any nesting depth.
+pub fn is_x_spell_effect(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+            | Effect::IfXAtLeast { .. }
+            | Effect::BoostControlledCreaturesByXUntilEndOfTurn
+            | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
+            | Effect::DamageEachCreatureX { .. }
+    )
+}
+
+/// XMage's `FilterArtifactPermanent("all artifacts")` as a `DestroyAll` filter: every artifact
+/// permanent, any controller, tokens included.
+pub fn all_artifacts_filter() -> PermanentFilter {
+    PermanentFilter {
+        controller: ControllerPredicate::Any,
+        token: false,
+        untapped: false,
+        card_types: vec![CardType::Artifact],
+        excluded_subtypes: vec![],
+        minimum_mana_value: None,
+    }
+}
+
+/// Finale of Devastation's "Search your library and/or graveyard for a creature card with mana
+/// value X or less and put it onto the battlefield. If you search your library this way,
+/// shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until end of
+/// turn.": a targetless spell whose effects are exactly the creature-card search then one
+/// `IfXAtLeast` (threshold >= 1) of the +X/+X boost followed by the haste grant.
+pub fn is_finale_of_devastation_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [
+                Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { card_types },
+                Effect::IfXAtLeast { threshold, effects },
+            ] if card_types == &[CardType::Creature]
+                && *threshold > 0
+                && effects.as_slice()
+                    == [
+                        Effect::BoostControlledCreaturesByXUntilEndOfTurn,
+                        Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                            keyword: Keyword::Haste,
+                        },
+                    ]
+        )
+}
+
+/// Subterranean Tremors' "deals X damage to each creature without flying. If X is 4 or more,
+/// destroy all artifacts. If X is 8 or more, create an 8/8 red Lizard creature token.": a
+/// targetless spell whose effects are exactly X damage to each creature without flying, an
+/// `IfXAtLeast` (threshold >= 1) destroying all artifacts (`all_artifacts_filter`, regeneration
+/// allowed), then an `IfXAtLeast` (threshold >= 1) creating one valid ability-less creature
+/// token for the controller.
+pub fn is_subterranean_tremors_spell(ability: &Ability) -> bool {
+    let [
+        Effect::DamageEachCreatureX {
+            except_keyword: Some(Keyword::Flying),
+        },
+        Effect::IfXAtLeast {
+            threshold: destroy_threshold,
+            effects: destroy,
+        },
+        Effect::IfXAtLeast {
+            threshold: token_threshold,
+            effects: create,
+        },
+    ] = ability.effects.as_slice()
+    else {
+        return false;
+    };
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && *destroy_threshold > 0
+        && *token_threshold > 0
+        && destroy.as_slice()
+            == [Effect::DestroyAll {
+                filter: all_artifacts_filter(),
+                no_regen: false,
+            }]
+        && matches!(
+            create.as_slice(),
+            [Effect::CreateToken { token, amount: 1 }]
+                if token.validate().is_ok() && token.abilities.is_empty()
+        )
+}
+
+/// One of the two X-spell shapes.
+pub fn is_x_spell(ability: &Ability) -> bool {
+    is_finale_of_devastation_spell(ability) || is_subterranean_tremors_spell(ability)
+}
+
+/// The cost mentions `{X}` anywhere (it never may: X is only announced for spells).
+fn cost_mentions_x(cost: &Cost) -> bool {
+    match cost {
+        Cost::Mana(symbols) => symbols.contains(&ManaSymbol::X),
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_x),
+        _ => false,
+    }
+}
+
+/// An effect (or a nested effect, cost, or token ability) mentions `{X}` or an X-spell effect.
+fn effect_mentions_x(effect: &Effect) -> bool {
+    is_x_spell_effect(effect)
+        || match effect {
+            Effect::DoIfCostPaid { cost, effect } => {
+                cost_mentions_x(cost) || effect_mentions_x(effect)
+            }
+            Effect::Modal { modes } => modes
+                .iter()
+                .any(|mode| mode.effects.iter().any(effect_mentions_x)),
+            Effect::CreateToken { token, .. }
+            | Effect::CreateTokenForTargetController { token, .. } => {
+                token.abilities.iter().any(ability_mentions_x)
+            }
+            Effect::GrantAbilityToControlledLands { ability } => ability_mentions_x(ability),
+            Effect::AddMana { mana, .. }
+            | Effect::AddManaForEachControlledPermanent { mana, .. }
+            | Effect::AddRestrictedMana { mana, .. } => *mana == ManaSymbol::X,
+            Effect::AddManaChoice { choices, .. } => choices.contains(&ManaSymbol::X),
+            _ => false,
+        }
+}
+
+fn ability_mentions_x(ability: &Ability) -> bool {
+    cost_mentions_x(&ability.cost) || ability.effects.iter().any(effect_mentions_x)
 }
 
 /// A Powerstone-style mana ability: unconditional, `{T}`, targetless, whose single effect adds
@@ -2202,6 +2415,105 @@ mod tests {
             edit(&warp, &|card| {
                 card.abilities[0].effects = vec![Effect::DestroyTarget];
             }),
+        ];
+        for card in invalid {
+            assert!(card.validate().is_err(), "{:?}", card.abilities);
+        }
+    }
+
+    #[test]
+    fn x_spell_shapes_are_exact() {
+        let finale = crate::generated::finale_of_devastation::definition().clone();
+        let tremors = crate::generated::subterranean_tremors::definition().clone();
+        for card in [&finale, &tremors] {
+            card.validate().unwrap();
+            assert!(is_x_spell(&card.abilities[0]), "{}", card.name);
+            assert!(!is_removal_spell(&card.abilities[0]), "{}", card.name);
+        }
+        let edit = |base: &CardDefinition, change: &dyn Fn(&mut CardDefinition)| {
+            let mut card = base.clone();
+            change(&mut card);
+            card
+        };
+        let invalid = [
+            edit(&finale, &|card| card.card_types = vec![CardType::Instant]),
+            edit(&finale, &|card| {
+                card.mana_cost.retain(|symbol| *symbol != ManaSymbol::X)
+            }),
+            edit(&finale, &|card| card.mana_cost.push(ManaSymbol::X)),
+            edit(&finale, &|card| {
+                let ability = card.abilities[0].clone();
+                card.abilities.push(ability);
+            }),
+            edit(&finale, &|card| card.abilities[0].effects.swap(0, 1)),
+            edit(&finale, &|card| {
+                card.abilities[0].effects[0] =
+                    Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX {
+                        card_types: vec![CardType::Artifact],
+                    };
+            }),
+            edit(&finale, &|card| {
+                if let Effect::IfXAtLeast { effects, .. } = &mut card.abilities[0].effects[1] {
+                    effects.pop();
+                }
+            }),
+            edit(&finale, &|card| {
+                if let Effect::IfXAtLeast { threshold, .. } = &mut card.abilities[0].effects[1] {
+                    *threshold = 0;
+                }
+            }),
+            edit(&finale, &|card| {
+                card.abilities[0].targets = vec![any_permanent_target()]
+            }),
+            edit(&finale, &|card| {
+                card.abilities[0].kind = AbilityKind::Activated
+            }),
+            edit(&tremors, &|card| {
+                card.abilities[0].effects[0] = Effect::DamageEachCreatureX {
+                    except_keyword: None,
+                };
+            }),
+            edit(&tremors, &|card| {
+                card.abilities[0].effects.remove(2);
+            }),
+            edit(&tremors, &|card| {
+                if let Effect::IfXAtLeast { effects, .. } = &mut card.abilities[0].effects[1] {
+                    effects[0] = Effect::DestroyAll {
+                        filter: all_artifacts_filter(),
+                        no_regen: true,
+                    };
+                }
+            }),
+            edit(&tremors, &|card| {
+                if let Effect::IfXAtLeast { effects, .. } = &mut card.abilities[0].effects[2] {
+                    effects[0] = Effect::CreateToken {
+                        token: TokenDefinition::treasure(),
+                        amount: 1,
+                    };
+                }
+            }),
+            // {X} or X effects outside the X-spell shapes.
+            edit(&crate::generated::abrade::definition().clone(), &|card| {
+                card.mana_cost.insert(0, ManaSymbol::X);
+            }),
+            edit(
+                &crate::generated::beast_within::definition().clone(),
+                &|card| {
+                    card.abilities[0].effects.push(Effect::DamageEachCreatureX {
+                        except_keyword: Some(Keyword::Flying),
+                    });
+                },
+            ),
+            edit(
+                &crate::generated::nevinyrrals_disk::definition().clone(),
+                &|card| {
+                    card.abilities
+                        .iter_mut()
+                        .find(|ability| ability.kind == AbilityKind::Activated)
+                        .unwrap()
+                        .cost = Cost::Mana(vec![ManaSymbol::X]);
+                },
+            ),
         ];
         for card in invalid {
             assert!(card.validate().is_err(), "{:?}", card.abilities);

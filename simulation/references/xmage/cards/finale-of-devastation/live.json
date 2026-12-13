@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b61093f1228f5eba891edd8b1af1b024c3aff9cea2d4b2d19c61dc82f0db27a3",
+  "adapter_source_sha256": "4998b97954ef71ada93173d0ab48744d7d89ddcd4b4216bf96bfc71f1d87caeb",
+  "prompt_sha256": "33f467bd71b8acebec7906bb4570596afe7ab189f441ec15db9e34fa5b4a4364",
+  "scenarios": {
+    "x0-fetch": {
+      "method": "xZeroFetchesZeroManaValueCreature",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{G}",
+        "search the library for a creature card with mana value X or less",
+        "the found card is put onto the battlefield"
+      ]
+    },
+    "small-x-no-pump": {
+      "method": "smallXFetchesFromLibraryWithoutPump",
+      "status": "passed",
+      "semantics": [
+        "a creature card with mana value equal to X is legal",
+        "below X = 10 creatures get no +X/+X and no haste"
+      ]
+    },
+    "graveyard-fetch": {
+      "method": "graveyardFetchAfterDecliningLibrarySearch",
+      "status": "passed",
+      "semantics": [
+        "the library search may be declined",
+        "a creature card is then chosen from the graveyard and put onto the battlefield"
+      ]
+    },
+    "x9-boundary": {
+      "method": "xNineDoesNotPump",
+      "status": "passed",
+      "semantics": [
+        "X = 9 is below the threshold: no +X/+X and no haste"
+      ]
+    },
+    "x10-pump-haste": {
+      "method": "xTenPumpsControlledCreaturesAndGrantsHaste",
+      "status": "passed",
+      "semantics": [
+        "if X is 10 or more, creatures you control get +X/+X and gain haste until end of turn",
+        "the creature found by the search is also pumped",
+        "opponents' creatures are unaffected"
+      ]
+    },
+    "x10-cleanup": {
+      "method": "xTenPumpEndsAtCleanup",
+      "status": "passed",
+      "semantics": [
+        "the +X/+X and haste end at end of turn"
+      ]
+    }
+  }
+}

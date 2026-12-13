@@ -833,6 +833,7 @@ fn cast(
         target_specs: Vec::new(),
         intervening_if: None,
         source_colors: Vec::new(),
+        x_value: None,
     });
     state.events.push(Event::SpellPutOnStack(card, controller));
     state.sync_zone_counts()?;

@@ -809,6 +809,49 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 keyword_name(*keyword),
             ),
         ),
+        Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { card_types } => {
+            line(
+                output,
+                indent,
+                "Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX {",
+            );
+            write_vec(output, indent + 1, "card_types", card_types, card_type);
+            line(output, indent, "},");
+        }
+        Effect::IfXAtLeast { threshold, effects } => {
+            line(output, indent, "Effect::IfXAtLeast {");
+            line(output, indent + 1, &format!("threshold: {threshold},"));
+            line(output, indent + 1, "effects: vec![");
+            for effect in effects {
+                write_effect(output, effect, indent + 2)?;
+            }
+            line(output, indent + 1, "],");
+            line(output, indent, "},");
+        }
+        Effect::BoostControlledCreaturesByXUntilEndOfTurn => line(
+            output,
+            indent,
+            "Effect::BoostControlledCreaturesByXUntilEndOfTurn,",
+        ),
+        Effect::GainKeywordControlledCreaturesUntilEndOfTurn { keyword } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::GainKeywordControlledCreaturesUntilEndOfTurn {{ keyword: {} }},",
+                keyword_name(*keyword)
+            ),
+        ),
+        Effect::DamageEachCreatureX { except_keyword } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::DamageEachCreatureX {{ except_keyword: {} }},",
+                except_keyword.map_or_else(
+                    || "None".to_owned(),
+                    |keyword| format!("Some({})", keyword_name(keyword))
+                )
+            ),
+        ),
         Effect::Modal { modes } => {
             line(output, indent, "Effect::Modal {");
             line(output, indent + 1, "modes: vec![");
@@ -1020,6 +1063,7 @@ fn mana_symbol(value: ManaSymbol) -> String {
         ManaSymbol::Green => "ManaSymbol::Green".into(),
         ManaSymbol::Colorless => "ManaSymbol::Colorless".into(),
         ManaSymbol::Generic(amount) => format!("ManaSymbol::Generic({amount})"),
+        ManaSymbol::X => "ManaSymbol::X".into(),
     }
 }
 

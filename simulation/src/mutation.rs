@@ -465,6 +465,158 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(costed_mutations(card));
     mutations.extend(etb_draw_mutations(card));
     mutations.extend(spell_mutations(card));
+    mutations.extend(x_spell_mutations(card));
+    mutations
+}
+
+/// Mutations for the two X-sorcery shapes (`ir::is_x_spell`): Finale of Devastation (each
+/// effect removed, their order, the threshold both ways, the boost or the haste removed, the
+/// keyword changed, the searched card types narrowed to lands or widened to artifacts) and
+/// Subterranean Tremors (each effect removed, the flying exception removed or changed, both
+/// thresholds both ways, the destroyed type changed or limited to opponents' or token
+/// artifacts, the token's amount, power, toughness, color, and subtype, and the token created
+/// before the damage). Both also lose `{X}` from their cost and become activated. Every one is
+/// behavioral: the `spells` scenarios cast with announced X values and resolve in a real
+/// world.
+pub fn x_spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Color, ControllerPredicate, Keyword};
+    type Edit = fn(&mut crate::ir::Ability);
+    fn nested(ability: &mut crate::ir::Ability, index: usize) -> (&mut u16, &mut Vec<Effect>) {
+        match &mut ability.effects[index] {
+            Effect::IfXAtLeast { threshold, effects } => (threshold, effects),
+            _ => unreachable!("mutation source has an X threshold here"),
+        }
+    }
+    fn destroy_filter(ability: &mut crate::ir::Ability) -> &mut crate::ir::PermanentFilter {
+        match &mut nested(ability, 1).1[0] {
+            Effect::DestroyAll { filter, .. } => filter,
+            _ => unreachable!("mutation source destroys all artifacts"),
+        }
+    }
+    fn lizard(ability: &mut crate::ir::Ability) -> (&mut crate::ir::TokenDefinition, &mut u8) {
+        match &mut nested(ability, 2).1[0] {
+            Effect::CreateToken { token, amount } => (token, amount),
+            _ => unreachable!("mutation source creates a token"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let edits: Vec<(&'static str, Edit)> = if crate::ir::is_finale_of_devastation_spell(ability)
+        {
+            vec![
+                ("Finale searches nothing", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("Finale never pumps", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("pump before the search", |ability| {
+                    ability.effects.swap(0, 1)
+                }),
+                ("threshold one lower", |ability| *nested(ability, 1).0 -= 1),
+                ("threshold one higher", |ability| *nested(ability, 1).0 += 1),
+                ("no +X/+X", |ability| {
+                    nested(ability, 1).1.remove(0);
+                }),
+                ("no haste", |ability| {
+                    nested(ability, 1).1.remove(1);
+                }),
+                ("trample instead of haste", |ability| {
+                    nested(ability, 1).1[1] =
+                        Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                            keyword: Keyword::Trample,
+                        };
+                }),
+                ("search finds lands", |ability| {
+                    ability.effects[0] = Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX {
+                        card_types: vec![CardType::Land],
+                    };
+                }),
+                ("search also finds artifacts", |ability| {
+                    ability.effects[0] = Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX {
+                        card_types: vec![CardType::Creature, CardType::Artifact],
+                    };
+                }),
+            ]
+        } else if crate::ir::is_subterranean_tremors_spell(ability) {
+            vec![
+                ("Tremors deals no damage", |ability| {
+                    ability.effects.remove(0);
+                }),
+                ("Tremors destroys no artifacts", |ability| {
+                    ability.effects.remove(1);
+                }),
+                ("Tremors creates no Lizard", |ability| {
+                    ability.effects.remove(2);
+                }),
+                ("flyers are damaged too", |ability| {
+                    ability.effects[0] = Effect::DamageEachCreatureX {
+                        except_keyword: None,
+                    };
+                }),
+                ("reach instead of flying is spared", |ability| {
+                    ability.effects[0] = Effect::DamageEachCreatureX {
+                        except_keyword: Some(Keyword::Reach),
+                    };
+                }),
+                ("destroy threshold one lower", |ability| {
+                    *nested(ability, 1).0 -= 1
+                }),
+                ("destroy threshold one higher", |ability| {
+                    *nested(ability, 1).0 += 1
+                }),
+                ("Lizard threshold one lower", |ability| {
+                    *nested(ability, 2).0 -= 1
+                }),
+                ("Lizard threshold one higher", |ability| {
+                    *nested(ability, 2).0 += 1
+                }),
+                ("destroy all creatures instead", |ability| {
+                    destroy_filter(ability).card_types = vec![CardType::Creature];
+                }),
+                ("destroy only opponents' artifacts", |ability| {
+                    destroy_filter(ability).controller = ControllerPredicate::Opponent;
+                }),
+                ("destroy only artifact tokens", |ability| {
+                    destroy_filter(ability).token = true;
+                }),
+                ("two Lizards", |ability| *lizard(ability).1 = 2),
+                ("Lizard power", |ability| lizard(ability).0.power -= 1),
+                ("Lizard toughness", |ability| {
+                    lizard(ability).0.toughness += 1
+                }),
+                ("Lizard color", |ability| {
+                    lizard(ability).0.colors = vec![Color::Green];
+                }),
+                ("Lizard subtype", |ability| {
+                    lizard(ability).0.subtypes = vec![crate::ir::Subtype::Named("Beast".into())];
+                }),
+                ("Lizard before the damage", |ability| {
+                    let token = ability.effects.remove(2);
+                    ability.effects.insert(0, token);
+                }),
+            ]
+        } else {
+            continue;
+        };
+        behavioral(
+            &mut mutations,
+            card,
+            "spell ability becomes activated",
+            move |card| {
+                card.abilities[ability_index].kind = AbilityKind::Activated;
+                card.abilities[ability_index].cost = Cost::TapSource;
+            },
+        );
+        behavioral(&mut mutations, card, "{X} removed from the cost", |card| {
+            card.mana_cost.retain(|symbol| *symbol != ManaSymbol::X);
+        });
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(&mut card.abilities[ability_index])
+            });
+        }
+    }
     mutations
 }
 

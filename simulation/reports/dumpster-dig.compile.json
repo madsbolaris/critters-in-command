@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 56,
-  "unsupported_cards": 44,
+  "supported_cards": 58,
+  "unsupported_cards": 42,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1058,9 +1058,54 @@
     {
       "name": "Finale of Devastation",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "invalid digit found in string",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Finale of Devastation",
+        "mana_cost": [
+          "X",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryOrGraveyardPutWithManaValueAtMostX": {
+                  "card_types": [
+                    "Creature"
+                  ]
+                }
+              },
+              {
+                "IfXAtLeast": {
+                  "threshold": 10,
+                  "effects": [
+                    "BoostControlledCreaturesByXUntilEndOfTurn",
+                    {
+                      "GainKeywordControlledCreaturesUntilEndOfTurn": {
+                        "keyword": "Haste"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Force of Vigor",
@@ -2727,9 +2772,89 @@
     {
       "name": "Subterranean Tremors",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "invalid digit found in string",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Subterranean Tremors",
+        "mana_cost": [
+          "X",
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DamageEachCreatureX": {
+                  "except_keyword": "Flying"
+                }
+              },
+              {
+                "IfXAtLeast": {
+                  "threshold": 4,
+                  "effects": [
+                    {
+                      "DestroyAll": {
+                        "filter": {
+                          "controller": "Any",
+                          "token": false,
+                          "untapped": false,
+                          "card_types": [
+                            "Artifact"
+                          ],
+                          "excluded_subtypes": [],
+                          "minimum_mana_value": null
+                        },
+                        "no_regen": false
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "IfXAtLeast": {
+                  "threshold": 8,
+                  "effects": [
+                    {
+                      "CreateToken": {
+                        "token": {
+                          "name": "Lizard Token",
+                          "card_types": [
+                            "Creature"
+                          ],
+                          "subtypes": [
+                            {
+                              "Named": "Lizard"
+                            }
+                          ],
+                          "colors": [
+                            "Red"
+                          ],
+                          "power": 8,
+                          "toughness": 8,
+                          "keywords": []
+                        },
+                        "amount": 1
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Taiga",

@@ -268,8 +268,7 @@ pub fn extract_card(
                 .map(str::to_owned)
                 .collect(),
         )
-    } else if let Some(spell) = crate::xmage_spell::extract_removal_spell(source, &characteristics)?
-    {
+    } else if let Some(spell) = crate::xmage_spell::extract_spell(source, &characteristics)? {
         spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {
         if !extraction.diagnostics.is_empty() {
@@ -1015,7 +1014,18 @@ fn extract_mana_cost(source: &str) -> Result<Vec<ManaSymbol>> {
     } else {
         bail!("absent nonland mana costs require distinct casting rules");
     };
-    parse_mana_symbols(raw)
+    // `{X}` is only valid in a printed spell cost (never in an activation cost); whether
+    // the card is an X spell at all is checked by `CardDefinition::validate`.
+    let without_x = raw.replace("{X}", "");
+    let mut symbols = parse_mana_symbols(&without_x)?;
+    let x_count = raw.matches("{X}").count();
+    if x_count > 0 {
+        if !raw.starts_with("{X}") || x_count != 1 {
+            bail!("unmapped mana cost {raw}: only one leading {{X}} is mapped");
+        }
+        symbols.insert(0, ManaSymbol::X);
+    }
+    Ok(symbols)
 }
 
 /// Parses the `{...}` symbols of an XMage mana-cost string (shared by printed card costs and

@@ -1,4 +1,5 @@
-//! Executed scenarios for the three targeted removal-instant shapes (`ir::is_removal_spell`):
+//! Executed scenarios for the three targeted removal-instant shapes (`ir::is_removal_spell`)
+//! and the two X-sorcery shapes (`ir::is_x_spell`):
 //!
 //! - Beast Within: "Destroy target permanent. Its controller creates a 3/3 green Beast
 //!   creature token." (`ir::is_destroy_and_beast_spell`);
@@ -6,7 +7,19 @@
 //!   artifact." (`ir::is_modal_damage_or_destroy_artifact_spell`);
 //! - Chaos Warp: "The owner of target permanent shuffles it into their library, then reveals
 //!   the top card of their library. If it's a permanent card, they put it onto the
-//!   battlefield." (`ir::is_chaos_warp_spell`).
+//!   battlefield." (`ir::is_chaos_warp_spell`);
+//! - Finale of Devastation: "Search your library and/or graveyard for a creature card with
+//!   mana value X or less and put it onto the battlefield. If you search your library this
+//!   way, shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until
+//!   end of turn." (`ir::is_finale_of_devastation_spell`);
+//! - Subterranean Tremors: "Subterranean Tremors deals X damage to each creature without
+//!   flying. If X is 4 or more, destroy all artifacts. If X is 8 or more, create an 8/8 red
+//!   Lizard creature token." (`ir::is_subterranean_tremors_spell`).
+//!
+//! X spells are cast with `GameState::cast_spell_with_x` (X announced on cast, stored on the
+//! stack object) and Finale's search is answered with
+//! `GameState::resolve_top_with_library_or_graveyard_choice`; the X = 0, small-X, and
+//! threshold-boundary (X = 3/4, 7/8, 9/10) cases kill every threshold mutation.
 //!
 //! Every scenario runs in a registered world (real card instances with definitions, tokens
 //! created through the shared game) and casts the card under test from player 0's hand
@@ -24,7 +37,7 @@
 
 use super::activated::{world_card, world_definition};
 use super::*;
-use crate::engine::ModeChoice;
+use crate::engine::{LibraryOrGraveyardChoice, ModeChoice};
 use crate::ir::{Color, TokenDefinition, Trigger, TriggerEvent, TriggerScope};
 
 /// A world card's extra role beyond its plain characteristics.
@@ -40,6 +53,8 @@ pub enum SpellRole {
     Token,
     /// A creature with "When this enters, draw a card."
     EntersDraw,
+    /// Has flying.
+    Flying,
 }
 
 /// One scripted action.
@@ -53,6 +68,21 @@ pub enum SpellStep {
     },
     /// Player 0 casts spell copy `copy` with no mode or target choice at all.
     CastWithoutChoice(usize),
+    /// Player 0 casts spell copy `copy` announcing this X, with these world targets.
+    CastX {
+        copy: usize,
+        x: u16,
+        targets: Vec<usize>,
+    },
+    /// Resolve the top object answering Finale of Devastation's search: whether the library
+    /// is searched and the world card found there or in the graveyard.
+    ResolveSearch {
+        search_library: bool,
+        library: Option<usize>,
+        graveyard: Option<usize>,
+    },
+    /// End the turn (cleanup ends "until end of turn" effects and removes marked damage).
+    EndTurn,
     /// Exile world card `i` (a target leaving before resolution).
     Exile(usize),
     /// The given player gains control of world permanent `i`.
@@ -83,6 +113,8 @@ enum Shape {
     BeastWithin,
     Abrade,
     ChaosWarp,
+    FinaleOfDevastation,
+    SubterraneanTremors,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -93,10 +125,9 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
             || ability.effects.iter().any(|effect| {
                 crate::ir::is_removal_spell_effect(effect) || matches!(effect, Effect::Modal { .. })
             }))
-        || ability
-            .effects
-            .iter()
-            .any(crate::ir::is_removal_spell_effect)
+        || ability.effects.iter().any(|effect| {
+            crate::ir::is_removal_spell_effect(effect) || crate::ir::is_x_spell_effect(effect)
+        })
 }
 
 /// The card's removal shape, `Some(None)` if it has no family ability, or `None` if a family
@@ -110,7 +141,29 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     let [ability] = family.as_slice() else {
         return family.is_empty().then_some(None);
     };
-    if card.card_types != [CardType::Instant] || card.abilities.len() != 1 {
+    if card.abilities.len() != 1 {
+        return None;
+    }
+    if crate::ir::is_x_spell(ability) {
+        if card.card_types != [CardType::Sorcery]
+            || card
+                .mana_cost
+                .iter()
+                .filter(|symbol| **symbol == ManaSymbol::X)
+                .count()
+                != 1
+        {
+            return None;
+        }
+        return Some(Some(
+            if crate::ir::is_finale_of_devastation_spell(ability) {
+                Shape::FinaleOfDevastation
+            } else {
+                Shape::SubterraneanTremors
+            },
+        ));
+    }
+    if card.card_types != [CardType::Instant] {
         return None;
     }
     Some(Some(if crate::ir::is_destroy_and_beast_spell(ability) {
@@ -585,6 +638,390 @@ fn chaos_warp_cases() -> Vec<Case> {
     ]
 }
 
+fn cast_x(x: u16) -> SpellStep {
+    SpellStep::CastX {
+        copy: 0,
+        x,
+        targets: vec![],
+    }
+}
+
+fn search(library: Option<usize>, graveyard: Option<usize>) -> SpellStep {
+    SpellStep::ResolveSearch {
+        search_library: true,
+        library,
+        graveyard,
+    }
+}
+
+fn with_mana_value(entry: (WorldCard, SpellRole), mana_value: u8) -> (WorldCard, SpellRole) {
+    let (mut card, role) = entry;
+    card.mana_value = mana_value;
+    (card, role)
+}
+
+fn probed(mut case: SpellScenario, index: usize) -> SpellScenario {
+    case.probe = Some(index);
+    case
+}
+
+/// X announcement legality shared by both X spells.
+fn x_announcement_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let world = || vec![creature("Bear", 2, 1)];
+    vec![
+        (
+            "uses-stack",
+            scenario(world(), vec![cast_x(3)]),
+            vec!["spell.stack", "spell.x"],
+        ),
+        (
+            "no-x-announced-illegal",
+            scenario(world(), vec![cast(0, vec![]), ResolveAll]),
+            vec!["spell.x"],
+        ),
+        (
+            "cast-without-choice-illegal",
+            scenario(world(), vec![CastWithoutChoice(0), ResolveAll]),
+            vec!["spell.x"],
+        ),
+        (
+            "target-illegal",
+            scenario(
+                world(),
+                vec![
+                    CastX {
+                        copy: 0,
+                        x: 3,
+                        targets: vec![0],
+                    },
+                    ResolveAll,
+                ],
+            ),
+            vec!["target.count"],
+        ),
+    ]
+}
+
+fn finale_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let library = |name: &str, mana_value: u8| {
+        with_mana_value(library_card(name, vec![CardType::Creature], 0), mana_value)
+    };
+    let graveyard = |name: &str, mana_value: u8, owner: usize| {
+        with_mana_value(
+            (
+                world_card(name, vec![CardType::Creature], owner, WorldZone::Graveyard),
+                SpellRole::Plain,
+            ),
+            mana_value,
+        )
+    };
+    let world = || {
+        vec![
+            creature("Own Bear", 2, 0), // 0
+            creature("Opp Bear", 2, 1), // 1
+            library("Lib One", 1),      // 2
+            library("Lib Three", 3),    // 3
+            with_mana_value(library_card("Lib Relic", vec![CardType::Artifact], 0), 1), // 4
+            graveyard("Grave Two", 2, 0), // 5
+            graveyard("Grave Four", 4, 0), // 6
+            graveyard("Opp Grave", 1, 1), // 7
+            library("Lib Zero", 0),     // 8
+            with_role(library("Lib Scout", 2), SpellRole::EntersDraw), // 9
+            library("Lib Ten", 10),     // 10
+            permanent("Own Relic", vec![CardType::Artifact], 0), // 11
+            with_role(creature("Soldier", 1, 0), SpellRole::Token), // 12
+            with_mana_value(
+                (
+                    world_card(
+                        "Grave Relic",
+                        vec![CardType::Artifact],
+                        0,
+                        WorldZone::Graveyard,
+                    ),
+                    SpellRole::Plain,
+                ),
+                1,
+            ), // 13
+        ]
+    };
+    let run = |x: u16, answer: SpellStep| scenario(world(), vec![cast_x(x), answer, ResolveAll]);
+    vec![
+        (
+            "x0-fetches-zero-mana-value",
+            probed(run(0, search(Some(8), None)), 8),
+            vec!["spell.x", "effect.search-library", "filter.mana-value-x"],
+        ),
+        (
+            "x0-one-drop-illegal",
+            run(0, search(Some(2), None)),
+            vec!["filter.mana-value-x"],
+        ),
+        (
+            "x3-fetches-three-drop-unpumped",
+            probed(run(3, search(Some(3), None)), 3),
+            vec![
+                "effect.search-library",
+                "filter.mana-value-x",
+                "effect.x-threshold",
+            ],
+        ),
+        (
+            "x2-three-drop-illegal",
+            run(2, search(Some(3), None)),
+            vec!["filter.mana-value-x"],
+        ),
+        (
+            "noncreature-library-card-illegal",
+            run(3, search(Some(4), None)),
+            vec!["filter.creature-card"],
+        ),
+        (
+            "noncreature-graveyard-card-illegal",
+            run(3, search(None, Some(13))),
+            vec!["filter.creature-card"],
+        ),
+        (
+            "graveyard-after-failed-library-search",
+            probed(run(2, search(None, Some(5))), 5),
+            vec!["effect.search-graveyard", "effect.shuffle"],
+        ),
+        (
+            "graveyard-without-library-search",
+            run(
+                2,
+                ResolveSearch {
+                    search_library: false,
+                    library: None,
+                    graveyard: Some(5),
+                },
+            ),
+            vec!["effect.search-graveyard"],
+        ),
+        (
+            "graveyard-four-drop-illegal",
+            run(2, search(None, Some(6))),
+            vec!["filter.mana-value-x"],
+        ),
+        (
+            "opponent-graveyard-illegal",
+            run(2, search(None, Some(7))),
+            vec!["effect.search-graveyard"],
+        ),
+        (
+            "library-card-without-search-illegal",
+            run(
+                2,
+                ResolveSearch {
+                    search_library: false,
+                    library: Some(2),
+                    graveyard: None,
+                },
+            ),
+            vec!["effect.search-library"],
+        ),
+        (
+            "both-zones-illegal",
+            run(2, search(Some(2), Some(5))),
+            vec!["effect.search-graveyard"],
+        ),
+        (
+            "find-nothing-still-shuffles",
+            run(5, search(None, None)),
+            vec!["effect.shuffle"],
+        ),
+        (
+            "decline-both-searches",
+            run(
+                5,
+                ResolveSearch {
+                    search_library: false,
+                    library: None,
+                    graveyard: None,
+                },
+            ),
+            vec!["effect.search-library"],
+        ),
+        (
+            "fetched-creature-enters-and-triggers",
+            run(2, search(Some(9), None)),
+            vec!["effect.put-permanent", "trigger.enters"],
+        ),
+        (
+            "x9-no-pump-no-haste",
+            probed(run(9, search(Some(3), None)), 0),
+            vec!["effect.x-threshold"],
+        ),
+        (
+            "x9-ten-drop-illegal",
+            run(9, search(Some(10), None)),
+            vec!["filter.mana-value-x"],
+        ),
+        (
+            "x10-fetched-creature-pumped-with-haste",
+            probed(run(10, search(Some(3), None)), 3),
+            vec![
+                "effect.x-threshold",
+                "effect.boost-x",
+                "effect.haste",
+                "effect.order",
+            ],
+        ),
+        (
+            "x10-ten-drop-own-creature-pumped",
+            probed(run(10, search(Some(10), None)), 0),
+            vec!["filter.mana-value-x", "effect.boost-x", "effect.haste"],
+        ),
+        (
+            "x10-opponent-creature-unaffected",
+            probed(run(10, search(None, None)), 1),
+            vec!["effect.controller"],
+        ),
+        (
+            "x10-token-pumped",
+            probed(run(10, search(None, None)), 12),
+            vec!["effect.boost-x", "effect.haste"],
+        ),
+        (
+            "x12-pumps-by-x",
+            probed(run(12, search(None, None)), 0),
+            vec!["effect.boost-x"],
+        ),
+        (
+            "x10-pump-ends-at-cleanup",
+            probed(
+                scenario(
+                    world(),
+                    vec![cast_x(10), search(None, None), ResolveAll, EndTurn],
+                ),
+                0,
+            ),
+            vec!["effect.duration"],
+        ),
+        (
+            "missing-search-choice-illegal",
+            scenario(world(), vec![cast_x(3), ResolveAll]),
+            vec!["effect.search-library"],
+        ),
+    ]
+}
+
+fn tremors_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let world = || {
+        vec![
+            creature("Bear", 2, 1),                                                 // 0
+            creature("Own Bear", 2, 0),                                             // 1
+            with_role(creature("Drake", 2, 1), SpellRole::Flying),                  // 2
+            creature("Giant", 3, 1),                                                // 3
+            permanent("Relic", vec![CardType::Artifact], 1),                        // 4
+            permanent("Own Relic", vec![CardType::Artifact], 0),                    // 5
+            indestructible(permanent("Sturdy Relic", vec![CardType::Artifact], 1)), // 6
+            {
+                let (mut card, role) = creature("Construct", 3, 1);
+                card.card_types = vec![CardType::Artifact, CardType::Creature];
+                (card, role)
+            }, // 7
+            with_role(
+                creature("Red Ward", 2, 1),
+                SpellRole::ProtectionFrom(Color::Red),
+            ), // 8
+            indestructible(creature("Sturdy", 2, 1)),                               // 9
+            with_role(creature("Soldier", 1, 0), SpellRole::Token),                 // 10
+            permanent("Charm", vec![CardType::Enchantment], 1),                     // 11
+            with_role(creature("Big Drake", 9, 1), SpellRole::Flying),              // 12
+        ]
+    };
+    let resolve = |x: u16| scenario(world(), vec![cast_x(x), ResolveAll]);
+    vec![
+        (
+            "x0-deals-no-damage",
+            resolve(0),
+            vec!["spell.x", "effect.damage-x"],
+        ),
+        (
+            "x1-kills-token-only",
+            probed(resolve(1), 0),
+            vec!["effect.damage-x", "sba.damage"],
+        ),
+        (
+            "x2-kills-nonflyers-flyer-survives",
+            probed(resolve(2), 2),
+            vec![
+                "effect.damage-x",
+                "filter.without-flying",
+                "damage.protection",
+                "sba.indestructible",
+            ],
+        ),
+        (
+            "x3-artifacts-survive",
+            resolve(3),
+            vec!["effect.x-threshold", "sba.damage"],
+        ),
+        (
+            "x4-destroys-all-artifacts",
+            resolve(4),
+            vec![
+                "effect.x-threshold",
+                "effect.destroy-all",
+                "filter.artifact",
+            ],
+        ),
+        ("x7-no-lizard", resolve(7), vec!["effect.x-threshold"]),
+        (
+            "x8-lizard-created-undamaged",
+            resolve(8),
+            vec!["effect.x-threshold", "token.lizard", "effect.order"],
+        ),
+        (
+            "x9-big-flyer-untouched",
+            probed(resolve(9), 12),
+            vec!["filter.without-flying"],
+        ),
+        (
+            "damage-adds-to-marked-damage",
+            scenario(world(), vec![Damage(3, 1), cast_x(2), ResolveAll]),
+            vec!["effect.damage-x", "sba.damage"],
+        ),
+        (
+            "x4-indestructible-artifact-creature-survives",
+            {
+                let mut world = world();
+                let (mut card, role) = indestructible(creature("Sturdy Construct", 2, 1));
+                card.card_types = vec![CardType::Artifact, CardType::Creature];
+                world.push((card, role));
+                let target = world.len() - 1;
+                probed(scenario(world, vec![cast_x(4), ResolveAll]), target)
+            },
+            vec!["effect.destroy-all", "sba.indestructible"],
+        ),
+        (
+            "x8-lizard-for-caster-with-three-players",
+            {
+                let mut world = world();
+                world.push(creature("Far Bear", 2, 2));
+                let mut case = scenario(world, vec![cast_x(8), ResolveAll]);
+                case.players = 3;
+                case
+            },
+            vec!["token.lizard", "effect.controller"],
+        ),
+        (
+            "third-player-creature-damaged",
+            {
+                let mut world = world();
+                world.push(creature("Far Bear", 2, 2));
+                let mut case = scenario(world, vec![cast_x(2), ResolveAll]);
+                case.players = 3;
+                case
+            },
+            vec!["effect.damage-x"],
+        ),
+    ]
+}
+
 /// Scenarios for the family, `Some(vec![])` if the card has none of its abilities, or `None`
 /// if it has an unsupported shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
@@ -595,9 +1032,17 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::BeastWithin => ("beast-within", beast_within_cases()),
         Shape::Abrade => ("abrade", abrade_cases()),
         Shape::ChaosWarp => ("chaos-warp", chaos_warp_cases()),
+        Shape::FinaleOfDevastation => ("finale-of-devastation", finale_cases()),
+        Shape::SubterraneanTremors => ("subterranean-tremors", tremors_cases()),
     };
-    if shape != Shape::Abrade {
+    if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
+    }
+    if matches!(
+        shape,
+        Shape::FinaleOfDevastation | Shape::SubterraneanTremors
+    ) {
+        cases.extend(x_announcement_cases());
     }
     Some(
         cases
@@ -632,6 +1077,9 @@ fn spell_definition(card: &WorldCard, role: SpellRole) -> CardDefinition {
     let mut definition = world_definition(card);
     match role {
         SpellRole::Plain | SpellRole::Hexproof | SpellRole::Token => {}
+        SpellRole::Flying => definition
+            .abilities
+            .push(static_keyword_ability(Keyword::Flying)),
         SpellRole::ProtectionFrom(color) => definition
             .abilities
             .push(static_keyword_ability(Keyword::ProtectionFrom(color))),
@@ -760,6 +1208,30 @@ fn run(
                     .err()
             }
             SpellStep::CastWithoutChoice(copy) => state.cast_spell(copies[*copy], 0).err(),
+            SpellStep::CastX { copy, x, targets } => {
+                let targets = targets
+                    .iter()
+                    .map(|index| state.legacy_object_id(world[*index]))
+                    .collect::<Result<Vec<_>, _>>()?;
+                state
+                    .cast_spell_with_x(copies[*copy], 0, ModeChoice { mode: 0, targets }, Some(*x))
+                    .err()
+            }
+            SpellStep::ResolveSearch {
+                search_library,
+                library,
+                graveyard,
+            } => state
+                .resolve_top_with_library_or_graveyard_choice(LibraryOrGraveyardChoice {
+                    search_library: *search_library,
+                    library_card: library.map(|index| world[index]),
+                    graveyard_card: graveyard.map(|index| world[index]),
+                })
+                .err(),
+            SpellStep::EndTurn => {
+                state.end_turn();
+                None
+            }
             SpellStep::Exile(index) => {
                 state
                     .game
@@ -829,6 +1301,14 @@ mod tests {
 
     fn chaos_warp() -> CardDefinition {
         crate::generated::chaos_warp::definition().clone()
+    }
+
+    fn finale() -> CardDefinition {
+        crate::generated::finale_of_devastation::definition().clone()
+    }
+
+    fn tremors() -> CardDefinition {
+        crate::generated::subterranean_tremors::definition().clone()
     }
 
     fn case_of<'a>(scenarios: &'a [Scenario], suffix: &str) -> &'a SpellScenario {
@@ -1147,13 +1627,16 @@ mod tests {
 
     #[test]
     fn scenarios_verify_and_kill_every_mutation() {
-        for card in [beast_within(), abrade(), chaos_warp()] {
+        for card in [beast_within(), abrade(), chaos_warp(), finale(), tremors()] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 15, "{}: {}", card.name, scenarios.len());
             let failures = verify_scenarios(&card, &scenarios);
             assert!(failures.is_empty(), "{}: {failures:?}", card.name);
             let mutations = mana_permanent_mutations(&card);
             assert!(mutations.len() >= 8, "{}: {}", card.name, mutations.len());
+            if crate::ir::is_x_spell(&card.abilities[0]) {
+                assert!(mutations.len() >= 12, "{}: {}", card.name, mutations.len());
+            }
             let survivors = mutations
                 .iter()
                 .filter(|mutation| {
@@ -1204,5 +1687,235 @@ mod tests {
         for card in cards {
             assert_eq!(generate_scenarios(&card).len(), 1, "{:?}", card.abilities);
         }
+    }
+
+    fn damage_on(state: &GameState, name: &str) -> Option<u32> {
+        state
+            .definitions
+            .iter()
+            .find(|(card, definition)| {
+                definition.name == name && state.game.zone_of(**card) == Ok(game::Zone::Battlefield)
+            })
+            .map(|(card, _)| state.game.object(*card).unwrap().marked_damage)
+    }
+
+    #[test]
+    fn family_recognizes_the_x_shapes() {
+        assert_eq!(shape(&finale()), Some(Some(Shape::FinaleOfDevastation)));
+        assert_eq!(shape(&tremors()), Some(Some(Shape::SubterraneanTremors)));
+        let mut instant = finale();
+        instant.card_types = vec![CardType::Instant];
+        assert_eq!(shape(&instant), None);
+        let mut no_x = tremors();
+        no_x.mana_cost.retain(|symbol| *symbol != ManaSymbol::X);
+        assert_eq!(shape(&no_x), None);
+        let mut two_x = tremors();
+        two_x.mana_cost.insert(0, ManaSymbol::X);
+        assert_eq!(shape(&two_x), None);
+        assert_eq!(generate_scenarios(&two_x).len(), 1);
+    }
+
+    #[test]
+    fn finale_searches_by_x_and_pumps_at_ten() {
+        let card = finale();
+        let scenarios = generate_scenarios(&card);
+        let zero = game::PlayerId::new(0);
+        for (id, fetched) in [
+            ("x0-fetches-zero-mana-value", "Lib Zero"),
+            ("x3-fetches-three-drop-unpumped", "Lib Three"),
+            ("graveyard-after-failed-library-search", "Grave Two"),
+            ("graveyard-without-library-search", "Grave Two"),
+            ("x10-ten-drop-own-creature-pumped", "Lib Ten"),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert_eq!(on_battlefield(&state, fetched), vec![0], "{id}");
+            assert_eq!(
+                zone_of_named(&state, "Finale of Devastation"),
+                Some(game::Zone::Graveyard(zero)),
+                "{id}"
+            );
+            assert!(state.events.contains(&Event::CardsPutOntoBattlefield(vec![
+                state
+                    .definitions
+                    .iter()
+                    .find(|(_, definition)| definition.name == fetched)
+                    .map(|(card, _)| *card)
+                    .unwrap()
+            ])));
+        }
+        let shuffled =
+            |state: &GameState| state.events.contains(&Event::LibrarySearchedAndShuffled(0));
+        let (state, _, _) = play(&card, &scenarios, "graveyard-after-failed-library-search");
+        assert!(shuffled(&state));
+        let (state, _, _) = play(&card, &scenarios, "graveyard-without-library-search");
+        assert!(!shuffled(&state));
+        let (state, error, _) = play(&card, &scenarios, "find-nothing-still-shuffles");
+        assert_eq!(error, None);
+        assert!(shuffled(&state));
+        let (state, error, _) = play(&card, &scenarios, "decline-both-searches");
+        assert_eq!(error, None);
+        assert!(!shuffled(&state));
+        let (_, _, probed) = play(&card, &scenarios, "x3-fetches-three-drop-unpumped");
+        let probed = probed.expect("fetched creature");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.haste),
+            (2, 2, false)
+        );
+        let (_, _, probed) = play(&card, &scenarios, "x9-no-pump-no-haste");
+        let probed = probed.expect("own creature");
+        assert_eq!((probed.power, probed.haste), (2, false));
+        for (id, power) in [
+            ("x10-fetched-creature-pumped-with-haste", 12),
+            ("x10-ten-drop-own-creature-pumped", 12),
+            ("x12-pumps-by-x", 14),
+        ] {
+            let (_, error, probed) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            let probed = probed.expect("probed creature");
+            assert_eq!(
+                (probed.power, probed.toughness, probed.haste),
+                (power, power, true),
+                "{id}"
+            );
+        }
+        let (_, _, probed) = play(&card, &scenarios, "x10-token-pumped");
+        let probed = probed.expect("Soldier token");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.haste),
+            (11, 11, true)
+        );
+        let (_, _, probed) = play(&card, &scenarios, "x10-opponent-creature-unaffected");
+        let probed = probed.expect("opponent creature");
+        assert_eq!((probed.power, probed.haste), (2, false));
+        let (_, _, probed) = play(&card, &scenarios, "x10-pump-ends-at-cleanup");
+        let probed = probed.expect("own creature");
+        assert_eq!((probed.power, probed.haste), (2, false));
+        let (state, error, _) = play(&card, &scenarios, "fetched-creature-enters-and-triggers");
+        assert_eq!(error, None);
+        assert!(state.events.contains(&Event::CardDrawn(0)));
+        for (id, expected) in [
+            ("x0-one-drop-illegal", EngineError::IllegalSelection),
+            ("x2-three-drop-illegal", EngineError::IllegalSelection),
+            (
+                "noncreature-library-card-illegal",
+                EngineError::IllegalSelection,
+            ),
+            (
+                "noncreature-graveyard-card-illegal",
+                EngineError::IllegalSelection,
+            ),
+            ("graveyard-four-drop-illegal", EngineError::IllegalSelection),
+            ("opponent-graveyard-illegal", EngineError::IllegalSelection),
+            (
+                "library-card-without-search-illegal",
+                EngineError::IllegalSelection,
+            ),
+            ("both-zones-illegal", EngineError::IllegalSelection),
+            ("x9-ten-drop-illegal", EngineError::IllegalSelection),
+            (
+                "missing-search-choice-illegal",
+                EngineError::MissingSearchChoice,
+            ),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(expected), "{id}");
+            assert_eq!(
+                state.stack.len(),
+                1,
+                "{id}: failed resolution changes nothing"
+            );
+        }
+        let (state, _, _) = play(&card, &scenarios, "uses-stack");
+        assert_eq!(state.stack.len(), 1);
+        assert_eq!(state.stack[0].x_value, Some(3));
+        for (id, expected) in [
+            ("no-x-announced-illegal", EngineError::MissingXChoice),
+            ("cast-without-choice-illegal", EngineError::MissingXChoice),
+            ("target-illegal", EngineError::WrongSelectionCount),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, Some(expected), "{id}");
+            assert!(state.stack.is_empty(), "{id}");
+            assert_eq!(state.players[0].hand_cards, 1, "{id}");
+        }
+    }
+
+    #[test]
+    fn tremors_damages_nonflyers_and_scales_with_x() {
+        let card = tremors();
+        let scenarios = generate_scenarios(&card);
+        let (state, error, _) = play(&card, &scenarios, "x0-deals-no-damage");
+        assert_eq!(error, None);
+        assert!(
+            !state
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::DamageDealt(..)))
+        );
+        assert_eq!(on_battlefield(&state, "Soldier Token"), vec![0]);
+        let (state, _, _) = play(&card, &scenarios, "x1-kills-token-only");
+        assert!(on_battlefield(&state, "Soldier Token").is_empty());
+        assert_eq!(damage_on(&state, "Bear"), Some(1));
+        let (state, error, probed) = play(&card, &scenarios, "x2-kills-nonflyers-flyer-survives");
+        assert_eq!(error, None);
+        assert!(probed.expect("Drake").flying);
+        for gone in ["Bear", "Own Bear"] {
+            assert!(on_battlefield(&state, gone).is_empty(), "{gone}");
+        }
+        assert_eq!(damage_on(&state, "Drake"), Some(0));
+        assert_eq!(damage_on(&state, "Red Ward"), Some(0));
+        assert_eq!(damage_on(&state, "Giant"), Some(2));
+        assert_eq!(damage_on(&state, "Sturdy"), Some(2));
+        assert_eq!(damage_on(&state, "Construct"), Some(2));
+        let (state, _, _) = play(&card, &scenarios, "x3-artifacts-survive");
+        assert!(on_battlefield(&state, "Giant").is_empty());
+        assert!(on_battlefield(&state, "Construct").is_empty());
+        assert_eq!(on_battlefield(&state, "Relic"), vec![1]);
+        assert_eq!(on_battlefield(&state, "Own Relic"), vec![0]);
+        let (state, _, _) = play(&card, &scenarios, "x4-destroys-all-artifacts");
+        for gone in ["Relic", "Own Relic", "Construct"] {
+            assert!(on_battlefield(&state, gone).is_empty(), "{gone}");
+        }
+        assert_eq!(on_battlefield(&state, "Sturdy Relic"), vec![1]);
+        assert_eq!(on_battlefield(&state, "Charm"), vec![1]);
+        assert!(on_battlefield(&state, "Lizard Token").is_empty());
+        let (state, _, _) = play(&card, &scenarios, "x7-no-lizard");
+        assert!(on_battlefield(&state, "Lizard Token").is_empty());
+        let (state, error, _) = play(&card, &scenarios, "x8-lizard-created-undamaged");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Lizard Token"), vec![0]);
+        assert_eq!(damage_on(&state, "Lizard Token"), Some(0));
+        let lizard = state
+            .token_definitions
+            .values()
+            .find(|token| token.name == "Lizard Token")
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            lizard,
+            crate::ir::TokenDefinition::subterranean_tremors_lizard()
+        );
+        let (state, _, _) = play(&card, &scenarios, "x9-big-flyer-untouched");
+        assert_eq!(damage_on(&state, "Big Drake"), Some(0));
+        let (state, _, _) = play(&card, &scenarios, "damage-adds-to-marked-damage");
+        assert!(on_battlefield(&state, "Giant").is_empty());
+        let (state, error, probed) = play(
+            &card,
+            &scenarios,
+            "x4-indestructible-artifact-creature-survives",
+        );
+        assert_eq!(error, None);
+        assert!(probed.expect("survives").indestructible);
+        assert_eq!(damage_on(&state, "Sturdy Construct"), Some(4));
+        let (state, _, _) = play(&card, &scenarios, "x8-lizard-for-caster-with-three-players");
+        assert_eq!(on_battlefield(&state, "Lizard Token"), vec![0]);
+        assert!(on_battlefield(&state, "Far Bear").is_empty());
+        let (state, _, _) = play(&card, &scenarios, "third-player-creature-damaged");
+        assert!(on_battlefield(&state, "Far Bear").is_empty());
+        assert_eq!(
+            zone_of_named(&state, "Subterranean Tremors"),
+            Some(game::Zone::Graveyard(game::PlayerId::new(0)))
+        );
     }
 }

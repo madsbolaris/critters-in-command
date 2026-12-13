@@ -1127,8 +1127,32 @@ fn is_held_removal_instant(card: &CardDefinition) -> bool {
         && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_removal_spell(ability))
 }
 
+/// X sorceries the goldfish holds and never casts (`is_castable_card` is false for them):
+/// Finale of Devastation and Subterranean Tremors (`ir::is_x_spell`, the single ability of a
+/// sorcery). Conservative documented policy:
+///
+/// - Finale of Devastation: casting it needs a choice of X and of which creature to fetch
+///   from library or graveyard (and whether X >= 10 is worth the whole turn's mana); no
+///   simple rule makes that choice reliably beneficial, so it is not modeled as a choice;
+/// - Subterranean Tremors: a goldfish opponent has no creatures or artifacts, so its damage
+///   and artifact destruction would only hit the goldfish player's own board, and the 8/8
+///   Lizard needs X >= 8 (ten mana); never cast.
+///
+/// They stay in hand (and still count toward hand size and discard choices), and are never
+/// tutored as castable cards. Like the held removal instants, this under-uses the cards; it
+/// never takes an illegal or approximated action.
+fn is_held_x_sorcery(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_x_spell(ability))
+}
+
 fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if supported_search_activation(ability) {
+        return Ok(());
+    }
+    // Held X sorceries (`is_held_x_sorcery`) are never cast; only the exact shapes are
+    // accepted (the card-level preflight also requires a sorcery with exactly one `{X}`).
+    if crate::ir::is_x_spell(ability) {
         return Ok(());
     }
     // Held removal instants (`is_held_removal_instant`) are never cast; only the exact
@@ -1708,7 +1732,12 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::DestroyTarget
         | Effect::CreateTokenForTargetController { .. }
         | Effect::ShuffleTargetIntoOwnersLibrary
-        | Effect::OwnerRevealsTopPermanentOntoBattlefield => {
+        | Effect::OwnerRevealsTopPermanentOntoBattlefield
+        | Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+        | Effect::IfXAtLeast { .. }
+        | Effect::BoostControlledCreaturesByXUntilEndOfTurn
+        | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
+        | Effect::DamageEachCreatureX { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4327,7 +4356,8 @@ fn resolve_search_spell(
 }
 
 fn is_castable_card(card: &CardDefinition) -> bool {
-    is_nonland_permanent(card) || card.card_types == vec![CardType::Sorcery]
+    is_nonland_permanent(card)
+        || (card.card_types == vec![CardType::Sorcery] && !is_held_x_sorcery(card))
 }
 
 fn is_nonland_permanent(card: &CardDefinition) -> bool {
@@ -4493,7 +4523,7 @@ fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
         ManaSymbol::Red => Some(Mana::Red),
         ManaSymbol::Green => Some(Mana::Green),
         ManaSymbol::Colorless => Some(Mana::Colorless),
-        ManaSymbol::Generic(_) => None,
+        ManaSymbol::Generic(_) | ManaSymbol::X => None,
     }
 }
 
@@ -4693,6 +4723,8 @@ fn mana_value(cost: &[ManaSymbol]) -> Result<u32> {
     cost.iter().try_fold(0u32, |total, symbol| {
         let value = match symbol {
             ManaSymbol::Generic(amount) => u32::from(*amount),
+            // X is 0 everywhere but on the stack (CR 202.3e).
+            ManaSymbol::X => 0,
             _ => 1,
         };
         total.checked_add(value).context("mana value overflow")
@@ -9727,6 +9759,68 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in removal_instants() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    fn x_sorceries() -> [CardDefinition; 2] {
+        [
+            crate::generated::finale_of_devastation::definition().clone(),
+            crate::generated::subterranean_tremors::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn x_sorceries_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&x_sorceries()).unwrap();
+        let [finale, tremors] = x_sorceries();
+        assert_eq!(mana_value(&finale.mana_cost).unwrap(), 2);
+        assert_eq!(mana_value(&tremors.mana_cost).unwrap(), 1);
+        let mut instant = finale.clone();
+        instant.card_types = vec![CardType::Instant];
+        assert!(validate_runtime_capabilities(&[instant]).is_err());
+        let mut reversed = tremors.clone();
+        reversed.abilities[0].effects.swap(0, 1);
+        assert!(validate_runtime_capabilities(&[reversed]).is_err());
+        let mut no_x = finale;
+        no_x.mana_cost.retain(|symbol| *symbol != ManaSymbol::X);
+        assert!(validate_runtime_capabilities(&[no_x]).is_err());
+    }
+
+    #[test]
+    fn x_sorceries_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = x_sorceries()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 12);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(simulation.state.cards_in(Zone::Battlefield).len(), 1);
+    }
+
+    #[test]
+    fn decks_with_x_sorceries_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in x_sorceries() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

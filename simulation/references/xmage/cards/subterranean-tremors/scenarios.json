@@ -1,0 +1,54 @@
+{
+  "card": "Subterranean Tremors",
+  "required_scenarios": [
+    {
+      "id": "x0-no-damage",
+      "method": "xZeroDealsNoDamage",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {R}",
+        "0 damage destroys nothing",
+        "no Lizard below X = 8"
+      ]
+    },
+    {
+      "id": "x2-without-flying",
+      "method": "xTwoDamagesEachCreatureWithoutFlying",
+      "semantics": [
+        "deals X damage to each creature without flying, both players'",
+        "creatures with flying are not damaged",
+        "damage from a red source to a creature with protection from red is prevented"
+      ]
+    },
+    {
+      "id": "x3-artifacts-stay",
+      "method": "xThreeLeavesArtifacts",
+      "semantics": [
+        "below X = 4 artifacts are not destroyed"
+      ]
+    },
+    {
+      "id": "x4-destroy-artifacts",
+      "method": "xFourDestroysAllArtifacts",
+      "semantics": [
+        "if X is 4 or more, destroy all artifacts, including flying artifact creatures",
+        "indestructible artifacts survive"
+      ]
+    },
+    {
+      "id": "x7-no-lizard",
+      "method": "xSevenCreatesNoLizard",
+      "semantics": [
+        "below X = 8 no Lizard token is created"
+      ]
+    },
+    {
+      "id": "x8-lizard",
+      "method": "xEightCreatesUndamagedLizard",
+      "semantics": [
+        "if X is 8 or more, its controller creates an 8/8 red Lizard creature token",
+        "the token is created after the damage and is not damaged"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}
