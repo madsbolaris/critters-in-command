@@ -6,6 +6,22 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## PAUSED on Claude Pro limit Dec 14, 2026 09:59 UTC — Bello 77/100
+
+- Claude hit the 5-hour limit ("resets 12:50pm (UTC)", 12:50 UTC Dec 14)
+  ~5 min into the upkeep/draw slice (Bonehoard Dracosaur + Coercive Portal
+  + The Immortal Sun; brief /tmp/upkeep-brief-5a3134f.md). PARTIAL
+  uncommitted: simulation/src/ir.rs +214 (new IR effects only, gates NOT
+  run, do not discard/assume correct; slice_base_head 5a3134f). Source
+  semantics found: Dracosaur exiles top two, may play this turn, tokens by
+  exiled card kind (land/nonland, once each); Portal homage-or-tie draws,
+  carnage strictly-more sacrifices Portal + destroys all nonland
+  permanents. Pause recorded cr.py + runstate; cron reports READY after
+  reset, main chat spawns coordinator with COORDINATOR-BRIEF.md + fresh
+  owner token, clears cr.py only after runstate running. Message Matthew
+  on pause and resume. Expect 80/100, 118/860 after slice. Trading Post +
+  Unwinding Clock blocked, never waive.
+
 ## Lands: Horizon of Progress + Forsaken Monument + Command Beacon Dec 14, 2026 — Bello 77/100, extraction 115/860
 
 - Watchdog stale-pause hardening done first (runstate STALLED when paused
