@@ -425,6 +425,7 @@ fn run(
                 intervening_if: None,
                 source_colors: Vec::new(),
                 x_value: None,
+                reference: None,
             });
             state.events.push(Event::SpellPutOnStack(source, 0));
             state.sync_zone_counts()?;

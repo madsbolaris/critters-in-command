@@ -1120,6 +1120,14 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 "{card_path}: unsupported menace, crew, combat-damage mill, or historic-entry configuration"
             );
         }
+        if card.abilities.iter().any(is_cube_rings_part)
+            && !crate::ir::is_cosmic_cube_card(card)
+            && !crate::ir::is_rings_of_brighthearth_card(card)
+        {
+            bail!(
+                "{card_path}: unsupported ward, attack look-and-cast, or activation-copy configuration"
+            );
+        }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
             && !is_channel_land(card)
@@ -1227,6 +1235,36 @@ fn is_vehicle_historic_part(ability: &Ability) -> bool {
         || crate::ir::is_mole_module_trigger(ability)
         || crate::ir::is_crew_ability(ability)
         || crate::ir::is_displaced_dinosaurs_ability(ability)
+}
+
+/// The parts of Cosmic Cube and Rings of Brighthearth (validated with their cards in
+/// `CardDefinition::validate`; the card-level preflight requires one of the exact cards).
+/// Goldfish policy (documented, deterministic given the game seed):
+///
+/// - Cosmic Cube is cast like any castable nonland permanent (with Bello, Bard of the Brambles
+///   it is a mana value 5 artifact that becomes a 4/4 attacker on the goldfish's turns).
+/// - Ward never triggers: goldfish opponents never cast spells or activate abilities, so
+///   nothing an opponent controls ever targets it (exact).
+/// - The attack trigger (`resolve_cosmic_cube_trigger`) resolves after attackers are declared
+///   and their tap triggers resolved, once per Cosmic Cube with abilities, whenever at least
+///   one creature attacks. The greatest power is read then from the attackers still on the
+///   battlefield as creatures (0 if none). Among the top six cards (fewer if the library is
+///   shorter), it casts the castable (`is_castable_card`) nonland permanent card with the
+///   highest mana value at most that power (ties: nearest the top) that has a mana cost
+///   without `{X}` and is not an Aura; instants, sorceries, lands, and every other card are
+///   never cast (declining is always legal). The cast card leaves the library first; the rest
+///   go to the bottom in a random order drawn from the game RNG; then the spell resolves
+///   through the shared entry path and its ETB triggers resolve. Combat damage then uses each
+///   attacker's characteristics at the damage step (`combat_phase`), so anything the cast
+///   changed applies.
+/// - Rings of Brighthearth is held and never cast (`is_castable_card` is false): the
+///   goldfish's activations resolve immediately rather than through a stack, so there is no
+///   faithful place for a copy, and choosing which activations are worth {2} is not modeled.
+///   Holding it under-uses the card; it never takes an illegal or approximated action.
+fn is_cube_rings_part(ability: &Ability) -> bool {
+    crate::ir::is_ward_ability(ability)
+        || crate::ir::is_cosmic_cube_trigger(ability)
+        || crate::ir::is_rings_of_brighthearth_trigger(ability)
 }
 
 /// Cards the goldfish holds and never casts (`is_castable_card` is false for them).
@@ -1337,6 +1375,12 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // through `crew_vehicles`, `resolve_mole_module_trigger`, `dynamic_characteristics`, and
     // the shared entry path.
     if is_vehicle_historic_part(ability) {
+        return Ok(());
+    }
+    // Cosmic Cube's and Rings of Brighthearth's parts (card shape checked by the preflight):
+    // ward never triggers, the attack trigger runs through `resolve_cosmic_cube_trigger`, and
+    // Rings is held.
+    if is_cube_rings_part(ability) {
         return Ok(());
     }
     // Held utility spells (`is_held_utility_spell`) and Krosan Grip's split second ability
@@ -1944,7 +1988,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::DestroyEach { .. }
         | Effect::BecomesArtifactCreatureUntilEndOfTurn
         | Effect::MillThenMayPutPermanentFromMilled { .. }
-        | Effect::HistoricEntersAsCreature { .. } => {
+        | Effect::HistoricEntersAsCreature { .. }
+        | Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
+        | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
+        | Effect::CopyTriggeringAbility => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4625,7 +4672,8 @@ fn resolve_search_spell(
 fn is_castable_card(card: &CardDefinition) -> bool {
     (is_nonland_permanent(card)
         && !is_held_phase_channel_aura_card(card)
-        && !is_held_land_trigger_overload_card(card))
+        && !is_held_land_trigger_overload_card(card)
+        && !crate::ir::is_rings_of_brighthearth_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_x_sorcery(card)
             && !is_held_utility_spell(card)
@@ -5082,10 +5130,43 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     if simulation.outcome != GoldfishOutcome::TurnLimit {
         return Ok(());
     }
+    if !attackers.is_empty() {
+        let attacking: Vec<CardInstanceId> = attackers.iter().map(|(card, _)| *card).collect();
+        for cube in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            let object = simulation.state.object(cube)?;
+            if object.controller != GOLDFISH_PLAYER || object.abilities_removed {
+                continue;
+            }
+            let triggers = simulation.definitions[&cube]
+                .abilities
+                .iter()
+                .filter(|ability| crate::ir::is_cosmic_cube_trigger(ability))
+                .count();
+            for _ in 0..triggers {
+                resolve_cosmic_cube_trigger(simulation, &attacking)?;
+                if simulation.outcome != GoldfishOutcome::TurnLimit {
+                    return Ok(());
+                }
+            }
+        }
+    }
     transition_to(simulation, Phase::Combat, Step::CombatDamage)?;
     let mut draw_count = 0u32;
     let mut mole_triggers = Vec::new();
-    for (card, characteristics) in attackers {
+    for (card, _declared) in attackers {
+        // Combat damage uses the attacker's characteristics now (CR 510.1): triggers that
+        // resolved after attackers were declared (tap triggers, Cosmic Cube's free cast) may
+        // have changed them, and an attacker that left the battlefield or stopped being a
+        // creature deals no combat damage.
+        if simulation.state.zone_of(card)? != Zone::Battlefield
+            || simulation.state.object(card)?.controller != GOLDFISH_PLAYER
+        {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, card)?;
+        if !characteristics.card_types.contains(&CardType::Creature) {
+            continue;
+        }
         let damage = characteristics.power.max(0);
         if damage == 0 {
             continue;
@@ -5226,6 +5307,83 @@ fn crew_vehicles(simulation: &mut Simulation) -> Result<()> {
             simulation.state.object_mut(vehicle)?.crewed = true;
         }
     }
+    Ok(())
+}
+
+/// Resolve one Cosmic Cube attack trigger (see `is_cube_rings_part` for the policy).
+fn resolve_cosmic_cube_trigger(
+    simulation: &mut Simulation,
+    attackers: &[CardInstanceId],
+) -> Result<()> {
+    let mut greatest: Option<i32> = None;
+    for card in attackers {
+        if simulation.state.zone_of(*card)? != Zone::Battlefield
+            || simulation.state.object(*card)?.controller != GOLDFISH_PLAYER
+        {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if characteristics.card_types.contains(&CardType::Creature) {
+            greatest = Some(greatest.map_or(characteristics.power, |value| {
+                value.max(characteristics.power)
+            }));
+        }
+    }
+    let greatest = i64::from(greatest.unwrap_or(0));
+    let looked: Vec<CardInstanceId> = simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .iter()
+        .rev()
+        .take(6)
+        .copied()
+        .collect();
+    let mut best: Option<(u32, CardInstanceId)> = None;
+    for card in &looked {
+        let definition = &simulation.definitions[card];
+        if !is_castable_card(definition)
+            || !is_nonland_permanent(definition)
+            || definition.subtypes.contains(&crate::ir::Subtype::Aura)
+            || definition.mana_cost.is_empty()
+            || definition.mana_cost.contains(&ManaSymbol::X)
+        {
+            continue;
+        }
+        let value = mana_value(&definition.mana_cost)?;
+        if i64::from(value) <= greatest && best.is_none_or(|(best_value, _)| value > best_value) {
+            best = Some((value, *card));
+        }
+    }
+    if let Some((_, card)) = best {
+        simulation.state.move_card(card, Zone::Stack)?;
+        simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+    }
+    let mut rest: Vec<CardInstanceId> = looked
+        .into_iter()
+        .filter(|card| best.is_none_or(|(_, cast)| cast != *card))
+        .collect();
+    simulation.state.rng.shuffle(&mut rest)?;
+    for card in rest {
+        simulation
+            .state
+            .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
+    }
+    let Some((_, card)) = best else {
+        simulation.state.validate_invariants()?;
+        return Ok(());
+    };
+    let before = battlefield_objects(simulation)?;
+    simulation.state.enter_battlefield(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        EntryChoice::FirstLegal,
+        false,
+    )?;
+    simulation.permanents_cast += 1;
+    queue_entry_triggers(simulation, &before)?;
+    resolve_pending_abilities(simulation)?;
+    simulation.state.validate_invariants()?;
     Ok(())
 }
 
@@ -10620,6 +10778,145 @@ mod tests {
         let mut animation_on_rock = mana_rock("Animating rock", 2);
         animation_on_rock.abilities = dinosaurs.abilities.clone();
         assert!(validate_runtime_capabilities(&[animation_on_rock]).is_err());
+    }
+
+    #[test]
+    fn cube_rings_preflight_accepts_only_exact_shapes_and_holds_rings() {
+        let cube = crate::generated::cosmic_cube::definition().clone();
+        let rings = crate::generated::rings_of_brighthearth::definition().clone();
+        validate_runtime_capabilities(&[cube.clone(), rings.clone()]).unwrap();
+        assert!(is_castable_card(&cube));
+        assert!(!is_castable_card(&rings));
+        let mut ward_rock = mana_rock("Warded rock", 2);
+        ward_rock.abilities.push(cube.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[ward_rock]).is_err());
+        let mut copying_creature = creature("Copying creature", 3);
+        copying_creature.abilities = rings.abilities.clone();
+        assert!(validate_runtime_capabilities(&[copying_creature]).is_err());
+    }
+
+    /// Register library cards bottom first; the last is the top card.
+    fn stack_library(
+        simulation: &mut Simulation,
+        cards: Vec<CardDefinition>,
+    ) -> Vec<CardInstanceId> {
+        cards
+            .into_iter()
+            .map(|card| {
+                register_zone(
+                    simulation,
+                    card,
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cosmic_cube_casts_the_highest_castable_permanent_within_power() {
+        let mut simulation = uprising_game(0);
+        register_battlefield(
+            &mut simulation,
+            crate::generated::cosmic_cube::definition().clone(),
+        );
+        let attacker = register_battlefield(&mut simulation, creature("Attacker", 3));
+        simulation
+            .state
+            .object_mut(attacker)
+            .unwrap()
+            .summoning_sick = false;
+        // Bottom first: the seventh card is never looked at.
+        let library = stack_library(
+            &mut simulation,
+            vec![
+                mana_rock("Seventh rock", 1),
+                mana_rock("Big rock", 4),
+                crate::generated::rings_of_brighthearth::definition().clone(),
+                creature("Three drop", 3),
+                mana_rock("Two rock", 2),
+                forest(),
+                mana_rock("Top rock", 1),
+            ],
+        );
+        let cast_before = simulation.permanents_cast;
+        let life = simulation.state.player(OPPONENTS[0]).unwrap().life;
+
+        combat_phase(&mut simulation).unwrap();
+
+        // Rings (held) ties at mana value 3 but is never cast; the four-mana rock is too big.
+        assert_eq!(
+            simulation.state.zone_of(library[3]).unwrap(),
+            Zone::Battlefield
+        );
+        assert_eq!(simulation.permanents_cast, cast_before + 1);
+        assert_eq!(
+            simulation.state.player(OPPONENTS[0]).unwrap().life,
+            life - 3
+        );
+        // The other five went to the bottom: the unlooked seventh card is now on top.
+        let cards = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec();
+        assert_eq!(cards.len(), 6);
+        assert_eq!(cards.last(), Some(&library[0]));
+        let mut rest = cards[..5].to_vec();
+        rest.sort();
+        let mut expected = vec![library[1], library[2], library[4], library[5], library[6]];
+        expected.sort();
+        assert_eq!(rest, expected);
+    }
+
+    #[test]
+    fn cosmic_cube_casts_nothing_without_a_fitting_permanent_or_attackers() {
+        let mut simulation = uprising_game(0);
+        register_battlefield(
+            &mut simulation,
+            crate::generated::cosmic_cube::definition().clone(),
+        );
+        let attacker = register_battlefield(&mut simulation, creature("Attacker", 3));
+        simulation
+            .state
+            .object_mut(attacker)
+            .unwrap()
+            .summoning_sick = false;
+        let library = stack_library(
+            &mut simulation,
+            vec![
+                mana_rock("Huge rock", 5),
+                mana_rock("Big rock", 4),
+                forest(),
+            ],
+        );
+        let cast_before = simulation.permanents_cast;
+        combat_phase(&mut simulation).unwrap();
+        assert_eq!(simulation.permanents_cast, cast_before);
+        let cards = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec();
+        assert_eq!(cards.len(), 3);
+        // Only three cards: all were looked at and went to the bottom in some order.
+        let mut sorted = cards.clone();
+        sorted.sort();
+        let mut expected = library.clone();
+        expected.sort();
+        assert_eq!(sorted, expected);
+
+        // No attackers (the only creature is summoning sick): no trigger, library untouched.
+        let mut idle = uprising_game(0);
+        register_battlefield(
+            &mut idle,
+            crate::generated::cosmic_cube::definition().clone(),
+        );
+        register_battlefield(&mut idle, creature("Sick", 3));
+        let library = stack_library(&mut idle, vec![mana_rock("A", 1), mana_rock("B", 1)]);
+        combat_phase(&mut idle).unwrap();
+        assert_eq!(
+            idle.state.cards_in(Zone::Library(GOLDFISH_PLAYER)),
+            &library[..]
+        );
     }
 
     #[test]

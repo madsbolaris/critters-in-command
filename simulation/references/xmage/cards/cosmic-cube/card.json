@@ -1,0 +1,12 @@
+{
+  "name": "Cosmic Cube",
+  "slug": "cosmic-cube",
+  "xmage_class": "CosmicCube",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "93cf8db52b6599315b8ffad02422c0c61a2bbabdf251ede2627422d06a526793",
+  "generated_module": "cosmic_cube",
+  "adapter_class": "CicGeneratedCosmicCubeTest"
+}

@@ -517,6 +517,11 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
             "TriggerEvent::EnchantedPermanentTappedForMana"
         }
         TriggerEvent::OpponentPlaysLand => "TriggerEvent::OpponentPlaysLand",
+        TriggerEvent::YouAttack => "TriggerEvent::YouAttack",
+        TriggerEvent::BecomesTargetOfOpponentObject => {
+            "TriggerEvent::BecomesTargetOfOpponentObject"
+        }
+        TriggerEvent::YouActivateNonManaAbility => "TriggerEvent::YouActivateNonManaAbility",
     }
     .into()
 }
@@ -641,6 +646,20 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 ),
             );
         }
+        Effect::CounterTargetingObjectUnlessItsControllerPays { cost } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::CounterTargetingObjectUnlessItsControllerPays {{ cost: {} }},",
+                cost_expression(cost)
+            ),
+        ),
+        Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count } => line(
+            output,
+            indent,
+            &format!("Effect::LookAtTopMayCastFreeByGreatestAttackingPower {{ count: {count} }},"),
+        ),
+        Effect::CopyTriggeringAbility => line(output, indent, "Effect::CopyTriggeringAbility,"),
         Effect::DoesNotUntapDuringControllersUntapStep => line(
             output,
             indent,

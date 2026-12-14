@@ -470,6 +470,98 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(phase_channel_aura_mutations(card));
     mutations.extend(land_trigger_overload_mutations(card));
     mutations.extend(vehicle_historic_mutations(card));
+    mutations.extend(cube_rings_mutations(card));
+    mutations
+}
+
+/// Mutations for Cosmic Cube (ward {1}, {3}, or {0}, no ward, the attack trigger gone, doing
+/// nothing, on a single creature's attack instead, or looking at five or seven cards) and Rings
+/// of Brighthearth (a {1} or {3} copy cost, a mandatory free copy, the trigger gone, on spells
+/// cast instead, drawing a card or untapping instead of copying). Every one is behavioral: the
+/// `cube_rings` scenarios attack, cast, target, activate, pay, and copy in a real world.
+pub fn cube_rings_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Effect as E, ManaSymbol, TriggerEvent};
+    type Edit = fn(&mut CardDefinition);
+    fn ward_cost(card: &mut CardDefinition, amount: u8) {
+        card.abilities[0].effects = vec![E::CounterTargetingObjectUnlessItsControllerPays {
+            cost: Cost::Mana(vec![ManaSymbol::Generic(amount)]),
+        }];
+    }
+    fn copy_cost(card: &mut CardDefinition, amount: u8) {
+        card.abilities[0].effects = vec![E::DoIfCostPaid {
+            cost: Cost::Mana(vec![ManaSymbol::Generic(amount)]),
+            effect: Box::new(E::CopyTriggeringAbility),
+        }];
+    }
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_cosmic_cube_card(card) {
+        vec![
+            ("ward {1}", |card| ward_cost(card, 1)),
+            ("ward {3}", |card| ward_cost(card, 3)),
+            ("ward {0}", |card| ward_cost(card, 0)),
+            ("no ward", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the attack trigger is gone", |card| {
+                card.abilities.pop();
+            }),
+            ("the attack trigger does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("the trigger is a this-attacks trigger", |card| {
+                if let Some(trigger) = &mut card.abilities[1].trigger {
+                    trigger.event = TriggerEvent::Attacks;
+                }
+            }),
+            ("look at five", |card| {
+                card.abilities[1].effects =
+                    vec![E::LookAtTopMayCastFreeByGreatestAttackingPower { count: 5 }];
+            }),
+            ("look at seven", |card| {
+                card.abilities[1].effects =
+                    vec![E::LookAtTopMayCastFreeByGreatestAttackingPower { count: 7 }];
+            }),
+            ("the attack trigger draws instead", |card| {
+                card.abilities[1].effects = vec![E::DrawCards { amount: 1 }];
+            }),
+        ]
+    } else if crate::ir::is_rings_of_brighthearth_card(card) {
+        vec![
+            ("copy costs {1}", |card| copy_cost(card, 1)),
+            ("copy costs {3}", |card| copy_cost(card, 3)),
+            ("the copy is mandatory and free", |card| {
+                card.abilities[0].effects = vec![E::CopyTriggeringAbility];
+            }),
+            ("the trigger is gone", |card| {
+                card.abilities.clear();
+            }),
+            ("the trigger is on spells cast", |card| {
+                if let Some(trigger) = &mut card.abilities[0].trigger {
+                    trigger.event = TriggerEvent::SpellCast;
+                }
+            }),
+            ("paying draws a card instead of copying", |card| {
+                card.abilities[0].effects = vec![E::DoIfCostPaid {
+                    cost: Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                    effect: Box::new(E::DrawCards { amount: 1 }),
+                }];
+            }),
+            ("paying untaps instead of copying", |card| {
+                card.abilities[0].effects = vec![E::DoIfCostPaid {
+                    cost: Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                    effect: Box::new(E::UntapSource),
+                }];
+            }),
+            ("the trigger does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

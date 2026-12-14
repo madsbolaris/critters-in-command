@@ -1,0 +1,59 @@
+{
+  "card": "Rings of Brighthearth",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "pay-copies-activated-ability",
+      "method": "payCopiesTheActivatedAbility",
+      "semantics": [
+        "whenever you activate an ability that isn't a mana ability, you may pay {2}; if you do, copy that ability",
+        "the copy resolves even though its source was sacrificed as an activation cost (last known information), and its costs are not paid again",
+        "mana abilities activated to pay costs do not trigger Rings of Brighthearth"
+      ]
+    },
+    {
+      "id": "decline-no-copy",
+      "method": "declineMakesNoCopy",
+      "semantics": [
+        "the payment is optional: declining makes no copy and spends no extra mana"
+      ]
+    },
+    {
+      "id": "mana-ability-no-trigger",
+      "method": "manaAbilityDoesNotTrigger",
+      "semantics": [
+        "activating a mana ability does not trigger Rings of Brighthearth"
+      ]
+    },
+    {
+      "id": "copy-keeps-targets",
+      "method": "copyKeepsTheOriginalTarget",
+      "semantics": [
+        "the copy keeps the original ability's target unless new targets are chosen",
+        "the copy resolves first; the original then has an illegal target"
+      ]
+    },
+    {
+      "id": "copy-new-target",
+      "method": "copyMayChooseANewTarget",
+      "semantics": [
+        "you may choose a new legal target for the copy; the original keeps its target"
+      ]
+    },
+    {
+      "id": "opponent-activation-no-trigger",
+      "method": "opponentActivationDoesNotTrigger",
+      "semantics": [
+        "only abilities its controller activates trigger Rings of Brighthearth"
+      ]
+    },
+    {
+      "id": "two-rings-two-copies",
+      "method": "twoRingsCopyTwice",
+      "semantics": [
+        "each Rings of Brighthearth triggers separately; each paid trigger makes one copy",
+        "copies are not activated, so they do not trigger Rings of Brighthearth again"
+      ]
+    }
+  ]
+}

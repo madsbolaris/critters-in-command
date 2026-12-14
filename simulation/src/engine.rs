@@ -212,6 +212,25 @@ pub struct StackObject {
     /// effects on resolution. `None` for every object without `{X}` in its cost.
     #[serde(default)]
     pub x_value: Option<u16>,
+    /// The stack object a triggered ability refers to, captured when it triggered (Ward's
+    /// targeting spell or ability, Rings of Brighthearth's activated ability). `None` for
+    /// everything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Box<StackReference>>,
+}
+
+/// What a triggered ability on the stack refers to (see `StackObject::reference`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StackReference {
+    /// Ward's trigger: the spell or ability that targeted the ward permanent, at this stack
+    /// index, as it was put on the stack. Stack objects never change while on the stack and
+    /// are only removed from the top, so the object is still there exactly when this index
+    /// holds an equal object.
+    Targeting { index: usize, object: StackObject },
+    /// Rings of Brighthearth's trigger: the activated ability as it was put on the stack
+    /// (also its last known information once it left the stack, as XMage's
+    /// `CopyStackObjectEffect` falls back to).
+    Activated(StackObject),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +313,24 @@ pub enum Event {
     CardsMilled(PlayerId, Vec<CardInstanceId>),
     /// This attacking permanent dealt this much combat damage to this player.
     CombatDamageDealtToPlayer(ObjectId, PlayerId, u16),
+    /// The active player declared these attacking creatures (`attackers_declared`).
+    AttackersDeclared(Vec<ObjectId>),
+    /// The spell or ability at this stack index was countered by ward because its controller
+    /// didn't pay (`CounterTargetingObjectUnlessItsControllerPays`).
+    CounteredByWard(usize),
+    /// This player paid the ward cost, so the targeting object was not countered.
+    WardCostPaid(PlayerId),
+    /// Ward's targeting object had already left the stack on resolution; nothing happened.
+    WardTargetGone,
+    /// This player copied the activated ability of this source (`CopyTriggeringAbility`),
+    /// with these targets.
+    AbilityCopied(PlayerId, ObjectId, Vec<ObjectId>),
+    /// This player cast this card without paying its mana cost
+    /// (`LookAtTopMayCastFreeByGreatestAttackingPower`), with this greatest attacking power.
+    CastWithoutPayingManaCost(PlayerId, CardInstanceId, i32),
+    /// This player declined to cast a spell from among the looked-at cards, with this greatest
+    /// attacking power.
+    FreeCastDeclined(PlayerId, i32),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -371,6 +408,9 @@ pub struct GameState {
     /// Pending mode choices for modal triggered abilities, consumed in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mode_choices: Vec<ModeChoice>,
+    /// The attacking creatures declared this turn (`attackers_declared`), until the turn ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attacking: Vec<ObjectId>,
 }
 
 impl GameState {
@@ -392,6 +432,7 @@ impl GameState {
             registered_permanents: BTreeMap::new(),
             token_definitions: BTreeMap::new(),
             mode_choices: Vec::new(),
+            attacking: Vec::new(),
         }
     }
 
@@ -584,6 +625,466 @@ impl GameState {
         Ok(())
     }
 
+    /// Ward triggers (`ir::is_ward_ability`, XMage `WardAbility`) for the stack object at
+    /// `index`, which was just put on the stack: for each distinct target (in target order)
+    /// that is a registered battlefield permanent with abilities controlled by an opponent of
+    /// the object's controller, one trigger per ward ability it has, under the ward
+    /// permanent's controller, referring to the targeting object. Returned with each
+    /// trigger's ability index in its source's definition.
+    fn ward_triggers(&self, index: usize) -> Result<Vec<(usize, StackObject)>, EngineError> {
+        let object = self.stack.get(index).ok_or(EngineError::EmptyStack)?;
+        let mut seen = BTreeSet::new();
+        let mut triggers = Vec::new();
+        for target in &object.targets {
+            if !seen.insert(*target) {
+                continue;
+            }
+            let Some(card) = self.registered_card_on_battlefield(*target) else {
+                continue;
+            };
+            let Some(definition) = self.definitions.get(&card) else {
+                continue;
+            };
+            let permanent = self.game.object(card).map_err(EngineError::Game)?;
+            let controller = permanent.controller.get() as usize;
+            if permanent.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(target)
+                || controller == object.controller
+            {
+                continue;
+            }
+            for (ability_index, ability) in definition.abilities.iter().enumerate() {
+                if crate::ir::is_ward_ability(ability) {
+                    triggers.push((
+                        ability_index,
+                        StackObject {
+                            controller,
+                            source_id: *target,
+                            effects: ability.effects.clone(),
+                            spell_card: None,
+                            targets: Vec::new(),
+                            target_specs: Vec::new(),
+                            intervening_if: None,
+                            source_colors: Vec::new(),
+                            x_value: None,
+                            reference: Some(Box::new(StackReference::Targeting {
+                                index,
+                                object: object.clone(),
+                            })),
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(triggers)
+    }
+
+    /// Put the ward triggers of the stack object at `index` (just put on the stack) on the
+    /// stack (`ward_triggers`). All of them are controlled by opponents of the object's
+    /// controller; triggers of two different ward controllers at once (APNAP order) are not
+    /// modeled and fail closed.
+    fn queue_ward_triggers(&mut self, index: usize) -> Result<(), EngineError> {
+        let triggers = self.ward_triggers(index)?;
+        let controllers: BTreeSet<_> = triggers.iter().map(|(_, t)| t.controller).collect();
+        if controllers.len() > 1 {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        for (ability_index, trigger) in triggers {
+            self.stack.push(trigger);
+            self.events.push(Event::AbilityPutOnStack(ability_index));
+        }
+        Ok(())
+    }
+
+    /// The triggers of an activated non-mana ability just put on the stack at `index`: Rings
+    /// of Brighthearth's "whenever you activate an ability, if it isn't a mana ability"
+    /// (`ir::is_rings_of_brighthearth_trigger`), one per such ability of each registered
+    /// battlefield permanent with abilities controlled by the activating player (battlefield
+    /// order), each capturing the activated ability; then the ability's ward triggers
+    /// (`ward_triggers`). Rings triggers and ward triggers belong to different players, and
+    /// their simultaneous APNAP ordering is not modeled: both at once fail closed.
+    fn queue_activation_triggers(&mut self, index: usize) -> Result<(), EngineError> {
+        let object = self
+            .stack
+            .get(index)
+            .ok_or(EngineError::EmptyStack)?
+            .clone();
+        let mut rings = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            let Some(source_id) = self.registered_permanents.get(card).copied() else {
+                continue;
+            };
+            let permanent = self.game.object(*card).map_err(EngineError::Game)?;
+            if permanent.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(&source_id)
+                || permanent.controller.get() as usize != object.controller
+            {
+                continue;
+            }
+            for (ability_index, ability) in definition.abilities.iter().enumerate() {
+                if crate::ir::is_rings_of_brighthearth_trigger(ability) {
+                    rings.push((
+                        ability_index,
+                        StackObject {
+                            controller: object.controller,
+                            source_id,
+                            effects: ability.effects.clone(),
+                            spell_card: None,
+                            targets: Vec::new(),
+                            target_specs: Vec::new(),
+                            intervening_if: None,
+                            source_colors: Vec::new(),
+                            x_value: None,
+                            reference: Some(Box::new(StackReference::Activated(object.clone()))),
+                        },
+                    ));
+                }
+            }
+        }
+        if !rings.is_empty() && !self.ward_triggers(index)?.is_empty() {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        for (ability_index, trigger) in rings {
+            self.stack.push(trigger);
+            self.events.push(Event::AbilityPutOnStack(ability_index));
+        }
+        self.queue_ward_triggers(index)
+    }
+
+    /// The active player declares `attackers` (CR 508.1): each must be a distinct registered
+    /// battlefield permanent that can attack now (`can_attack`: an untapped creature the
+    /// active player controls, not summoning sick unless it has haste). Attackers without
+    /// vigilance become tapped (CR 508.1f); an attacker with a "becomes tapped" trigger fails
+    /// closed (not modeled). The attackers are recorded until the turn ends. If at least one
+    /// creature attacks, every "whenever you attack" trigger (`TriggerEvent::YouAttack`, XMage
+    /// `AttacksWithCreaturesTriggeredAbility(effect, 1)`) of a registered battlefield permanent
+    /// with abilities controlled by the active player goes on the stack, in battlefield order.
+    /// Failure leaves the state unchanged.
+    pub fn attackers_declared(&mut self, attackers: &[ObjectId]) -> Result<(), EngineError> {
+        let mut next = self.clone();
+        let mut distinct = attackers.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() != attackers.len() {
+            return Err(EngineError::DuplicateSelection);
+        }
+        let sources = next.registered_sources();
+        let mut taps = Vec::new();
+        for id in attackers {
+            let card = next
+                .registered_card_on_battlefield(*id)
+                .ok_or(EngineError::InvalidAttack)?;
+            if !next.can_attack(*id)? {
+                return Err(EngineError::InvalidAttack);
+            }
+            let characteristics = next.characteristics_for(&sources, *id)?;
+            if next.definitions.get(&card).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability
+                        .trigger
+                        .as_ref()
+                        .is_some_and(|trigger| trigger.event == TriggerEvent::PermanentTapped)
+                })
+            }) {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            if !characteristics.vigilance {
+                taps.push((card, *id));
+            }
+        }
+        drop(sources);
+        for (card, id) in taps {
+            next.game.tap(card).map_err(EngineError::Game)?;
+            if let Some(permanent) = next.permanents.get_mut(&id) {
+                permanent.tapped = true;
+            }
+            next.events.push(Event::PermanentTapped(id));
+        }
+        next.attacking = attackers.to_vec();
+        next.events
+            .push(Event::AttackersDeclared(attackers.to_vec()));
+        if !attackers.is_empty() {
+            let active = next.active_player;
+            for card in next.game.cards_in(game::Zone::Battlefield).to_vec() {
+                let Some(definition) = next.definitions.get(&card).cloned() else {
+                    continue;
+                };
+                let Some(source_id) = next.registered_permanents.get(&card).copied() else {
+                    continue;
+                };
+                let permanent = next.game.object(card).map_err(EngineError::Game)?;
+                if permanent.abilities_removed || permanent.controller.get() as usize != active {
+                    continue;
+                }
+                next.queue_source_triggers(
+                    &definition,
+                    TriggerEvent::YouAttack,
+                    active,
+                    source_id,
+                )?;
+            }
+        }
+        if !next.definitions.is_empty() {
+            next.sync_zone_counts()?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// The greatest power among the attacking creatures `controller` controls now (Cosmic
+    /// Cube's `CosmicCubeEffect`: active creatures you control that are attacking), 0 if there
+    /// are none. Attackers that left the battlefield or stopped being creatures don't count.
+    fn greatest_attacking_power(&self, controller: PlayerId) -> Result<i32, EngineError> {
+        let sources = self.registered_sources();
+        let mut greatest: Option<i32> = None;
+        for id in &self.attacking {
+            if self.registered_card_on_battlefield(*id).is_none() {
+                continue;
+            }
+            let Some(permanent) = self.permanents.get(id) else {
+                continue;
+            };
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            if permanent.controller != controller
+                || !characteristics.card_types.contains(&CardType::Creature)
+            {
+                continue;
+            }
+            greatest = Some(greatest.map_or(characteristics.power, |value| {
+                value.max(characteristics.power)
+            }));
+        }
+        Ok(greatest.unwrap_or(0))
+    }
+
+    /// Cosmic Cube's look-and-cast (`LookAtTopMayCastFreeByGreatestAttackingPower`), in XMage's
+    /// order: read the greatest power among attacking creatures the controller controls; look
+    /// at the top `count` cards (fewer if the library is shorter); the controller may cast one
+    /// looked-at nonland card with mana value at most that power without paying its mana cost
+    /// (`choice.pick`; `None` declines); it is put on the stack; then the other looked-at cards
+    /// go to the bottom of the library in a random order (`choice.bottom_order`, supplied by
+    /// the caller as the random permutation: each other looked-at card exactly once, the last
+    /// bottommost). A pick that is not a looked-at card, a land, or a card with a greater mana
+    /// value, or a bad order, is illegal (`IllegalSelection`) and changes nothing. A free cast
+    /// this engine can't model exactly (an instant or sorcery, an Aura, `{X}`, no mana cost)
+    /// or a looked-at commander fails closed.
+    fn resolve_look_and_cast_free(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+        choice: &LookPickChoice,
+    ) -> Result<(), EngineError> {
+        let greatest = self.greatest_attacking_power(controller)?;
+        let player = game::PlayerId::new(controller as u32);
+        let looked: Vec<CardInstanceId> = self
+            .game
+            .cards_in(game::Zone::Library(player))
+            .iter()
+            .rev()
+            .take(usize::from(count))
+            .copied()
+            .collect();
+        for card in &looked {
+            if self.game.card(*card).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedTarget);
+            }
+        }
+        if let Some(card) = choice.pick {
+            if !looked.contains(&card) {
+                return Err(EngineError::IllegalSelection);
+            }
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if definition.card_types.contains(&CardType::Land)
+                || i64::from(definition_mana_value(definition)?) > i64::from(greatest)
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+            if definition
+                .card_types
+                .iter()
+                .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+                || definition.subtypes.contains(&Subtype::Aura)
+                || definition.mana_cost.is_empty()
+                || definition.mana_cost.contains(&ManaSymbol::X)
+            {
+                return Err(EngineError::UnsupportedCopyOrFreeCast);
+            }
+        }
+        let rest: Vec<CardInstanceId> = looked
+            .iter()
+            .filter(|card| Some(**card) != choice.pick)
+            .copied()
+            .collect();
+        let mut ordered = choice.bottom_order.clone();
+        ordered.sort();
+        let mut expected = rest.clone();
+        expected.sort();
+        if ordered != expected {
+            return Err(EngineError::IllegalSelection);
+        }
+        self.events
+            .push(Event::TopCardsLookedAt(controller, looked.clone()));
+        match choice.pick {
+            Some(card) => {
+                self.game
+                    .move_card(card, game::Zone::Stack)
+                    .map_err(EngineError::Game)?;
+                self.game
+                    .object_mut(card)
+                    .map_err(EngineError::Game)?
+                    .controller = player;
+                self.stack.push(StackObject {
+                    controller,
+                    source_id: 1,
+                    effects: vec![],
+                    spell_card: Some(card),
+                    targets: Vec::new(),
+                    target_specs: Vec::new(),
+                    intervening_if: None,
+                    source_colors: Vec::new(),
+                    x_value: None,
+                    reference: None,
+                });
+                self.events.push(Event::SpellPutOnStack(card, controller));
+                self.events
+                    .push(Event::CastWithoutPayingManaCost(controller, card, greatest));
+            }
+            None => self
+                .events
+                .push(Event::FreeCastDeclined(controller, greatest)),
+        }
+        for card in &choice.bottom_order {
+            self.game
+                .move_within_library_to_bottom(player, *card)
+                .map_err(EngineError::Game)?;
+        }
+        if !choice.bottom_order.is_empty() {
+            self.events.push(Event::CardsPutOnLibraryBottom(
+                controller,
+                choice.bottom_order.clone(),
+            ));
+        }
+        self.sync_zone_counts()
+    }
+
+    /// Ward's resolution (`CounterTargetingObjectUnlessItsControllerPays`, XMage
+    /// `CounterUnlessPaysEffect`): if the targeting object is no longer on the stack, nothing
+    /// happens. Otherwise its controller is asked to pay only if they can (`cost_choice`,
+    /// required then); if they pay, nothing else happens; if they can't or decline, the object
+    /// is countered (a spell goes to its owner's graveyard).
+    fn resolve_ward(
+        &mut self,
+        object: &StackObject,
+        cost: &Cost,
+        cost_choice: Option<bool>,
+    ) -> Result<(), EngineError> {
+        let Some(StackReference::Targeting {
+            index,
+            object: targeting,
+        }) = object.reference.as_deref()
+        else {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        };
+        if !matches!(cost, Cost::Mana(_)) {
+            return Err(EngineError::UnsupportedCost);
+        }
+        if self.stack.get(*index) != Some(targeting) {
+            self.events.push(Event::WardTargetGone);
+            return Ok(());
+        }
+        let payer = targeting.controller;
+        if self
+            .validate_cost_payment(cost, payer, object.source_id)
+            .is_ok()
+        {
+            let pay = cost_choice.ok_or(EngineError::MissingCostChoice)?;
+            if pay {
+                let resources_before = self.players.clone();
+                self.pay_cost(cost, payer, object.source_id, &[])?;
+                if !self.definitions.is_empty() {
+                    self.sync_player_resources(&resources_before)?;
+                }
+                self.events.push(Event::WardCostPaid(payer));
+                return Ok(());
+            }
+        }
+        let countered = self.stack.remove(*index);
+        self.finish_spell(countered.spell_card)?;
+        self.events.push(Event::CounteredByWard(*index));
+        Ok(())
+    }
+
+    /// Rings of Brighthearth's copy (`CopyTriggeringAbility`, XMage `CopyStackObjectEffect`):
+    /// copy the captured activated ability (on the stack, or its last known information) onto
+    /// the stack under the trigger's controller. Its costs are not paid; its effects, targets,
+    /// target specifications, source, and source colors are copied. With `new_targets`, the
+    /// copy gets those targets instead (they must be legal now, like when activating); a copy
+    /// that would target a permanent with ward an opponent of its controller controls fails
+    /// closed (whether a copy "becomes the target" for ward is not modeled).
+    fn copy_triggering_ability(
+        &mut self,
+        trigger: &StackObject,
+        new_targets: Option<Vec<ObjectId>>,
+    ) -> Result<(), EngineError> {
+        let Some(StackReference::Activated(original)) = trigger.reference.as_deref() else {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        };
+        let mut copy = original.clone();
+        copy.controller = trigger.controller;
+        copy.reference = None;
+        copy.spell_card = None;
+        if let Some(targets) = new_targets {
+            if copy.target_specs.is_empty() {
+                return Err(EngineError::WrongSelectionCount);
+            }
+            self.validate_targets(&copy.target_specs, copy.controller, &targets)?;
+            self.validate_target_protection(&copy.source_colors, &targets)?;
+            copy.targets = targets;
+        }
+        let index = self.stack.len();
+        self.stack.push(copy.clone());
+        if !self.ward_triggers(index)?.is_empty() {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        self.events.push(Event::AbilityCopied(
+            copy.controller,
+            copy.source_id,
+            copy.targets,
+        ));
+        Ok(())
+    }
+
+    /// Resolve the top object, a Rings of Brighthearth trigger, answering "you may pay" with
+    /// `pay` and "you may choose new targets for the copy" with `new_targets` (`None` keeps
+    /// the copied ability's targets). Any other top object fails closed.
+    pub fn resolve_top_with_copy_choice(
+        &mut self,
+        pay: bool,
+        new_targets: Option<Vec<ObjectId>>,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        if !matches!(
+            object.effects.as_slice(),
+            [Effect::DoIfCostPaid { effect, .. }] if **effect == Effect::CopyTriggeringAbility
+        ) {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        let mut next = self.clone();
+        next.stack.pop();
+        next.resolve_do_if_cost_paid_with_copy_targets(&object, Some(pay), new_targets)?;
+        if !next.definitions.is_empty() {
+            next.sync_zone_counts()?;
+        }
+        *self = next;
+        Ok(())
+    }
+
     /// Put the entry triggers for every registered permanent that entered the battlefield
     /// since `before` (the `registered_permanents` snapshot taken before the zone change; a
     /// card whose battlefield object changed is a new object, CR 400.7) on the stack, under
@@ -755,6 +1256,7 @@ impl GameState {
             intervening_if: None,
             source_colors: Vec::new(),
             x_value: None,
+            reference: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.sync_zone_counts()
@@ -831,6 +1333,7 @@ impl GameState {
             intervening_if: None,
             source_colors: Vec::new(),
             x_value: None,
+            reference: None,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.sync_zone_counts()?;
@@ -952,8 +1455,10 @@ impl GameState {
             intervening_if: None,
             source_colors,
             x_value: x,
+            reference: None,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
+        next.queue_ward_triggers(next.stack.len() - 1)?;
         if let Some(mode) = mode {
             next.events.push(Event::SpellModeChosen(spell, mode));
         }
@@ -1031,6 +1536,7 @@ impl GameState {
             intervening_if: None,
             source_colors: definition_colors(&card),
             x_value: None,
+            reference: None,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.sync_zone_counts()?;
@@ -1953,8 +2459,10 @@ impl GameState {
                 intervening_if: None,
                 source_colors,
                 x_value: None,
+                reference: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
+            self.queue_activation_triggers(self.stack.len() - 1)?;
         }
         if cost_taps_source(&ability.cost) {
             self.queue_source_triggers(card, TriggerEvent::PermanentTapped, controller, source_id)?;
@@ -2416,6 +2924,7 @@ impl GameState {
                 intervening_if: trigger.condition.clone(),
                 source_colors: Vec::new(),
                 x_value: None,
+                reference: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -2460,9 +2969,10 @@ impl GameState {
             intervening_if,
             source_colors,
             x_value: None,
+            reference: None,
         });
         self.events.push(Event::ModeChosen(source_id, choice.mode));
-        Ok(())
+        self.queue_ward_triggers(self.stack.len() - 1)
     }
 
     /// Blockers have been declared (the declare-blockers step event): `attacks` lists every
@@ -2580,6 +3090,7 @@ impl GameState {
                         intervening_if: None,
                         source_colors: Vec::new(),
                         x_value: None,
+                        reference: None,
                     });
                     next.events.push(Event::AbilityPutOnStack(ability_index));
                 }
@@ -2963,8 +3474,10 @@ impl GameState {
             intervening_if: None,
             source_colors,
             x_value: None,
+            reference: None,
         });
         next.events.push(Event::AbilityPutOnStack(ability_index));
+        next.queue_activation_triggers(next.stack.len() - 1)?;
         next.sync_zone_counts()?;
         *self = next;
         Ok(())
@@ -3357,6 +3870,7 @@ impl GameState {
                     .push(Event::KeywordExpired(permanent.id, Keyword::Trample));
             }
         }
+        self.attacking.clear();
         self.turn += 1;
         self.active_player = if self.definitions.is_empty() {
             (self.active_player + 1) % self.players.len()
@@ -3744,6 +4258,20 @@ impl GameState {
                 .push(Event::InterveningIfFailed(object.source_id));
             return Ok(());
         }
+        if let [Effect::CounterTargetingObjectUnlessItsControllerPays { cost }] =
+            object.effects.as_slice()
+        {
+            return self.resolve_ward(object, cost, cost_choice);
+        }
+        if let [Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count }] =
+            object.effects.as_slice()
+        {
+            if !object.targets.is_empty() {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            let choice = look_pick.ok_or(EngineError::MissingLookChoice)?;
+            return self.resolve_look_and_cast_free(object.controller, *count, &choice);
+        }
         if object
             .effects
             .iter()
@@ -3898,6 +4426,17 @@ impl GameState {
         object: &StackObject,
         cost_choice: Option<bool>,
     ) -> Result<(), EngineError> {
+        self.resolve_do_if_cost_paid_with_copy_targets(object, cost_choice, None)
+    }
+
+    /// `resolve_do_if_cost_paid`; a paid `CopyTriggeringAbility` copies the captured ability
+    /// (`copy_triggering_ability`) with `new_targets`.
+    fn resolve_do_if_cost_paid_with_copy_targets(
+        &mut self,
+        object: &StackObject,
+        cost_choice: Option<bool>,
+        new_targets: Option<Vec<ObjectId>>,
+    ) -> Result<(), EngineError> {
         let [Effect::DoIfCostPaid { cost, effect }] = object.effects.as_slice() else {
             return Err(EngineError::UnsupportedCost);
         };
@@ -3924,6 +4463,12 @@ impl GameState {
             self.sync_player_resources(&resources_before)?;
         }
         self.events.push(Event::OptionalCostPaid(object.source_id));
+        if **effect == Effect::CopyTriggeringAbility {
+            return self.copy_triggering_ability(object, new_targets);
+        }
+        if new_targets.is_some() {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
         self.apply_effects_inner(
             object.controller,
             object.source_id,
@@ -5128,8 +5673,15 @@ impl GameState {
                 // Static on the stack (`split_second_on_stack`); never a one-shot effect.
                 Effect::SplitSecond => return Err(EngineError::StaticEffectCannotResolve),
                 // Resolved with the controller's `LookPickChoice` by `resolve_look_and_pick`.
-                Effect::LookAtTopCardsPickToHandRestToBottom { .. } => {
+                Effect::LookAtTopCardsPickToHandRestToBottom { .. }
+                | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. } => {
                     return Err(EngineError::MissingLookChoice);
+                }
+                // Resolved by `resolve_ward` and `copy_triggering_ability` with the trigger's
+                // captured reference; reaching them anywhere else fails closed.
+                Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
+                | Effect::CopyTriggeringAbility => {
+                    return Err(EngineError::UnsupportedCopyOrFreeCast);
                 }
                 // Resolved with the spell's announced X by `resolve_x_spell`; reaching them
                 // anywhere else (no X) fails closed.
@@ -5674,6 +6226,10 @@ pub enum EngineError {
     /// A spell with split second is on the stack, so no player can cast spells or activate
     /// abilities that aren't mana abilities (CR 702.61a).
     SplitSecond,
+    /// A copy or free cast this engine cannot model exactly (a copy targeting a permanent
+    /// with ward an opponent controls, a free cast of a nonpermanent, Aura, `{X}`, or
+    /// manaless card, or a trigger with no captured reference); fails closed.
+    UnsupportedCopyOrFreeCast,
 }
 
 #[cfg(test)]
@@ -8412,6 +8968,7 @@ mod activated_resolution_tests {
             intervening_if: None,
             source_colors: Vec::new(),
             x_value: None,
+            reference: None,
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];

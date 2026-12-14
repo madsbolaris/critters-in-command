@@ -153,6 +153,21 @@ pub enum TriggerEvent {
     /// put onto the battlefield by an effect is not played. Only valid in Burgeoning's shape
     /// (`is_burgeoning_trigger`).
     OpponentPlaysLand,
+    /// "Whenever you attack" (XMage `AttacksWithCreaturesTriggeredAbility(effect, 1)`,
+    /// `DECLARED_ATTACKERS`): the source's controller is the attacking player and declared at
+    /// least one attacking creature. Triggers once per combat, no matter how many creatures
+    /// attack. Only valid in Cosmic Cube's shape (`is_cosmic_cube_card`).
+    YouAttack,
+    /// Ward's trigger (XMage `WardAbility`, `TARGETED`): the source permanent becomes the
+    /// target of a spell or ability an opponent of its controller controls. Only valid in
+    /// Cosmic Cube's shape (`is_cosmic_cube_card`).
+    BecomesTargetOfOpponentObject,
+    /// "Whenever you activate an ability, if it isn't a mana ability" (XMage
+    /// `ActivateAbilityTriggeredAbility` with `FilterActivatedOrTriggeredAbility` +
+    /// `NotManaAbilityPredicate`, `ACTIVATED_ABILITY`): the source's controller activated a
+    /// non-mana activated ability (from any zone) and it was put on the stack. Only valid in
+    /// Rings of Brighthearth's shape (`is_rings_of_brighthearth_card`).
+    YouActivateNonManaAbility,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -689,6 +704,33 @@ pub enum Effect {
         toughness: i32,
         subtype: Subtype,
     },
+    /// Ward's "counter it unless that player pays <cost>" (XMage `WardAbility(cost, false)`'s
+    /// `CounterUnlessPaysEffect`): on resolution, the spell or ability whose targeting made the
+    /// ward trigger (`TriggerEvent::BecomesTargetOfOpponentObject`) is countered unless its
+    /// controller pays `cost` (a generic mana cost). If that object is no longer on the stack,
+    /// nothing happens. Only valid as the single effect of Cosmic Cube's ward
+    /// (`is_cosmic_cube_card`).
+    CounterTargetingObjectUnlessItsControllerPays {
+        cost: Cost,
+    },
+    /// "Look at the top <count> cards of your library. You may cast a spell from among them
+    /// with mana value less than or equal to the greatest power among attacking creatures you
+    /// control without paying its mana cost. Put the rest on the bottom of your library in a
+    /// random order." (Cosmic Cube's card-local `CosmicCubeEffect`: the greatest power is read
+    /// on resolution from the attacking creatures the controller controls, 0 if none; lands are
+    /// never cast; the cast card leaves the library before the rest go to the bottom.) Only
+    /// valid as the single effect of Cosmic Cube's attack trigger (`is_cosmic_cube_card`).
+    LookAtTopMayCastFreeByGreatestAttackingPower {
+        count: u8,
+    },
+    /// "Copy that ability. You may choose new targets for the copy." (XMage
+    /// `CopyStackObjectEffect` with the trigger's `SetTargetPointer.SPELL`): the activated
+    /// ability that triggered the source (`TriggerEvent::YouActivateNonManaAbility`) is copied
+    /// on the stack under the trigger's controller, from the ability on the stack or its last
+    /// known information if it already left; the copy keeps its targets unless new legal ones
+    /// are chosen, and its costs are not paid again. Only valid as the inner effect of Rings of
+    /// Brighthearth's `DoIfCostPaid` (`is_rings_of_brighthearth_card`).
+    CopyTriggeringAbility,
 }
 
 /// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
@@ -1165,6 +1207,7 @@ impl CardDefinition {
             validate_phase_channel_aura_parts(self, ability)?;
             validate_land_trigger_overload_parts(self, ability)?;
             validate_vehicle_historic_parts(self, ability)?;
+            validate_cube_rings_parts(self, ability)?;
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
@@ -1350,9 +1393,9 @@ impl CardDefinition {
                 return Err("do-if-cost-paid effects require a triggered ability with no cost and exactly one effect".into());
             }
             if ability.effects.iter().any(|effect| {
-                matches!(effect, Effect::DoIfCostPaid { effect, .. } if !matches!(**effect, Effect::UntapSource))
+                matches!(effect, Effect::DoIfCostPaid { effect, .. } if !matches!(**effect, Effect::UntapSource | Effect::CopyTriggeringAbility))
             }) {
-                return Err("do-if-cost-paid inner effects must be untap-source".into());
+                return Err("do-if-cost-paid inner effects must be untap-source or copy-that-ability".into());
             }
             if let Some(trigger) = &ability.trigger
                 && trigger.scope == TriggerScope::EachPlayer
@@ -2542,6 +2585,168 @@ fn validate_vehicle_historic_parts(card: &CardDefinition, ability: &Ability) -> 
     Ok(())
 }
 
+/// Ward N with a generic mana cost (XMage `WardAbility(new ManaCostsImpl<>("{N}"), false)`):
+/// an unconditional, controller-scoped, targetless, cost-free trigger on
+/// `BecomesTargetOfOpponentObject` whose single effect is
+/// `CounterTargetingObjectUnlessItsControllerPays` with a single positive generic mana symbol.
+pub fn is_ward_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::BecomesTargetOfOpponentObject,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::CounterTargetingObjectUnlessItsControllerPays { cost: Cost::Mana(symbols) }]
+                if matches!(symbols.as_slice(), [ManaSymbol::Generic(amount)] if *amount > 0)
+        )
+}
+
+/// The ward cost's generic amount (`is_ward_ability`).
+pub fn ward_generic(ability: &Ability) -> Option<u8> {
+    if !is_ward_ability(ability) {
+        return None;
+    }
+    match ability.effects.as_slice() {
+        [
+            Effect::CounterTargetingObjectUnlessItsControllerPays {
+                cost: Cost::Mana(symbols),
+            },
+        ] => match symbols.as_slice() {
+            [ManaSymbol::Generic(amount)] => Some(*amount),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Cosmic Cube's "Whenever you attack, look at the top six cards of your library. You may cast
+/// a spell from among them with mana value less than or equal to the greatest power among
+/// attacking creatures you control without paying its mana cost. Put the rest on the bottom of
+/// your library in a random order." (XMage `AttacksWithCreaturesTriggeredAbility(new
+/// CosmicCubeEffect(), 1)`): an unconditional, controller-scoped, targetless, cost-free,
+/// mandatory trigger on `YouAttack` whose single effect is
+/// `LookAtTopMayCastFreeByGreatestAttackingPower { count: 6 }`.
+pub fn is_cosmic_cube_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::YouAttack,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count: 6 }]
+}
+
+/// Cosmic Cube: a supertype-less, subtype-less artifact (no power or toughness) whose
+/// abilities are exactly, in XMage's order, ward with a generic cost (`is_ward_ability`) and
+/// the attack trigger (`is_cosmic_cube_trigger`).
+pub fn is_cosmic_cube_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [ward, trigger] if is_ward_ability(ward) && is_cosmic_cube_trigger(trigger)
+        )
+}
+
+/// Rings of Brighthearth's "Whenever you activate an ability, if it isn't a mana ability, you
+/// may pay {N}. If you do, copy that ability. You may choose new targets for the copy."
+/// (XMage `ActivateAbilityTriggeredAbility(new DoIfCostPaid(new CopyStackObjectEffect(), new
+/// ManaCostsImpl<>("{N}")), filter, SetTargetPointer.SPELL)`): an unconditional,
+/// controller-scoped, targetless, cost-free trigger on `YouActivateNonManaAbility` whose single
+/// effect is `DoIfCostPaid` with a single positive generic mana cost around
+/// `CopyTriggeringAbility`.
+pub fn is_rings_of_brighthearth_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::YouActivateNonManaAbility,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::DoIfCostPaid { cost: Cost::Mana(symbols), effect }]
+                if matches!(symbols.as_slice(), [ManaSymbol::Generic(amount)] if *amount > 0)
+                    && **effect == Effect::CopyTriggeringAbility
+        )
+}
+
+/// Rings of Brighthearth: a supertype-less, subtype-less artifact whose single ability is
+/// `is_rings_of_brighthearth_trigger`.
+pub fn is_rings_of_brighthearth_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [trigger] if is_rings_of_brighthearth_trigger(trigger)
+        )
+}
+
+fn effect_mentions_cube_rings(effect: &Effect) -> bool {
+    match effect {
+        Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
+        | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
+        | Effect::CopyTriggeringAbility => true,
+        Effect::DoIfCostPaid { effect, .. } => effect_mentions_cube_rings(effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(effect_mentions_cube_rings)),
+        _ => false,
+    }
+}
+
+/// Validate the Cosmic Cube and Rings of Brighthearth parts: ward, the attack trigger, its
+/// look-and-cast, the activation trigger, and the copy may appear only in their exact card
+/// shapes.
+fn validate_cube_rings_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    let event = ability.trigger.as_ref().map(|trigger| trigger.event);
+    let cube_part = matches!(
+        event,
+        Some(TriggerEvent::YouAttack | TriggerEvent::BecomesTargetOfOpponentObject)
+    ) || ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
+                | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
+        )
+    });
+    if cube_part && !is_cosmic_cube_card(card) {
+        return Err("ward, whenever-you-attack triggers, and look-and-cast-free require exactly Cosmic Cube's shape: an artifact with ward {N} and the look-at-six attack trigger".into());
+    }
+    let rings_part = event == Some(TriggerEvent::YouActivateNonManaAbility)
+        || ability.effects.iter().any(|effect| {
+            effect_mentions_cube_rings(effect)
+                && !matches!(
+                    effect,
+                    Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
+                        | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
+                )
+        });
+    if rings_part && !is_rings_of_brighthearth_card(card) {
+        return Err("activate-an-ability triggers and copy-that-ability require exactly Rings of Brighthearth's shape: an artifact whose single trigger may pay {N} to copy the activated non-mana ability".into());
+    }
+    Ok(())
+}
+
 /// Whether the cost is or contains a channel-only part (`DiscardSource`,
 /// `ManaReducedPerLegendaryCreature`).
 fn cost_mentions_channel(cost: &Cost) -> bool {
@@ -2629,6 +2834,58 @@ fn validate_phase_channel_aura_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cube_rings_parts_validate_only_exact_shapes() {
+        let cube = crate::generated::cosmic_cube::definition().clone();
+        let rings = crate::generated::rings_of_brighthearth::definition().clone();
+        cube.validate().unwrap();
+        rings.validate().unwrap();
+        let rejects = |card: CardDefinition| assert!(card.validate().is_err(), "{card:?}");
+        let mut creature = cube.clone();
+        creature.card_types.push(CardType::Creature);
+        rejects(creature);
+        let mut no_ward = cube.clone();
+        no_ward.abilities.remove(0);
+        rejects(no_ward);
+        let mut ward_zero = cube.clone();
+        ward_zero.abilities[0].effects =
+            vec![Effect::CounterTargetingObjectUnlessItsControllerPays {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(0)]),
+            }];
+        rejects(ward_zero);
+        let mut look_five = cube.clone();
+        look_five.abilities[1].effects =
+            vec![Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count: 5 }];
+        rejects(look_five);
+        let mut reordered = cube.clone();
+        reordered.abilities.swap(0, 1);
+        rejects(reordered);
+        let mut legendary = rings.clone();
+        legendary.supertypes.push(Supertype::Legendary);
+        rejects(legendary);
+        let mut free_copy = rings.clone();
+        free_copy.abilities[0].effects = vec![Effect::CopyTriggeringAbility];
+        rejects(free_copy);
+        let mut life_copy = rings.clone();
+        life_copy.abilities[0].effects = vec![Effect::DoIfCostPaid {
+            cost: Cost::PayLife(2),
+            effect: Box::new(Effect::CopyTriggeringAbility),
+        }];
+        rejects(life_copy);
+        let mut conditional = rings.clone();
+        conditional.abilities[0].trigger.as_mut().unwrap().condition = Some(Condition::YourTurn);
+        rejects(conditional);
+        // The parts on other cards.
+        let mut cube_with_rings = cube.clone();
+        cube_with_rings.abilities.push(rings.abilities[0].clone());
+        rejects(cube_with_rings);
+        let mut rings_with_ward = rings;
+        rings_with_ward.abilities.push(cube.abilities[0].clone());
+        rejects(rings_with_ward);
+        assert_eq!(ward_generic(&cube.abilities[0]), Some(2));
+        assert_eq!(ward_generic(&cube.abilities[1]), None);
+    }
 
     #[test]
     fn vehicle_historic_parts_validate_only_exact_shapes() {

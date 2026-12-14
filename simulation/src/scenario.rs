@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod activated;
+mod cube_rings;
 mod entered;
 mod etb_draw;
 mod land_trigger_overload;
@@ -24,6 +25,7 @@ mod uprising;
 mod vehicle_historic;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
+pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
@@ -195,6 +197,11 @@ pub enum ScenarioAction {
     /// Dinosaurs' historic entry animation, in a registered world.
     VehicleHistoric {
         case: VhScenario,
+    },
+    /// Cosmic Cube's ward and attack look-and-cast, and Rings of Brighthearth's activation
+    /// copy, in a registered world.
+    CubeRings {
+        case: CrScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -459,6 +466,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(vehicle_historic) = vehicle_historic::generate(card) else {
         return scenarios;
     };
+    let Some(cube_rings) = cube_rings::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -471,6 +481,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(phase_channel_aura);
     scenarios.extend(land_trigger_overload);
     scenarios.extend(vehicle_historic);
+    scenarios.extend(cube_rings);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -479,6 +490,10 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     for (ability_index, ability) in card.abilities.iter().enumerate() {
         // Mole Module's menace belongs to `vehicle_historic`.
         if vehicle_historic::owns_ability(ability) {
+            continue;
+        }
+        // Cosmic Cube's and Rings of Brighthearth's triggers belong to `cube_rings`.
+        if cube_rings::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -1242,6 +1257,9 @@ pub fn execute(
     }
     if let ScenarioAction::VehicleHistoric { case } = action {
         return vehicle_historic::execute(card, case);
+    }
+    if let ScenarioAction::CubeRings { case } = action {
+        return cube_rings::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

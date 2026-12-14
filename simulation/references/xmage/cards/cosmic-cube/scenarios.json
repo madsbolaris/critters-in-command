@@ -1,0 +1,61 @@
+{
+  "card": "Cosmic Cube",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "attack-casts-free-and-bottoms-rest",
+      "method": "attackCastsChosenSpellFreeAndBottomsTheRest",
+      "semantics": [
+        "whenever you attack, look at the top six cards of your library",
+        "you may cast a spell from among them with mana value at most the greatest power among attacking creatures you control, without paying its mana cost",
+        "the cast permanent spell resolves and its enters trigger applies",
+        "the rest of the looked-at cards go to the bottom of the library, so the seventh card becomes the top card"
+      ]
+    },
+    {
+      "id": "greatest-power-is-not-a-sum",
+      "method": "greatestPowerIsNotTheSumOfAttackers",
+      "semantics": [
+        "the limit is the greatest single power among attacking creatures you control, not their total",
+        "a library with fewer than six cards: all of them are looked at; with nothing castable nothing is asked and every card goes to the bottom"
+      ]
+    },
+    {
+      "id": "zero-power-casts-zero-mana-value",
+      "method": "zeroPowerAttackerAllowsOnlyManaValueZero",
+      "semantics": [
+        "with greatest attacking power 0 only a mana value 0 spell can be cast; lands are never cast",
+        "a single castable card is offered with a yes/no question only"
+      ]
+    },
+    {
+      "id": "may-decline",
+      "method": "mayDeclineTheCast",
+      "semantics": [
+        "the cast is optional: declining casts nothing and all six looked-at cards go to the bottom"
+      ]
+    },
+    {
+      "id": "ward-unpayable-counters",
+      "method": "wardCountersWhenTheOpponentCannotPay",
+      "semantics": [
+        "ward {2}: when an opponent's spell targets Cosmic Cube, counter it unless that player pays {2}",
+        "a player who cannot pay has the spell countered"
+      ]
+    },
+    {
+      "id": "ward-paid-spell-resolves",
+      "method": "wardPaidLetsTheSpellResolve",
+      "semantics": [
+        "paying {2} for ward lets the targeting spell resolve"
+      ]
+    },
+    {
+      "id": "ward-declined-counters",
+      "method": "wardDeclinedCountersTheSpell",
+      "semantics": [
+        "declining to pay ward counters the targeting spell even when the player could pay"
+      ]
+    }
+  ]
+}

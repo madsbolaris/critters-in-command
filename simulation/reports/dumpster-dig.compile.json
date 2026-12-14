@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 69,
-  "unsupported_cards": 31,
+  "supported_cards": 71,
+  "unsupported_cards": 29,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1030,9 +1030,67 @@
     {
       "name": "Cosmic Cube",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Cosmic Cube",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "BecomesTargetOfOpponentObject",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CounterTargetingObjectUnlessItsControllerPays": {
+                  "cost": {
+                    "Mana": [
+                      {
+                        "Generic": 2
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "YouAttack",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "LookAtTopMayCastFreeByGreatestAttackingPower": {
+                  "count": 6
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Coveted Jewel",
@@ -2874,9 +2932,50 @@
     {
       "name": "Rings of Brighthearth",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Rings of Brighthearth",
+        "mana_cost": [
+          {
+            "Generic": 3
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "YouActivateNonManaAbility",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DoIfCostPaid": {
+                  "cost": {
+                    "Mana": [
+                      {
+                        "Generic": 2
+                      }
+                    ]
+                  },
+                  "effect": "CopyTriggeringAbility"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Scalding Tarn",

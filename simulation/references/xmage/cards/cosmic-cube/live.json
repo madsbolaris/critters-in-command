@@ -1,0 +1,64 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "93cf8db52b6599315b8ffad02422c0c61a2bbabdf251ede2627422d06a526793",
+  "adapter_source_sha256": "a62c4ebee5d5ced10a5cc9ddb965098a290eb5e1b9a3edbf3cc5311ec86d8088",
+  "prompt_sha256": "5e3bffc2e5406bb8b4c00cc23572c5bcc0c412c57982325673c1af8e95f45b1d",
+  "scenarios": {
+    "attack-casts-free-and-bottoms-rest": {
+      "method": "attackCastsChosenSpellFreeAndBottomsTheRest",
+      "status": "passed",
+      "semantics": [
+        "whenever you attack, look at the top six cards of your library",
+        "you may cast a spell from among them with mana value at most the greatest power among attacking creatures you control, without paying its mana cost",
+        "the cast permanent spell resolves and its enters trigger applies",
+        "the rest of the looked-at cards go to the bottom of the library, so the seventh card becomes the top card"
+      ]
+    },
+    "greatest-power-is-not-a-sum": {
+      "method": "greatestPowerIsNotTheSumOfAttackers",
+      "status": "passed",
+      "semantics": [
+        "the limit is the greatest single power among attacking creatures you control, not their total",
+        "a library with fewer than six cards: all of them are looked at; with nothing castable nothing is asked and every card goes to the bottom"
+      ]
+    },
+    "zero-power-casts-zero-mana-value": {
+      "method": "zeroPowerAttackerAllowsOnlyManaValueZero",
+      "status": "passed",
+      "semantics": [
+        "with greatest attacking power 0 only a mana value 0 spell can be cast; lands are never cast",
+        "a single castable card is offered with a yes/no question only"
+      ]
+    },
+    "may-decline": {
+      "method": "mayDeclineTheCast",
+      "status": "passed",
+      "semantics": [
+        "the cast is optional: declining casts nothing and all six looked-at cards go to the bottom"
+      ]
+    },
+    "ward-unpayable-counters": {
+      "method": "wardCountersWhenTheOpponentCannotPay",
+      "status": "passed",
+      "semantics": [
+        "ward {2}: when an opponent's spell targets Cosmic Cube, counter it unless that player pays {2}",
+        "a player who cannot pay has the spell countered"
+      ]
+    },
+    "ward-paid-spell-resolves": {
+      "method": "wardPaidLetsTheSpellResolve",
+      "status": "passed",
+      "semantics": [
+        "paying {2} for ward lets the targeting spell resolve"
+      ]
+    },
+    "ward-declined-counters": {
+      "method": "wardDeclinedCountersTheSpell",
+      "status": "passed",
+      "semantics": [
+        "declining to pay ward counters the targeting spell even when the player could pay"
+      ]
+    }
+  }
+}

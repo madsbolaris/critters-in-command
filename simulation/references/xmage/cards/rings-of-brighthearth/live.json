@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d914bea59d55d9b273e60655be71a86c7fb9acd999ca23168a4fa798ff3a1ef8",
+  "adapter_source_sha256": "696bb42383baed806a7da26a630d0e013c174abd4230a4454069fed644fec6d5",
+  "prompt_sha256": "5551953708f42d2b2447e7589c41360c6035d610bb312dac2ec2d5e056bbaaf0",
+  "scenarios": {
+    "pay-copies-activated-ability": {
+      "method": "payCopiesTheActivatedAbility",
+      "status": "passed",
+      "semantics": [
+        "whenever you activate an ability that isn't a mana ability, you may pay {2}; if you do, copy that ability",
+        "the copy resolves even though its source was sacrificed as an activation cost (last known information), and its costs are not paid again",
+        "mana abilities activated to pay costs do not trigger Rings of Brighthearth"
+      ]
+    },
+    "decline-no-copy": {
+      "method": "declineMakesNoCopy",
+      "status": "passed",
+      "semantics": [
+        "the payment is optional: declining makes no copy and spends no extra mana"
+      ]
+    },
+    "mana-ability-no-trigger": {
+      "method": "manaAbilityDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "activating a mana ability does not trigger Rings of Brighthearth"
+      ]
+    },
+    "copy-keeps-targets": {
+      "method": "copyKeepsTheOriginalTarget",
+      "status": "passed",
+      "semantics": [
+        "the copy keeps the original ability's target unless new targets are chosen",
+        "the copy resolves first; the original then has an illegal target"
+      ]
+    },
+    "copy-new-target": {
+      "method": "copyMayChooseANewTarget",
+      "status": "passed",
+      "semantics": [
+        "you may choose a new legal target for the copy; the original keeps its target"
+      ]
+    },
+    "opponent-activation-no-trigger": {
+      "method": "opponentActivationDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "only abilities its controller activates trigger Rings of Brighthearth"
+      ]
+    },
+    "two-rings-two-copies": {
+      "method": "twoRingsCopyTwice",
+      "status": "passed",
+      "semantics": [
+        "each Rings of Brighthearth triggers separately; each paid trigger makes one copy",
+        "copies are not activated, so they do not trigger Rings of Brighthearth again"
+      ]
+    }
+  }
+}

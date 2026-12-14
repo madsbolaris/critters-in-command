@@ -1,0 +1,12 @@
+{
+  "name": "Rings of Brighthearth",
+  "slug": "rings-of-brighthearth",
+  "xmage_class": "RingsOfBrighthearth",
+  "xmage_package": "mage.cards.r",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d914bea59d55d9b273e60655be71a86c7fb9acd999ca23168a4fa798ff3a1ef8",
+  "generated_module": "rings_of_brighthearth",
+  "adapter_class": "CicGeneratedRingsOfBrighthearthTest"
+}

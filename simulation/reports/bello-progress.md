@@ -6,6 +6,59 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## No-mapped-constructor 3: Cosmic Cube + Rings of Brighthearth Dec 14, 2026 — Bello 71/100, extraction 109/860
+
+- Finished the PARTIAL slice (base a4ca52a; the previous Claude call was killed
+  by a runtime restart). Diff reviewed against source.java/XMage
+  (`AttacksWithCreaturesTriggeredAbility`, `CardUtil.castSpellWithAttributes`,
+  `WardAbility`/`CounterUnlessPaysEffect`, `ActivateAbilityTriggeredAbility`,
+  `DoIfCostPaid`, `CopyStackObjectEffect`/`chooseNewTargets`); uncommitted
+  pending coordinator verification. Gates: fmt --check, clippy --all-targets
+  -D warnings, cargo test (445 lib + all groups), Python 33 OK, verify-phase1
+  OK, compile-deck 71/100, audit-decks 109/860. No AUTO_SERVER warning; no
+  waivers.
+- Cosmic Cube (`xmage_cube_rings.rs`, exact-shape, local `CosmicCubeEffect`
+  token-verified, 30 negatives): ward {N} (`BecomesTargetOfOpponentObject` →
+  counter unless the targeting object's controller pays; object gone → nothing)
+  and "whenever you attack" (once per combat, >= 1 attacker) look at top six,
+  may cast one spell with MV <= greatest power among your attackers (read on
+  resolution, 0 if none; lands never) free; rest to bottom randomly. Free cast
+  of instants/sorceries/Auras/{X} and ward+Rings/APNAP mixes fail closed.
+  34 scenarios, 10 mutations. Live XMage 7/7 (attempt 1).
+- Rings of Brighthearth: your non-mana activations (any zone) → may pay {2},
+  copy the ability (stack object or LKI; costs not paid; keep or choose new
+  legal targets; copies are not activated so don't retrigger). A copy
+  retargeted onto an opponent's ward permanent fails closed (pinned XMage
+  disables TARGETED events for new copy targets). 21 scenarios, 8 mutations.
+  Live XMage 7/7 (attempt 2).
+- Goldfish policy (documented in goldfish.rs `is_cube_rings_part`, unit
+  tested): Cube cast normally; after attackers + tap triggers, each Cube casts
+  the highest-MV castable nonland permanent (no Aura/{X}/manaless; ties nearest
+  the top) within the greatest attacking power, rest bottomed via game RNG.
+  Rings held (goldfish activations don't use a stack). Fix this slice: combat
+  damage now reads attacker characteristics at the damage step (was the
+  declaration snapshot), skipping attackers that left or stopped being
+  creatures. Full benchmark-goldfish still refuses (29 unsupported).
+- Lessons (not yet in the fingerprinted guidance; add on the next regen):
+  Prodigal Sorcerer's activation string renders as `"{T}: {this} deals 1
+  damage"`; two identical Rings triggers ask a trigger-order `setChoice(playerA,
+  "Whenever you activate an ability")` before the pay answers. Free cast from
+  Cube is card `setChoice` + yes/no (one castable card: yes/no only); ward
+  "Pay {2}?" is asked of the spell's controller even when unpayable.
+- Next families (29 unsupported): (1) reuse existing infra — Sokenzan (channel
+  like Boseiju), Utopia Sprawl (aura-on-land like Wild Growth), Tyrranax Rex
+  (ward now modeled, but shape-locked to Cube; plus can't-be-countered,
+  toxic); (2) lands — Cragcrown Pathway (MDFC), Horizon of Progress, Forsaken
+  Monument, Command Beacon, Hanweir Battlements (meld); (3) upkeep/draw
+  triggers — Bonehoard Dracosaur, Coercive Portal, The Immortal Sun;
+  (4) alt-cost/modal spells — Deflecting Swat, Force of Vigor, Untimely
+  Malfunction, Tibalt's Trickery, Reckless Handling; (5) local library filters
+  — Belbe's Portal, Moonsilver Key, Mystic Forge; (6) the rest — Fanatic of
+  Rhonas, Vaultborn Tyrant, Conqueror's Flail, Trumpeting Carnosaur, The One
+  Ring, Monster Manual, Urza's Saga, Etali (missing public class). Trading
+  Post + Unwinding Clock remain blocked/unsupported, never waive (awaiting
+  Matthew).
+
 ## No-mapped-constructor 2: Mole Module + Displaced Dinosaurs Dec 13, 2026 — Bello 69/100, extraction 107/860
 
 - Resumed the partial slice (base 83f72d9) after the Pro-limit pause; diff
