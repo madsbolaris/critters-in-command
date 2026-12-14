@@ -239,6 +239,13 @@ pub enum Cost {
     SacrificeTarget {
         filter: PermanentFilter,
     },
+    /// Crew N's cost (CR 702.122a, XMage `CrewCost`): "Tap any number of other untapped
+    /// creatures you control with total power N or greater." The activating player chooses the
+    /// creatures (summoning sickness doesn't matter: this is not a {T} cost of theirs); each
+    /// must be another untapped creature they control, and the chosen creatures' current
+    /// power must total at least N. Only valid in Mole Module's crew ability
+    /// (`is_mole_module_card`).
+    CrewPower(u8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -647,6 +654,41 @@ pub enum Effect {
     DestroyEach {
         filter: ObjectFilter,
     },
+    /// "This Vehicle becomes an artifact creature until end of turn" (Crew's effect, XMage
+    /// `AddCardTypeSourceEffect(Duration.EndOfTurn, ARTIFACT, CREATURE)`, layer 4): on
+    /// resolution the source permanent, if it is still the same object on the battlefield,
+    /// gains the artifact and creature card types until the cleanup step (CR 514.2). Its
+    /// power and toughness are its printed ones (CR 301.7b). Only valid as the single effect
+    /// of Mole Module's crew ability (`is_mole_module_card`).
+    BecomesArtifactCreatureUntilEndOfTurn,
+    /// "Mill <count> cards. You may put a permanent card from among them onto the battlefield."
+    /// (Mole Module's card-local `MoleModuleEffect`: `player.millCards(4)`, then
+    /// `TargetCard(0, 1, Zone.ALL, FILTER_CARD_PERMANENT)` chosen among the milled cards, moved
+    /// to the battlefield under the controller's control). The controller mills as many
+    /// cards as they can (fewer if their library is smaller; milling never loses the game),
+    /// then may choose at most one milled card that is a permanent card and is still in the
+    /// graveyard; it enters untapped unless its own entry replacements say otherwise, is not
+    /// played, and its entry triggers apply. Only valid as the single effect of Mole Module's
+    /// combat-damage trigger (`is_mole_module_card`).
+    MillThenMayPutPermanentFromMilled {
+        count: u8,
+    },
+    /// "As a historic permanent you control enters, it becomes a <power>/<toughness> <subtype>
+    /// creature in addition to its other types." (Displaced Dinosaurs' card-local
+    /// `DisplacedDinosaursEntersBattlefieldEffect`, a replacement effect of a static ability):
+    /// while the source is on the battlefield with its abilities, each other permanent (card or
+    /// token) entering under the source's controller's control that is historic as it enters
+    /// (artifact, legendary, or Saga: XMage `MageObject.isHistoric`) gets, for as long as it
+    /// stays the same object (`Duration.Custom` with a `FixedTarget` on the entering object),
+    /// the creature type (layer 4), the subtype (layer 4), and base power and toughness
+    /// <power>/<toughness> (layer 7b, timestamped as it enters). The effects persist after the
+    /// source leaves. The source itself is never affected. Only valid as the single effect of
+    /// Displaced Dinosaurs' static ability (`is_displaced_dinosaurs_card`).
+    HistoricEntersAsCreature {
+        power: i32,
+        toughness: i32,
+        subtype: Subtype,
+    },
 }
 
 /// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
@@ -905,6 +947,10 @@ pub enum Keyword {
     /// control. Only ever granted until end of turn (`GrantKeywordToControlledPermanentsUntilEndOfTurn`);
     /// no printed or static hexproof is mapped.
     Hexproof,
+    /// Menace (CR 702.111, XMage `MenaceAbility` = `CantBeBlockedByOneEffect(2)`): this
+    /// creature can't be blocked except by two or more creatures. Only valid as Mole Module's
+    /// intrinsic keyword (`is_mole_module_card`).
+    Menace,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1118,6 +1164,7 @@ impl CardDefinition {
                 });
             validate_phase_channel_aura_parts(self, ability)?;
             validate_land_trigger_overload_parts(self, ability)?;
+            validate_vehicle_historic_parts(self, ability)?;
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
@@ -2333,6 +2380,168 @@ fn validate_land_trigger_overload_parts(
     Ok(())
 }
 
+/// XMage `SubType.VEHICLE` as extracted (`xmage::convert_subtype`).
+pub fn vehicle_subtype() -> Subtype {
+    Subtype::Named("VEHICLE".into())
+}
+
+/// XMage `SubType.DINOSAUR` as extracted (`xmage::convert_subtype`).
+pub fn dinosaur_subtype() -> Subtype {
+    Subtype::Named("DINOSAUR".into())
+}
+
+/// XMage `SubType.SAGA` as extracted (`xmage::convert_subtype`).
+pub fn saga_subtype() -> Subtype {
+    Subtype::Named("SAGA".into())
+}
+
+/// Whether an object with these characteristics is historic (CR 700.6, XMage
+/// `MageObject.isHistoric`): an artifact, legendary, or a Saga.
+pub fn is_historic(
+    card_types: &[CardType],
+    supertypes: &[Supertype],
+    subtypes: &[Subtype],
+) -> bool {
+    card_types.contains(&CardType::Artifact)
+        || supertypes.contains(&Supertype::Legendary)
+        || subtypes.contains(&saga_subtype())
+}
+
+/// Mole Module's "Menace" (XMage `MenaceAbility(false)`): an unconditional, costless,
+/// targetless static ability whose single effect is `StaticSourceKeyword { Menace }`.
+pub fn is_menace_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::StaticSourceKeyword {
+                keyword: Keyword::Menace,
+            }]
+}
+
+/// Mole Module's "Whenever this Vehicle deals combat damage to a player, mill four cards. You
+/// may put a permanent card from among them onto the battlefield." (XMage
+/// `DealsCombatDamageToAPlayerTriggeredAbility(new MoleModuleEffect(), false)`): an
+/// unconditional, controller-scoped, targetless, cost-free trigger on
+/// `DealsCombatDamageToPlayer` (the source itself dealt combat damage to a player) whose single
+/// effect is `MillThenMayPutPermanentFromMilled { count: 4 }`.
+pub fn is_mole_module_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::DealsCombatDamageToPlayer,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::MillThenMayPutPermanentFromMilled { count: 4 }]
+}
+
+/// Crew N (XMage `CrewAbility(N)`): an unconditional, targetless activated ability costing
+/// `CrewPower(N)` (N at least 1) whose single effect is
+/// `BecomesArtifactCreatureUntilEndOfTurn`. It may be activated any time its controller has
+/// priority (no timing restriction), and any number of times.
+pub fn is_crew_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(ability.cost, Cost::CrewPower(power) if power > 0)
+        && ability.effects == [Effect::BecomesArtifactCreatureUntilEndOfTurn]
+}
+
+/// Mole Module: a supertype-less artifact Vehicle with positive printed power and toughness
+/// whose abilities are exactly, in XMage's order, menace (`is_menace_ability`), the
+/// combat-damage mill trigger (`is_mole_module_trigger`), and crew (`is_crew_ability`).
+pub fn is_mole_module_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes == [vehicle_subtype()]
+        && card.power > 0
+        && card.toughness > 0
+        && matches!(
+            card.abilities.as_slice(),
+            [menace, trigger, crew]
+                if is_menace_ability(menace)
+                    && is_mole_module_trigger(trigger)
+                    && is_crew_ability(crew)
+        )
+}
+
+/// Displaced Dinosaurs' "As a historic permanent you control enters, it becomes a 7/7 Dinosaur
+/// creature in addition to its other types.": an unconditional, costless, targetless static
+/// ability whose single effect is `HistoricEntersAsCreature { 7, 7, Dinosaur }`.
+pub fn is_displaced_dinosaurs_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::HistoricEntersAsCreature {
+                power: 7,
+                toughness: 7,
+                subtype: dinosaur_subtype(),
+            }]
+}
+
+/// Displaced Dinosaurs: a supertype-less Dinosaur creature whose single ability is
+/// `is_displaced_dinosaurs_ability`.
+pub fn is_displaced_dinosaurs_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [dinosaur_subtype()]
+        && card.power > 0
+        && card.toughness > 0
+        && matches!(card.abilities.as_slice(), [ability] if is_displaced_dinosaurs_ability(ability))
+}
+
+fn cost_mentions_crew(cost: &Cost) -> bool {
+    match cost {
+        Cost::CrewPower(_) => true,
+        Cost::Composite(parts) => parts.iter().any(cost_mentions_crew),
+        _ => false,
+    }
+}
+
+/// Validate the Mole Module and Displaced Dinosaurs parts: menace, crew, the crew effect, the
+/// combat-damage trigger, the mill-put, and the historic entry animation may appear only in
+/// their exact card shapes.
+fn validate_vehicle_historic_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    let mentions_menace = serde_json::to_string(ability)
+        .map_err(|error| error.to_string())?
+        .contains("\"Menace\"");
+    let mole_parts = mentions_menace
+        || cost_mentions_crew(&ability.cost)
+        || ability
+            .trigger
+            .as_ref()
+            .is_some_and(|trigger| trigger.event == TriggerEvent::DealsCombatDamageToPlayer)
+        || ability.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::BecomesArtifactCreatureUntilEndOfTurn
+                    | Effect::MillThenMayPutPermanentFromMilled { .. }
+            )
+        });
+    if mole_parts && !is_mole_module_card(card) {
+        return Err("menace, crew, becomes-an-artifact-creature, combat-damage-to-a-player triggers, and mill-then-put require exactly Mole Module's shape: an artifact Vehicle with menace, the mill-four combat-damage trigger, and crew".into());
+    }
+    if ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::HistoricEntersAsCreature { .. }))
+        && !is_displaced_dinosaurs_card(card)
+    {
+        return Err("historic-enters-as-a-creature requires exactly Displaced Dinosaurs' shape: a Dinosaur creature whose single static ability makes each historic permanent you control enter as a 7/7 Dinosaur creature".into());
+    }
+    Ok(())
+}
+
 /// Whether the cost is or contains a channel-only part (`DiscardSource`,
 /// `ManaReducedPerLegendaryCreature`).
 fn cost_mentions_channel(cost: &Cost) -> bool {
@@ -2420,6 +2629,107 @@ fn validate_phase_channel_aura_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vehicle_historic_parts_validate_only_exact_shapes() {
+        let mole = crate::generated::mole_module::definition().clone();
+        let dinosaurs = crate::generated::displaced_dinosaurs::definition().clone();
+        mole.validate().unwrap();
+        dinosaurs.validate().unwrap();
+        let rejects = |card: CardDefinition| assert!(card.validate().is_err(), "{card:?}");
+        // Mole Module parts on other shapes.
+        let mut creature = mole.clone();
+        creature.card_types.push(CardType::Creature);
+        rejects(creature);
+        let mut no_vehicle = mole.clone();
+        no_vehicle.subtypes.clear();
+        rejects(no_vehicle);
+        let mut no_menace = mole.clone();
+        no_menace.abilities.remove(0);
+        rejects(no_menace);
+        let mut no_crew = mole.clone();
+        no_crew.abilities.pop();
+        rejects(no_crew);
+        let mut crew_zero = mole.clone();
+        crew_zero.abilities[2].cost = Cost::CrewPower(0);
+        rejects(crew_zero);
+        let mut crew_with_mana = mole.clone();
+        crew_with_mana.abilities[2].cost = Cost::Composite(vec![
+            Cost::CrewPower(2),
+            Cost::Mana(vec![ManaSymbol::Generic(1)]),
+        ]);
+        rejects(crew_with_mana);
+        let mut mill_three = mole.clone();
+        mill_three.abilities[1].effects =
+            vec![Effect::MillThenMayPutPermanentFromMilled { count: 3 }];
+        rejects(mill_three);
+        let mut conditional = mole.clone();
+        conditional.abilities[1].trigger.as_mut().unwrap().condition = Some(Condition::YourTurn);
+        rejects(conditional);
+        let mut reordered = mole.clone();
+        reordered.abilities.swap(0, 2);
+        rejects(reordered);
+        // A combat-damage trigger, menace, or crew effect elsewhere.
+        let mut damage_draw = dinosaurs.clone();
+        damage_draw.abilities.push(Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::DealsCombatDamageToPlayer,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::DrawCards { amount: 1 }],
+        });
+        rejects(damage_draw);
+        let mut menace = dinosaurs.clone();
+        menace.abilities.push(is_menace_ability_fixture());
+        rejects(menace);
+        // Displaced Dinosaurs' animation on other shapes.
+        let mut six = dinosaurs.clone();
+        six.abilities[0].effects = vec![Effect::HistoricEntersAsCreature {
+            power: 6,
+            toughness: 6,
+            subtype: dinosaur_subtype(),
+        }];
+        rejects(six);
+        let mut legendary = dinosaurs.clone();
+        legendary.supertypes.push(Supertype::Legendary);
+        rejects(legendary);
+        let mut artifact = dinosaurs.clone();
+        artifact.card_types = vec![CardType::Artifact];
+        rejects(artifact);
+        let mut on_mole = mole;
+        on_mole.abilities.push(dinosaurs.abilities[0].clone());
+        rejects(on_mole);
+        assert!(is_historic(&[CardType::Artifact], &[], &[]));
+        assert!(is_historic(&[CardType::Land], &[Supertype::Legendary], &[]));
+        assert!(is_historic(
+            &[CardType::Enchantment],
+            &[],
+            &[saga_subtype()]
+        ));
+        assert!(!is_historic(
+            &[CardType::Creature],
+            &[],
+            &[dinosaur_subtype()]
+        ));
+    }
+
+    fn is_menace_ability_fixture() -> Ability {
+        Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Menace,
+            }],
+        }
+    }
 
     #[test]
     fn land_trigger_overload_parts_validate_only_exact_shapes() {

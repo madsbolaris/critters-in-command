@@ -1112,6 +1112,14 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 "{card_path}: unsupported all-lands-Forest, land-played, or overload configuration"
             );
         }
+        if card.abilities.iter().any(is_vehicle_historic_part)
+            && !crate::ir::is_mole_module_card(card)
+            && !crate::ir::is_displaced_dinosaurs_card(card)
+        {
+            bail!(
+                "{card_path}: unsupported menace, crew, combat-damage mill, or historic-entry configuration"
+            );
+        }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
             && !is_channel_land(card)
@@ -1185,6 +1193,40 @@ fn is_land_trigger_overload_part(ability: &Ability) -> bool {
         || crate::ir::is_burgeoning_trigger(ability)
         || crate::ir::is_vandalblast_spell(ability)
         || crate::ir::is_vandalblast_overload(ability)
+}
+
+/// The parts of Mole Module and Displaced Dinosaurs (validated with their cards in
+/// `CardDefinition::validate`; the card-level preflight requires one of the exact cards).
+/// Goldfish policy (documented, deterministic):
+///
+/// - Both are cast like any castable nonland permanent.
+/// - Displaced Dinosaurs' replacement applies automatically through the shared entry path
+///   (`game::GameState::enter_battlefield`, and `apply_token_entry_animations` for tokens):
+///   every historic permanent (artifact, legendary, Saga; tokens such as Treasures included)
+///   entering under the goldfish player's control while a Displaced Dinosaurs with abilities
+///   is on the battlefield is a 7/7 Dinosaur creature for as long as it stays there. It is
+///   summoning sick like any creature, so its {T} abilities (mana abilities included) can't be
+///   used until the goldfish player's next turn, and it attacks from then on. Its base 7/7 is
+///   layered by timestamp against Bello's 4/4 (`dynamic_characteristics`).
+/// - Menace only restricts blockers; goldfish opponents never block, so it changes nothing.
+/// - Crew (`crew_vehicles`): only at the beginning of combat, and only for a Vehicle that is
+///   untapped, has its abilities, is not already a creature, and is not summoning sick (a
+///   crewed Vehicle that can't attack gains nothing). Crew candidates are the goldfish
+///   player's other untapped creatures with positive power: first those that can't attack
+///   this turn (summoning sick without haste), strongest first, then attack-capable ones,
+///   weakest first, until their power reaches the crew number. The Vehicle is crewed only if
+///   it is reached and the attack-capable creatures used have less total power than the
+///   Vehicle (net damage gain); otherwise nothing is tapped.
+/// - Mole Module's combat-damage trigger (`resolve_mole_module_trigger`): resolved after the
+///   combat-damage draws, if an opponent is still alive. It mills four (fewer if the library
+///   is smaller) and always puts the milled permanent card with the highest mana value
+///   (ties: the first milled) onto the battlefield through the shared entry path (first
+///   legal entry choice, like the other put policies); its ETB triggers resolve next.
+fn is_vehicle_historic_part(ability: &Ability) -> bool {
+    crate::ir::is_menace_ability(ability)
+        || crate::ir::is_mole_module_trigger(ability)
+        || crate::ir::is_crew_ability(ability)
+        || crate::ir::is_displaced_dinosaurs_ability(ability)
 }
 
 /// Cards the goldfish holds and never casts (`is_castable_card` is false for them).
@@ -1289,6 +1331,12 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // Held Burgeoning and Vandalblast parts are never used (card shape checked by the
     // preflight); Yavimaya's static ability goes through `validate_static_effect`.
     if is_land_trigger_overload_part(ability) && !crate::ir::is_all_lands_forest_ability(ability) {
+        return Ok(());
+    }
+    // Mole Module's and Displaced Dinosaurs' parts (card shape checked by the preflight) run
+    // through `crew_vehicles`, `resolve_mole_module_trigger`, `dynamic_characteristics`, and
+    // the shared entry path.
+    if is_vehicle_historic_part(ability) {
         return Ok(());
     }
     // Held utility spells (`is_held_utility_spell`) and Krosan Grip's split second ability
@@ -1893,7 +1941,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::AttachToTarget
         | Effect::AddManaToEnchantedPermanentController { .. }
         | Effect::AllLandsHaveBasicLandType { .. }
-        | Effect::DestroyEach { .. } => {
+        | Effect::DestroyEach { .. }
+        | Effect::BecomesArtifactCreatureUntilEndOfTurn
+        | Effect::MillThenMayPutPermanentFromMilled { .. }
+        | Effect::HistoricEntersAsCreature { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -2368,6 +2419,11 @@ fn activate_costed(
                         .state
                         .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
                     next.definitions.insert(created, token.card_definition());
+                    next.state.apply_token_entry_animations(
+                        created,
+                        &token.card_definition(),
+                        &next.definitions,
+                    )?;
                 }
                 queue_entry_triggers(&mut next, &before)?;
                 resolve_pending_abilities(&mut next)?;
@@ -3040,6 +3096,8 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                     ability.kind == AbilityKind::Activated
                         && !supported_search_activation(ability)
                         && !crate::ir::is_boseiju_channel_ability(ability)
+                        // Crew is activated only by the combat policy (`crew_vehicles`).
+                        && !crate::ir::is_crew_ability(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -3921,6 +3979,11 @@ fn bank_idle_lands_as_treasure(simulation: &mut Simulation) -> Result<()> {
                 .state
                 .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
             next.definitions.insert(created, token.card_definition());
+            next.state.apply_token_entry_animations(
+                created,
+                &token.card_definition(),
+                &next.definitions,
+            )?;
             queue_entry_triggers(&mut next, &before)?;
             resolve_pending_abilities(&mut next)?;
         }
@@ -4754,6 +4817,8 @@ impl DynamicCharacteristics {
             // Hexproof only matters to an opponent's targeting, and a goldfish has no
             // opponent actions; it is only ever granted by held instants anyway.
             Keyword::Hexproof => {}
+            // Menace only restricts blocks, and goldfish opponents never block.
+            Keyword::Menace => {}
         }
     }
 }
@@ -4796,6 +4861,28 @@ fn dynamic_characteristics(
         protection_from: Vec::new(),
     };
     let target_object = simulation.state.object(card)?;
+    // Crew (layer 4): an artifact creature until end of turn.
+    if target_object.crewed {
+        for card_type in [CardType::Artifact, CardType::Creature] {
+            if !result.card_types.contains(&card_type) {
+                result.card_types.push(card_type);
+            }
+        }
+    }
+    // Displaced Dinosaurs' entry animations: creature type and subtype (layer 4), base
+    // power/toughness (layer 7b) timestamped as the object entered.
+    for animation in &target_object.entry_animations {
+        if !result.card_types.contains(&CardType::Creature) {
+            result.card_types.push(CardType::Creature);
+        }
+        if !result.subtypes.contains(&animation.subtype) {
+            result.subtypes.push(animation.subtype.clone());
+        }
+        result.power = animation.power;
+        result.toughness = animation.toughness;
+    }
+    let entry_animated = !target_object.entry_animations.is_empty();
+    let target_timestamp = simulation.state.card(card)?.object_id.get();
     // Keyword grants to creatures (layer 6) apply after animation (layer 4).
     let mut creature_grants = Vec::new();
     // Basic land types every land gains (layer 4, Yavimaya, Cradle of Growth).
@@ -4889,8 +4976,15 @@ fn dynamic_characteristics(
                 if !result.subtypes.contains(subtype) {
                     result.subtypes.push(subtype.clone());
                 }
-                result.power = *power;
-                result.toughness = *toughness;
+                // Layer 7b in timestamp order: object ids follow battlefield entry order, so
+                // an entry animation set before this source entered is overridden, a later one
+                // is not.
+                if !entry_animated
+                    || simulation.state.card(*source)?.object_id.get() > target_timestamp
+                {
+                    result.power = *power;
+                    result.toughness = *toughness;
+                }
                 result.haste |= keywords.contains(&Keyword::Haste);
                 result.indestructible |= keywords.contains(&Keyword::Indestructible);
                 result.flying |= keywords.contains(&Keyword::Flying);
@@ -4959,6 +5053,10 @@ fn mana_value(cost: &[ManaSymbol]) -> Result<u32> {
 fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     transition_to(simulation, Phase::Combat, Step::BeginCombat)?;
     simulation.state.turn.begin_combat();
+    crew_vehicles(simulation)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(());
+    }
     transition_to(simulation, Phase::Combat, Step::DeclareAttackers)?;
     let Some(target) = simulation.living_opponents.iter().next().copied() else {
         return Ok(());
@@ -4986,10 +5084,20 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     }
     transition_to(simulation, Phase::Combat, Step::CombatDamage)?;
     let mut draw_count = 0u32;
+    let mut mole_triggers = Vec::new();
     for (card, characteristics) in attackers {
         let damage = characteristics.power.max(0);
         if damage == 0 {
             continue;
+        }
+        // "Whenever this Vehicle deals combat damage to a player" (Mole Module), unless it
+        // lost its abilities.
+        if !simulation.state.object(card)?.abilities_removed {
+            for ability in &simulation.definitions[&card].abilities {
+                if crate::ir::is_mole_module_trigger(ability) {
+                    mole_triggers.push(card);
+                }
+            }
         }
         let life = simulation.state.player(target)?.life;
         simulation.state.player_mut(target)?.life =
@@ -5031,12 +5139,132 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             simulation.state.draw_card(GOLDFISH_PLAYER)?;
             simulation.cards_drawn += 1;
         }
+        for _ in mole_triggers {
+            resolve_mole_module_trigger(simulation)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(());
+            }
+        }
     }
     while simulation.state.turn.phase == Phase::Combat {
         simulation.state.turn.finish_combat();
     }
     simulation.state.validate_invariants()?;
     Ok(())
+}
+
+/// The beginning-of-combat crew policy (see `is_vehicle_historic_part`): crew each eligible
+/// Vehicle the goldfish player controls, in battlefield order, when it is a net damage gain.
+fn crew_vehicles(simulation: &mut Simulation) -> Result<()> {
+    for vehicle in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let Some(Cost::CrewPower(crew)) = simulation.definitions[&vehicle]
+            .abilities
+            .iter()
+            .find(|ability| crate::ir::is_crew_ability(ability))
+            .map(|ability| ability.cost.clone())
+        else {
+            continue;
+        };
+        let object = simulation.state.object(vehicle)?;
+        let characteristics = dynamic_characteristics(simulation, vehicle)?;
+        if object.controller != GOLDFISH_PLAYER
+            || object.tapped
+            || object.abilities_removed
+            || object.summoning_sick
+            || characteristics.card_types.contains(&CardType::Creature)
+        {
+            continue;
+        }
+        // (can attack this turn, power, card) for each other untapped creature with power.
+        let mut candidates = Vec::new();
+        for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+            let object = simulation.state.object(card)?;
+            let creature = dynamic_characteristics(simulation, card)?;
+            if card == vehicle
+                || object.controller != GOLDFISH_PLAYER
+                || object.tapped
+                || !creature.card_types.contains(&CardType::Creature)
+                || creature.power <= 0
+            {
+                continue;
+            }
+            let attacks = !object.summoning_sick || creature.haste;
+            candidates.push((attacks, creature.power, card));
+        }
+        // Non-attackers strongest first, then attackers weakest first (stable on ties).
+        candidates.sort_by(|left, right| match (left.0, right.0) {
+            (false, false) => right.1.cmp(&left.1),
+            (true, true) => left.1.cmp(&right.1),
+            (attacks, _) => attacks.cmp(&right.0),
+        });
+        let mut chosen = Vec::new();
+        let mut total = 0i32;
+        let mut lost = 0i32;
+        for (attacks, power, card) in candidates {
+            if total >= i32::from(crew) {
+                break;
+            }
+            total = total.checked_add(power).context("crew power overflow")?;
+            if attacks {
+                lost = lost.checked_add(power).context("crew power overflow")?;
+            }
+            chosen.push(card);
+        }
+        if total < i32::from(crew) || lost >= characteristics.power {
+            continue;
+        }
+        for card in chosen {
+            tap_permanent(simulation, card)?;
+        }
+        // Tap triggers resolve before the crew ability (which was put on the stack after
+        // its cost was paid, below them).
+        resolve_pending_abilities(simulation)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
+        if simulation.state.zone_of(vehicle)? == Zone::Battlefield {
+            simulation.state.object_mut(vehicle)?.crewed = true;
+        }
+    }
+    Ok(())
+}
+
+/// Resolve one Mole Module trigger (see `is_vehicle_historic_part`): mill four (fewer if the
+/// library is smaller), then put the milled permanent card with the highest mana value
+/// (ties: the first milled) that is still in the graveyard onto the battlefield; its entry
+/// triggers resolve next.
+fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
+    let milled = simulation.state.mill_up_to(GOLDFISH_PLAYER, 4)?;
+    let mut best: Option<(u32, CardInstanceId)> = None;
+    for card in milled {
+        let definition = &simulation.definitions[&card];
+        if simulation.state.zone_of(card)? != Zone::Graveyard(GOLDFISH_PLAYER)
+            || !crate::game::is_permanent_card(definition)
+        {
+            continue;
+        }
+        let value = mana_value(&definition.mana_cost)?;
+        if best.is_none_or(|(best_value, _)| value > best_value) {
+            best = Some((value, card));
+        }
+    }
+    let Some((_, card)) = best else {
+        return Ok(());
+    };
+    let before = battlefield_objects(simulation)?;
+    simulation.state.enter_battlefield(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        EntryChoice::FirstLegal,
+        false,
+    )?;
+    check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(());
+    }
+    queue_entry_triggers(simulation, &before)?;
+    resolve_pending_abilities(simulation)
 }
 
 fn expand_deck(deck: &CompiledDeck) -> Result<Vec<CardDefinition>> {
@@ -10379,5 +10607,128 @@ mod tests {
             let first = simulate(&deck, 0, seed, 10).unwrap();
             assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
         }
+    }
+
+    #[test]
+    fn vehicle_historic_preflight_accepts_only_exact_shapes() {
+        let mole = crate::generated::mole_module::definition().clone();
+        let dinosaurs = crate::generated::displaced_dinosaurs::definition().clone();
+        validate_runtime_capabilities(&[mole.clone(), dinosaurs.clone()]).unwrap();
+        let mut crew_on_creature = creature("Crewed creature", 3);
+        crew_on_creature.abilities.push(mole.abilities[2].clone());
+        assert!(validate_runtime_capabilities(&[crew_on_creature]).is_err());
+        let mut animation_on_rock = mana_rock("Animating rock", 2);
+        animation_on_rock.abilities = dinosaurs.abilities.clone();
+        assert!(validate_runtime_capabilities(&[animation_on_rock]).is_err());
+    }
+
+    #[test]
+    fn mole_module_crews_with_a_sick_creature_and_puts_the_highest_mana_value_permanent() {
+        let mut simulation = uprising_game(0);
+        let mole = register_battlefield(
+            &mut simulation,
+            crate::generated::mole_module::definition().clone(),
+        );
+        // Registered permanents start summoning sick: the Vehicle has been here since the turn
+        // began, the pilot just arrived.
+        simulation.state.object_mut(mole).unwrap().summoning_sick = false;
+        let pilot = register_battlefield(&mut simulation, creature("Pilot", 2));
+        simulation.state.object_mut(pilot).unwrap().summoning_sick = true;
+        let mut milled = Vec::new();
+        for index in 0..3 {
+            let mut land = forest();
+            land.name = format!("Milled Forest {index}");
+            milled.push(register_zone(
+                &mut simulation,
+                land,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            ));
+        }
+        let rock = register_zone(
+            &mut simulation,
+            mana_rock("Milled rock", 3),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        let life = simulation.state.player(OPPONENTS[0]).unwrap().life;
+
+        combat_phase(&mut simulation).unwrap();
+
+        // The sick creature (which can't attack anyway) crewed; the Vehicle attacked.
+        assert!(tapped(&simulation, pilot));
+        assert!(tapped(&simulation, mole));
+        assert!(simulation.state.object(mole).unwrap().crewed);
+        assert_eq!(
+            simulation.state.player(OPPONENTS[0]).unwrap().life,
+            life - 6
+        );
+        // Mill four, put the highest mana value permanent card.
+        assert_eq!(library_size(&simulation), 0);
+        assert_eq!(simulation.state.zone_of(rock).unwrap(), Zone::Battlefield);
+        for card in milled {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn mole_module_is_not_crewed_while_summoning_sick_or_without_crew() {
+        let mut simulation = uprising_game(4);
+        let mole = register_battlefield(
+            &mut simulation,
+            crate::generated::mole_module::definition().clone(),
+        );
+        simulation.state.object_mut(mole).unwrap().summoning_sick = true;
+        let pilot = register_battlefield(&mut simulation, creature("Pilot", 2));
+        simulation.state.object_mut(pilot).unwrap().summoning_sick = false;
+        let life = simulation.state.player(OPPONENTS[0]).unwrap().life;
+
+        combat_phase(&mut simulation).unwrap();
+
+        // The pilot attacks instead of crewing a Vehicle that couldn't attack.
+        assert!(!simulation.state.object(mole).unwrap().crewed);
+        assert!(!tapped(&simulation, mole));
+        assert!(tapped(&simulation, pilot));
+        assert_eq!(
+            simulation.state.player(OPPONENTS[0]).unwrap().life,
+            life - 3
+        );
+        assert_eq!(library_size(&simulation), 4);
+    }
+
+    #[test]
+    fn displaced_dinosaurs_animates_only_entering_historic_permanents() {
+        let mut simulation = uprising_game(0);
+        let before = register_battlefield(&mut simulation, mana_rock("Earlier rock", 2));
+        register_battlefield(
+            &mut simulation,
+            crate::generated::displaced_dinosaurs::definition().clone(),
+        );
+        let rock = hand_card(&mut simulation, mana_rock("Entering rock", 2));
+        let bear = hand_card(&mut simulation, creature("Entering creature", 2));
+        for card in [rock, bear] {
+            simulation
+                .state
+                .enter_battlefield(
+                    card,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    EntryChoice::FirstLegal,
+                    false,
+                )
+                .unwrap();
+        }
+        let animated = dynamic_characteristics(&simulation, rock).unwrap();
+        assert!(animated.card_types.contains(&CardType::Creature));
+        assert!(animated.card_types.contains(&CardType::Artifact));
+        assert!(animated.subtypes.contains(&crate::ir::dinosaur_subtype()));
+        assert_eq!((animated.power, animated.toughness), (7, 7));
+        let plain = dynamic_characteristics(&simulation, bear).unwrap();
+        assert_eq!((plain.power, plain.toughness), (3, 3));
+        let earlier = dynamic_characteristics(&simulation, before).unwrap();
+        assert!(!earlier.card_types.contains(&CardType::Creature));
     }
 }

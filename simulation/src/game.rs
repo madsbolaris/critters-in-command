@@ -122,6 +122,32 @@ pub struct ObjectState {
     /// attached to nothing (a state-based action puts it into its graveyard, CR 704.5m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached_to: Option<ObjectId>,
+    /// Crew's "this Vehicle becomes an artifact creature until end of turn"
+    /// (`Effect::BecomesArtifactCreatureUntilEndOfTurn`, layer 4). Ends in the cleanup step
+    /// (CR 514.2) and with the object when it changes zones (CR 400.7).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub crewed: bool,
+    /// Displaced Dinosaurs' entry animations on this object (`Effect::HistoricEntersAsCreature`,
+    /// applied by `GameState::apply_historic_entry_animations` as the object entered), one per
+    /// applying source in battlefield order. They last as long as this object (CR 400.7) and
+    /// are timestamped as it entered: later than every permanent already on the battlefield,
+    /// earlier than every permanent that enters after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_animations: Vec<EntryAnimation>,
+}
+
+/// One "it becomes a <power>/<toughness> <subtype> creature in addition to its other types"
+/// entry animation (Displaced Dinosaurs): creature type and subtype (layer 4), base power and
+/// toughness (layer 7b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryAnimation {
+    pub power: i32,
+    pub toughness: i32,
+    pub subtype: crate::ir::Subtype,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -147,6 +173,8 @@ impl ObjectState {
             granted_keywords: BTreeSet::new(),
             boost_until_end_of_turn: None,
             attached_to: None,
+            crewed: false,
+            entry_animations: Vec::new(),
         }
     }
 }
@@ -1088,7 +1116,20 @@ impl GameState {
         )?;
         let entered = destination == Zone::Battlefield;
         if entered {
+            // Displaced Dinosaurs' replacement looks at the permanents already on the
+            // battlefield, which excludes the entering card itself.
+            let animations = transaction.historic_entry_animations(
+                card,
+                controller,
+                (
+                    &definition.card_types,
+                    &definition.supertypes,
+                    &definition.subtypes,
+                ),
+                definitions,
+            )?;
             let state = transaction.object_mut(card)?;
+            state.entry_animations = animations;
             state.controller = controller;
             state.tapped = entry_tapped;
             // The fresh object starts with no counters (CR 400.7); add the entry counters.
@@ -1218,6 +1259,91 @@ impl GameState {
         self.zones.entry(zone).or_default().push(card_id);
         self.validate_invariants()?;
         Ok(card_id)
+    }
+
+    /// The entry animations (`Effect::HistoricEntersAsCreature`, Displaced Dinosaurs) that apply
+    /// to `entering` as it enters under `controller`'s control with these printed
+    /// characteristics: one per battlefield permanent other than `entering` that `controller`
+    /// controls, has its abilities, and has the effect in a static ability, in battlefield
+    /// order — if and only if the entering object is historic (`ir::is_historic`). Sources
+    /// without a definition contribute nothing.
+    pub fn historic_entry_animations(
+        &self,
+        entering: CardInstanceId,
+        controller: PlayerId,
+        (card_types, supertypes, subtypes): (
+            &[crate::ir::CardType],
+            &[crate::ir::Supertype],
+            &[crate::ir::Subtype],
+        ),
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+    ) -> Result<Vec<EntryAnimation>, GameError> {
+        use crate::ir::{AbilityKind, Effect};
+        if !crate::ir::is_historic(card_types, supertypes, subtypes) {
+            return Ok(Vec::new());
+        }
+        let mut animations = Vec::new();
+        for source in self.cards_in(Zone::Battlefield) {
+            if *source == entering {
+                continue;
+            }
+            let Some(definition) = definitions.get(source) else {
+                continue;
+            };
+            let object = self.object(*source)?;
+            if object.controller != controller || object.abilities_removed {
+                continue;
+            }
+            for ability in &definition.abilities {
+                if ability.kind != AbilityKind::Static {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    if let Effect::HistoricEntersAsCreature {
+                        power,
+                        toughness,
+                        subtype,
+                    } = effect
+                    {
+                        animations.push(EntryAnimation {
+                            power: *power,
+                            toughness: *toughness,
+                            subtype: subtype.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(animations)
+    }
+
+    /// Apply the entry animations to a token that was just created on the battlefield
+    /// (`create_token`), from its token definition's characteristics. Tokens enter the
+    /// battlefield like cards do (CR 111.1), so Displaced Dinosaurs' replacement applies.
+    pub fn apply_token_entry_animations(
+        &mut self,
+        token: CardInstanceId,
+        definition: &crate::ir::CardDefinition,
+        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+    ) -> Result<(), GameError> {
+        if !self.is_token(token) || self.zone_of(token)? != Zone::Battlefield {
+            return Err(GameError::InvariantViolation(
+                "entry animations apply only to a token on the battlefield".into(),
+            ));
+        }
+        let controller = self.object(token)?.controller;
+        let animations = self.historic_entry_animations(
+            token,
+            controller,
+            (
+                &definition.card_types,
+                &definition.supertypes,
+                &definition.subtypes,
+            ),
+            definitions,
+        )?;
+        self.object_mut(token)?.entry_animations = animations;
+        Ok(())
     }
 
     /// Create a token named `name` on the battlefield under `controller`'s control. Its owner is
@@ -1410,6 +1536,17 @@ impl GameState {
             milled.push(card);
         }
         Ok(milled)
+    }
+
+    /// Mill up to `count` cards (CR 701.13b): as many as the library holds, top first. Milling
+    /// from a smaller or empty library is not a draw and never loses the game.
+    pub fn mill_up_to(
+        &mut self,
+        player: PlayerId,
+        count: usize,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        let available = self.cards_in(Zone::Library(player)).len();
+        self.mill_cards(player, count.min(available))
     }
 
     pub fn search_library<F>(
@@ -1976,6 +2113,7 @@ impl GameState {
             // "Until end of turn" effects end in cleanup (CR 514.2).
             object.granted_keywords.clear();
             object.boost_until_end_of_turn = None;
+            object.crewed = false;
         }
 
         self.turn = TurnState {

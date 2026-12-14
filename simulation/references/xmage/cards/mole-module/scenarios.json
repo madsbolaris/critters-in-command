@@ -1,0 +1,59 @@
+{
+  "card": "Mole Module",
+  "required_scenarios": [
+    {
+      "id": "crew-makes-artifact-creature",
+      "method": "crewMakesArtifactCreature",
+      "semantics": [
+        "crew 2: tap another untapped creature you control with power 2 or more",
+        "the Vehicle becomes an artifact creature with its printed 6/6 and keeps its Vehicle subtype"
+      ]
+    },
+    {
+      "id": "crew-sums-power",
+      "method": "crewSumsPowerOfSeveralCreatures",
+      "semantics": [
+        "crew may tap several creatures whose total power is at least 2",
+        "every chosen creature becomes tapped"
+      ]
+    },
+    {
+      "id": "combat-damage-mill-put-artifact",
+      "method": "combatDamageMillsFourPutsChosenArtifact",
+      "semantics": [
+        "whenever the crewed Vehicle deals combat damage to a player, its controller mills four cards",
+        "they may put a permanent card from among the milled cards onto the battlefield; its enters-the-battlefield trigger applies",
+        "nonpermanent and unchosen milled cards stay in the graveyard; the fifth card is not milled"
+      ]
+    },
+    {
+      "id": "put-land-entry-replacement",
+      "method": "putLandUsesItsEntryReplacement",
+      "semantics": [
+        "a land card may be put; it enters tapped by its own entry replacement and is not played"
+      ]
+    },
+    {
+      "id": "may-decline",
+      "method": "mayDeclineThePut",
+      "semantics": [
+        "the put is optional: declining leaves all four milled cards in the graveyard"
+      ]
+    },
+    {
+      "id": "menace-single-blocker",
+      "method": "menaceRejectsSingleBlocker",
+      "semantics": [
+        "menace: a block declaration with a single creature blocking the Vehicle is illegal (it has to be blocked by 2 or more)"
+      ]
+    },
+    {
+      "id": "menace-two-blockers",
+      "method": "menaceAllowsTwoBlockers",
+      "semantics": [
+        "menace: two creatures may block the Vehicle together; blocked, it deals no combat damage to the player and nothing is milled"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

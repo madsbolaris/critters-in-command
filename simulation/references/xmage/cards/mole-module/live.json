@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "08403afc6b3198f0fef0d5198286ba9148752cb6ebc22839e9af2ad7124cae0a",
+  "adapter_source_sha256": "a38a1a262eac55680372cfac57b84ae3154540ac7b0fa4e69546202405c10742",
+  "prompt_sha256": "ea3c67f52e7a1f051a1995d85551139707180492381c265eb6eb125c92ee9b31",
+  "scenarios": {
+    "crew-makes-artifact-creature": {
+      "method": "crewMakesArtifactCreature",
+      "status": "passed",
+      "semantics": [
+        "crew 2: tap another untapped creature you control with power 2 or more",
+        "the Vehicle becomes an artifact creature with its printed 6/6 and keeps its Vehicle subtype"
+      ]
+    },
+    "crew-sums-power": {
+      "method": "crewSumsPowerOfSeveralCreatures",
+      "status": "passed",
+      "semantics": [
+        "crew may tap several creatures whose total power is at least 2",
+        "every chosen creature becomes tapped"
+      ]
+    },
+    "combat-damage-mill-put-artifact": {
+      "method": "combatDamageMillsFourPutsChosenArtifact",
+      "status": "passed",
+      "semantics": [
+        "whenever the crewed Vehicle deals combat damage to a player, its controller mills four cards",
+        "they may put a permanent card from among the milled cards onto the battlefield; its enters-the-battlefield trigger applies",
+        "nonpermanent and unchosen milled cards stay in the graveyard; the fifth card is not milled"
+      ]
+    },
+    "put-land-entry-replacement": {
+      "method": "putLandUsesItsEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "a land card may be put; it enters tapped by its own entry replacement and is not played"
+      ]
+    },
+    "may-decline": {
+      "method": "mayDeclineThePut",
+      "status": "passed",
+      "semantics": [
+        "the put is optional: declining leaves all four milled cards in the graveyard"
+      ]
+    },
+    "menace-single-blocker": {
+      "method": "menaceRejectsSingleBlocker",
+      "status": "passed",
+      "semantics": [
+        "menace: a block declaration with a single creature blocking the Vehicle is illegal (it has to be blocked by 2 or more)"
+      ]
+    },
+    "menace-two-blockers": {
+      "method": "menaceAllowsTwoBlockers",
+      "status": "passed",
+      "semantics": [
+        "menace: two creatures may block the Vehicle together; blocked, it deals no combat damage to the player and nothing is milled"
+      ]
+    }
+  }
+}

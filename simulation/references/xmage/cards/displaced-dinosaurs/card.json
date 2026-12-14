@@ -1,0 +1,12 @@
+{
+  "name": "Displaced Dinosaurs",
+  "slug": "displaced-dinosaurs",
+  "xmage_class": "DisplacedDinosaurs",
+  "xmage_package": "mage.cards.d",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "38fb6ed0f6c0d7864ad07cfd01bbccabc3ad89980c47bd29a23e519c76ac2488",
+  "generated_module": "displaced_dinosaurs",
+  "adapter_class": "CicGeneratedDisplacedDinosaursTest"
+}

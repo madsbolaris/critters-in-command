@@ -469,6 +469,101 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(utility_spell_mutations(card));
     mutations.extend(phase_channel_aura_mutations(card));
     mutations.extend(land_trigger_overload_mutations(card));
+    mutations.extend(vehicle_historic_mutations(card));
+    mutations
+}
+
+/// Mutations for Mole Module (menace gone or flying instead, crew 1 or 3, crew doing nothing
+/// or untapping instead, the trigger on attacks or doing nothing, mill three or five, drawing
+/// four instead, a 5/5 Vehicle) and Displaced Dinosaurs (6/7, 7/6, Elemental instead of
+/// Dinosaur, the effect gone, a 6/6 Displaced, the effect made an activated ability). Every one is behavioral: the `vehicle_historic` scenarios crew,
+/// block, deal damage, resolve, and put permanents onto the battlefield in a real world.
+pub fn vehicle_historic_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Effect as E, Keyword, TriggerEvent};
+    type Edit = fn(&mut CardDefinition);
+    fn animation(card: &mut CardDefinition) -> &mut E {
+        &mut card.abilities[0].effects[0]
+    }
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_mole_module_card(card) {
+        vec![
+            ("Mole Module has no menace", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Mole Module has flying instead of menace", |card| {
+                card.abilities[0].effects = vec![E::StaticSourceKeyword {
+                    keyword: Keyword::Flying,
+                }];
+            }),
+            ("crew 1", |card| {
+                card.abilities[2].cost = Cost::CrewPower(1);
+            }),
+            ("crew 3", |card| {
+                card.abilities[2].cost = Cost::CrewPower(3);
+            }),
+            ("crew does nothing", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("crew untaps the Vehicle instead", |card| {
+                card.abilities[2].effects = vec![E::UntapSource];
+            }),
+            ("the mill trigger is an attack trigger", |card| {
+                if let Some(trigger) = &mut card.abilities[1].trigger {
+                    trigger.event = TriggerEvent::Attacks;
+                }
+            }),
+            ("the mill trigger does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("mill three", |card| {
+                card.abilities[1].effects = vec![E::MillThenMayPutPermanentFromMilled { count: 3 }];
+            }),
+            ("mill five", |card| {
+                card.abilities[1].effects = vec![E::MillThenMayPutPermanentFromMilled { count: 5 }];
+            }),
+            ("draw four instead of milling", |card| {
+                card.abilities[1].effects = vec![E::DrawCards { amount: 4 }];
+            }),
+            ("Mole Module is 5/5", |card| {
+                card.power = 5;
+                card.toughness = 5;
+            }),
+        ]
+    } else if crate::ir::is_displaced_dinosaurs_card(card) {
+        vec![
+            ("historic permanents enter as 6/7", |card| {
+                if let E::HistoricEntersAsCreature { power, .. } = animation(card) {
+                    *power = 6;
+                }
+            }),
+            ("historic permanents enter as 7/6", |card| {
+                if let E::HistoricEntersAsCreature { toughness, .. } = animation(card) {
+                    *toughness = 6;
+                }
+            }),
+            ("historic permanents become Elementals", |card| {
+                if let E::HistoricEntersAsCreature { subtype, .. } = animation(card) {
+                    *subtype = crate::ir::Subtype::Elemental;
+                }
+            }),
+            ("Displaced Dinosaurs does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Displaced Dinosaurs is 6/6", |card| {
+                card.power = 6;
+                card.toughness = 6;
+            }),
+            ("the animation is an activated ability", |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+                card.abilities[0].cost = Cost::TapSource;
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

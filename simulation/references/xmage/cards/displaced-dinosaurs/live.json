@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "38fb6ed0f6c0d7864ad07cfd01bbccabc3ad89980c47bd29a23e519c76ac2488",
+  "adapter_source_sha256": "5ab3826e288a6236f68bbc5b27b772ba86bbaedfb67e0f39203b4fb22804a41f",
+  "prompt_sha256": "57cde0812ee5b073b52f4fb7caadcb1e81244c963769d2c63459f0180c2156f4",
+  "scenarios": {
+    "artifact-becomes-dinosaur": {
+      "method": "artifactEntersAsSevenSevenDinosaur",
+      "status": "passed",
+      "semantics": [
+        "as a historic (artifact) permanent you control enters, it becomes a 7/7 Dinosaur creature in addition to its other types",
+        "Displaced Dinosaurs itself is a 7/7"
+      ]
+    },
+    "legendary-land-becomes-creature": {
+      "method": "legendaryLandBecomesSevenSevenCreature",
+      "status": "passed",
+      "semantics": [
+        "a legendary land you play is historic: it becomes a 7/7 Dinosaur creature land"
+      ]
+    },
+    "legendary-creature-becomes-seven-seven": {
+      "method": "legendaryCreatureBecomesSevenSeven",
+      "status": "passed",
+      "semantics": [
+        "a legendary creature you cast becomes a 7/7 and gains the Dinosaur subtype"
+      ]
+    },
+    "nonhistoric-unaffected": {
+      "method": "nonhistoricCreatureUnaffected",
+      "status": "passed",
+      "semantics": [
+        "a nonhistoric permanent is unaffected"
+      ]
+    },
+    "only-entering-permanents-you-control": {
+      "method": "onlyEnteringPermanentsYouControl",
+      "status": "passed",
+      "semantics": [
+        "permanents already on the battlefield are unaffected",
+        "historic permanents entering under an opponent's control are unaffected"
+      ]
+    },
+    "lasts-after-displaced-leaves": {
+      "method": "persistsAfterDisplacedLeaves",
+      "status": "passed",
+      "semantics": [
+        "the animation lasts as long as the entered object, also after Displaced Dinosaurs leaves the battlefield"
+      ]
+    }
+  }
+}

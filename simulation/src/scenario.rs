@@ -21,6 +21,7 @@ mod stash;
 mod tokens;
 mod triggered;
 mod uprising;
+mod vehicle_historic;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
@@ -35,6 +36,7 @@ pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
 pub use uprising::{UprisingCard, UprisingProbe, UprisingRole, UprisingScenario, UprisingStep};
+pub use vehicle_historic::{VhRole, VhScenario, VhStep};
 
 #[derive(Clone, Debug)]
 pub struct Scenario {
@@ -188,6 +190,11 @@ pub enum ScenarioAction {
     /// registered world.
     LandTriggerOverload {
         case: LtoScenario,
+    },
+    /// Mole Module's crew, menace, and combat-damage mill-and-put trigger, and Displaced
+    /// Dinosaurs' historic entry animation, in a registered world.
+    VehicleHistoric {
+        case: VhScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -449,6 +456,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(land_trigger_overload) = land_trigger_overload::generate(card) else {
         return scenarios;
     };
+    let Some(vehicle_historic) = vehicle_historic::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -460,12 +470,17 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(spells);
     scenarios.extend(phase_channel_aura);
     scenarios.extend(land_trigger_overload);
+    scenarios.extend(vehicle_historic);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
     scenarios.extend(generate_casting_cost_scenarios(card));
     scenarios.extend(generate_untap_step_scenarios(card));
     for (ability_index, ability) in card.abilities.iter().enumerate() {
+        // Mole Module's menace belongs to `vehicle_historic`.
+        if vehicle_historic::owns_ability(ability) {
+            continue;
+        }
         if ability.effects.iter().any(|effect| {
             matches!(
                 effect,
@@ -1065,6 +1080,8 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
         | Cost::ManaReducedPerLegendaryCreature(_) => None,
         // TODO(step 3): Cost::SacrificeTarget selection count for scenarios.
         Cost::SacrificeTarget { .. } => None,
+        // Crew selections are scripted by the `vehicle_historic` family.
+        Cost::CrewPower(_) => None,
     }
 }
 
@@ -1222,6 +1239,9 @@ pub fn execute(
     }
     if let ScenarioAction::LandTriggerOverload { case } = action {
         return land_trigger_overload::execute(card, case);
+    }
+    if let ScenarioAction::VehicleHistoric { case } = action {
+        return vehicle_historic::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

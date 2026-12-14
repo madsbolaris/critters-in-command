@@ -251,6 +251,7 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
                 permanent_filter(filter)
             ),
         ),
+        Cost::CrewPower(power) => line(output, indent, &format!("cost: Cost::CrewPower({power}),")),
     }
 }
 
@@ -301,6 +302,7 @@ fn cost_expression(cost: &Cost) -> String {
             "Cost::SacrificeTarget {{ filter: {} }}",
             permanent_filter(filter)
         ),
+        Cost::CrewPower(power) => format!("Cost::CrewPower({power})"),
     }
 }
 
@@ -916,6 +918,28 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 object_filter(filter)
             ),
         ),
+        Effect::BecomesArtifactCreatureUntilEndOfTurn => line(
+            output,
+            indent,
+            "Effect::BecomesArtifactCreatureUntilEndOfTurn,",
+        ),
+        Effect::MillThenMayPutPermanentFromMilled { count } => line(
+            output,
+            indent,
+            &format!("Effect::MillThenMayPutPermanentFromMilled {{ count: {count} }},"),
+        ),
+        Effect::HistoricEntersAsCreature {
+            power,
+            toughness,
+            subtype: value,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::HistoricEntersAsCreature {{ power: {power}, toughness: {toughness}, subtype: {} }},",
+                subtype(value.clone())
+            ),
+        ),
         Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } => {
             line(
                 output,
@@ -1234,6 +1258,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::Vigilance => "Keyword::Vigilance".into(),
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
         Keyword::Hexproof => "Keyword::Hexproof".into(),
+        Keyword::Menace => "Keyword::Menace".into(),
     }
 }
 

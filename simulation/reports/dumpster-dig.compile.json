@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 67,
-  "unsupported_cards": 33,
+  "supported_cards": 69,
+  "unsupported_cards": 31,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1131,9 +1131,49 @@
     {
       "name": "Displaced Dinosaurs",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Displaced Dinosaurs",
+        "mana_cost": [
+          {
+            "Generic": 5
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 7,
+        "toughness": 7,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "HistoricEntersAsCreature": {
+                  "power": 7,
+                  "toughness": 7,
+                  "subtype": {
+                    "Named": "DINOSAUR"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Etali, Primal Conqueror",
@@ -2261,9 +2301,73 @@
     {
       "name": "Mole Module",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Mole Module",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [
+          {
+            "Named": "VEHICLE"
+          }
+        ],
+        "power": 6,
+        "toughness": 6,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Menace"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "DealsCombatDamageToPlayer",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "MillThenMayPutPermanentFromMilled": {
+                  "count": 4
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "CrewPower": 2
+            },
+            "targets": [],
+            "effects": [
+              "BecomesArtifactCreatureUntilEndOfTurn"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Monster Manual",

@@ -6,25 +6,37 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## PAUSED on Claude Pro limit Dec 13, 2026 19:35 UTC — mole/displaced in flight; Bello 67/100
+## No-mapped-constructor 2: Mole Module + Displaced Dinosaurs Dec 13, 2026 — Bello 69/100, extraction 107/860
 
-- Claude hit the 5-hour limit ("resets 11:10pm (UTC)", 23:10 UTC Dec 13)
-  during Mole Module + Displaced Dinosaurs. Pause recorded cr.py + runstate;
-  cron reports READY after reset, main chat spawns coordinator with
-  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after runstate
-  running. Message Matthew on pause and resume.
-- This window: Yavimaya + Burgeoning + Vandalblast committed 83f72d9
-  (live 6/6 each, Bello 67/100, extraction 105/860, gates verified).
-- PARTIAL mole/displaced uncommitted (slice_base_head 83f72d9; do not discard,
-  do not assume correct, gates NOT verified): 10 modified src files
-  (+1119/-10), new xmage_vehicle_historic.rs + scenario/vehicle_historic.rs,
-  generated mole_module/displaced_dinosaurs modules, bundle dirs with
-  card.json+source.java only (no scenarios.json/guidance/live.json/adapters).
-  Brief at /tmp/no-mapped2-brief-83f72d9.md. Resume: review diff, finish
-  scenarios/guidance/live bundles + all gates, expect Bello 69/100,
-  extraction 107/860. Then Cosmic Cube + Rings of Brighthearth, then
-  re-derive families from compile report (33 unsupported at 67/100).
-  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
+- Resumed the partial slice (base 83f72d9) after the Pro-limit pause; diff
+  reviewed against source.java/XMage, uncommitted pending coordinator
+  verification. Gates: fmt, clippy -D warnings, cargo test (433 lib + all
+  groups), Python 33 OK, verify-phase1 OK, compile-deck 69/100, audit-decks
+  107/860. No AUTO_SERVER warning; no waivers.
+- Mole Module: menace, crew N (`Cost::CrewPower`: other untapped creatures you
+  control, summoning sickness irrelevant, total power >= N; becomes an
+  artifact creature until end of turn), combat-damage trigger: mill four, may
+  put one milled permanent card onto the battlefield. Live XMage 7/7
+  (attempt 2): crew, crew-sum, mill+put artifact (ETB draw), put land
+  (enters tapped + ETB), decline, menace single block rejected, two blockers
+  legal. 12 mutations.
+- Displaced Dinosaurs: historic (artifact/legendary/Saga) permanents entering
+  under your control (cards and tokens, not itself) become 7/7 Dinosaur
+  creatures for the object's lifetime (persist after it leaves; layer 7b by
+  timestamp vs Bello). Live XMage 6/6 (attempt 1). 6 mutations.
+- Goldfish policy (documented in goldfish.rs `is_vehicle_historic_part`, unit
+  tested): crew at beginning of combat only when net damage gain (sick
+  creatures first); Mole puts the highest-mana-value milled permanent;
+  Displaced applies through the shared entry path. Full benchmark-goldfish
+  still refuses (31 unsupported).
+- Lessons: XMage test libraries shuffle unless `skipInitShuffling()`; crew
+  and Mole's pick are `setChoice` (choices queue), not `addTarget`;
+  TestPlayer rejects a single block of a menace attacker with
+  UnsupportedOperationException ("has to be blocked by 2 or more") — assert
+  it, never drop the block.
+- Next: Cosmic Cube + Rings of Brighthearth, then re-derive families from the
+  compile report (31 unsupported at 69/100). Trading Post + Unwinding Clock
+  remain blocked/unsupported, never waive (awaiting Matthew).
 
 ## No-mapped-constructor 1: Yavimaya + Burgeoning + Vandalblast Dec 13, 2026 — Bello 67/100, extraction 105/860
 

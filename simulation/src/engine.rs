@@ -144,6 +144,13 @@ pub struct PermanentCharacteristics {
     /// Hexproof granted until end of turn (CR 702.11b): opponents can't target it.
     #[serde(default)]
     pub hexproof: bool,
+    /// Menace (CR 702.111b): it can't be blocked except by two or more creatures.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub menace: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl PermanentCharacteristics {
@@ -162,6 +169,7 @@ impl PermanentCharacteristics {
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Trample => self.trample = true,
             Keyword::Hexproof => self.hexproof = true,
+            Keyword::Menace => self.menace = true,
         }
     }
 }
@@ -280,6 +288,12 @@ pub enum Event {
     TargetControllerSearchDeclined(PlayerId),
     /// The Aura entered the battlefield attached to this permanent (`AttachToTarget`).
     AuraAttached(CardInstanceId, ObjectId),
+    /// This Vehicle became an artifact creature until end of turn (crew).
+    BecameArtifactCreature(ObjectId),
+    /// This player milled these cards, top first (`MillThenMayPutPermanentFromMilled`).
+    CardsMilled(PlayerId, Vec<CardInstanceId>),
+    /// This attacking permanent dealt this much combat damage to this player.
+    CombatDamageDealtToPlayer(ObjectId, PlayerId, u16),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -1184,6 +1198,28 @@ impl GameState {
         }
         permanent.power = definition.power;
         permanent.toughness = definition.toughness;
+        if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield {
+            // Crew (layer 4): an artifact creature until end of turn.
+            if object.crewed {
+                for card_type in [CardType::Artifact, CardType::Creature] {
+                    if !permanent.card_types.contains(&card_type) {
+                        permanent.card_types.push(card_type);
+                    }
+                }
+            }
+            // Displaced Dinosaurs' entry animations: creature type and subtype (layer 4), base
+            // power/toughness (layer 7b; the last one applied wins).
+            for animation in &object.entry_animations {
+                if !permanent.card_types.contains(&CardType::Creature) {
+                    permanent.card_types.push(CardType::Creature);
+                }
+                if !permanent.subtypes.contains(&animation.subtype) {
+                    permanent.subtypes.push(animation.subtype.clone());
+                }
+                permanent.power = animation.power;
+                permanent.toughness = animation.toughness;
+            }
+        }
         permanent.token = self.game.is_token(card);
         permanent.tapped = object.tapped;
         permanent.summoning_sick = object.summoning_sick;
@@ -1690,8 +1726,71 @@ impl GameState {
                     return Err(EngineError::IllegalSelection);
                 }
             }
+            // The crew creatures are checked against the source in `validate_crew`.
+            Cost::CrewPower(_) => {}
         }
         Ok(())
+    }
+
+    /// Crew N's cost (`Cost::CrewPower`, XMage `CrewCost`): the selection must be distinct
+    /// registered battlefield permanents other than the source, each an untapped creature
+    /// `controller` controls (summoning sickness doesn't matter), whose current power (every
+    /// registered continuous effect included) totals at least N. A selected creature with
+    /// negative power, or one with a "becomes tapped" trigger, fails closed (neither is
+    /// modeled).
+    fn validate_crew(
+        &self,
+        power: u8,
+        controller: PlayerId,
+        source_id: ObjectId,
+        selected: &[ObjectId],
+    ) -> Result<Vec<CardInstanceId>, EngineError> {
+        let mut distinct = selected.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() != selected.len() {
+            return Err(EngineError::DuplicateSelection);
+        }
+        let sources = self.registered_sources();
+        let mut total: i32 = 0;
+        let mut cards = Vec::new();
+        for id in selected {
+            let card = self
+                .registered_card_on_battlefield(*id)
+                .ok_or(EngineError::IllegalSelection)?;
+            let permanent = self
+                .permanents
+                .get(id)
+                .ok_or(EngineError::UnknownPermanent)?;
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            if *id == source_id
+                || permanent.controller != controller
+                || permanent.tapped
+                || !characteristics.card_types.contains(&CardType::Creature)
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+            if characteristics.power < 0
+                || self.definitions.get(&card).is_some_and(|definition| {
+                    definition.abilities.iter().any(|ability| {
+                        ability
+                            .trigger
+                            .as_ref()
+                            .is_some_and(|trigger| trigger.event == TriggerEvent::PermanentTapped)
+                    })
+                })
+            {
+                return Err(EngineError::UnsupportedCost);
+            }
+            total = total
+                .checked_add(characteristics.power)
+                .ok_or(EngineError::ArithmeticOverflow)?;
+            cards.push(card);
+        }
+        if total < i32::from(power) {
+            return Err(EngineError::IllegalSelection);
+        }
+        Ok(cards)
     }
 
     // Eight parameters: cost selection and targets are independent lists.
@@ -1799,8 +1898,26 @@ impl GameState {
         self.validate_target_protection(&source_colors, targets)?;
         self.validate_mana_choice(controller, &ability.effects, mana_choice)?;
         self.validate_cost_payment(&ability.cost, controller, source_id)?;
+        let crew = match &ability.cost {
+            Cost::CrewPower(power) => {
+                Some(self.validate_crew(*power, controller, source_id, selected)?)
+            }
+            cost if cost_mentions_crew(cost) => return Err(EngineError::UnsupportedCost),
+            _ => None,
+        };
         let resources_before = self.players.clone();
-        self.pay_cost(&ability.cost, controller, source_id, selected)?;
+        if let Some(crew) = crew {
+            // Tap the crew in the shared game, so the taps survive `sync_zone_counts`.
+            for (card, id) in crew.into_iter().zip(selected) {
+                self.game.tap(card).map_err(EngineError::Game)?;
+                if let Some(permanent) = self.permanents.get_mut(id) {
+                    permanent.tapped = true;
+                }
+                self.events.push(Event::PermanentTapped(*id));
+            }
+        } else {
+            self.pay_cost(&ability.cost, controller, source_id, selected)?;
+        }
 
         if ability.kind == AbilityKind::Mana {
             let events_before = self.events.len();
@@ -2025,7 +2142,8 @@ impl GameState {
                     self.validate_cost_payment(cost, controller, source_id)?;
                 }
             }
-            Cost::TapPermanents { .. } => {}
+            // Checked with the selection by `validate_crew`.
+            Cost::TapPermanents { .. } | Cost::CrewPower(_) => {}
             Cost::None => return Err(EngineError::StaticAbility),
             Cost::Mana(symbols) => {
                 self.mana_payment_plan(controller, symbols)?;
@@ -2170,6 +2288,8 @@ impl GameState {
             Cost::None => return Err(EngineError::StaticAbility),
             // Paid up front by `pay_cost`.
             Cost::Mana(_) => {}
+            // Paid only by `activate_inner`'s crew path, never as a part.
+            Cost::CrewPower(_) => return Err(EngineError::UnsupportedCost),
             // Only payable through `activate_from_hand`.
             Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
                 return Err(EngineError::IllegalSelection);
@@ -3280,7 +3400,15 @@ impl GameState {
             vigilance: false,
             protection_from: Vec::new(),
             hexproof: false,
+            menace: false,
         };
+        // Displaced Dinosaurs' entry animation on this object (already in `card_view`'s types
+        // and power/toughness): a later-timestamped Bello animation overrides its base
+        // power/toughness (layer 7b), an earlier one doesn't.
+        let entry_animated = self
+            .registered_card_on_battlefield(permanent_id)
+            .and_then(|card| self.game.object(card).ok())
+            .is_some_and(|object| !object.entry_animations.is_empty());
         // Keyword grants to creatures (layer 6) apply after every type-changing effect
         // (layer 4), so a permanent animated into a creature also gains them.
         let mut creature_grants = Vec::new();
@@ -3356,8 +3484,13 @@ impl GameState {
                     if !result.subtypes.contains(subtype) {
                         result.subtypes.push(subtype.clone());
                     }
-                    result.power = *power;
-                    result.toughness = *toughness;
+                    // Both set base power/toughness in layer 7b, in timestamp order (CR 613.7):
+                    // the animated object's entry animation is timestamped as it entered, the
+                    // static animation as its source entered. Legacy ids follow entry order.
+                    if !entry_animated || *source_id > permanent_id {
+                        result.power = *power;
+                        result.toughness = *toughness;
+                    }
                     for keyword in keywords {
                         result.add_keyword(*keyword);
                     }
@@ -3452,6 +3585,99 @@ impl GameState {
                 .protection_from
                 .iter()
                 .any(|color| blocker_colors.contains(color)))
+    }
+
+    /// Check a whole block declaration (CR 509.1): every (attacker, blocker) pair must be a
+    /// legal block (`can_block`), no creature blocks twice, and an attacker with menace (CR
+    /// 702.111b) is blocked by no creatures or by two or more.
+    pub fn validate_blocks(&self, blocks: &[(ObjectId, ObjectId)]) -> Result<(), EngineError> {
+        let sources = self.registered_sources();
+        let mut blockers: Vec<_> = blocks.iter().map(|(_, blocker)| *blocker).collect();
+        blockers.sort_unstable();
+        blockers.dedup();
+        if blockers.len() != blocks.len() {
+            return Err(EngineError::DuplicateSelection);
+        }
+        for (attacker, blocker) in blocks {
+            if !self.can_block(&sources, *attacker, *blocker)? {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        let mut attackers: Vec<_> = blocks.iter().map(|(attacker, _)| *attacker).collect();
+        attackers.sort_unstable();
+        attackers.dedup();
+        for attacker in attackers {
+            let count = blocks
+                .iter()
+                .filter(|(blocked, _)| *blocked == attacker)
+                .count();
+            if count == 1 && self.characteristics_for(&sources, attacker)?.menace {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        Ok(())
+    }
+
+    /// An unblocked attacking registered permanent deals its combat damage to `defender` (CR
+    /// 510.1): damage equal to its current power, if positive (nothing is dealt otherwise, and
+    /// nothing triggers). Then its own "whenever this deals combat damage to a player" triggers
+    /// (`TriggerEvent::DealsCombatDamageToPlayer`) go on the stack under its controller, unless
+    /// it has lost its abilities. The attacker must be a creature controlled by the active
+    /// player, attacking another player.
+    pub fn deal_unblocked_combat_damage(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+    ) -> Result<(), EngineError> {
+        let card = self
+            .registered_card_on_battlefield(attacker)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let characteristics = self.characteristics_for(&self.registered_sources(), attacker)?;
+        let controller = self
+            .permanents
+            .get(&attacker)
+            .ok_or(EngineError::UnknownPermanent)?
+            .controller;
+        if defender >= self.players.len()
+            || defender == controller
+            || controller != self.active_player
+            || !characteristics.card_types.contains(&CardType::Creature)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if characteristics.power <= 0 {
+            return Ok(());
+        }
+        // A granted "whenever this creature deals combat damage to a player, draw a card"
+        // (Bello) would trigger at the same time; ordering it against the attacker's own
+        // triggers is not modeled here, so it fails closed.
+        if characteristics.combat_damage_draw > 0 {
+            return Err(EngineError::StaticEffectCannotResolve);
+        }
+        let amount =
+            u16::try_from(characteristics.power).map_err(|_| EngineError::ArithmeticOverflow)?;
+        let mut next = self.clone();
+        let resources_before = next.players.clone();
+        next.players[defender].life -= i32::from(amount);
+        next.sync_player_resources(&resources_before)?;
+        next.events
+            .push(Event::CombatDamageDealtToPlayer(attacker, defender, amount));
+        let object = next.game.object(card).map_err(EngineError::Game)?;
+        if !object.abilities_removed {
+            let definition = next
+                .definitions
+                .get(&card)
+                .cloned()
+                .ok_or(EngineError::MissingDefinition)?;
+            next.queue_source_triggers(
+                &definition,
+                TriggerEvent::DealsCombatDamageToPlayer,
+                controller,
+                attacker,
+            )?;
+        }
+        *self = next;
+        Ok(())
     }
 
     pub fn deal_combat_damage_to_player(
@@ -4657,8 +4883,75 @@ impl GameState {
                 | Effect::DoesNotUntapDuringControllersUntapStep
                 | Effect::GrantKeywordToCreatures { .. }
                 | Effect::GrantAbilityToControlledLands { .. }
-                | Effect::AnimatePermanents { .. } => {
+                | Effect::AnimatePermanents { .. }
+                | Effect::HistoricEntersAsCreature { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
+                }
+                Effect::BecomesArtifactCreatureUntilEndOfTurn => {
+                    // XMage `AddCardTypeSourceEffect`: only the same source object, if it is
+                    // still on the battlefield (a new object is unaffected, CR 400.7).
+                    if let Some(card) = self.registered_card_on_battlefield(source_id) {
+                        self.game
+                            .object_mut(card)
+                            .map_err(EngineError::Game)?
+                            .crewed = true;
+                        self.events.push(Event::BecameArtifactCreature(source_id));
+                        self.sync_zone_counts()?;
+                    } else if self.definitions.is_empty() {
+                        return Err(EngineError::MissingDefinition);
+                    }
+                }
+                Effect::MillThenMayPutPermanentFromMilled { count } => {
+                    if self.definitions.is_empty() {
+                        return Err(EngineError::MissingDefinition);
+                    }
+                    let player = game::PlayerId::new(controller as u32);
+                    let milled = self
+                        .game
+                        .mill_up_to(player, usize::from(*count))
+                        .map_err(EngineError::Game)?;
+                    self.sync_zone_counts()?;
+                    self.events
+                        .push(Event::CardsMilled(controller, milled.clone()));
+                    // "A permanent card from among them": milled cards that are permanent
+                    // cards and still in their owner's graveyard.
+                    let mut candidates = Vec::new();
+                    for card in &milled {
+                        let owner = self.game.card(*card).map_err(EngineError::Game)?.owner;
+                        if self.game.zone_of(*card).map_err(EngineError::Game)?
+                            == game::Zone::Graveyard(owner)
+                            && self
+                                .definitions
+                                .get(card)
+                                .is_some_and(game::is_permanent_card)
+                        {
+                            candidates.push(*card);
+                        }
+                    }
+                    let chosen = match &search_choice {
+                        LibrarySearchChoice::FirstLegal => candidates.first().copied(),
+                        LibrarySearchChoice::Decline => None,
+                        LibrarySearchChoice::Select(cards) => match cards.as_slice() {
+                            [] => None,
+                            [card] if candidates.contains(card) => Some(*card),
+                            _ => return Err(EngineError::IllegalSelection),
+                        },
+                    };
+                    if let Some(card) = chosen {
+                        self.sync_controller_life_to_game(controller)?;
+                        self.game
+                            .enter_battlefield(
+                                card,
+                                player,
+                                &self.definitions,
+                                entry_choice.clone(),
+                                false,
+                            )
+                            .map_err(EngineError::Game)?;
+                        self.sync_controller_life_from_game(controller)?;
+                        self.sync_zone_counts()?;
+                        self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
+                    }
                 }
                 Effect::UntapTarget => {
                     let (card, id) = self.registered_target(targets)?;
@@ -4876,6 +5169,10 @@ impl GameState {
                 .map_err(EngineError::Game)?;
             self.definitions.insert(created, definition.clone());
             self.token_definitions.insert(created, token.clone());
+            // A token enters the battlefield (CR 111.1): Displaced Dinosaurs applies.
+            self.game
+                .apply_token_entry_animations(created, &definition, &self.definitions)
+                .map_err(EngineError::Game)?;
             self.events.push(Event::TokenCreated(created, receiver));
         }
         self.sync_zone_counts()
@@ -5031,6 +5328,7 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::Vigilance => characteristics.vigilance,
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
         Keyword::Hexproof => characteristics.hexproof,
+        Keyword::Menace => characteristics.menace,
     }
 }
 
@@ -5085,10 +5383,21 @@ fn cost_sacrifices_source(cost: &Cost) -> bool {
         || matches!(cost, Cost::Composite(costs) if costs.iter().any(cost_sacrifices_source))
 }
 
+fn cost_mentions_crew(cost: &Cost) -> bool {
+    match cost {
+        Cost::CrewPower(_) => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_crew),
+        _ => false,
+    }
+}
+
 /// Costs whose payment consumes the `selected` list.
 fn cost_uses_selection(cost: &Cost) -> bool {
     match cost {
-        Cost::TapPermanents { .. } | Cost::Discard { .. } | Cost::SacrificeTarget { .. } => true,
+        Cost::TapPermanents { .. }
+        | Cost::Discard { .. }
+        | Cost::SacrificeTarget { .. }
+        | Cost::CrewPower(_) => true,
         Cost::Composite(costs) => costs.iter().any(cost_uses_selection),
         _ => false,
     }

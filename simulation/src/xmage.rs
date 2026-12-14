@@ -272,6 +272,10 @@ pub fn extract_card(
         crate::xmage_land_trigger_overload::extract_land_trigger_overload(source, &characteristics)?
     {
         extraction
+    } else if let Some(extraction) =
+        crate::xmage_vehicle_historic::extract_vehicle_historic(source, &characteristics)?
+    {
+        extraction
     } else if let Some(spell) = crate::xmage_spell::extract_spell(source, &characteristics)? {
         spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {
