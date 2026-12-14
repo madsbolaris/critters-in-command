@@ -1,0 +1,58 @@
+{
+  "card": "Tibalt's Trickery",
+  "required_scenarios": [
+    {
+      "id": "counter-mill-cast",
+      "method": "countersMillsAndCastsFirstNonlandFree",
+      "semantics": [
+        "counter target spell",
+        "its controller mills 1, 2, or 3 cards chosen at random",
+        "then exiles from the top until a nonland card, which they may cast without paying its mana cost",
+        "the other exiled cards go to the bottom of their library"
+      ]
+    },
+    {
+      "id": "decline",
+      "method": "decliningTheCastBottomsTheCardToo",
+      "semantics": [
+        "the free cast is optional; a declined card stays exiled and goes to the bottom with the rest"
+      ]
+    },
+    {
+      "id": "same-name",
+      "method": "cardWithTheSpellsNameIsSkipped",
+      "semantics": [
+        "a nonland card with the countered spell's name does not stop the exiling"
+      ]
+    },
+    {
+      "id": "all-lands",
+      "method": "onlyLandsNothingIsCast",
+      "semantics": [
+        "with no nonland card the whole library is exiled, nothing is cast, and every exiled card is bottomed"
+      ]
+    },
+    {
+      "id": "short-library",
+      "method": "shortLibraryRunsOut",
+      "semantics": [
+        "the mill and the exiling stop when the library runs out"
+      ]
+    },
+    {
+      "id": "uncounterable",
+      "method": "uncounterableSpellStillTriggersTheRest",
+      "semantics": [
+        "a spell that can't be countered stays on the stack and resolves, and the mill, exile, and free cast still happen"
+      ]
+    },
+    {
+      "id": "fizzle",
+      "method": "targetAlreadyCounteredDoesNothing",
+      "semantics": [
+        "if the target spell is gone, Tibalt's Trickery does nothing (no second mill, exile, or cast)"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

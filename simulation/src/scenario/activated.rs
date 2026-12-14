@@ -766,6 +766,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::land_trigger_overload::owns_ability(ability)
             || super::lands::owns_ability(ability)
             || super::upkeep_draw::owns_ability(ability)
+            || super::random_spells::owns_ability(ability)
         {
             continue;
         }

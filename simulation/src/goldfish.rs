@@ -1102,6 +1102,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             && !is_held_utility_spell(card)
             && !crate::ir::is_vandalblast_card(card)
             && !is_held_alt_cost_modal_card(card)
+            && !is_held_random_spell_card(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
@@ -1160,6 +1161,12 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         // only valid in their exact shapes, `CardDefinition::validate`) and never cast
         // (`is_held_alt_cost_modal_card`), so none of their abilities is ever used.
         if is_held_alt_cost_modal_card(card) {
+            continue;
+        }
+        // Tibalt's Trickery and Reckless Handling are exact (their parts are only valid in
+        // their exact shapes, `CardDefinition::validate`) and never cast
+        // (`is_held_random_spell_card`), so none of their abilities is ever used.
+        if is_held_random_spell_card(card) {
             continue;
         }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
@@ -1415,6 +1422,26 @@ fn is_held_removal_instant(card: &CardDefinition) -> bool {
 /// takes an illegal or approximated action.
 fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
     crate::ir::is_alt_cost_modal_card(card)
+}
+
+/// Tibalt's Trickery and Reckless Handling are held and never cast (`is_castable_card` is
+/// false for both; each card is exact, `ir::is_tibalts_trickery_card`,
+/// `ir::is_reckless_handling_card`). Conservative documented policy:
+///
+/// - Tibalt's Trickery: its only effect counters a spell, and the goldfish never faces an
+///   opponent's spell (its own instants are held too); countering its own spell would only
+///   trade it for a random mill and a random free cast — a gamble, never taken;
+/// - Reckless Handling: its artifact tutor is followed by a discard at random, which may throw
+///   away the tutored card or the hand's best card; the 2 damage to each opponent happens
+///   only if the random discard is an artifact. Choosing to cast it would require modelling
+///   that randomness as a policy decision, so the goldfish never casts it (randomness is an
+///   explicit choice input of the engine, never drawn by the goldfish).
+///
+/// They stay in hand (and still count toward hand size and discard choices) and are never
+/// tutored as castable cards. Like the other held spells this under-uses the cards; it never
+/// takes an illegal or approximated action.
+fn is_held_random_spell_card(card: &CardDefinition) -> bool {
+    crate::ir::is_random_spell_card(card)
 }
 
 /// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -2138,7 +2165,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::AlternativeCost { .. }
         | Effect::ChooseNewTargetsForTargetStackObject
         | Effect::ChangeTargetOfTargetSingleTargetStackObject
-        | Effect::CantBlockTargetThisTurn => {
+        | Effect::CantBlockTargetThisTurn
+        | Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
+        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4826,6 +4855,7 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !crate::ir::is_forsaken_monument_card(card)
         && !is_held_upkeep_draw_card(card))
         || (card.card_types == vec![CardType::Sorcery]
+            && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
             && !is_held_utility_spell(card)
             && !is_held_land_trigger_overload_card(card))
@@ -11467,6 +11497,51 @@ mod tests {
         assert!(!earlier.card_types.contains(&CardType::Creature));
     }
 
+    fn random_spells() -> [CardDefinition; 2] {
+        [
+            crate::generated::tibalts_trickery::definition().clone(),
+            crate::generated::reckless_handling::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn random_spell_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&random_spells()).unwrap();
+        let [trickery, reckless] = random_spells();
+        let mut sorcery = trickery.clone();
+        sorcery.card_types = vec![CardType::Sorcery];
+        assert!(validate_runtime_capabilities(&[sorcery]).is_err());
+        let mut three = reckless.clone();
+        three.abilities[0].effects[1] =
+            Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 3 };
+        assert!(validate_runtime_capabilities(&[three]).is_err());
+        let mut tutor_only = reckless;
+        tutor_only.abilities[0].effects.truncate(1);
+        assert!(validate_runtime_capabilities(&[tutor_only]).is_err());
+    }
+
+    #[test]
+    fn random_spells_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = random_spells()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 10);
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert!(simulation.state.cards_in(Zone::Exile).is_empty());
+    }
+
     fn alt_cost_modal_instants() -> [CardDefinition; 3] {
         [
             crate::generated::deflecting_swat::definition().clone(),
@@ -11533,6 +11608,22 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in alt_cost_modal_instants() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    #[test]
+    fn decks_with_random_spells_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in random_spells() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

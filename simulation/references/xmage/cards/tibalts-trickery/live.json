@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6ff2a8f43ed6da3b47bbb3248d9df83ef088cf88b25f4414e92b330fbebb2e76",
+  "adapter_source_sha256": "d54aa6dbc18fc91888c4023d0578dfc3e1dd587b7f1f4f9914ec9ad22b6d5aba",
+  "prompt_sha256": "b364b7c4c25f84600680b864ae6ff278b61698c84e25ac6d7c402a351352f1ad",
+  "scenarios": {
+    "counter-mill-cast": {
+      "method": "countersMillsAndCastsFirstNonlandFree",
+      "status": "passed",
+      "semantics": [
+        "counter target spell",
+        "its controller mills 1, 2, or 3 cards chosen at random",
+        "then exiles from the top until a nonland card, which they may cast without paying its mana cost",
+        "the other exiled cards go to the bottom of their library"
+      ]
+    },
+    "decline": {
+      "method": "decliningTheCastBottomsTheCardToo",
+      "status": "passed",
+      "semantics": [
+        "the free cast is optional; a declined card stays exiled and goes to the bottom with the rest"
+      ]
+    },
+    "same-name": {
+      "method": "cardWithTheSpellsNameIsSkipped",
+      "status": "passed",
+      "semantics": [
+        "a nonland card with the countered spell's name does not stop the exiling"
+      ]
+    },
+    "all-lands": {
+      "method": "onlyLandsNothingIsCast",
+      "status": "passed",
+      "semantics": [
+        "with no nonland card the whole library is exiled, nothing is cast, and every exiled card is bottomed"
+      ]
+    },
+    "short-library": {
+      "method": "shortLibraryRunsOut",
+      "status": "passed",
+      "semantics": [
+        "the mill and the exiling stop when the library runs out"
+      ]
+    },
+    "uncounterable": {
+      "method": "uncounterableSpellStillTriggersTheRest",
+      "status": "passed",
+      "semantics": [
+        "a spell that can't be countered stays on the stack and resolves, and the mill, exile, and free cast still happen"
+      ]
+    },
+    "fizzle": {
+      "method": "targetAlreadyCounteredDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "if the target spell is gone, Tibalt's Trickery does nothing (no second mill, exile, or cast)"
+      ]
+    }
+  }
+}

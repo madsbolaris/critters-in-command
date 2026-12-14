@@ -1,0 +1,45 @@
+{
+  "card": "Reckless Handling",
+  "required_scenarios": [
+    {
+      "id": "tutored-discarded",
+      "method": "tutoredArtifactIsDiscardedAndDealsDamage",
+      "semantics": [
+        "search your library for an artifact card, reveal it, put it into your hand",
+        "then discard a card at random; the tutored card can be the discarded card",
+        "an artifact discarded this way deals 2 damage to each opponent"
+      ]
+    },
+    {
+      "id": "fail-to-find-nonartifact",
+      "method": "noArtifactFoundNonartifactDiscardedNoDamage",
+      "semantics": [
+        "the search may find nothing; the discard still happens",
+        "a nonartifact discard deals no damage"
+      ]
+    },
+    {
+      "id": "all-artifacts",
+      "method": "handOfArtifactsAlwaysDealsDamage",
+      "semantics": [
+        "any artifact discarded at random deals 2 damage to each opponent"
+      ]
+    },
+    {
+      "id": "empty-hand",
+      "method": "emptyHandDiscardsNothing",
+      "semantics": [
+        "with an empty hand after the search nothing is discarded and no damage is dealt"
+      ]
+    },
+    {
+      "id": "mixed-hand",
+      "method": "mixedHandDamageExactlyWhenArtifactDiscarded",
+      "semantics": [
+        "exactly one card is discarded at random from the hand as it is after the search",
+        "damage is dealt if and only if the discarded card is an artifact"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

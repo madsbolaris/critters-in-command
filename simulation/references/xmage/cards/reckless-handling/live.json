@@ -1,0 +1,48 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5f93e02322d208470969089cd2879c69dff32f1ec1ca4cb2559b95c5e76cb0cd",
+  "adapter_source_sha256": "c58b4443fbf259958e22315a4e59c915f8f8df205ddf7ad6e6c12daafb908a78",
+  "prompt_sha256": "1b9c111475492a285217f1d450217be0afb3ff8bf90cc4315c2056f6d6b1beee",
+  "scenarios": {
+    "tutored-discarded": {
+      "method": "tutoredArtifactIsDiscardedAndDealsDamage",
+      "status": "passed",
+      "semantics": [
+        "search your library for an artifact card, reveal it, put it into your hand",
+        "then discard a card at random; the tutored card can be the discarded card",
+        "an artifact discarded this way deals 2 damage to each opponent"
+      ]
+    },
+    "fail-to-find-nonartifact": {
+      "method": "noArtifactFoundNonartifactDiscardedNoDamage",
+      "status": "passed",
+      "semantics": [
+        "the search may find nothing; the discard still happens",
+        "a nonartifact discard deals no damage"
+      ]
+    },
+    "all-artifacts": {
+      "method": "handOfArtifactsAlwaysDealsDamage",
+      "status": "passed",
+      "semantics": [
+        "any artifact discarded at random deals 2 damage to each opponent"
+      ]
+    },
+    "empty-hand": {
+      "method": "emptyHandDiscardsNothing",
+      "status": "passed",
+      "semantics": [
+        "with an empty hand after the search nothing is discarded and no damage is dealt"
+      ]
+    },
+    "mixed-hand": {
+      "method": "mixedHandDamageExactlyWhenArtifactDiscarded",
+      "status": "passed",
+      "semantics": [
+        "exactly one card is discarded at random from the hand as it is after the search",
+        "damage is dealt if and only if the discarded card is an artifact"
+      ]
+    }
+  }
+}

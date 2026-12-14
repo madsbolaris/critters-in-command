@@ -6,6 +6,38 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## Random spells: Tibalt's Trickery + Reckless Handling Dec 14, 2026 — Bello 85/100, extraction 123/860
+
+- Claude Opus slice (coordinator to verify gates and commit). Extractor
+  exact-shape (xmage_random_spells.rs): constructor templates, imports, both
+  card-local effects verified token for token, 26 negatives.
+- Randomness is an explicit validated choice input everywhere, no RNG:
+  `GameState::resolve_top_with_trickery_choice(TrickeryChoice { random 1..=3,
+  cast, bottom_order })` and `resolve_top_with_random_discard(search,
+  discard)`; plain `resolve_top` fails closed (MissingRandomChoice).
+- Trickery: target spell gone -> does nothing (no mill); uncounterable spell
+  stays and the rest still happens (XMage ignores counter()); mill min(r,
+  library); exile until nonland with a different name; may-cast free uses the
+  Cosmic Cube shape (permanent cards only; exiled instant/sorcery/Aura/{X}/no
+  cost fail closed UnsupportedCopyOrFreeCast); rest bottomed in a validated
+  permutation (none needed for 0-1 cards). Commander among countered/milled/
+  exiled cards, or a ward trigger indexed above the countered spell, fails
+  closed (UnsupportedRandomSpellShape). 29 scenarios, 7 family mutations, all killed.
+- Reckless Handling: artifact tutor (fail to find legal, reveal, shuffle),
+  then discard a card from the post-search hand (explicit card), 2 damage to
+  each opponent iff artifact; empty hand -> no discard. 16 scenarios incl.
+  3- and 4-player damage (live test 2-player only), 10 family mutations,
+  all killed.
+- Goldfish: both held, never cast (documented, unit-tested).
+- Live XMage: XMage RandomUtil not pinned; every live assertion holds for all
+  random outcomes (mill 1-3 invariants, Reckless iff-relation). Trickery 7/7
+  and Reckless 5/5, attempt 1 each, no AUTO_SERVER warning, no waivers, no
+  seed pinning. Gates: fmt, clippy -D warnings, cargo test (510 lib + all
+  groups), Python 33 OK, verify-phase1 OK, compile-deck 85/100, audit-decks
+  123/860.
+- Next: library filters (Belbe's Portal, Moonsilver Key, Mystic Forge),
+  MDFC/meld/saga/rest. Trading Post + Unwinding Clock blocked, never waive.
+
 ## PAUSED on Claude Pro limit Dec 14, 2026 ~19:08 UTC — Bello 83/100
 
 - Alt-cost/modal slice committed 16272bf and pushed to origin/main + branch

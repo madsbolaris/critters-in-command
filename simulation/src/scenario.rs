@@ -19,6 +19,7 @@ mod land_trigger_overload;
 mod lands;
 mod metalcraft;
 mod phase_channel_aura;
+mod random_spells;
 mod spells;
 mod stash;
 mod tokens;
@@ -36,6 +37,7 @@ pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
 pub use lands::{LdCard, LdRole, LdScenario, LdStep, LdZone};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
+pub use random_spells::{RsCard, RsRole, RsScenario, RsStep, RsZone};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
 pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
@@ -226,6 +228,12 @@ pub enum ScenarioAction {
     /// modes (destroy artifact, change the single target, can't block), in a registered world.
     AltCostModal {
         case: AcScenario,
+    },
+    /// Tibalt's Trickery's counter, random mill, exile-until, free cast, and random bottom
+    /// order, and Reckless Handling's artifact tutor, random discard, and damage to each
+    /// opponent, in a registered world with every random outcome an explicit choice.
+    RandomSpells {
+        case: RsScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -508,6 +516,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(alt_cost_modal) = alt_cost_modal::generate(card) else {
         return scenarios;
     };
+    let Some(random_spells) = random_spells::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -524,6 +535,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(lands);
     scenarios.extend(upkeep_draw);
     scenarios.extend(alt_cost_modal);
+    scenarios.extend(random_spells);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -551,6 +563,10 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Deflecting Swat's, Force of Vigor's, and Untimely Malfunction's abilities belong to
         // `alt_cost_modal`.
         if alt_cost_modal::owns_ability(ability) {
+            continue;
+        }
+        // Tibalt's Trickery's and Reckless Handling's abilities belong to `random_spells`.
+        if random_spells::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -720,6 +736,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || lands::owns_ability(ability)
             || upkeep_draw::owns_ability(ability)
             || alt_cost_modal::owns_ability(ability)
+            || random_spells::owns_ability(ability)
         {
             continue;
         }
@@ -1331,6 +1348,9 @@ pub fn execute(
     }
     if let ScenarioAction::AltCostModal { case } = action {
         return alt_cost_modal::execute(card, case);
+    }
+    if let ScenarioAction::RandomSpells { case } = action {
+        return random_spells::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

@@ -1,0 +1,12 @@
+{
+  "name": "Reckless Handling",
+  "slug": "reckless-handling",
+  "xmage_class": "RecklessHandling",
+  "xmage_package": "mage.cards.r",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5f93e02322d208470969089cd2879c69dff32f1ec1ca4cb2559b95c5e76cb0cd",
+  "generated_module": "reckless_handling",
+  "adapter_class": "CicGeneratedRecklessHandlingTest"
+}

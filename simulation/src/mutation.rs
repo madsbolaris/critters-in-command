@@ -474,6 +474,107 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(lands_family_mutations(card));
     mutations.extend(upkeep_draw_mutations(card));
     mutations.extend(alt_cost_modal_mutations(card));
+    mutations.extend(random_spells_mutations(card));
+    mutations
+}
+
+/// Mutations for Tibalt's Trickery (the target zone, the effect gone or swapped, the card
+/// type and cost) and Reckless Handling (the tutor's filter and reveal, the damage amount,
+/// each effect gone, the effect order, an added target). Every one is behavioral except the
+/// printed mana costs and Tibalt's Trickery's card type, which the snapshots don't expose.
+pub fn random_spells_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Effect as E, ManaSymbol, Zone};
+    type Edit = fn(&mut CardDefinition);
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_tibalts_trickery_card(card) {
+        structural_edits = vec![
+            ("Trickery costs {2}{R}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(2), ManaSymbol::Red];
+            }),
+            ("Trickery is a sorcery", |card| {
+                card.card_types = vec![CardType::Sorcery];
+            }),
+        ];
+        vec![
+            ("it targets a permanent", |card| {
+                card.abilities[0].targets[0].zones = vec![Zone::Battlefield];
+            }),
+            ("it may target nothing", |card| {
+                card.abilities[0].targets[0].minimum = 0;
+            }),
+            ("it does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("it only chooses new targets", |card| {
+                card.abilities[0].effects = vec![E::ChooseNewTargetsForTargetStackObject];
+            }),
+            ("it discards at random instead", |card| {
+                card.abilities[0].effects =
+                    vec![E::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 2 }];
+            }),
+        ]
+    } else if crate::ir::is_reckless_handling_card(card) {
+        structural_edits = vec![("Reckless Handling costs {2}{R}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(2), ManaSymbol::Red];
+        })];
+        vec![
+            ("it tutors a creature", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Creature],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                };
+            }),
+            ("it tutors any card", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                };
+            }),
+            ("the tutored card is not revealed", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::artifact_card_search_filter(),
+                    reveal: false,
+                };
+            }),
+            ("it deals 3 damage", |card| {
+                card.abilities[0].effects[1] =
+                    E::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 3 };
+            }),
+            ("it deals 1 damage", |card| {
+                card.abilities[0].effects[1] =
+                    E::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 1 };
+            }),
+            ("it never discards", |card| {
+                card.abilities[0].effects.truncate(1);
+            }),
+            ("it never tutors", |card| {
+                card.abilities[0].effects.remove(0);
+            }),
+            ("it discards before tutoring", |card| {
+                card.abilities[0].effects.swap(0, 1);
+            }),
+            ("it targets a spell", |card| {
+                card.abilities[0].targets = vec![crate::ir::stack_object_target()];
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

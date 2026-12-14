@@ -376,6 +376,24 @@ pub enum Event {
     StackTargetsChanged(CardInstanceId, Vec<ObjectId>),
     /// This creature can't block this turn (Untimely Malfunction's third mode).
     CantBlockThisTurn(ObjectId),
+    /// The explicit random number of Tibalt's Trickery ("choose 1, 2, or 3 at random").
+    RandomNumberChosen(u8),
+    /// This spell was countered by a resolving spell's effect (Tibalt's Trickery) and put into
+    /// its owner's graveyard.
+    TargetSpellCountered(CardInstanceId),
+    /// This player exiled these cards from the top of their library (top first), stopping at
+    /// the first nonland card with a different name (Tibalt's Trickery).
+    CardsExiledFromLibraryTop(PlayerId, Vec<CardInstanceId>),
+    /// This player cast this exiled card without paying its mana cost (Tibalt's Trickery).
+    CastFromExileWithoutPayingManaCost(PlayerId, CardInstanceId),
+    /// This player declined to cast this exiled card (Tibalt's Trickery).
+    CastFromExileDeclined(PlayerId, CardInstanceId),
+    /// This player discarded this card at random (Reckless Handling; the random pick is an
+    /// explicit choice).
+    CardDiscardedAtRandom(PlayerId, CardInstanceId),
+    /// This player was dealt this much noncombat damage by a resolving spell (Reckless
+    /// Handling).
+    PlayerDealtDamage(PlayerId, u16),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -390,6 +408,20 @@ pub enum Event {
 pub struct TargetControllerSearchChoice {
     pub search: bool,
     pub card: Option<CardInstanceId>,
+}
+
+/// The answers to Tibalt's Trickery's resolution (`Effect::
+/// CounterTargetSpellMillRandomExileUntilMayCastFree`), in XMage's order: the random number
+/// (1, 2, or 3; supplied by the caller in place of `RandomUtil.nextInt(3) + 1`), whether the
+/// countered spell's controller casts the exiled nonland card without paying its mana cost
+/// (`None` exactly when no such card was exiled), and the random order in which the cards
+/// still exiled go to the bottom of their library (each exactly once, the last bottommost;
+/// empty when at most one card remains).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrickeryChoice {
+    pub random: Option<u8>,
+    pub cast: Option<bool>,
+    pub bottom_order: Vec<CardInstanceId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2180,6 +2212,353 @@ impl GameState {
                 _ => return Err(EngineError::UnsupportedTarget),
             }
         }
+        Ok(())
+    }
+
+    /// Resolve the top object, a Tibalt's Trickery (`Effect::
+    /// CounterTargetSpellMillRandomExileUntilMayCastFree`), with `choice`, in XMage's order
+    /// (`TibaltsTrickeryEffect.apply`):
+    ///
+    /// 1. If the target spell is no longer a legal target (left the stack), the spell does
+    ///    nothing (CR 608.2b): no counter, no mill, and `choice` is not consulted.
+    /// 2. The target spell is countered (put into its owner's graveyard). A spell that can't
+    ///    be countered stays on the stack (`Event::CounterPrevented`) and, as XMage ignores
+    ///    `counter`'s result, everything else still happens.
+    /// 3. `choice.random` (1, 2, or 3; `MissingRandomChoice` / `InvalidRandomChoice`
+    ///    otherwise) cards are milled by the spell's controller (fewer if their library is
+    ///    smaller).
+    /// 4. They exile cards from the top of their library until they exile a nonland card whose
+    ///    name differs from the countered spell's (or the library runs out).
+    /// 5. If such a card was exiled, `choice.cast` must answer whether they cast it without
+    ///    paying its mana cost (`MissingRandomChoice` if `None`; `IllegalSelection` if given
+    ///    when there is no card). A cast puts it on the stack like Cosmic Cube's free cast;
+    ///    shapes that cast can't model (an instant or sorcery, an Aura, `{X}`, no mana cost)
+    ///    fail closed (`UnsupportedCopyOrFreeCast`).
+    /// 6. The cards still exiled go to the bottom of that library in `choice.bottom_order`
+    ///    (each exactly once, last bottommost; empty when at most one card remains), otherwise
+    ///    `IllegalSelection`.
+    ///
+    /// A commander among the countered, milled, or exiled cards, or a pending ward trigger
+    /// referring to a stack index above the countered spell, fails closed
+    /// (`UnsupportedRandomSpellShape`). Failure leaves the state unchanged.
+    pub fn resolve_top_with_trickery_choice(
+        &mut self,
+        choice: TrickeryChoice,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        if object.effects != [Effect::CounterTargetSpellMillRandomExileUntilMayCastFree] {
+            return Err(EngineError::UnexpectedRandomChoice);
+        }
+        let mut next = self.clone();
+        next.stack.pop();
+        next.resolve_trickery(&object, &choice)?;
+        next.finish_spell(object.spell_card)?;
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn resolve_trickery(
+        &mut self,
+        object: &StackObject,
+        choice: &TrickeryChoice,
+    ) -> Result<(), EngineError> {
+        if object.spell_card.is_none()
+            || object.targets.len() != 1
+            || object.target_specs.len() != 1
+            || object.target_specs[0].zones != [Zone::Stack]
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let legal = self
+            .validate_targets(&object.target_specs, object.controller, &object.targets)
+            .is_ok()
+            && self
+                .validate_stack_object_targets(
+                    &object.effects,
+                    &object.target_specs,
+                    &object.targets,
+                )
+                .is_ok();
+        let Some(index) = self.stack_spell_index(object.targets[0]).filter(|_| legal) else {
+            self.events.push(Event::AbilityFizzled);
+            return Ok(());
+        };
+        let targeted = self.stack[index].clone();
+        let spell = targeted.spell_card.ok_or(EngineError::UnsupportedTarget)?;
+        let spell_name = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .name
+            .clone();
+        let caster = targeted.controller;
+        let player = game::PlayerId::new(caster as u32);
+        // Counter it (XMage ignores the result: an uncounterable spell stays).
+        if self.cant_be_countered(&targeted) {
+            self.events.push(Event::CounterPrevented(spell));
+        } else {
+            if self.game.card(spell).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedRandomSpellShape);
+            }
+            // Ward triggers refer to the stack by index; removing a lower object would shift
+            // the objects they refer to.
+            let shifted = self.stack.iter().any(|other| {
+                matches!(
+                    other.reference.as_deref(),
+                    Some(StackReference::Targeting { index: referenced, .. }) if *referenced > index
+                )
+            });
+            if shifted {
+                return Err(EngineError::UnsupportedRandomSpellShape);
+            }
+            self.stack.remove(index);
+            let owner = self.game.card(spell).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(spell, game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::TargetSpellCountered(spell));
+        }
+        let random = choice.random.ok_or(EngineError::MissingRandomChoice)?;
+        if !(1..=3).contains(&random) {
+            return Err(EngineError::InvalidRandomChoice);
+        }
+        self.events.push(Event::RandomNumberChosen(random));
+        let library: Vec<CardInstanceId> = self
+            .game
+            .cards_in(game::Zone::Library(player))
+            .iter()
+            .rev()
+            .copied()
+            .collect();
+        let milled: Vec<CardInstanceId> =
+            library.iter().take(usize::from(random)).copied().collect();
+        let mut exiled = Vec::new();
+        let mut found = None;
+        for card in library.iter().skip(milled.len()) {
+            exiled.push(*card);
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if !definition.card_types.contains(&CardType::Land) && definition.name != spell_name {
+                found = Some(*card);
+                break;
+            }
+        }
+        for card in milled.iter().chain(&exiled) {
+            if self.game.card(*card).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedRandomSpellShape);
+            }
+        }
+        for card in &milled {
+            let owner = self.game.card(*card).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(*card, game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+        }
+        if !milled.is_empty() {
+            self.events.push(Event::CardsMilled(caster, milled));
+        }
+        for card in &exiled {
+            self.game
+                .move_card(*card, game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+        }
+        if !exiled.is_empty() {
+            self.events
+                .push(Event::CardsExiledFromLibraryTop(caster, exiled.clone()));
+        }
+        let mut cast = None;
+        match (found, choice.cast) {
+            (None, None) => {}
+            (None, Some(_)) => return Err(EngineError::IllegalSelection),
+            (Some(_), None) => return Err(EngineError::MissingRandomChoice),
+            (Some(card), Some(false)) => {
+                self.events.push(Event::CastFromExileDeclined(caster, card));
+            }
+            (Some(card), Some(true)) => {
+                self.put_free_permanent_spell_on_stack(card, caster)?;
+                self.events
+                    .push(Event::CastFromExileWithoutPayingManaCost(caster, card));
+                cast = Some(card);
+            }
+        }
+        let rest: Vec<CardInstanceId> = exiled
+            .iter()
+            .filter(|card| Some(**card) != cast)
+            .copied()
+            .collect();
+        let order: Vec<CardInstanceId> = if rest.len() <= 1 {
+            if !choice.bottom_order.is_empty() {
+                return Err(EngineError::IllegalSelection);
+            }
+            rest.clone()
+        } else {
+            let mut ordered = choice.bottom_order.clone();
+            ordered.sort();
+            let mut expected = rest.clone();
+            expected.sort();
+            if ordered != expected {
+                return Err(EngineError::IllegalSelection);
+            }
+            choice.bottom_order.clone()
+        };
+        for card in &order {
+            self.game
+                .move_card_with(
+                    *card,
+                    game::Zone::Library(player),
+                    game::MoveOptions {
+                        position: game::ZonePosition::Bottom,
+                        commander_replacement: false,
+                    },
+                )
+                .map_err(EngineError::Game)?;
+        }
+        if !order.is_empty() {
+            self.events
+                .push(Event::CardsPutOnLibraryBottom(caster, order));
+        }
+        self.sync_zone_counts()
+    }
+
+    /// Cast `card` (in exile) without paying its mana cost for `controller` as Cosmic Cube's
+    /// free cast does: only a permanent card with a nonempty mana cost without `{X}` that is
+    /// not an Aura (no targets, no mode, no X to choose) — anything else fails closed with
+    /// `UnsupportedCopyOrFreeCast`, before anything moves.
+    fn put_free_permanent_spell_on_stack(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        if definition
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery | CardType::Land))
+            || definition.subtypes.contains(&Subtype::Aura)
+            || definition.mana_cost.is_empty()
+            || definition.mana_cost.contains(&ManaSymbol::X)
+        {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        self.game
+            .move_card(card, game::Zone::Stack)
+            .map_err(EngineError::Game)?;
+        self.game
+            .object_mut(card)
+            .map_err(EngineError::Game)?
+            .controller = game::PlayerId::new(controller as u32);
+        self.stack.push(StackObject {
+            controller,
+            source_id: 1,
+            effects: vec![],
+            spell_card: Some(card),
+            targets: Vec::new(),
+            target_specs: Vec::new(),
+            intervening_if: None,
+            source_colors: Vec::new(),
+            x_value: None,
+            reference: None,
+        });
+        self.events.push(Event::SpellPutOnStack(card, controller));
+        self.queue_spell_cast_triggers(card, controller)
+    }
+
+    /// Resolve the top object, a Reckless Handling (`SearchLibraryPutInHand` for an artifact,
+    /// then `Effect::DiscardAtRandomIfArtifactDamageEachOpponent`), in XMage's order: search
+    /// with `search` (fail to find is legal; the found card is revealed and put into the
+    /// hand; the library is shuffled either way), then, if the controller's hand is not
+    /// empty, discard `discard` — the caller's stand-in for the random pick, which must be a
+    /// card in that hand at that point (the tutored card included; `MissingRandomChoice` if
+    /// `None`, `IllegalSelection` otherwise) — and if it is an artifact card each opponent
+    /// still in the game is dealt `amount` damage. With an empty hand nothing is discarded
+    /// and `discard` must be `None` (`IllegalSelection`). A commander discarded this way
+    /// fails closed (`UnsupportedRandomSpellShape`). Failure leaves the state unchanged.
+    pub fn resolve_top_with_random_discard(
+        &mut self,
+        search: LibrarySearchChoice,
+        discard: Option<CardInstanceId>,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        let (search_effect, amount) = match object.effects.as_slice() {
+            [
+                search @ Effect::SearchLibraryPutInHand { .. },
+                Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount },
+            ] if object.spell_card.is_some() && object.targets.is_empty() => {
+                (search.clone(), *amount)
+            }
+            _ => return Err(EngineError::UnexpectedRandomChoice),
+        };
+        let mut next = self.clone();
+        next.stack.pop();
+        let controller = object.controller;
+        let player = game::PlayerId::new(controller as u32);
+        let result = next
+            .game
+            .search_library_put_in_hand(player, &search_effect, &next.definitions, search)
+            .map_err(EngineError::Game)?;
+        next.sync_zone_counts()?;
+        next.events.push(Event::LibrarySearchResolved {
+            selected: result.selected,
+            revealed: result.revealed,
+            shuffled: result.shuffled,
+        });
+        let hand = next.game.cards_in(game::Zone::Hand(player)).to_vec();
+        match (hand.is_empty(), discard) {
+            (true, None) => {}
+            (true, Some(_)) => return Err(EngineError::IllegalSelection),
+            (false, None) => return Err(EngineError::MissingRandomChoice),
+            (false, Some(card)) => {
+                if !hand.contains(&card) {
+                    return Err(EngineError::IllegalSelection);
+                }
+                if next.game.card(card).map_err(EngineError::Game)?.commander {
+                    return Err(EngineError::UnsupportedRandomSpellShape);
+                }
+                let artifact = next
+                    .definitions
+                    .get(&card)
+                    .ok_or(EngineError::MissingDefinition)?
+                    .card_types
+                    .contains(&CardType::Artifact);
+                let owner = next.game.card(card).map_err(EngineError::Game)?.owner;
+                next.game
+                    .move_card(card, game::Zone::Graveyard(owner))
+                    .map_err(EngineError::Game)?;
+                next.events
+                    .push(Event::CardDiscardedAtRandom(controller, card));
+                next.sync_zone_counts()?;
+                if artifact {
+                    // Each opponent still in the game, in turn order (XMage
+                    // `game.getOpponents`); life is mirrored into the shared game.
+                    let resources_before = next.players.clone();
+                    for opponent in 0..next.players.len() {
+                        if opponent == controller
+                            || next
+                                .game
+                                .player(game::PlayerId::new(opponent as u32))
+                                .map_err(EngineError::Game)?
+                                .eliminated
+                        {
+                            continue;
+                        }
+                        next.players[opponent].life -= i32::from(amount);
+                        next.events.push(Event::PlayerDealtDamage(opponent, amount));
+                    }
+                    next.sync_player_resources(&resources_before)?;
+                }
+            }
+        }
+        next.finish_spell(object.spell_card)?;
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        *self = next;
         Ok(())
     }
 
@@ -6268,6 +6647,12 @@ impl GameState {
                 // Resolved target by target (`resolve_each_legal_target`); any other path fails
                 // closed.
                 Effect::CantBlockTargetThisTurn => return Err(EngineError::UnsupportedTarget),
+                // Resolved only with explicit random answers (`resolve_top_with_trickery_choice`,
+                // `resolve_top_with_random_discard`); any other path fails closed.
+                Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
+                | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => {
+                    return Err(EngineError::MissingRandomChoice);
+                }
                 Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
                     count,
                     land_token,
@@ -7614,6 +7999,19 @@ pub enum EngineError {
     /// the required color from the caster's own hand; Deflecting Swat: a card offered for a
     /// cost that exiles nothing).
     InvalidAlternativeCostPayment,
+    /// A random choice (Tibalt's Trickery's number, its may-cast answer, or Reckless
+    /// Handling's discarded card) was not supplied: such spells resolve only through
+    /// `resolve_top_with_trickery_choice` / `resolve_top_with_random_discard`.
+    MissingRandomChoice,
+    /// Random-spell answers were given for a top stack object that is not Tibalt's Trickery
+    /// or Reckless Handling.
+    UnexpectedRandomChoice,
+    /// Tibalt's Trickery's random number is not 1, 2, or 3.
+    InvalidRandomChoice,
+    /// A Tibalt's Trickery shape the engine does not model: a commander among the countered,
+    /// milled, or exiled cards (command-zone replacement), or a pending ward trigger above the
+    /// countered spell that refers to the stack by index.
+    UnsupportedRandomSpellShape,
 }
 
 #[cfg(test)]

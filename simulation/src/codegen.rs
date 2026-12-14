@@ -726,6 +726,16 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             "Effect::ChangeTargetOfTargetSingleTargetStackObject,",
         ),
         Effect::CantBlockTargetThisTurn => line(output, indent, "Effect::CantBlockTargetThisTurn,"),
+        Effect::CounterTargetSpellMillRandomExileUntilMayCastFree => line(
+            output,
+            indent,
+            "Effect::CounterTargetSpellMillRandomExileUntilMayCastFree,",
+        ),
+        Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount } => line(
+            output,
+            indent,
+            &format!("Effect::DiscardAtRandomIfArtifactDamageEachOpponent {{ amount: {amount} }},"),
+        ),
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
             indent,

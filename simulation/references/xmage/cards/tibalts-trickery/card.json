@@ -1,0 +1,12 @@
+{
+  "name": "Tibalt's Trickery",
+  "slug": "tibalts-trickery",
+  "xmage_class": "TibaltsTrickery",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6ff2a8f43ed6da3b47bbb3248d9df83ef088cf88b25f4414e92b330fbebb2e76",
+  "generated_module": "tibalts_trickery",
+  "adapter_class": "CicGeneratedTibaltsTrickeryTest"
+}

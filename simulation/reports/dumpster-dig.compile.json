@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 83,
-  "unsupported_cards": 17,
+  "supported_cards": 85,
+  "unsupported_cards": 15,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -3337,9 +3337,52 @@
     {
       "name": "Reckless Handling",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped expression after SearchLibraryPutInHandEffect constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Reckless Handling",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [
+                      "Artifact"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": true
+                }
+              },
+              {
+                "DiscardAtRandomIfArtifactDamageEachOpponent": {
+                  "amount": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Ring of Three Wishes",
@@ -4255,9 +4298,56 @@
     {
       "name": "Tibalt's Trickery",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect TibaltsTrickeryEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Tibalt's Trickery",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CounterTargetSpellMillRandomExileUntilMayCastFree"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Trading Post",

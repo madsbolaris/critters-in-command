@@ -874,6 +874,27 @@ pub enum Effect {
     /// each target creature that is still legal can't be declared as a blocker until the end
     /// of this turn. Only valid as Untimely Malfunction's third mode.
     CantBlockTargetThisTurn,
+    /// "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many
+    /// cards, then exiles cards from the top of their library until they exile a nonland card
+    /// with a different name than that spell. They may cast that card without paying its mana
+    /// cost. Then they put the exiled cards on the bottom of their library in a random order."
+    /// (Tibalt's Trickery's card-local `TibaltsTrickeryEffect`). The random number, the
+    /// may-cast answer, and the random bottom order are explicit validated choices
+    /// (`GameState::resolve_top_with_trickery_choice`); nothing is random in the engine. As
+    /// XMage does, the counter's result is ignored (an uncounterable spell stays on the stack
+    /// and the rest still happens). Only valid as Tibalt's Trickery's single spell effect with
+    /// `stack_object_target` (the engine only targets spells on the stack).
+    CounterTargetSpellMillRandomExileUntilMayCastFree,
+    /// ", then discard a card at random. If an artifact card was discarded this way, {this}
+    /// deals `amount` damage to each opponent." (Reckless Handling's card-local
+    /// `RecklessHandlingEffect`): with an empty hand nothing happens; otherwise exactly one
+    /// card of the controller's hand (an explicit validated choice standing for the random
+    /// pick) is discarded, and if it is an artifact card each opponent is dealt `amount`
+    /// damage. Only valid as Reckless Handling's second spell effect, after its artifact
+    /// tutor.
+    DiscardAtRandomIfArtifactDamageEachOpponent {
+        amount: u16,
+    },
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -1399,10 +1420,13 @@ impl CardDefinition {
             validate_lands_family_parts(self, ability)?;
             validate_upkeep_draw_parts(self, ability)?;
             validate_alt_cost_modal_parts(self, ability)?;
+            validate_random_spell_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
+            let random_spell = is_random_spell(ability) && is_random_spell_card(self);
             if spell_parts
                 && !alt_cost_modal_spell
+                && !random_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -1553,6 +1577,7 @@ impl CardDefinition {
                 && ability.targets.is_empty()
                 && ability.effects.len() == 1;
             if targetless_activation
+                && !random_spell
                 && !((ability.kind == AbilityKind::Activated
                     && ability.cost != Cost::None
                     && ability.trigger.is_none()
@@ -3570,8 +3595,11 @@ fn is_alt_cost_modal_target(target: &TargetSpec) -> bool {
 /// Malfunction may have (an alternative cost, a stack-object target, the new-targets or
 /// change-the-target effects, the can't-block effect, or the up-to-two / one-or-two targets).
 pub fn is_alt_cost_modal_family_part(ability: &Ability) -> bool {
-    ability.effects.iter().any(is_alt_cost_modal_effect)
-        || ability.targets.iter().any(is_alt_cost_modal_target)
+    // Tibalt's Trickery's exact spell ability also targets a spell on the stack; it belongs
+    // to the random-spell family (`is_random_spell_family_part`).
+    !is_tibalts_trickery_spell(ability)
+        && (ability.effects.iter().any(is_alt_cost_modal_effect)
+            || ability.targets.iter().any(is_alt_cost_modal_target))
 }
 
 /// Validate the Deflecting Swat, Force of Vigor, and Untimely Malfunction parts: each may
@@ -3579,6 +3607,106 @@ pub fn is_alt_cost_modal_family_part(ability: &Ability) -> bool {
 fn validate_alt_cost_modal_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
     if is_alt_cost_modal_family_part(ability) && !is_alt_cost_modal_card(card) {
         return Err("alternative costs, stack-object targets, new-target and change-the-target effects, can't-block effects, and up-to-two or one-or-two targets require exactly Deflecting Swat's, Force of Vigor's, or Untimely Malfunction's card shape".into());
+    }
+    Ok(())
+}
+
+/// XMage's `StaticFilters.FILTER_CARD_ARTIFACT_AN` as a library-search filter: any artifact
+/// card (Reckless Handling's tutor).
+pub fn artifact_card_search_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![CardType::Artifact],
+        subtypes_any: vec![],
+        basic: None,
+    }
+}
+
+/// Tibalt's Trickery's spell ability: `TargetSpell()` (a spell on the stack, the engine's
+/// `stack_object_target`) with the single card-local effect
+/// `CounterTargetSpellMillRandomExileUntilMayCastFree`.
+pub fn is_tibalts_trickery_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [stack_object_target()]
+        && ability.effects == [Effect::CounterTargetSpellMillRandomExileUntilMayCastFree]
+}
+
+/// Tibalt's Trickery: a nonlegendary {1}{R} instant whose only ability is
+/// `is_tibalts_trickery_spell`.
+pub fn is_tibalts_trickery_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_tibalts_trickery_spell(spell))
+}
+
+/// Reckless Handling's spell ability, in XMage's order: "Search your library for an artifact
+/// card, reveal it, put it into your hand, shuffle" (`SearchLibraryPutInHandEffect(new
+/// TargetCardInLibrary(FILTER_CARD_ARTIFACT_AN), true)`), then the card-local "discard a card
+/// at random. If an artifact card was discarded this way, Reckless Handling deals 2 damage to
+/// each opponent."; untargeted.
+pub fn is_reckless_handling_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::SearchLibraryPutInHand {
+                    filter: artifact_card_search_filter(),
+                    reveal: true,
+                },
+                Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 2 },
+            ]
+}
+
+/// Reckless Handling: a nonlegendary {1}{R} sorcery whose only ability is
+/// `is_reckless_handling_spell`.
+pub fn is_reckless_handling_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_reckless_handling_spell(spell))
+}
+
+/// One of Tibalt's Trickery or Reckless Handling.
+pub fn is_random_spell_card(card: &CardDefinition) -> bool {
+    is_tibalts_trickery_card(card) || is_reckless_handling_card(card)
+}
+
+/// One of the two spell abilities of `is_random_spell_card`.
+pub fn is_random_spell(ability: &Ability) -> bool {
+    is_tibalts_trickery_spell(ability) || is_reckless_handling_spell(ability)
+}
+
+fn is_random_spell_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
+        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => true,
+        Effect::DoIfCostPaid { effect, .. } => is_random_spell_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_random_spell_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_random_spell_effect)),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Tibalt's Trickery or Reckless Handling may have
+/// (the counter-mill-exile-cast effect or the random discard-and-damage effect), or is one of
+/// their exact spell abilities.
+pub fn is_random_spell_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_random_spell_effect) || is_random_spell(ability)
+}
+
+/// Validate the Tibalt's Trickery and Reckless Handling parts: each may appear only in its
+/// exact card shape.
+fn validate_random_spell_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if ability.effects.iter().any(is_random_spell_effect) && !is_random_spell_card(card) {
+        return Err("counter-mill-exile-cast and discard-at-random effects require exactly Tibalt's Trickery's or Reckless Handling's card shape".into());
     }
     Ok(())
 }
