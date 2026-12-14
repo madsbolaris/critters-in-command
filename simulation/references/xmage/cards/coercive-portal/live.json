@@ -1,0 +1,54 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "19c497a7d8583ab3236f4aefbb20fd49f8b621c6668f8385d8f795a797a908a2",
+  "adapter_source_sha256": "ab6e8ef61946a0b70951e54521545fc00df6d61b4f9db02f8cae71810b85d3e5",
+  "prompt_sha256": "4ef95564377daff52d03088d2131dfc7488d55308369f0e6adbc39ca3c2cd3ed",
+  "scenarios": {
+    "homage": {
+      "method": "unanimousHomageDraws",
+      "status": "passed",
+      "semantics": [
+        "starting with you, each player votes for carnage or homage",
+        "if homage gets more votes, draw a card"
+      ]
+    },
+    "carnage": {
+      "method": "unanimousCarnageWipesNonlandPermanents",
+      "status": "passed",
+      "semantics": [
+        "if carnage gets more votes, sacrifice Coercive Portal and destroy all nonland permanents",
+        "lands survive; both players' nonland permanents are destroyed"
+      ]
+    },
+    "tie-carnage-first": {
+      "method": "tieWithControllerCarnageDraws",
+      "status": "passed",
+      "semantics": [
+        "if the vote is tied, draw a card",
+        "carnage needs strictly more votes"
+      ]
+    },
+    "tie-homage-first": {
+      "method": "tieWithControllerHomageDraws",
+      "status": "passed",
+      "semantics": [
+        "if the vote is tied, draw a card"
+      ]
+    },
+    "indestructible": {
+      "method": "indestructibleSurvivesCarnage",
+      "status": "passed",
+      "semantics": [
+        "destroy all nonland permanents: indestructible permanents survive"
+      ]
+    },
+    "your-upkeep-only": {
+      "method": "opponentsUpkeepDoesNotVote",
+      "status": "passed",
+      "semantics": [
+        "the trigger is at the beginning of your upkeep only"
+      ]
+    }
+  }
+}

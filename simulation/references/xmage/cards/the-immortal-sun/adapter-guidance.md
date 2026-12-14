@@ -1,0 +1,14 @@
+# The Immortal Sun: {6} legendary artifact. "Players can't activate planeswalkers' loyalty abilities. At the beginning of your draw step, draw an additional card. Spells you cast cost {1} less to cast. Creatures you control get +1/+1."
+
+Extend `org.mage.test.serverside.base.CardTestCommanderDuelBase` (supplied in metadata), package `org.mage.test.cards.cic`, JUnit 4, class `CicGeneratedTheImmortalSunTest`. Implement all 7 manifest methods (no waivers). Every method calls `setStrictChooseMode(true)` and `execute()`; never move/tap/edit game objects directly after setup.
+
+Setup facts: Commander duel (life 40). A's turn is 1 (A skips the turn-1 draw, CR 103.7a), B's turn is 2, A's next turn is 3. Sun on A's battlefield via `addCard(Zone.BATTLEFIELD, playerA, "The Immortal Sun")`. For draw counts control the libraries: `skipInitShuffling()`, `removeAllCardsFromLibrary(playerA)` / `(playerB)`, then `addCard(Zone.LIBRARY, player, "Island", 5)`. Hands start empty in tests. Use `checkPlayableAbility`, `assertHandCount`, `assertPowerToughness`, `assertPermanentCount`.
+
+Methods:
+1. `drawStepDrawsAnAdditionalCard`: A's library 5 Islands. `setStopAt(3, PhaseStep.PRECOMBAT_MAIN)`. Assert A's hand 2 (normal draw + additional), A's library 3.
+2. `opponentsDrawStepDrawsNoExtra`: Sun on A's battlefield; B's library 5 Islands. `setStopAt(2, PhaseStep.PRECOMBAT_MAIN)`. Assert B's hand 1, B's library 4.
+3. `spellsYouCastCostOneLess`: A's battlefield Sun + one "Forest"; A's hand "Grizzly Bears". `castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Grizzly Bears")`, `setStopAt(1, PhaseStep.BEGIN_COMBAT)`. Assert Grizzly Bears on battlefield 1 and `assertPowerToughness(playerA, "Grizzly Bears", 3, 3)`.
+4. `coloredCostIsNotReduced`: A's battlefield Sun and NO lands; A's hand "Llanowar Elves". `checkPlayableAbility("elves", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "Cast Llanowar Elves", false)`. `setStopAt(1, PhaseStep.BEGIN_COMBAT)`. Assert Llanowar Elves in hand 1.
+5. `opponentsSpellsAreNotReduced`: Sun on A's battlefield; B's battlefield one "Forest"; B's hand "Grizzly Bears". `checkPlayableAbility("opponent", 2, PhaseStep.PRECOMBAT_MAIN, playerB, "Cast Grizzly Bears", false)`. `setStopAt(2, PhaseStep.BEGIN_COMBAT)`. Assert B's hand has Grizzly Bears 1.
+6. `creaturesYouControlGetPlusOne`: A's battlefield Sun + "Grizzly Bears"; B's battlefield "Grizzly Bears". `setStopAt(1, PhaseStep.PRECOMBAT_MAIN)`. Assert A's Grizzly Bears 3/3 and B's Grizzly Bears 2/2 (`assertPowerToughness(playerA, ...)`, `assertPowerToughness(playerB, ...)`).
+7. `playersCannotActivateLoyaltyAbilities`: Sun on A's battlefield; A's battlefield "Liliana of the Veil"; B's battlefield "Liliana of the Veil". `checkPlayableAbility("mine", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "+1:", false)` and `checkPlayableAbility("theirs", 2, PhaseStep.PRECOMBAT_MAIN, playerB, "+1:", false)`. `setStopAt(2, PhaseStep.END_TURN)`. Assert both Lilianas still on the battlefield.

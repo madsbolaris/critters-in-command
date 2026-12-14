@@ -1,0 +1,61 @@
+{
+  "card": "Bonehoard Dracosaur",
+  "required_scenarios": [
+    {
+      "id": "land-and-nonland",
+      "method": "exilesTopTwoLandAndNonlandMakesBothTokens",
+      "semantics": [
+        "at the beginning of your upkeep, exile the top two cards of your library",
+        "a land and a nonland card exiled make one 3/1 red Dinosaur and one Treasure; the third card stays in the library"
+      ]
+    },
+    {
+      "id": "two-lands",
+      "method": "twoLandsMakeOnlyOneDinosaur",
+      "semantics": [
+        "if you exiled a land card this way, create a 3/1 red Dinosaur creature token",
+        "two lands make exactly one Dinosaur and no Treasure"
+      ]
+    },
+    {
+      "id": "two-nonlands",
+      "method": "twoNonlandsMakeOnlyOneTreasure",
+      "semantics": [
+        "if you exiled a nonland card this way, create a Treasure token",
+        "two nonland cards make exactly one Treasure and no Dinosaur"
+      ]
+    },
+    {
+      "id": "one-card-library",
+      "method": "oneCardLibraryExilesOne",
+      "semantics": [
+        "only as many cards as the library holds are exiled",
+        "a one-card library exiles one land and makes only a Dinosaur"
+      ]
+    },
+    {
+      "id": "play-exiled",
+      "method": "playsExiledLandAndCastsExiledCreature",
+      "semantics": [
+        "you may play them this turn",
+        "the exiled land is played as the land drop and the exiled creature is cast paying its cost",
+        "the Dinosaur token is a 3/1"
+      ]
+    },
+    {
+      "id": "opponent-cannot-play",
+      "method": "opponentCannotCastExiledCreature",
+      "semantics": [
+        "only the Dracosaur's controller may play the exiled cards"
+      ]
+    },
+    {
+      "id": "permission-ends",
+      "method": "exiledCardsStayExiledAfterTheTurn",
+      "semantics": [
+        "the permission lasts only this turn; unplayed cards stay exiled"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -472,6 +472,215 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(vehicle_historic_mutations(card));
     mutations.extend(cube_rings_mutations(card));
     mutations.extend(lands_family_mutations(card));
+    mutations.extend(upkeep_draw_mutations(card));
+    mutations
+}
+
+/// Mutations for Bonehoard Dracosaur (the exile count, the token kinds and the Dinosaur's
+/// size and color, the trigger's step and scope, the keywords, its size), Coercive Portal (the
+/// vote replaced by a draw, the trigger's step and scope, its cost), and The Immortal Sun (the
+/// lock, the extra draw's size, step, and scope, the reduction's size, filter, and
+/// optionality, the anthem's size and filter). Every one is behavioral except the printed
+/// characteristics and the token color, which the snapshots don't expose.
+pub fn upkeep_draw_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Effect as E, ManaSymbol, TokenDefinition, TriggerEvent, TriggerScope};
+    type Edit = fn(&mut CardDefinition);
+    fn exile(
+        card: &mut CardDefinition,
+        count: u8,
+        land: TokenDefinition,
+        nonland: TokenDefinition,
+    ) {
+        card.abilities[2].effects = vec![E::ExileTopMayPlayThisTurnCreateTokensByKind {
+            count,
+            land_token: land,
+            nonland_token: nonland,
+        }];
+    }
+    fn trigger_event(card: &mut CardDefinition, index: usize, event: TriggerEvent) {
+        if let Some(trigger) = &mut card.abilities[index].trigger {
+            trigger.event = event;
+        }
+    }
+    fn trigger_scope(card: &mut CardDefinition, index: usize) {
+        if let Some(trigger) = &mut card.abilities[index].trigger {
+            trigger.scope = TriggerScope::EachPlayer;
+        }
+    }
+    fn reduction(card: &mut CardDefinition, amount: u8, card_types: Vec<CardType>, optional: bool) {
+        card.abilities[2].effects = vec![E::ReduceSpellGenericCost {
+            amount,
+            card_types,
+            optional,
+        }];
+    }
+    fn anthem(card: &mut CardDefinition, power: i32, toughness: i32) {
+        card.abilities[3].effects = vec![E::BoostCreaturesYouControl { power, toughness }];
+    }
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_bonehoard_dracosaur_card(card) {
+        structural_edits = vec![
+            ("the Dinosaur token is green", |card| {
+                let mut green = TokenDefinition::dinosaur_3_1();
+                green.colors = vec![crate::ir::Color::Green];
+                exile(card, 2, green, TokenDefinition::treasure());
+            }),
+            ("the Dracosaur costs {4}{R}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(4), ManaSymbol::Red];
+            }),
+        ];
+        vec![
+            ("exiles the top three", |card| {
+                exile(
+                    card,
+                    3,
+                    TokenDefinition::dinosaur_3_1(),
+                    TokenDefinition::treasure(),
+                )
+            }),
+            ("exiles only the top card", |card| {
+                exile(
+                    card,
+                    1,
+                    TokenDefinition::dinosaur_3_1(),
+                    TokenDefinition::treasure(),
+                )
+            }),
+            ("the token kinds are swapped", |card| {
+                exile(
+                    card,
+                    2,
+                    TokenDefinition::treasure(),
+                    TokenDefinition::dinosaur_3_1(),
+                )
+            }),
+            ("both kinds make a Treasure", |card| {
+                exile(
+                    card,
+                    2,
+                    TokenDefinition::treasure(),
+                    TokenDefinition::treasure(),
+                )
+            }),
+            ("both kinds make a Dinosaur", |card| {
+                exile(
+                    card,
+                    2,
+                    TokenDefinition::dinosaur_3_1(),
+                    TokenDefinition::dinosaur_3_1(),
+                )
+            }),
+            ("the Dinosaur is a 3/3", |card| {
+                let mut big = TokenDefinition::dinosaur_3_1();
+                big.toughness = 3;
+                exile(card, 2, big, TokenDefinition::treasure());
+            }),
+            ("the Dinosaur is a 2/1", |card| {
+                let mut small = TokenDefinition::dinosaur_3_1();
+                small.power = 2;
+                exile(card, 2, small, TokenDefinition::treasure());
+            }),
+            ("the trigger draws two instead", |card| {
+                card.abilities[2].effects = vec![E::DrawCards { amount: 2 }];
+            }),
+            ("the trigger fires in the draw step", |card| {
+                trigger_event(card, 2, TriggerEvent::Draw)
+            }),
+            ("the trigger fires in each player's upkeep", |card| {
+                trigger_scope(card, 2)
+            }),
+            ("the trigger is gone", |card| {
+                card.abilities.pop();
+            }),
+            ("flying is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("first strike is gone", |card| {
+                card.abilities.remove(1);
+            }),
+            ("the Dracosaur is a 4/4", |card| {
+                card.power = 4;
+                card.toughness = 4;
+            }),
+        ]
+    } else if crate::ir::is_coercive_portal_card(card) {
+        structural_edits = vec![("the Portal costs {3}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(3)];
+        })];
+        vec![
+            ("the vote is replaced by a draw", |card| {
+                card.abilities[0].effects = vec![E::DrawCards { amount: 1 }];
+            }),
+            ("the trigger fires in the draw step", |card| {
+                trigger_event(card, 0, TriggerEvent::Draw)
+            }),
+            ("the trigger fires in each player's upkeep", |card| {
+                trigger_scope(card, 0)
+            }),
+            ("the trigger is gone", |card| {
+                card.abilities.clear();
+            }),
+            ("the trigger does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+        ]
+    } else if crate::ir::is_immortal_sun_card(card) {
+        structural_edits = vec![("the legendary supertype is gone", |card| {
+            card.supertypes.clear();
+        })];
+        vec![
+            ("the loyalty lock is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the extra draw draws two", |card| {
+                card.abilities[1].effects = vec![E::DrawCards { amount: 2 }];
+            }),
+            ("the extra draw fires at upkeep", |card| {
+                trigger_event(card, 1, TriggerEvent::Upkeep)
+            }),
+            ("the extra draw fires in each player's draw step", |card| {
+                trigger_scope(card, 1)
+            }),
+            ("the extra draw is gone", |card| {
+                card.abilities.remove(1);
+            }),
+            ("spells cost {2} less", |card| {
+                reduction(card, 2, vec![], false)
+            }),
+            ("only artifact spells cost less", |card| {
+                reduction(card, 1, vec![CardType::Artifact], false)
+            }),
+            ("only creature spells cost less", |card| {
+                reduction(card, 1, vec![CardType::Creature], false)
+            }),
+            ("the reduction is optional", |card| {
+                reduction(card, 1, vec![], true)
+            }),
+            ("the reduction is gone", |card| {
+                card.abilities.remove(2);
+            }),
+            ("the anthem is +2/+2", |card| anthem(card, 2, 2)),
+            ("the anthem is +1/+0", |card| anthem(card, 1, 0)),
+            ("the anthem only boosts colorless creatures", |card| {
+                card.abilities[3].effects = vec![E::BoostColorlessCreaturesYouControl {
+                    power: 1,
+                    toughness: 1,
+                }];
+            }),
+            ("the anthem is gone", |card| {
+                card.abilities.pop();
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

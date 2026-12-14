@@ -450,6 +450,13 @@ pub struct GameState {
     /// it ceases to exist (CR 111.7, 704.5d) and is removed from the game.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     tokens: BTreeSet<CardInstanceId>,
+    /// "You may play them this turn" permissions (Bonehoard Dracosaur, XMage
+    /// `PlayFromNotOwnHandZoneTargetEffect(Zone.EXILED, Duration.EndOfTurn)` with fixed
+    /// targets): exiled card -> (the one player who may play it, the exiled object). A
+    /// permission applies only while that same object is still in exile (a card that leaves
+    /// exile is a new object, CR 400.7) and ends in the cleanup step (`finish_turn`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    play_from_exile: BTreeMap<CardInstanceId, (PlayerId, ObjectId)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -898,7 +905,8 @@ impl GameState {
             || self.player(controller)?.eliminated
             || !ability_stack_empty
             || !self.cards_in(Zone::Stack).is_empty()
-            || self.zone_of(card)? != Zone::Hand(controller)
+            || (self.zone_of(card)? != Zone::Hand(controller)
+                && !self.may_play_from_exile(card, controller)?)
             || !definition.card_types.contains(&crate::ir::CardType::Land)
         {
             return Err(GameError::InvariantViolation(
@@ -919,6 +927,38 @@ impl GameState {
         let result = transaction.enter_battlefield(card, controller, definitions, choice, false)?;
         *self = transaction;
         Ok(result)
+    }
+
+    /// Let `player` play exiled `card` this turn (its current exiled object only).
+    pub fn grant_play_from_exile(
+        &mut self,
+        card: CardInstanceId,
+        player: PlayerId,
+    ) -> Result<(), GameError> {
+        self.require_player(player)?;
+        if self.zone_of(card)? != Zone::Exile {
+            return Err(GameError::InvariantViolation(
+                "only an exiled card can be played from exile".into(),
+            ));
+        }
+        let object = self.card(card)?.object_id;
+        self.play_from_exile.insert(card, (player, object));
+        Ok(())
+    }
+
+    /// Whether `player` may play `card` from exile now: a permission granted this turn to
+    /// exactly that player for the card's current object, which is still in exile.
+    pub fn may_play_from_exile(
+        &self,
+        card: CardInstanceId,
+        player: PlayerId,
+    ) -> Result<bool, GameError> {
+        let Some((allowed, object)) = self.play_from_exile.get(&card) else {
+            return Ok(false);
+        };
+        Ok(*allowed == player
+            && self.zone_of(card)? == Zone::Exile
+            && self.card(card)?.object_id == *object)
     }
 
     pub fn active_opponents(&self, controller: PlayerId) -> Result<usize, GameError> {
@@ -1186,6 +1226,7 @@ impl GameState {
             prohibited_sacrifices: BTreeSet::new(),
             last_untap_step: None,
             tokens: BTreeSet::new(),
+            play_from_exile: BTreeMap::new(),
         })
     }
 
@@ -2108,6 +2149,8 @@ impl GameState {
             .ok_or(GameError::ArithmeticOverflow)?;
         self.turn.phase = Phase::Ending;
         self.turn.step = Step::Cleanup;
+        // "This turn" play permissions end in cleanup; the cards stay exiled.
+        self.play_from_exile.clear();
         for player in self.players.values_mut() {
             player.mana_pool.clear();
             player.restricted_colorless = 0;

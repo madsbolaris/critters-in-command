@@ -499,7 +499,12 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut restricted = false;
     for ability in &card.abilities {
         // Metalcraft intervening-ifs (Inventors' Fair) belong to `metalcraft`.
-        if !is_triggered_step_family(ability) || super::metalcraft::is_metalcraft_family(ability) {
+        // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's step triggers
+        // belong to `upkeep_draw`.
+        if !is_triggered_step_family(ability)
+            || super::metalcraft::is_metalcraft_family(ability)
+            || super::upkeep_draw::owns_ability(ability)
+        {
             continue;
         }
         any = true;

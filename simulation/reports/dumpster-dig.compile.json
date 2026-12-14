@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 77,
-  "unsupported_cards": 23,
+  "supported_cards": 80,
+  "unsupported_cards": 20,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -598,9 +598,133 @@
     {
       "name": "Bonehoard Dracosaur",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse BeginningOfUpkeepTriggeredAbility",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Bonehoard Dracosaur",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "Red",
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "DINOSAUR"
+          },
+          {
+            "Named": "DRAGON"
+          }
+        ],
+        "power": 5,
+        "toughness": 5,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Flying"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "FirstStrike"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Upkeep",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ExileTopMayPlayThisTurnCreateTokensByKind": {
+                  "count": 2,
+                  "land_token": {
+                    "name": "Dinosaur Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Dinosaur"
+                      }
+                    ],
+                    "colors": [
+                      "Red"
+                    ],
+                    "power": 3,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "nonland_token": {
+                    "name": "Treasure Token",
+                    "card_types": [
+                      "Artifact"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Treasure"
+                      }
+                    ],
+                    "colors": [],
+                    "power": 0,
+                    "toughness": 0,
+                    "keywords": [],
+                    "abilities": [
+                      {
+                        "kind": "Mana",
+                        "trigger": null,
+                        "activation_condition": null,
+                        "cost": {
+                          "Composite": [
+                            "TapSource",
+                            "SacrificeSource"
+                          ]
+                        },
+                        "targets": [],
+                        "effects": [
+                          {
+                            "AddManaAnyColor": {
+                              "amount": 1
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Bootleggers' Stash",
@@ -931,9 +1055,39 @@
     {
       "name": "Coercive Portal",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped BeginningOfUpkeepTriggeredAbility modifier: .setAbilityWord(AbilityWord.WILL_OF_THE_COUNCIL))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Coercive Portal",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Upkeep",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "VoteCarnageOrHomage"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Command Beacon",
@@ -3674,9 +3828,86 @@
     {
       "name": "The Immortal Sun",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse BeginningOfDrawTriggeredAbility",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "The Immortal Sun",
+        "mana_cost": [
+          {
+            "Generic": 6
+          }
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "PlayersCantActivateLoyaltyAbilities"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Draw",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ReduceSpellGenericCost": {
+                  "amount": 1,
+                  "card_types": [],
+                  "optional": false
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostCreaturesYouControl": {
+                  "power": 1,
+                  "toughness": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "The Mightstone and Weakstone",

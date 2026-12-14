@@ -765,6 +765,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::tokens::is_costed_family(ability)
             || super::land_trigger_overload::owns_ability(ability)
             || super::lands::owns_ability(ability)
+            || super::upkeep_draw::owns_ability(ability)
         {
             continue;
         }

@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9d6b91e1b5fc2cae260be936565f80d548272446dc772f7b79af716e121406bd",
+  "adapter_source_sha256": "bb7eb4ecb30d2fa3120816fdc38a10063dd4a1a1b4d900ce7524abafa7548cd9",
+  "prompt_sha256": "782799fcbc4c6ce11bdec7e18b58c65c667bafe4a9ff491dc5147bf779c5e294",
+  "scenarios": {
+    "extra-draw": {
+      "method": "drawStepDrawsAnAdditionalCard",
+      "status": "passed",
+      "semantics": [
+        "at the beginning of your draw step, draw an additional card",
+        "on your turn you draw two cards in the draw step"
+      ]
+    },
+    "opponent-draw": {
+      "method": "opponentsDrawStepDrawsNoExtra",
+      "status": "passed",
+      "semantics": [
+        "the extra draw is only in your draw step"
+      ]
+    },
+    "cost-reduction": {
+      "method": "spellsYouCastCostOneLess",
+      "status": "passed",
+      "semantics": [
+        "spells you cast cost {1} less to cast",
+        "a {1}{G} creature is cast with one Forest"
+      ]
+    },
+    "colored-cost": {
+      "method": "coloredCostIsNotReduced",
+      "status": "passed",
+      "semantics": [
+        "the reduction applies to generic mana only"
+      ]
+    },
+    "opponent-cost": {
+      "method": "opponentsSpellsAreNotReduced",
+      "status": "passed",
+      "semantics": [
+        "only spells you cast cost less"
+      ]
+    },
+    "anthem": {
+      "method": "creaturesYouControlGetPlusOne",
+      "status": "passed",
+      "semantics": [
+        "creatures you control get +1/+1",
+        "an opponent's creature is unaffected"
+      ]
+    },
+    "loyalty-lock": {
+      "method": "playersCannotActivateLoyaltyAbilities",
+      "status": "passed",
+      "semantics": [
+        "players can't activate planeswalkers' loyalty abilities",
+        "the lock applies to every player's planeswalkers"
+      ]
+    }
+  }
+}

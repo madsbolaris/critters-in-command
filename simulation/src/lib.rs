@@ -16,6 +16,7 @@ pub mod xmage_lands;
 pub mod xmage_mana;
 pub mod xmage_sokenzan_utopia_rex;
 pub mod xmage_spell;
+pub mod xmage_upkeep_draw;
 pub mod xmage_vehicle_historic;
 
 #[cfg(test)]

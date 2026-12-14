@@ -258,6 +258,20 @@ pub enum Event {
     SpellPutOnStack(CardInstanceId, PlayerId),
     /// Command Beacon moved this commander from the command zone to its owner's hand.
     CommanderReturnedToHand(CardInstanceId, PlayerId),
+    /// Bonehoard Dracosaur exiled these cards (top first); this player may play them this
+    /// turn.
+    ExiledWithPlayPermission(Vec<CardInstanceId>, PlayerId),
+    /// A card was played (land) or cast (spell) from exile under a play permission.
+    PlayedFromExile(CardInstanceId, PlayerId),
+    /// Coercive Portal: this player voted (true: carnage, false: homage).
+    Voted(PlayerId, bool),
+    /// Coercive Portal's vote ended with these totals (carnage, homage).
+    VoteResult {
+        carnage: usize,
+        homage: usize,
+    },
+    /// A source permanent was sacrificed by its own resolving ability (Coercive Portal).
+    SourceSacrificed(ObjectId),
     LibrarySearchResolved {
         selected: Vec<CardInstanceId>,
         revealed: Vec<CardInstanceId>,
@@ -578,10 +592,17 @@ impl GameState {
         }
         let mut next = self.clone();
         let player = game::PlayerId::new(controller as u32);
+        let from_exile = self
+            .game
+            .may_play_from_exile(card, player)
+            .map_err(EngineError::Game)?;
         next.game
             .player_mut(player)
             .map_err(EngineError::Game)?
             .life = next.players[controller].life;
+        if from_exile {
+            next.events.push(Event::PlayedFromExile(card, controller));
+        }
         let result = next
             .game
             .play_land(
@@ -1360,11 +1381,7 @@ impl GameState {
         if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
             return Err(EngineError::MissingTarget);
         }
-        if self.game.zone_of(card).map_err(EngineError::Game)?
-            != game::Zone::Hand(game::PlayerId::new(controller as u32))
-        {
-            return Err(EngineError::IllegalSelection);
-        }
+        let from_exile = self.permanent_cast_from_exile(card, controller)?;
         // This test interpreter only casts free permanents, including reduced costs.
         let cost = self
             .game
@@ -1382,6 +1399,9 @@ impl GameState {
                 .any(|symbol| *symbol != ManaSymbol::Generic(0))
         {
             return Err(EngineError::UnsupportedCost);
+        }
+        if from_exile {
+            self.events.push(Event::PlayedFromExile(card, controller));
         }
         self.put_permanent_spell_on_stack(card, controller)
     }
@@ -1413,11 +1433,7 @@ impl GameState {
         if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
             return Err(EngineError::MissingTarget);
         }
-        if self.game.zone_of(card).map_err(EngineError::Game)?
-            != game::Zone::Hand(game::PlayerId::new(controller as u32))
-        {
-            return Err(EngineError::IllegalSelection);
-        }
+        let from_exile = self.permanent_cast_from_exile(card, controller)?;
         let cost = self
             .game
             .casting_cost(
@@ -1453,6 +1469,9 @@ impl GameState {
             }
         }
         next.sync_player_resources(&resources_before)?;
+        if from_exile {
+            next.events.push(Event::PlayedFromExile(card, controller));
+        }
         next.put_permanent_spell_on_stack(card, controller)?;
         *self = next;
         Ok(())
@@ -1508,6 +1527,7 @@ impl GameState {
         {
             return Err(EngineError::NotSpell);
         }
+        self.reject_spell_from_exile(spell, controller)?;
         if self.game.zone_of(spell).map_err(EngineError::Game)?
             != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
         {
@@ -1615,6 +1635,7 @@ impl GameState {
         {
             return Err(EngineError::NotSpell);
         }
+        self.reject_spell_from_exile(spell, controller)?;
         if self.game.zone_of(spell).map_err(EngineError::Game)?
             != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
         {
@@ -1722,6 +1743,7 @@ impl GameState {
         if !crate::ir::is_vandalblast_card(&card) {
             return Err(EngineError::UnknownAbility);
         }
+        self.reject_spell_from_exile(spell, controller)?;
         if self.game.zone_of(spell).map_err(EngineError::Game)?
             != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
         {
@@ -4225,6 +4247,8 @@ impl GameState {
         // Colorless-creature anthems of this permanent's controller (layer 7c, Forsaken
         // Monument), applied after every type-changing effect.
         let mut colorless_boosts: Vec<(i32, i32)> = Vec::new();
+        // Creature anthems of this permanent's controller (layer 7c, The Immortal Sun).
+        let mut creature_boosts: Vec<(i32, i32)> = Vec::new();
         for (source_id, card) in sources {
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
@@ -4249,6 +4273,14 @@ impl GameState {
                             && permanent.controller == source.controller
                         {
                             colorless_boosts.push((*power, *toughness));
+                        }
+                        continue;
+                    }
+                    if let Effect::BoostCreaturesYouControl { power, toughness } = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                        {
+                            creature_boosts.push((*power, *toughness));
                         }
                         continue;
                     }
@@ -4327,6 +4359,18 @@ impl GameState {
         if result.card_types.contains(&CardType::Creature) {
             for keyword in creature_grants {
                 result.add_keyword(keyword);
+            }
+        }
+        if result.card_types.contains(&CardType::Creature) {
+            for (power, toughness) in creature_boosts {
+                result.power = result
+                    .power
+                    .checked_add(power)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
+                result.toughness = result
+                    .toughness
+                    .checked_add(toughness)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
             }
         }
         if !colorless_boosts.is_empty() && result.card_types.contains(&CardType::Creature) {
@@ -5375,6 +5419,16 @@ impl GameState {
     /// Triggers go on the stack in APNAP order (CR 603.3b: the active player's first, so the
     /// others resolve first), each player's in card-registration order. Each trigger's
     /// intervening-if condition is checked now and again on resolution.
+    /// The draw step's turn-based action and triggers: the active player draws a card (CR
+    /// 504.1; an empty library is an attempted draw), then the "at the beginning of your draw
+    /// step" triggers go on the stack (CR 504.2, `begin_step`).
+    pub fn begin_draw_step(&mut self) -> Result<(), EngineError> {
+        let active = self.active_player;
+        self.draw_cards(active, 1)?;
+        self.sync_zone_counts()?;
+        self.begin_step(TriggerEvent::Draw)
+    }
+
     pub fn begin_step(&mut self, event: TriggerEvent) -> Result<(), EngineError> {
         if !matches!(
             event,
@@ -5796,9 +5850,18 @@ impl GameState {
                     self.events.push(Event::ManaAdded(controller, color, 1));
                 }
                 // Static; never resolves from the stack.
-                Effect::BoostColorlessCreaturesYouControl { .. } => {
+                Effect::BoostColorlessCreaturesYouControl { .. }
+                | Effect::BoostCreaturesYouControl { .. }
+                | Effect::PlayersCantActivateLoyaltyAbilities => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
+                Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
+                    count,
+                    land_token,
+                    nonland_token,
+                } => self.exile_top_may_play(controller, *count, land_token, nonland_token)?,
+                // Resolved with the players' votes by `resolve_top_with_votes`.
+                Effect::VoteCarnageOrHomage => return Err(EngineError::MissingVoteChoice),
                 Effect::PlayerDrawsCards { player, amount } => {
                     let drawer = match player {
                         crate::ir::AffectedPlayer::Controller => controller,
@@ -6286,6 +6349,193 @@ impl GameState {
         }
         self.sync_zone_counts()?;
         Ok(tokens)
+    }
+
+    /// A permanent spell is cast from its caster's hand (`false`), or from exile under a play
+    /// permission granted to the caster this turn (`true`, Bonehoard Dracosaur); any other
+    /// zone is an illegal selection.
+    fn permanent_cast_from_exile(
+        &self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<bool, EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Hand(player) {
+            return Ok(false);
+        }
+        if self
+            .game
+            .may_play_from_exile(card, player)
+            .map_err(EngineError::Game)?
+        {
+            return Ok(true);
+        }
+        Err(EngineError::IllegalSelection)
+    }
+
+    /// Instant and sorcery spells are cast only from hand here: one in exile that the caster
+    /// may play this turn fails closed instead of being reported as an illegal selection.
+    fn reject_spell_from_exile(
+        &self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if self
+            .game
+            .may_play_from_exile(spell, game::PlayerId::new(controller as u32))
+            .map_err(EngineError::Game)?
+        {
+            return Err(EngineError::UnsupportedPlayFromExile);
+        }
+        Ok(())
+    }
+
+    /// Bonehoard Dracosaur (XMage `BoneahoardDracosaurEffect`): `controller` exiles the top
+    /// `count` cards of their library (as many as it holds; none: nothing else happens), may
+    /// play the exiled cards this turn (only they, from exile; the permission ends in cleanup
+    /// and the cards stay exiled), then creates `land_token` if any exiled card is a land and
+    /// `nonland_token` if any is not (each once, the land token first).
+    fn exile_top_may_play(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+        land_token: &crate::ir::TokenDefinition,
+        nonland_token: &crate::ir::TokenDefinition,
+    ) -> Result<(), EngineError> {
+        // Library order needs the shared game; a legacy-only world cannot exile from it.
+        if self.definitions.is_empty() {
+            return Err(EngineError::MissingDefinition);
+        }
+        let player = game::PlayerId::new(controller as u32);
+        let library = self.game.cards_in(game::Zone::Library(player)).to_vec();
+        // The top of the library is the end of the zone (`draw_card`).
+        let exiled: Vec<CardInstanceId> = library
+            .iter()
+            .rev()
+            .take(usize::from(count))
+            .copied()
+            .collect();
+        if exiled.is_empty() {
+            return Ok(());
+        }
+        let mut land = false;
+        let mut nonland = false;
+        for card in &exiled {
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if definition.card_types.contains(&CardType::Land) {
+                land = true;
+            } else {
+                nonland = true;
+            }
+        }
+        for card in &exiled {
+            self.game
+                .move_card(*card, game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+            self.game
+                .grant_play_from_exile(*card, player)
+                .map_err(EngineError::Game)?;
+        }
+        self.events
+            .push(Event::ExiledWithPlayPermission(exiled, controller));
+        self.sync_zone_counts()?;
+        if land {
+            self.create_tokens(land_token, 1, controller)?;
+        }
+        if nonland {
+            self.create_tokens(nonland_token, 1, controller)?;
+        }
+        Ok(())
+    }
+
+    /// Resolve the top stack object, Coercive Portal's will-of-the-council vote, with the
+    /// players' `votes` (true: carnage, false: homage): exactly one vote per player in range,
+    /// in turn order starting with the ability's controller (XMage `VoteHandler.doVotes` over
+    /// `getPlayersInRange`; players who left the game don't vote). Carnage wins only with
+    /// strictly more votes: the source is sacrificed if it is still the same permanent under
+    /// the ability's controller, then every nonland permanent is destroyed (indestructible
+    /// ones survive; a commander or an unregistered legacy permanent fails closed). Otherwise
+    /// (homage or a tie) the controller draws a card.
+    pub fn resolve_top_with_votes(&mut self, votes: &[bool]) -> Result<(), EngineError> {
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        if object.spell_card.is_some() || object.effects != [Effect::VoteCarnageOrHomage] {
+            return Err(EngineError::InvalidVoteChoice);
+        }
+        if !object.targets.is_empty() || object.intervening_if.is_some() {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let mut next = self.clone();
+        next.stack.pop();
+        next.resolve_carnage_or_homage(&object, votes)?;
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn resolve_carnage_or_homage(
+        &mut self,
+        object: &StackObject,
+        votes: &[bool],
+    ) -> Result<(), EngineError> {
+        let controller = object.controller;
+        let players = self.players.len();
+        let mut voters = Vec::new();
+        for offset in 0..players {
+            let player = (controller + offset) % players;
+            if !self.player_eliminated(player)? {
+                voters.push(player);
+            }
+        }
+        if votes.len() != voters.len() {
+            return Err(EngineError::InvalidVoteChoice);
+        }
+        for (player, vote) in voters.iter().zip(votes) {
+            self.events.push(Event::Voted(*player, *vote));
+        }
+        let carnage = votes.iter().filter(|vote| **vote).count();
+        let homage = votes.len() - carnage;
+        self.events.push(Event::VoteResult { carnage, homage });
+        if carnage <= homage {
+            return self.draw_cards(controller, 1);
+        }
+        if let Some(card) = self.registered_card_on_battlefield(object.source_id) {
+            let permanent = self.game.object(card).map_err(EngineError::Game)?;
+            if permanent.controller.get() as usize == controller {
+                let data = self.game.card(card).map_err(EngineError::Game)?;
+                // The commander's command-zone replacement is not modeled.
+                if data.commander {
+                    return Err(EngineError::UnsupportedTarget);
+                }
+                // A source that can't be sacrificed stays (XMage's `sacrifice` does nothing)
+                // and is destroyed with the other nonland permanents below.
+                if !self.sacrifice_prohibited(object.source_id) {
+                    let owner = data.owner;
+                    self.game
+                        .move_card(card, game::Zone::Graveyard(owner))
+                        .map_err(EngineError::Game)?;
+                    self.events.push(Event::SourceSacrificed(object.source_id));
+                    self.sync_zone_counts()?;
+                }
+            }
+        }
+        let nonland = crate::ir::ObjectFilter {
+            controller: None,
+            owner: None,
+            card_types: vec![],
+            subtypes: vec![],
+            excluded_card_types: vec![CardType::Land],
+            excluded_subtypes: vec![],
+            token: None,
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+            land_alternative_nonbasic: false,
+        };
+        self.destroy_each(controller, &nonland)
     }
 
     /// `player` draws `amount` cards one at a time (replacement, empty-library attempts).
@@ -6927,6 +7177,14 @@ pub enum EngineError {
     /// Command Beacon found two of the controller's commanders in the command zone (partner):
     /// XMage asks which to return, a choice this engine does not model; fails closed.
     AmbiguousCommander,
+    /// Coercive Portal's vote resolved without the players' votes (`resolve_top_with_votes`).
+    MissingVoteChoice,
+    /// The votes do not match the voters (one vote per player in range, in turn order from
+    /// the ability's controller), or votes were given for an object that holds no vote.
+    InvalidVoteChoice,
+    /// An instant or sorcery card in exile with a play permission (Bonehoard Dracosaur): the
+    /// engine casts such spells only from hand, so casting it from exile fails closed.
+    UnsupportedPlayFromExile,
 }
 
 #[cfg(test)]

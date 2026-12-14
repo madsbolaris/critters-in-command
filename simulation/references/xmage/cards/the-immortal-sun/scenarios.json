@@ -1,0 +1,59 @@
+{
+  "card": "The Immortal Sun",
+  "required_scenarios": [
+    {
+      "id": "extra-draw",
+      "method": "drawStepDrawsAnAdditionalCard",
+      "semantics": [
+        "at the beginning of your draw step, draw an additional card",
+        "on your turn you draw two cards in the draw step"
+      ]
+    },
+    {
+      "id": "opponent-draw",
+      "method": "opponentsDrawStepDrawsNoExtra",
+      "semantics": [
+        "the extra draw is only in your draw step"
+      ]
+    },
+    {
+      "id": "cost-reduction",
+      "method": "spellsYouCastCostOneLess",
+      "semantics": [
+        "spells you cast cost {1} less to cast",
+        "a {1}{G} creature is cast with one Forest"
+      ]
+    },
+    {
+      "id": "colored-cost",
+      "method": "coloredCostIsNotReduced",
+      "semantics": [
+        "the reduction applies to generic mana only"
+      ]
+    },
+    {
+      "id": "opponent-cost",
+      "method": "opponentsSpellsAreNotReduced",
+      "semantics": [
+        "only spells you cast cost less"
+      ]
+    },
+    {
+      "id": "anthem",
+      "method": "creaturesYouControlGetPlusOne",
+      "semantics": [
+        "creatures you control get +1/+1",
+        "an opponent's creature is unaffected"
+      ]
+    },
+    {
+      "id": "loyalty-lock",
+      "method": "playersCannotActivateLoyaltyAbilities",
+      "semantics": [
+        "players can't activate planeswalkers' loyalty abilities",
+        "the lock applies to every player's planeswalkers"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

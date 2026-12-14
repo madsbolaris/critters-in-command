@@ -803,6 +803,49 @@ pub enum Effect {
         power: i32,
         toughness: i32,
     },
+    /// "Exile the top `count` cards of your library. You may play them this turn. If you exiled
+    /// a land card this way, create `land_token`. If you exiled a nonland card this way, create
+    /// `nonland_token`." (Bonehoard Dracosaur's card-local `BoneahoardDracosaurEffect`): the
+    /// controller exiles as many of the top cards as the library holds (none if empty: nothing
+    /// else happens); the cards that actually reached exile may be played (lands, as the land
+    /// drop; spells, cast and paid normally) by that player only, from exile, until the end of
+    /// the turn (cleanup), after which they stay exiled; then one `land_token` if any exiled
+    /// card is a land and one `nonland_token` if any is not (each at most once, regardless of
+    /// how many such cards). Only valid as the single effect of Bonehoard Dracosaur's upkeep
+    /// trigger (`is_bonehoard_dracosaur_card`).
+    ExileTopMayPlayThisTurnCreateTokensByKind {
+        count: u8,
+        land_token: TokenDefinition,
+        nonland_token: TokenDefinition,
+    },
+    /// "Starting with you, each player votes for carnage or homage. If carnage gets more votes,
+    /// sacrifice this and destroy all nonland permanents. If homage gets more votes or the
+    /// vote is tied, draw a card." (Coercive Portal's card-local `CoercivePortalEffect`, XMage
+    /// `TwoChoiceVote`): every player in range votes once, in turn order from the ability's
+    /// controller; carnage wins only with strictly more votes than homage. On carnage the
+    /// source is sacrificed only if it is still the same permanent on the battlefield under the
+    /// ability's controller, then every nonland permanent (any controller, tokens included,
+    /// the source if it was not sacrificed) is destroyed (indestructible ones survive). On
+    /// homage or a tie the ability's controller draws one card. Only valid as the single
+    /// effect of Coercive Portal's upkeep trigger (`is_coercive_portal_card`).
+    VoteCarnageOrHomage,
+    /// "Players can't activate planeswalkers' loyalty abilities." (The Immortal Sun's card-local
+    /// `TheImmortalSunCantActivateEffect`: a rule-modifying effect on `ACTIVATE_ABILITY` that
+    /// applies when the source is a planeswalker and the ability a loyalty ability.) The engine
+    /// models no planeswalker loyalty abilities, so no activation exists to forbid; the rule
+    /// is carried in the IR and any definition that gains a loyalty ability must fail closed
+    /// before it can be activated. Only valid in The Immortal Sun's shape
+    /// (`is_immortal_sun_card`).
+    PlayersCantActivateLoyaltyAbilities,
+    /// "Creatures you control get +`power`/+`toughness`" (XMage `BoostControlledEffect(power,
+    /// toughness, Duration.WhileOnBattlefield)` with the default creature filter, layer 7c):
+    /// while the source is on the battlefield with its abilities, every creature its
+    /// controller controls (including a source that is a creature) gets the boost. Only valid
+    /// as the single effect of The Immortal Sun's anthem (`is_immortal_sun_card`).
+    BoostCreaturesYouControl {
+        power: i32,
+        toughness: i32,
+    },
 }
 
 /// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
@@ -912,6 +955,20 @@ impl TokenDefinition {
             toughness: 0,
             keywords: vec![],
             abilities: vec![treasure_mana_ability()],
+        }
+    }
+
+    /// XMage's `Dinosaur31Token`: "Dinosaur Token", a 3/1 red Dinosaur creature token.
+    pub fn dinosaur_3_1() -> Self {
+        Self {
+            name: "Dinosaur Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named("Dinosaur".into())],
+            colors: vec![Color::Red],
+            power: 3,
+            toughness: 1,
+            keywords: vec![],
+            abilities: vec![],
         }
     }
 
@@ -1300,6 +1357,7 @@ impl CardDefinition {
             validate_vehicle_historic_parts(self, ability)?;
             validate_cube_rings_parts(self, ability)?;
             validate_lands_family_parts(self, ability)?;
+            validate_upkeep_draw_parts(self, ability)?;
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
@@ -3137,6 +3195,157 @@ fn validate_lands_family_parts(card: &CardDefinition, ability: &Ability) -> Resu
         && !is_forsaken_monument_card(card)
     {
         return Err("command-zone-to-hand, any-type-your-lands-could-produce mana, colorless-creature anthems, and colorless mana or spell triggers require exactly Command Beacon's, Horizon of Progress's, or Forsaken Monument's card shape".into());
+    }
+    Ok(())
+}
+
+/// Bonehoard Dracosaur's upkeep trigger: "At the beginning of your upkeep, exile the top two
+/// cards of your library. You may play them this turn. If you exiled a land card this way,
+/// create a 3/1 red Dinosaur creature token. If you exiled a nonland card this way, create a
+/// Treasure token."
+pub fn is_dracosaur_upkeep_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
+                count: 2,
+                land_token: TokenDefinition::dinosaur_3_1(),
+                nonland_token: TokenDefinition::treasure(),
+            }]
+}
+
+/// Bonehoard Dracosaur: a nonlegendary {3}{R}{R} Dinosaur Dragon creature 5/5 whose abilities
+/// are exactly, in XMage's constructor order, flying, first strike, and the upkeep trigger.
+pub fn is_bonehoard_dracosaur_card(card: &CardDefinition) -> bool {
+    let keyword = |ability: &Ability, keyword: Keyword| {
+        is_plain_static_ability(ability, &Effect::StaticSourceKeyword { keyword })
+    };
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes
+            == [
+                Subtype::Named("DINOSAUR".into()),
+                Subtype::Named("DRAGON".into()),
+            ]
+        && card.mana_cost == [ManaSymbol::Generic(3), ManaSymbol::Red, ManaSymbol::Red]
+        && card.power == 5
+        && card.toughness == 5
+        && matches!(
+            card.abilities.as_slice(),
+            [flying, first_strike, upkeep]
+                if keyword(flying, Keyword::Flying)
+                    && keyword(first_strike, Keyword::FirstStrike)
+                    && is_dracosaur_upkeep_trigger(upkeep)
+        )
+}
+
+/// Coercive Portal's upkeep vote trigger (the "Will of the council" ability word is cosmetic).
+pub fn is_portal_vote_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::VoteCarnageOrHomage]
+}
+
+/// Coercive Portal: a nonlegendary colorless {4} artifact whose only ability is the upkeep
+/// vote trigger.
+pub fn is_coercive_portal_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(4)]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [vote] if is_portal_vote_trigger(vote))
+}
+
+/// The Immortal Sun's draw-step trigger: "At the beginning of your draw step, draw an
+/// additional card."
+pub fn is_immortal_sun_draw_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Draw,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::DrawCards { amount: 1 }]
+}
+
+/// The Immortal Sun: a legendary colorless {6} artifact whose abilities are exactly, in XMage's
+/// constructor order, the loyalty-ability lock, the extra draw, the {1} spell cost reduction
+/// (every spell, generic only, not optional), and the +1/+1 creature anthem.
+pub fn is_immortal_sun_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(6)]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [lock, draw, cost, anthem]
+                if is_plain_static_ability(lock, &Effect::PlayersCantActivateLoyaltyAbilities)
+                    && is_immortal_sun_draw_trigger(draw)
+                    && is_plain_static_ability(
+                        cost,
+                        &Effect::ReduceSpellGenericCost {
+                            amount: 1,
+                            card_types: vec![],
+                            optional: false,
+                        },
+                    )
+                    && is_plain_static_ability(
+                        anthem,
+                        &Effect::BoostCreaturesYouControl {
+                            power: 1,
+                            toughness: 1,
+                        },
+                    )
+        )
+}
+
+/// Whether the ability carries a part only Bonehoard Dracosaur, Coercive Portal, or The
+/// Immortal Sun may have.
+pub fn is_upkeep_draw_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::ExileTopMayPlayThisTurnCreateTokensByKind { .. }
+                | Effect::VoteCarnageOrHomage
+                | Effect::PlayersCantActivateLoyaltyAbilities
+                | Effect::BoostCreaturesYouControl { .. }
+        )
+    })
+}
+
+/// Validate the Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun parts: each may
+/// appear only in its exact card shape.
+fn validate_upkeep_draw_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_upkeep_draw_family_part(ability)
+        && !is_bonehoard_dracosaur_card(card)
+        && !is_coercive_portal_card(card)
+        && !is_immortal_sun_card(card)
+    {
+        return Err("exile-and-play upkeep triggers, carnage-or-homage votes, loyalty-ability locks, and creature anthems require exactly Bonehoard Dracosaur's, Coercive Portal's, or The Immortal Sun's card shape".into());
     }
     Ok(())
 }

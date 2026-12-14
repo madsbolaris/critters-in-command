@@ -1,0 +1,64 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8c1793f357ca6bf295479b7e100efd56af4b1f24f7d9968642a9c7579b002128",
+  "adapter_source_sha256": "5fc373d8b2c2f4f40253de12746735594f003d36366329dfa6170643afd0bc52",
+  "prompt_sha256": "658dde918482200d607efe4c53117c317dbf0e26f6332833598155aff08e58d9",
+  "scenarios": {
+    "land-and-nonland": {
+      "method": "exilesTopTwoLandAndNonlandMakesBothTokens",
+      "status": "passed",
+      "semantics": [
+        "at the beginning of your upkeep, exile the top two cards of your library",
+        "a land and a nonland card exiled make one 3/1 red Dinosaur and one Treasure; the third card stays in the library"
+      ]
+    },
+    "two-lands": {
+      "method": "twoLandsMakeOnlyOneDinosaur",
+      "status": "passed",
+      "semantics": [
+        "if you exiled a land card this way, create a 3/1 red Dinosaur creature token",
+        "two lands make exactly one Dinosaur and no Treasure"
+      ]
+    },
+    "two-nonlands": {
+      "method": "twoNonlandsMakeOnlyOneTreasure",
+      "status": "passed",
+      "semantics": [
+        "if you exiled a nonland card this way, create a Treasure token",
+        "two nonland cards make exactly one Treasure and no Dinosaur"
+      ]
+    },
+    "one-card-library": {
+      "method": "oneCardLibraryExilesOne",
+      "status": "passed",
+      "semantics": [
+        "only as many cards as the library holds are exiled",
+        "a one-card library exiles one land and makes only a Dinosaur"
+      ]
+    },
+    "play-exiled": {
+      "method": "playsExiledLandAndCastsExiledCreature",
+      "status": "passed",
+      "semantics": [
+        "you may play them this turn",
+        "the exiled land is played as the land drop and the exiled creature is cast paying its cost",
+        "the Dinosaur token is a 3/1"
+      ]
+    },
+    "opponent-cannot-play": {
+      "method": "opponentCannotCastExiledCreature",
+      "status": "passed",
+      "semantics": [
+        "only the Dracosaur's controller may play the exiled cards"
+      ]
+    },
+    "permission-ends": {
+      "method": "exiledCardsStayExiledAfterTheTurn",
+      "status": "passed",
+      "semantics": [
+        "the permission lasts only this turn; unplayed cards stay exiled"
+      ]
+    }
+  }
+}

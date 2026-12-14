@@ -681,6 +681,34 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 "Effect::BoostColorlessCreaturesYouControl {{ power: {power}, toughness: {toughness} }},"
             ),
         ),
+        Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
+            count,
+            land_token,
+            nonland_token,
+        } => {
+            line(
+                output,
+                indent,
+                "Effect::ExileTopMayPlayThisTurnCreateTokensByKind {",
+            );
+            line(output, indent + 1, &format!("count: {count},"));
+            write_token_field(output, "land_token", land_token, indent + 1)?;
+            write_token_field(output, "nonland_token", nonland_token, indent + 1)?;
+            line(output, indent, "},");
+        }
+        Effect::VoteCarnageOrHomage => line(output, indent, "Effect::VoteCarnageOrHomage,"),
+        Effect::PlayersCantActivateLoyaltyAbilities => line(
+            output,
+            indent,
+            "Effect::PlayersCantActivateLoyaltyAbilities,",
+        ),
+        Effect::BoostCreaturesYouControl { power, toughness } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostCreaturesYouControl {{ power: {power}, toughness: {toughness} }},"
+            ),
+        ),
         Effect::DoesNotUntapDuringControllersUntapStep => line(
             output,
             indent,
@@ -1164,7 +1192,16 @@ fn write_token(
     token: &crate::ir::TokenDefinition,
     indent: usize,
 ) -> Result<(), String> {
-    line(output, indent, "token: TokenDefinition {");
+    write_token_field(output, "token", token, indent)
+}
+
+fn write_token_field(
+    output: &mut String,
+    field: &str,
+    token: &crate::ir::TokenDefinition,
+    indent: usize,
+) -> Result<(), String> {
+    line(output, indent, &format!("{field}: TokenDefinition {{"));
     line(
         output,
         indent + 1,

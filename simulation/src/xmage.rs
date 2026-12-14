@@ -288,6 +288,10 @@ pub fn extract_card(
         crate::xmage_lands::extract_lands_family(source, &characteristics)?
     {
         extraction
+    } else if let Some(extraction) =
+        crate::xmage_upkeep_draw::extract_upkeep_draw_family(source, &characteristics)?
+    {
+        extraction
     } else if let Some(spell) = crate::xmage_spell::extract_spell(source, &characteristics)? {
         spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {

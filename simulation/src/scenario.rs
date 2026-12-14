@@ -22,6 +22,7 @@ mod spells;
 mod stash;
 mod tokens;
 mod triggered;
+mod upkeep_draw;
 mod uprising;
 mod vehicle_historic;
 
@@ -39,6 +40,7 @@ pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
+pub use upkeep_draw::{UdCard, UdProbe, UdRole, UdScenario, UdStep, UdZone};
 pub use uprising::{UprisingCard, UprisingProbe, UprisingRole, UprisingScenario, UprisingStep};
 pub use vehicle_historic::{VhRole, VhScenario, VhStep};
 
@@ -210,6 +212,12 @@ pub enum ScenarioAction {
     /// gain, in a registered world.
     Lands {
         case: LdScenario,
+    },
+    /// Bonehoard Dracosaur's exile-and-play upkeep trigger, Coercive Portal's upkeep vote, and
+    /// The Immortal Sun's extra draw, spell cost reduction, and creature anthem, in a
+    /// registered world.
+    UpkeepDraw {
+        case: UdScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -486,6 +494,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(lands) = lands::generate(card) else {
         return scenarios;
     };
+    let Some(upkeep_draw) = upkeep_draw::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -500,6 +511,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(vehicle_historic);
     scenarios.extend(cube_rings);
     scenarios.extend(lands);
+    scenarios.extend(upkeep_draw);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -517,6 +529,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Command Beacon's, Horizon of Progress's, and Forsaken Monument's abilities belong
         // to `lands`.
         if lands::owns_ability(ability) {
+            continue;
+        }
+        // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's abilities belong
+        // to `upkeep_draw`.
+        if upkeep_draw::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -684,6 +701,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || activated::is_activated_family(ability)
             || tokens::is_costed_family(ability)
             || lands::owns_ability(ability)
+            || upkeep_draw::owns_ability(ability)
         {
             continue;
         }
@@ -1289,6 +1307,9 @@ pub fn execute(
     }
     if let ScenarioAction::Lands { case } = action {
         return lands::execute(card, case);
+    }
+    if let ScenarioAction::UpkeepDraw { case } = action {
+        return upkeep_draw::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

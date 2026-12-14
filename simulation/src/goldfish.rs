@@ -1138,11 +1138,22 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 "{card_path}: unsupported command-zone, any-type land mana, or colorless-mana configuration"
             );
         }
+        if card.abilities.iter().any(is_held_upkeep_draw_part) && !is_held_upkeep_draw_card(card) {
+            bail!(
+                "{card_path}: unsupported exile-and-play, vote, loyalty-lock, or anthem configuration"
+            );
+        }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
             && !is_channel_land(card)
         {
             bail!("{card_path}: unsupported activate-as-sorcery, channel, or aura configuration");
+        }
+        // Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are exact (checked above)
+        // and never cast or put onto the battlefield (`is_held_upkeep_draw_card`), so none of
+        // their abilities (the Dracosaur's first strike included) is ever used.
+        if is_held_upkeep_draw_card(card) {
+            continue;
         }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
@@ -1174,6 +1185,37 @@ fn is_held_lands_part(ability: &Ability) -> bool {
     crate::ir::is_lands_family_part(ability)
         || crate::ir::is_horizon_put_land_ability(ability)
         || crate::ir::is_horizon_draw_ability(ability)
+}
+
+/// Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are never cast
+/// (`is_castable_card` is false; each card is exact, `ir::is_bonehoard_dracosaur_card`,
+/// `ir::is_coercive_portal_card`, `ir::is_immortal_sun_card`). Conservative documented policy:
+///
+/// - Bonehoard Dracosaur: its upkeep trigger exiles two cards the goldfish could then play
+///   from exile; the goldfish has no play-from-exile model (land drop from exile, casting
+///   from exile, the Dinosaur/Treasure tokens), so the card stays in hand;
+/// - Coercive Portal: its upkeep vote is either a card (homage) or a board wipe (carnage);
+///   the goldfish has no vote model and no opponent, and a wipe would also destroy its own
+///   board, so it is never cast rather than approximated;
+/// - The Immortal Sun: its extra draw, {1} spell cost reduction, and +1/+1 anthem would each
+///   change mana, attack, and card-flow math the goldfish does not model together (the
+///   loyalty lock never matters: no planeswalkers), so it is never cast.
+///
+/// All three stay in hand (they still count toward hand size and discard choices); this is a
+/// pure under-use, never an illegal or approximated action.
+fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
+    crate::ir::is_bonehoard_dracosaur_card(card)
+        || crate::ir::is_coercive_portal_card(card)
+        || crate::ir::is_immortal_sun_card(card)
+}
+
+/// The parts only Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun may carry (the
+/// preflight requires one of the exact cards; see `is_held_upkeep_draw_card`).
+fn is_held_upkeep_draw_part(ability: &Ability) -> bool {
+    crate::ir::is_upkeep_draw_family_part(ability)
+        || crate::ir::is_dracosaur_upkeep_trigger(ability)
+        || crate::ir::is_portal_vote_trigger(ability)
+        || crate::ir::is_immortal_sun_draw_trigger(ability)
 }
 
 /// The parts of Aggravated Assault, Boseiju, Who Endures' channel, and Wild Growth that the
@@ -1396,6 +1438,11 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     // Command Beacon's, Horizon of Progress's, and Forsaken Monument's held parts (card shape
     // checked by the preflight; see `is_held_lands_part`).
     if is_held_lands_part(ability) {
+        return Ok(());
+    }
+    // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's held parts (card shape
+    // checked by the preflight; see `is_held_upkeep_draw_card`).
+    if is_held_upkeep_draw_part(ability) {
         return Ok(());
     }
     // Held X sorceries (`is_held_x_sorcery`) are never cast; only the exact shapes are
@@ -2053,7 +2100,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::CopyTriggeringAbility
         | Effect::PutCommanderFromCommandZoneIntoHand
         | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce
-        | Effect::BoostColorlessCreaturesYouControl { .. } => {
+        | Effect::BoostColorlessCreaturesYouControl { .. }
+        | Effect::ExileTopMayPlayThisTurnCreateTokensByKind { .. }
+        | Effect::VoteCarnageOrHomage
+        | Effect::PlayersCantActivateLoyaltyAbilities
+        | Effect::BoostCreaturesYouControl { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4738,7 +4789,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !is_held_phase_channel_aura_card(card)
         && !is_held_land_trigger_overload_card(card)
         && !crate::ir::is_rings_of_brighthearth_card(card)
-        && !crate::ir::is_forsaken_monument_card(card))
+        && !crate::ir::is_forsaken_monument_card(card)
+        && !is_held_upkeep_draw_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_x_sorcery(card)
             && !is_held_utility_spell(card)
@@ -10963,6 +11015,88 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in lands_family_cards() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    fn upkeep_draw_cards() -> [CardDefinition; 3] {
+        [
+            crate::generated::bonehoard_dracosaur::definition().clone(),
+            crate::generated::coercive_portal::definition().clone(),
+            crate::generated::the_immortal_sun::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn upkeep_draw_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&upkeep_draw_cards()).unwrap();
+        let [dracosaur, portal, sun] = upkeep_draw_cards();
+        // The Dracosaur's exile trigger on another card, or with another count, is rejected.
+        let mut rock = mana_rock("Exile rock", 2);
+        rock.abilities.push(dracosaur.abilities[2].clone());
+        assert!(validate_runtime_capabilities(&[rock]).is_err());
+        let mut small = dracosaur.clone();
+        small.power = 4;
+        assert!(validate_runtime_capabilities(&[small]).is_err());
+        // The Portal's vote on a creature, and an extra ability, are rejected.
+        let mut vote_rock = mana_rock("Vote rock", 2);
+        vote_rock.abilities.push(portal.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[vote_rock]).is_err());
+        let mut double_portal = portal.clone();
+        double_portal.abilities.push(portal.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[double_portal]).is_err());
+        // The Sun's lock and anthem exist only on the Sun.
+        let mut lock_rock = mana_rock("Lock rock", 2);
+        lock_rock.abilities.push(sun.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[lock_rock]).is_err());
+        let mut anthem_rock = mana_rock("Anthem rock", 2);
+        anthem_rock.abilities.push(sun.abilities[3].clone());
+        assert!(validate_runtime_capabilities(&[anthem_rock]).is_err());
+        let mut nonlegendary = sun;
+        nonlegendary.supertypes.clear();
+        assert!(validate_runtime_capabilities(&[nonlegendary]).is_err());
+    }
+
+    #[test]
+    fn upkeep_draw_cards_follow_their_documented_policy() {
+        for card in upkeep_draw_cards() {
+            assert!(!is_castable_card(&card), "{}", card.name);
+            let mut simulation = uprising_game(8);
+            let held = hand_card(&mut simulation, card.clone());
+            transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+            // With plenty of mana the card is never cast and nothing is activated.
+            add_green(&mut simulation, 12);
+            assert!(
+                !cast_next_permanent(&mut simulation).unwrap(),
+                "{}",
+                card.name
+            );
+            assert!(
+                !activate_next_ability(&mut simulation).unwrap(),
+                "{}",
+                card.name
+            );
+            assert_eq!(
+                simulation.state.zone_of(held).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER),
+                "{}",
+                card.name
+            );
+        }
+    }
+
+    #[test]
+    fn decks_with_upkeep_draw_cards_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in upkeep_draw_cards() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

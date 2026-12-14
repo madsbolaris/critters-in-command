@@ -6,21 +6,37 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## PAUSED on Claude Pro limit Dec 14, 2026 09:59 UTC — Bello 77/100
+## Upkeep/draw: Bonehoard Dracosaur + Coercive Portal + The Immortal Sun Dec 14, 2026 — Bello 80/100, extraction 118/860
 
-- Claude hit the 5-hour limit ("resets 12:50pm (UTC)", 12:50 UTC Dec 14)
-  ~5 min into the upkeep/draw slice (Bonehoard Dracosaur + Coercive Portal
-  + The Immortal Sun; brief /tmp/upkeep-brief-5a3134f.md). PARTIAL
-  uncommitted: simulation/src/ir.rs +214 (new IR effects only, gates NOT
-  run, do not discard/assume correct; slice_base_head 5a3134f). Source
-  semantics found: Dracosaur exiles top two, may play this turn, tokens by
-  exiled card kind (land/nonland, once each); Portal homage-or-tie draws,
-  carnage strictly-more sacrifices Portal + destroys all nonland
-  permanents. Pause recorded cr.py + runstate; cron reports READY after
-  reset, main chat spawns coordinator with COORDINATOR-BRIEF.md + fresh
-  owner token, clears cr.py only after runstate running. Message Matthew
-  on pause and resume. Expect 80/100, 118/860 after slice. Trading Post +
-  Unwinding Clock blocked, never waive.
+- Resumed Dec 14 13:00 UTC after 12:50 UTC reset; finished PARTIAL slice
+  (ir.rs +214 scaffolding reviewed against pinned XMage, kept as written).
+  Claude Opus slice, coordinator-verified gates: fmt, clippy -D warnings,
+  cargo test (480 lib + all groups), Python 33 OK, verify-phase1 OK,
+  compile-deck 80/100, audit-decks 118/860. Live XMage attempt 1 each:
+  Dracosaur 7/7, Portal 6/6, Sun 7/7, no AUTO_SERVER warning, no waivers.
+  Extractors exact-shape (xmage_upkeep_draw.rs), 37 negatives.
+- Dracosaur: upkeep exile top two, may play this turn (per-object permission
+  cleared at cleanup; land as land drop, permanent spells cast+paid;
+  exiled instant/sorcery fail closed UnsupportedPlayFromExile), 3/1 red
+  Dinosaur token if a land exiled, Treasure if a nonland exiled, each at
+  most once. 27 scenarios, 16 mutations killed.
+- Coercive Portal: upkeep vote from controller, carnage strictly-more
+  sacrifices Portal (only if still same permanent under controller) then
+  destroys all nonland permanents; homage/tie draws. Commander on
+  battlefield during carnage fail closed (command-zone replacement
+  unmodelled); missing/wrong-count votes fail. 24 scenarios incl. 3- and
+  4-player votes (live test 2-player only), 6 mutations killed.
+- Immortal Sun: loyalty lock in IR only (no loyalty abilities modelled;
+  live test confirms XMage blocks both players), draw-step extra draw
+  (begin_draw_step: normal draw then triggers), spells you cast {1} less
+  generic-only, creatures you control +1/+1 anthem. 23 scenarios,
+  15 mutations killed.
+- Goldfish: all three never cast, held in hand (documented, unit-tested).
+  Full benchmark-goldfish still refuses (20 unsupported).
+- Next: alt-cost/modal (Deflecting Swat, Force of Vigor, Untimely
+  Malfunction, Tibalt's Trickery, Reckless Handling), then library filters
+  (Belbe's Portal, Moonsilver Key, Mystic Forge), MDFC/meld/saga/rest.
+  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
 
 ## Lands: Horizon of Progress + Forsaken Monument + Command Beacon Dec 14, 2026 — Bello 77/100, extraction 115/860
 
