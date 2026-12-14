@@ -1,0 +1,69 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6d4fdbfdab441c9e06c0930b57a660ed245bb22f23bf69f1bab74aa8de89d227",
+  "adapter_source_sha256": "0649d0fa2d2e6a0eb57c7bd26014df6574a31fba7a96f82965b0028733ff9d0f",
+  "prompt_sha256": "5efd9dfd98c4aeb6e358723278078e72e0646d7e586fb562ef0a27c5621e72d8",
+  "scenarios": {
+    "single-type": {
+      "method": "singleLandTypeIsAutomatic",
+      "status": "passed",
+      "semantics": [
+        "{T}, pay 1 life: add one mana of the only type another land could produce",
+        "the mana ability pays exactly 1 life and taps Horizon of Progress"
+      ]
+    },
+    "colorless-choice": {
+      "method": "colorlessIsOfferedWhenALandProducesIt",
+      "status": "passed",
+      "semantics": [
+        "colorless is a type a land could produce",
+        "with two possible types the controller chooses which to add"
+      ]
+    },
+    "any-color-land": {
+      "method": "anyColorLandOffersAnyColor",
+      "status": "passed",
+      "semantics": [
+        "a land that adds any color lets Horizon add that color without tapping it"
+      ]
+    },
+    "opponents-lands": {
+      "method": "opponentsLandsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "only lands you control count, never an opponent's lands"
+      ]
+    },
+    "yavimaya": {
+      "method": "yavimayaMakesEveryLandAForest",
+      "status": "passed",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes it a Forest that taps for {G}, so green could be produced"
+      ]
+    },
+    "put-land": {
+      "method": "putsLandFromHandOntoBattlefieldTapped",
+      "status": "passed",
+      "semantics": [
+        "{3}, {T}: you may put a land card from your hand onto the battlefield tapped",
+        "the land enters tapped and the ability uses the stack"
+      ]
+    },
+    "decline-land": {
+      "method": "mayDeclineToPutLand",
+      "status": "passed",
+      "semantics": [
+        "the land put is optional and the cost is spent either way"
+      ]
+    },
+    "draw": {
+      "method": "sacrificeToDrawACard",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, sacrifice Horizon of Progress: draw a card",
+        "the sacrifice is a cost so Horizon leaves before the ability resolves"
+      ]
+    }
+  }
+}

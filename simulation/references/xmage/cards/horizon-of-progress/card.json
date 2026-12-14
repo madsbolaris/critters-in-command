@@ -1,0 +1,12 @@
+{
+  "name": "Horizon of Progress",
+  "slug": "horizon-of-progress",
+  "xmage_class": "HorizonOfProgress",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6d4fdbfdab441c9e06c0930b57a660ed245bb22f23bf69f1bab74aa8de89d227",
+  "generated_module": "horizon_of_progress",
+  "adapter_class": "CicGeneratedHorizonOfProgressTest"
+}

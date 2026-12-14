@@ -15,6 +15,7 @@ mod cube_rings;
 mod entered;
 mod etb_draw;
 mod land_trigger_overload;
+mod lands;
 mod metalcraft;
 mod phase_channel_aura;
 mod spells;
@@ -29,6 +30,7 @@ pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
+pub use lands::{LdCard, LdRole, LdScenario, LdStep, LdZone};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
@@ -202,6 +204,12 @@ pub enum ScenarioAction {
     /// copy, in a registered world.
     CubeRings {
         case: CrScenario,
+    },
+    /// Command Beacon's command-zone return, Horizon of Progress's any-type mana, land put and
+    /// draw, and Forsaken Monument's colorless-mana trigger, anthem, and colorless-spell life
+    /// gain, in a registered world.
+    Lands {
+        case: LdScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -475,6 +483,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(cube_rings) = cube_rings::generate(card) else {
         return scenarios;
     };
+    let Some(lands) = lands::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -488,6 +499,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(land_trigger_overload);
     scenarios.extend(vehicle_historic);
     scenarios.extend(cube_rings);
+    scenarios.extend(lands);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -500,6 +512,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         }
         // Cosmic Cube's and Rings of Brighthearth's triggers belong to `cube_rings`.
         if cube_rings::owns_ability(ability) {
+            continue;
+        }
+        // Command Beacon's, Horizon of Progress's, and Forsaken Monument's abilities belong
+        // to `lands`.
+        if lands::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -666,6 +683,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             .any(|effect| matches!(effect, Effect::SearchLibraryPut { .. }))
             || activated::is_activated_family(ability)
             || tokens::is_costed_family(ability)
+            || lands::owns_ability(ability)
         {
             continue;
         }
@@ -1268,6 +1286,9 @@ pub fn execute(
     }
     if let ScenarioAction::CubeRings { case } = action {
         return cube_rings::execute(card, case);
+    }
+    if let ScenarioAction::Lands { case } = action {
+        return lands::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

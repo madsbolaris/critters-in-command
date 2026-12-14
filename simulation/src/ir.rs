@@ -168,6 +168,18 @@ pub enum TriggerEvent {
     /// non-mana activated ability (from any zone) and it was put on the stack. Only valid in
     /// Rings of Brighthearth's shape (`is_rings_of_brighthearth_card`).
     YouActivateNonManaAbility,
+    /// "Whenever you tap a permanent for {C}" (Forsaken Monument's card-local
+    /// `ForsakenMonumentTriggeredManaAbility`, a `TriggeredManaAbility` on `TAPPED_FOR_MANA`):
+    /// a mana ability with a {T} cost of a permanent was activated by the source's controller
+    /// and produced at least one colorless mana (`getMana().getColorless() > 0`), once per
+    /// activation however much {C} it made. The trigger is a mana ability (CR 605.1b): it does
+    /// not use the stack and resolves immediately after the triggering mana ability. Only valid
+    /// in Forsaken Monument's shape (`is_forsaken_monument_card`).
+    YouTapPermanentForColorlessMana,
+    /// "Whenever you cast a colorless spell" (XMage `SpellCastControllerTriggeredAbility` with
+    /// a colorless `FilterSpell`, not optional): a spell with no color that the source's
+    /// controller cast goes on the stack above it. Only valid in Forsaken Monument's shape.
+    YouCastColorlessSpell,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -762,6 +774,35 @@ pub enum Effect {
     /// are chosen, and its costs are not paid again. Only valid as the inner effect of Rings of
     /// Brighthearth's `DoIfCostPaid` (`is_rings_of_brighthearth_card`).
     CopyTriggeringAbility,
+    /// "Put your commander into your hand from the command zone" (Command Beacon's card-local
+    /// `CommandBeaconEffect`: `getCommanderCardsFromCommandZone(controller,
+    /// COMMANDER_OR_OATHBREAKER)`): with no commander of the controller's in the command zone
+    /// nothing happens; with exactly one it moves to its owner's hand (it is not cast, so no
+    /// commander tax is paid; the tax count is unchanged and applies again only to a later cast
+    /// from the command zone); with two (partner) XMage asks which, which is not modeled and
+    /// fails closed. Only valid as the single effect of Command Beacon's activated ability
+    /// (`is_command_beacon_card`).
+    PutCommanderFromCommandZoneIntoHand,
+    /// "Add one mana of any type that a land you control could produce" (XMage
+    /// `AnyColorLandsProduceManaAbility(TargetController.YOU, false)`): the types are the
+    /// union, over every land permanent the controller controls other than the source (tapped
+    /// or not), of the types its current mana abilities can produce (an any-color ability is
+    /// the five colors, never colorless; a commander-identity ability is the identity's
+    /// colors); the controller chooses one of them (a single type is automatic). With no
+    /// producible type XMage adds nothing; that case, and a land whose mana ability's types
+    /// cannot be determined exactly, fail closed. Only valid as the single effect of the mana
+    /// ability of Horizon of Progress (`is_horizon_of_progress_card`).
+    AddManaOfAnyTypeYourOtherLandsCouldProduce,
+    /// "Colorless creatures you control get +`power`/+`toughness`" (XMage
+    /// `BoostControlledEffect(power, toughness, Duration.WhileOnBattlefield, colorless creature
+    /// filter)`, layer 7c): while the source is on the battlefield with its abilities, every
+    /// creature (after type-changing effects) its controller controls that has no color
+    /// (including the source if it is one) gets the boost. Only valid as the single effect of
+    /// the static ability of Forsaken Monument (`is_forsaken_monument_card`).
+    BoostColorlessCreaturesYouControl {
+        power: i32,
+        toughness: i32,
+    },
 }
 
 /// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
@@ -1258,6 +1299,7 @@ impl CardDefinition {
             validate_land_trigger_overload_parts(self, ability)?;
             validate_vehicle_historic_parts(self, ability)?;
             validate_cube_rings_parts(self, ability)?;
+            validate_lands_family_parts(self, ability)?;
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
@@ -2892,6 +2934,211 @@ pub fn is_rings_of_brighthearth_card(card: &CardDefinition) -> bool {
             card.abilities.as_slice(),
             [trigger] if is_rings_of_brighthearth_trigger(trigger)
         )
+}
+
+/// `{T}: Add {C}.` (XMage `ColorlessManaAbility`): an unconditional, targetless mana ability
+/// with a {T} cost whose single effect adds one colorless mana.
+pub fn is_tap_for_colorless_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::TapSource
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 1,
+            }]
+}
+
+/// Command Beacon's second ability: `{T}, Sacrifice this: Put your commander into your hand
+/// from the command zone.` (an activated ability using the stack).
+pub fn is_command_beacon_activation(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource])
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::PutCommanderFromCommandZoneIntoHand]
+}
+
+/// Command Beacon: a supertype-less, subtype-less, costless land whose abilities are exactly,
+/// in XMage's constructor order, `{T}: Add {C}` and the command-zone-to-hand activation.
+pub fn is_command_beacon_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, activation]
+                if is_tap_for_colorless_ability(mana) && is_command_beacon_activation(activation)
+        )
+}
+
+/// Horizon of Progress's first ability: `{T}, Pay 1 life: Add one mana of any type that a land
+/// you control could produce.` (a mana ability; XMage adds `PayLifeCost(1)` after the tap).
+pub fn is_horizon_mana_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::Composite(vec![Cost::TapSource, Cost::PayLife(1)])
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce]
+}
+
+/// Horizon of Progress's second ability: `{3}, {T}: You may put a land card from your hand onto
+/// the battlefield tapped.`
+pub fn is_horizon_put_land_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(3)]),
+                Cost::TapSource,
+            ])
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::PutFromHandOntoBattlefield {
+                filter: land_card_filter(),
+                optional: true,
+                tapped: true,
+                maximum: Some(1),
+            }]
+}
+
+/// Horizon of Progress's third ability: `{1}, {T}, Sacrifice this: Draw a card.`
+pub fn is_horizon_draw_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+                Cost::SacrificeSource,
+            ])
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::DrawCards { amount: 1 }]
+}
+
+/// Horizon of Progress: a supertype-less, subtype-less land whose abilities are exactly the
+/// three above, in XMage's constructor order.
+pub fn is_horizon_of_progress_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, put, draw]
+                if is_horizon_mana_ability(mana)
+                    && is_horizon_put_land_ability(put)
+                    && is_horizon_draw_ability(draw)
+        )
+}
+
+/// Forsaken Monument's anthem: `Colorless creatures you control get +2/+2.`
+pub fn is_forsaken_monument_anthem(ability: &Ability) -> bool {
+    is_plain_static_ability(
+        ability,
+        &Effect::BoostColorlessCreaturesYouControl {
+            power: 2,
+            toughness: 2,
+        },
+    )
+}
+
+/// Forsaken Monument's mana trigger: `Whenever you tap a permanent for {C}, add an additional
+/// {C}.`
+pub fn is_forsaken_monument_mana_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::YouTapPermanentForColorlessMana,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 1,
+            }]
+}
+
+/// Forsaken Monument's spell trigger: `Whenever you cast a colorless spell, you gain 2 life.`
+pub fn is_forsaken_monument_spell_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::YouCastColorlessSpell,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount: 2,
+            }]
+}
+
+/// Forsaken Monument: a legendary {5} artifact whose abilities are exactly, in XMage's
+/// constructor order, the colorless-creature anthem, the colorless-mana trigger, and the
+/// colorless-spell life gain.
+pub fn is_forsaken_monument_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(5)]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [anthem, mana, life]
+                if is_forsaken_monument_anthem(anthem)
+                    && is_forsaken_monument_mana_trigger(mana)
+                    && is_forsaken_monument_spell_trigger(life)
+        )
+}
+
+/// Whether the ability carries a part only Command Beacon, Horizon of Progress, or Forsaken
+/// Monument may have.
+pub fn is_lands_family_part(ability: &Ability) -> bool {
+    matches!(
+        ability.trigger.as_ref().map(|trigger| trigger.event),
+        Some(TriggerEvent::YouTapPermanentForColorlessMana | TriggerEvent::YouCastColorlessSpell)
+    ) || ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::PutCommanderFromCommandZoneIntoHand
+                | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce
+                | Effect::BoostColorlessCreaturesYouControl { .. }
+        )
+    })
+}
+
+/// Validate the Command Beacon, Horizon of Progress, and Forsaken Monument parts: each may
+/// appear only in its exact card shape.
+fn validate_lands_family_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_lands_family_part(ability)
+        && !is_command_beacon_card(card)
+        && !is_horizon_of_progress_card(card)
+        && !is_forsaken_monument_card(card)
+    {
+        return Err("command-zone-to-hand, any-type-your-lands-could-produce mana, colorless-creature anthems, and colorless mana or spell triggers require exactly Command Beacon's, Horizon of Progress's, or Forsaken Monument's card shape".into());
+    }
+    Ok(())
 }
 
 fn effect_mentions_cube_rings(effect: &Effect) -> bool {

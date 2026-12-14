@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 74,
-  "unsupported_cards": 26,
+  "supported_cards": 77,
+  "unsupported_cards": 23,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -938,9 +938,51 @@
     {
       "name": "Command Beacon",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CommandBeaconEffect",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Command Beacon",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "PutCommanderFromCommandZoneIntoHand"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Command Tower",
@@ -1445,9 +1487,80 @@
     {
       "name": "Forsaken Monument",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor ForsakenMonumentTriggeredManaAbility",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Forsaken Monument",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostColorlessCreaturesYouControl": {
+                  "power": 2,
+                  "toughness": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "YouTapPermanentForColorlessMana",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "YouCastColorlessSpell",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ChangeLife": {
+                  "player": "Controller",
+                  "amount": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Foundry Inspector",
@@ -1881,9 +1994,98 @@
     {
       "name": "Horizon of Progress",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Horizon of Progress",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "AddManaOfAnyTypeYourOtherLandsCouldProduce"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 3
+                    }
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "PutFromHandOntoBattlefield": {
+                  "filter": {
+                    "card_types": [
+                      "Land"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "optional": true,
+                  "tapped": true,
+                  "maximum": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Inventors' Fair",

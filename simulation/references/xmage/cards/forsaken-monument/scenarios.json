@@ -1,0 +1,73 @@
+{
+  "card": "Forsaken Monument",
+  "required_scenarios": [
+    {
+      "id": "colorless-land",
+      "method": "colorlessLandTapAddsExtraColorless",
+      "semantics": [
+        "whenever you tap a permanent for {C}, add an additional {C}",
+        "a colorless land tapped for {C} makes two {C}"
+      ]
+    },
+    {
+      "id": "colorless-pair",
+      "method": "colorlessPairAddsOneExtraColorless",
+      "semantics": [
+        "the trigger happens once per tap, not once per {C}",
+        "Sol Ring tapped for {C}{C} makes three {C}"
+      ]
+    },
+    {
+      "id": "colored-tap",
+      "method": "coloredTapAddsNothingExtra",
+      "semantics": [
+        "tapping for colored mana does not trigger the extra {C}"
+      ]
+    },
+    {
+      "id": "opponents-tap",
+      "method": "opponentsTapDoesNotTrigger",
+      "semantics": [
+        "only taps by Forsaken Monument's controller trigger it"
+      ]
+    },
+    {
+      "id": "anthem",
+      "method": "anthemBoostsOnlyYourColorlessCreatures",
+      "semantics": [
+        "colorless creatures you control get +2/+2",
+        "colored creatures and an opponent's colorless creatures are unaffected"
+      ]
+    },
+    {
+      "id": "colorless-spell",
+      "method": "colorlessSpellGainsTwoLife",
+      "semantics": [
+        "whenever you cast a colorless spell you gain 2 life",
+        "the trigger uses the stack and resolves before the spell"
+      ]
+    },
+    {
+      "id": "colored-spell",
+      "method": "coloredSpellGainsNothing",
+      "semantics": [
+        "a colored spell does not trigger the life gain"
+      ]
+    },
+    {
+      "id": "opponents-spell",
+      "method": "opponentsColorlessSpellGainsNothing",
+      "semantics": [
+        "only spells you cast trigger the life gain"
+      ]
+    },
+    {
+      "id": "self-cast",
+      "method": "monumentCastDoesNotTriggerItself",
+      "semantics": [
+        "Forsaken Monument is not on the battlefield while it is cast, so its own cast does not trigger it"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

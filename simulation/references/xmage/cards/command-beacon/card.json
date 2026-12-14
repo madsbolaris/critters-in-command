@@ -1,0 +1,12 @@
+{
+  "name": "Command Beacon",
+  "slug": "command-beacon",
+  "xmage_class": "CommandBeacon",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f9251eb7cc60cada54810a06f1a7cc9ee2e6512dbd90a5b0f41bbccdbb65bfd1",
+  "generated_module": "command_beacon",
+  "adapter_class": "CicGeneratedCommandBeaconTest"
+}

@@ -181,7 +181,10 @@ enum Shape {
 
 /// Match `statement` against `template` token for token, capturing `$NAME` tokens. `$V` must
 /// be an identifier, `$MANA`/`$COST`/`$WARD` a string literal, the others a number.
-fn match_template(statement: &str, template: &str) -> Result<Option<BTreeMap<String, String>>> {
+pub(crate) fn match_template(
+    statement: &str,
+    template: &str,
+) -> Result<Option<BTreeMap<String, String>>> {
     let actual = java_tokens(statement)?;
     let expected = java_tokens(template)?;
     if actual.len() != expected.len() {
@@ -218,7 +221,7 @@ fn literal(token: &str) -> &str {
 
 /// The comment-stripped class members between the card class's opening brace and its primary
 /// constructor.
-fn members_before_constructor(source: &str, class: &str) -> Result<String> {
+pub(crate) fn members_before_constructor(source: &str, class: &str) -> Result<String> {
     let source = strip_comments(source);
     let declaration = Regex::new(&format!(
         r"public\s+final\s+class\s+{class}\s+extends\s+CardImpl\s*\{{"
@@ -235,7 +238,7 @@ fn members_before_constructor(source: &str, class: &str) -> Result<String> {
     Ok(source[open..start].to_owned())
 }
 
-fn card_class(source: &str) -> Result<String> {
+pub(crate) fn card_class(source: &str) -> Result<String> {
     Ok(
         Regex::new(r"public\s+final\s+class\s+([A-Za-z][A-Za-z0-9_]*)\s+extends\s+CardImpl")?
             .captures(source)

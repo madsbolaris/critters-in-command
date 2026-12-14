@@ -1,0 +1,76 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2814b134b8a1e531263b488792068ce5b3e58c1574fcc92e6aaecb13538f4766",
+  "adapter_source_sha256": "136d6bfd0b78affe2335c7cba19bd638c070bc5c2c8bc7b01c11ec78af7b7088",
+  "prompt_sha256": "d23fcc58d0edf5ff801399129a07024e11f2fc243d6030d09306cb1a98e0670c",
+  "scenarios": {
+    "colorless-land": {
+      "method": "colorlessLandTapAddsExtraColorless",
+      "status": "passed",
+      "semantics": [
+        "whenever you tap a permanent for {C}, add an additional {C}",
+        "a colorless land tapped for {C} makes two {C}"
+      ]
+    },
+    "colorless-pair": {
+      "method": "colorlessPairAddsOneExtraColorless",
+      "status": "passed",
+      "semantics": [
+        "the trigger happens once per tap, not once per {C}",
+        "Sol Ring tapped for {C}{C} makes three {C}"
+      ]
+    },
+    "colored-tap": {
+      "method": "coloredTapAddsNothingExtra",
+      "status": "passed",
+      "semantics": [
+        "tapping for colored mana does not trigger the extra {C}"
+      ]
+    },
+    "opponents-tap": {
+      "method": "opponentsTapDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "only taps by Forsaken Monument's controller trigger it"
+      ]
+    },
+    "anthem": {
+      "method": "anthemBoostsOnlyYourColorlessCreatures",
+      "status": "passed",
+      "semantics": [
+        "colorless creatures you control get +2/+2",
+        "colored creatures and an opponent's colorless creatures are unaffected"
+      ]
+    },
+    "colorless-spell": {
+      "method": "colorlessSpellGainsTwoLife",
+      "status": "passed",
+      "semantics": [
+        "whenever you cast a colorless spell you gain 2 life",
+        "the trigger uses the stack and resolves before the spell"
+      ]
+    },
+    "colored-spell": {
+      "method": "coloredSpellGainsNothing",
+      "status": "passed",
+      "semantics": [
+        "a colored spell does not trigger the life gain"
+      ]
+    },
+    "opponents-spell": {
+      "method": "opponentsColorlessSpellGainsNothing",
+      "status": "passed",
+      "semantics": [
+        "only spells you cast trigger the life gain"
+      ]
+    },
+    "self-cast": {
+      "method": "monumentCastDoesNotTriggerItself",
+      "status": "passed",
+      "semantics": [
+        "Forsaken Monument is not on the battlefield while it is cast, so its own cast does not trigger it"
+      ]
+    }
+  }
+}

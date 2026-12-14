@@ -522,6 +522,10 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
             "TriggerEvent::BecomesTargetOfOpponentObject"
         }
         TriggerEvent::YouActivateNonManaAbility => "TriggerEvent::YouActivateNonManaAbility",
+        TriggerEvent::YouTapPermanentForColorlessMana => {
+            "TriggerEvent::YouTapPermanentForColorlessMana"
+        }
+        TriggerEvent::YouCastColorlessSpell => "TriggerEvent::YouCastColorlessSpell",
     }
     .into()
 }
@@ -660,6 +664,23 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             &format!("Effect::LookAtTopMayCastFreeByGreatestAttackingPower {{ count: {count} }},"),
         ),
         Effect::CopyTriggeringAbility => line(output, indent, "Effect::CopyTriggeringAbility,"),
+        Effect::PutCommanderFromCommandZoneIntoHand => line(
+            output,
+            indent,
+            "Effect::PutCommanderFromCommandZoneIntoHand,",
+        ),
+        Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => line(
+            output,
+            indent,
+            "Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce,",
+        ),
+        Effect::BoostColorlessCreaturesYouControl { power, toughness } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostColorlessCreaturesYouControl {{ power: {power}, toughness: {toughness} }},"
+            ),
+        ),
         Effect::DoesNotUntapDuringControllersUntapStep => line(
             output,
             indent,

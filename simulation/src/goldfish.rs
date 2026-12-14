@@ -1129,6 +1129,15 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 "{card_path}: unsupported ward, attack look-and-cast, or activation-copy configuration"
             );
         }
+        if card.abilities.iter().any(is_held_lands_part)
+            && !crate::ir::is_command_beacon_card(card)
+            && !crate::ir::is_horizon_of_progress_card(card)
+            && !crate::ir::is_forsaken_monument_card(card)
+        {
+            bail!(
+                "{card_path}: unsupported command-zone, any-type land mana, or colorless-mana configuration"
+            );
+        }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
             && !is_channel_land(card)
@@ -1140,6 +1149,31 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The parts of Command Beacon, Horizon of Progress, and Forsaken Monument the goldfish never
+/// uses (card shape checked by the preflight; each card is exact, `ir::is_command_beacon_card`,
+/// `ir::is_horizon_of_progress_card`, `ir::is_forsaken_monument_card`). Conservative documented
+/// policy:
+///
+/// - Command Beacon is played as an ordinary land and taps for {C}; its sacrifice ability is
+///   never activated: the goldfish commander never leaves the command zone except to be cast
+///   and nothing removes it, so there is never a commander to return (exact);
+/// - Horizon of Progress is played as an ordinary land (the first land in hand, like every
+///   land). Its pay-1-life mana ability (any type another land could produce), its
+///   {3},{T} land put, and its {1},{T},sacrifice draw are never activated, so it adds no mana
+///   (a pure under-use: no illegal or approximated action is taken);
+/// - Forsaken Monument is never cast (`is_castable_card` is false): the goldfish mana model has
+///   no way to add the extra {C} per colorless tap, the colorless-creature anthem would change
+///   attack math, and the spell trigger gains life; none is modeled, so the card stays in
+///   hand (and still counts toward hand size and discard choices).
+///
+/// The held parts are Horizon's three abilities, Command Beacon's activation, and Forsaken
+/// Monument's three abilities.
+fn is_held_lands_part(ability: &Ability) -> bool {
+    crate::ir::is_lands_family_part(ability)
+        || crate::ir::is_horizon_put_land_ability(ability)
+        || crate::ir::is_horizon_draw_ability(ability)
 }
 
 /// The parts of Aggravated Assault, Boseiju, Who Endures' channel, and Wild Growth that the
@@ -1357,6 +1391,11 @@ fn is_held_x_sorcery(card: &CardDefinition) -> bool {
 
 fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if supported_search_activation(ability) {
+        return Ok(());
+    }
+    // Command Beacon's, Horizon of Progress's, and Forsaken Monument's held parts (card shape
+    // checked by the preflight; see `is_held_lands_part`).
+    if is_held_lands_part(ability) {
         return Ok(());
     }
     // Held X sorceries (`is_held_x_sorcery`) are never cast; only the exact shapes are
@@ -2011,7 +2050,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::HistoricEntersAsCreature { .. }
         | Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
         | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
-        | Effect::CopyTriggeringAbility => {
+        | Effect::CopyTriggeringAbility
+        | Effect::PutCommanderFromCommandZoneIntoHand
+        | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce
+        | Effect::BoostColorlessCreaturesYouControl { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -3164,6 +3206,7 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !supported_search_activation(ability)
                         && !crate::ir::is_boseiju_channel_ability(ability)
                         && !crate::ir::is_sokenzan_channel_ability(ability)
+                        && !is_held_lands_part(ability)
                         // Crew is activated only by the combat policy (`crew_vehicles`).
                         && !crate::ir::is_crew_ability(ability)
                 })
@@ -4694,7 +4737,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
     (is_nonland_permanent(card)
         && !is_held_phase_channel_aura_card(card)
         && !is_held_land_trigger_overload_card(card)
-        && !crate::ir::is_rings_of_brighthearth_card(card))
+        && !crate::ir::is_rings_of_brighthearth_card(card)
+        && !crate::ir::is_forsaken_monument_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_x_sorcery(card)
             && !is_held_utility_spell(card)
@@ -10818,6 +10862,116 @@ mod tests {
         let mut copying_creature = creature("Copying creature", 3);
         copying_creature.abilities = rings.abilities.clone();
         assert!(validate_runtime_capabilities(&[copying_creature]).is_err());
+    }
+
+    fn lands_family_cards() -> [CardDefinition; 3] {
+        [
+            crate::generated::command_beacon::definition().clone(),
+            crate::generated::horizon_of_progress::definition().clone(),
+            crate::generated::forsaken_monument::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn lands_family_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&lands_family_cards()).unwrap();
+        let [beacon, horizon, monument] = lands_family_cards();
+        // Command Beacon's activation on another card, and an extra ability, are rejected.
+        let mut rock = mana_rock("Commander rock", 2);
+        rock.abilities.push(beacon.abilities[1].clone());
+        assert!(validate_runtime_capabilities(&[rock]).is_err());
+        let mut tapped_beacon = beacon.clone();
+        tapped_beacon.abilities[1].cost = Cost::SacrificeSource;
+        assert!(validate_runtime_capabilities(&[tapped_beacon]).is_err());
+        let mut creature_beacon = beacon;
+        creature_beacon.card_types.push(CardType::Creature);
+        assert!(validate_runtime_capabilities(&[creature_beacon]).is_err());
+        // Horizon's held put and draw abilities exist only on Horizon.
+        let mut land_with_draw = forest();
+        land_with_draw.abilities.push(horizon.abilities[2].clone());
+        assert!(validate_runtime_capabilities(&[land_with_draw]).is_err());
+        let mut land_with_put = forest();
+        land_with_put.abilities.push(horizon.abilities[1].clone());
+        assert!(validate_runtime_capabilities(&[land_with_put]).is_err());
+        let mut life_horizon = horizon.clone();
+        life_horizon.abilities[0].cost = Cost::Composite(vec![Cost::TapSource, Cost::PayLife(2)]);
+        assert!(validate_runtime_capabilities(&[life_horizon]).is_err());
+        let mut no_draw = horizon;
+        no_draw.abilities.pop();
+        // Without the draw it is not Horizon any more, but its remaining parts are valid
+        // only on exactly Horizon.
+        assert!(validate_runtime_capabilities(&[no_draw]).is_err());
+        let mut anthem_rock = mana_rock("Anthem rock", 2);
+        anthem_rock.abilities.push(monument.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[anthem_rock]).is_err());
+        let mut legend_free = monument;
+        legend_free.supertypes.clear();
+        assert!(validate_runtime_capabilities(&[legend_free]).is_err());
+    }
+
+    #[test]
+    fn lands_family_follows_its_documented_policy() {
+        let [beacon, horizon, monument] = lands_family_cards();
+        // Beacon and Horizon are lands (played like any land); Monument is never cast.
+        assert!(!is_castable_card(&beacon));
+        assert!(!is_castable_card(&horizon));
+        assert!(!is_castable_card(&monument));
+        let mut simulation = uprising_game(8);
+        let beacon_card = hand_card(&mut simulation, beacon);
+        let held = hand_card(&mut simulation, monument);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(beacon_card).unwrap(),
+            Zone::Battlefield
+        );
+        // With plenty of mana, Monument is not cast and no held ability is activated.
+        add_green(&mut simulation, 10);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(held).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(beacon_card).unwrap(),
+            Zone::Battlefield
+        );
+        // The Beacon taps for {C} like any colorless land and is never sacrificed.
+        assert!(!simulation.state.object(beacon_card).unwrap().tapped);
+        // Horizon is played (it is a land) and none of its abilities is activated.
+        let mut simulation = uprising_game(8);
+        let horizon_card = hand_card(&mut simulation, lands_family_cards()[1].clone());
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(horizon_card).unwrap(),
+            Zone::Battlefield
+        );
+        add_green(&mut simulation, 10);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(horizon_card).unwrap(),
+            Zone::Battlefield
+        );
+        assert!(!simulation.state.object(horizon_card).unwrap().tapped);
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+    }
+
+    #[test]
+    fn decks_with_lands_family_cards_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in lands_family_cards() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
     }
 
     #[test]

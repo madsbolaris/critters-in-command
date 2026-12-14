@@ -1,0 +1,66 @@
+{
+  "card": "Horizon of Progress",
+  "required_scenarios": [
+    {
+      "id": "single-type",
+      "method": "singleLandTypeIsAutomatic",
+      "semantics": [
+        "{T}, pay 1 life: add one mana of the only type another land could produce",
+        "the mana ability pays exactly 1 life and taps Horizon of Progress"
+      ]
+    },
+    {
+      "id": "colorless-choice",
+      "method": "colorlessIsOfferedWhenALandProducesIt",
+      "semantics": [
+        "colorless is a type a land could produce",
+        "with two possible types the controller chooses which to add"
+      ]
+    },
+    {
+      "id": "any-color-land",
+      "method": "anyColorLandOffersAnyColor",
+      "semantics": [
+        "a land that adds any color lets Horizon add that color without tapping it"
+      ]
+    },
+    {
+      "id": "opponents-lands",
+      "method": "opponentsLandsDoNotCount",
+      "semantics": [
+        "only lands you control count, never an opponent's lands"
+      ]
+    },
+    {
+      "id": "yavimaya",
+      "method": "yavimayaMakesEveryLandAForest",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes it a Forest that taps for {G}, so green could be produced"
+      ]
+    },
+    {
+      "id": "put-land",
+      "method": "putsLandFromHandOntoBattlefieldTapped",
+      "semantics": [
+        "{3}, {T}: you may put a land card from your hand onto the battlefield tapped",
+        "the land enters tapped and the ability uses the stack"
+      ]
+    },
+    {
+      "id": "decline-land",
+      "method": "mayDeclineToPutLand",
+      "semantics": [
+        "the land put is optional and the cost is spent either way"
+      ]
+    },
+    {
+      "id": "draw",
+      "method": "sacrificeToDrawACard",
+      "semantics": [
+        "{1}, {T}, sacrifice Horizon of Progress: draw a card",
+        "the sacrifice is a cost so Horizon leaves before the ability resolves"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -6,6 +6,33 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## Lands: Horizon of Progress + Forsaken Monument + Command Beacon Dec 14, 2026 — Bello 77/100, extraction 115/860
+
+- Watchdog stale-pause hardening done first (runstate STALLED when paused
+  with cr.py reset_at >30 min past; test_runstate 24/24, test_cr 22/22;
+  AGENTS.md/README updated; cron-skip cause undeterminable locally).
+- Claude Sonnet slice, coordinator-verified gates (first gate run killed by
+  runtime restart, rerun clean): fmt, clippy -D warnings, cargo test
+  (468 lib + all groups), Python 33 OK, verify-phase1 OK, compile-deck
+  77/100, audit-decks 115/860. Live XMage: Horizon 8/8, Monument 9/9,
+  Beacon 6/6, no AUTO_SERVER warning, no waivers. Extractors exact-shape,
+  36 negatives.
+- Horizon of Progress: {T}, pay 1 life add mana of a type another land you
+  control could produce; {3},{T} may put land from hand tapped;
+  {1},{T},sacrifice draw. ~50 scenarios, 22 mutations. Fail closed: no
+  producible land type / second Horizon / unenumerable land mana.
+- Forsaken Monument: colorless creatures you control +2/+2; tap permanent
+  for {C} adds extra {C}; cast colorless spell gain 2 life. ~36 scenarios,
+  15 mutations.
+- Command Beacon: {T} Add {C}; {T},sacrifice put commander from command
+  zone to hand (partner/two commanders fail closed). 18 scenarios,
+  10 mutations. Live via CardTestCommanderDuelBase.
+- Goldfish: Beacon/Horizon as plain lands, abilities unused; Monument
+  never cast. Full benchmark-goldfish still refuses (23 unsupported).
+- Next: upkeep/draw (Bonehoard Dracosaur, Coercive Portal, The Immortal
+  Sun), then alt-cost/modal, library filters, MDFC/meld/saga/rest.
+  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
+
 ## Reuse: Sokenzan + Utopia Sprawl + Tyrranax Rex Dec 14, 2026 — Bello 74/100, extraction 112/860
 
 - Resumed Dec 14 07:56 UTC (reset was 04:10 UTC; resume check fired late —

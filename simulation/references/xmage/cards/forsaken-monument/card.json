@@ -1,0 +1,12 @@
+{
+  "name": "Forsaken Monument",
+  "slug": "forsaken-monument",
+  "xmage_class": "ForsakenMonument",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2814b134b8a1e531263b488792068ce5b3e58c1574fcc92e6aaecb13538f4766",
+  "generated_module": "forsaken_monument",
+  "adapter_class": "CicGeneratedForsakenMonumentTest"
+}

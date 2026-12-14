@@ -1,0 +1,50 @@
+{
+  "card": "Command Beacon",
+  "required_scenarios": [
+    {
+      "id": "returns-commander",
+      "method": "sacrificeReturnsCommanderToHand",
+      "semantics": [
+        "{T}, Sacrifice this: put your commander into your hand from the command zone",
+        "the commander leaves the command zone for its owner's hand and the Beacon is sacrificed"
+      ]
+    },
+    {
+      "id": "mana",
+      "method": "manaAbilityAddsColorless",
+      "semantics": [
+        "{T}: Add {C}",
+        "a mana ability that adds one colorless mana"
+      ]
+    },
+    {
+      "id": "no-commander",
+      "method": "noCommanderInCommandZoneDoesNothing",
+      "semantics": [
+        "with no commander in the command zone the activation still costs the Beacon and nothing else happens"
+      ]
+    },
+    {
+      "id": "opponents-commander",
+      "method": "opponentsCommanderIsNotReturned",
+      "semantics": [
+        "only your own commander is returned, never an opponent's"
+      ]
+    },
+    {
+      "id": "instant-speed",
+      "method": "returnsCommanderOnOpponentsTurn",
+      "semantics": [
+        "the activated ability can be activated at instant speed on an opponent's turn"
+      ]
+    },
+    {
+      "id": "tap-cost",
+      "method": "tappedBeaconCannotActivate",
+      "semantics": [
+        "the {T} cost needs an untapped Beacon, so a tapped Beacon cannot activate"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

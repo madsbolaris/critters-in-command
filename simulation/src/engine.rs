@@ -256,6 +256,8 @@ pub enum Event {
     KeywordGranted(ObjectId, Keyword, Duration),
     KeywordExpired(ObjectId, Keyword),
     SpellPutOnStack(CardInstanceId, PlayerId),
+    /// Command Beacon moved this commander from the command zone to its owner's hand.
+    CommanderReturnedToHand(CardInstanceId, PlayerId),
     LibrarySearchResolved {
         selected: Vec<CardInstanceId>,
         revealed: Vec<CardInstanceId>,
@@ -730,6 +732,114 @@ impl GameState {
     /// order), each capturing the activated ability; then the ability's ward triggers
     /// (`ward_triggers`). Rings triggers and ward triggers belong to different players, and
     /// their simultaneous APNAP ordering is not modeled: both at once fail closed.
+    /// "Whenever you cast a colorless spell" triggers (`TriggerEvent::YouCastColorlessSpell`,
+    /// Forsaken Monument): every registered battlefield permanent with abilities controlled by
+    /// the caster puts its trigger on the stack above the spell, in battlefield order, if the
+    /// spell has no color (no colored mana symbol in its cost). A spell that also puts ward
+    /// triggers on the stack fails closed (their order is not modeled).
+    fn queue_spell_cast_triggers(
+        &mut self,
+        spell: CardInstanceId,
+        caster: PlayerId,
+    ) -> Result<(), EngineError> {
+        let colorless = self
+            .definitions
+            .get(&spell)
+            .is_some_and(|definition| definition_colors(definition).is_empty());
+        if !colorless {
+            return Ok(());
+        }
+        let mut triggers = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            let Some(source_id) = self.registered_permanents.get(card).copied() else {
+                continue;
+            };
+            let permanent = self.game.object(*card).map_err(EngineError::Game)?;
+            if permanent.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(&source_id)
+                || self.modifiers.source_abilities_removed
+                || permanent.controller.get() as usize != caster
+            {
+                continue;
+            }
+            for (ability_index, ability) in definition.abilities.iter().enumerate() {
+                if ability.trigger.as_ref().map(|trigger| trigger.event)
+                    == Some(TriggerEvent::YouCastColorlessSpell)
+                {
+                    triggers.push((
+                        ability_index,
+                        StackObject {
+                            controller: caster,
+                            source_id,
+                            effects: ability.effects.clone(),
+                            spell_card: None,
+                            targets: Vec::new(),
+                            target_specs: Vec::new(),
+                            intervening_if: None,
+                            source_colors: Vec::new(),
+                            x_value: None,
+                            reference: None,
+                        },
+                    ));
+                }
+            }
+        }
+        if triggers.is_empty() {
+            return Ok(());
+        }
+        let spell_index = self
+            .stack
+            .iter()
+            .rposition(|object| object.spell_card == Some(spell))
+            .ok_or(EngineError::EmptyStack)?;
+        if !self.ward_triggers(spell_index)?.is_empty() {
+            return Err(EngineError::UnsupportedCopyOrFreeCast);
+        }
+        for (ability_index, trigger) in triggers {
+            self.stack.push(trigger);
+            self.events.push(Event::AbilityPutOnStack(ability_index));
+        }
+        Ok(())
+    }
+
+    /// "Whenever you tap a permanent for {C}" triggers (`TriggerEvent::YouTapPermanentForColorlessMana`,
+    /// Forsaken Monument, a triggered mana ability: CR 605.1b): after `controller` activated a
+    /// mana ability with a {T} cost that produced colorless mana, every registered battlefield
+    /// permanent with abilities they control adds its mana immediately (once per activation).
+    fn resolve_colorless_tap_triggers(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        let mut triggers = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            let Some(source_id) = self.registered_permanents.get(card).copied() else {
+                continue;
+            };
+            let permanent = self.game.object(*card).map_err(EngineError::Game)?;
+            if permanent.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(&source_id)
+                || self.modifiers.source_abilities_removed
+                || permanent.controller.get() as usize != controller
+            {
+                continue;
+            }
+            for ability in &definition.abilities {
+                if ability.trigger.as_ref().map(|trigger| trigger.event)
+                    == Some(TriggerEvent::YouTapPermanentForColorlessMana)
+                {
+                    triggers.push((source_id, ability.effects.clone()));
+                }
+            }
+        }
+        for (source_id, effects) in triggers {
+            self.apply_effects(controller, source_id, &effects, None)?;
+        }
+        Ok(())
+    }
+
     fn queue_activation_triggers(&mut self, index: usize) -> Result<(), EngineError> {
         let object = self
             .stack
@@ -979,6 +1089,7 @@ impl GameState {
                     reference: None,
                 });
                 self.events.push(Event::SpellPutOnStack(card, controller));
+                self.queue_spell_cast_triggers(card, controller)?;
                 self.events
                     .push(Event::CastWithoutPayingManaCost(controller, card, greatest));
             }
@@ -1372,6 +1483,7 @@ impl GameState {
             reference: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
+        self.queue_spell_cast_triggers(card, controller)?;
         self.sync_zone_counts()
     }
 
@@ -1449,6 +1561,7 @@ impl GameState {
             reference: None,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
+        self.queue_spell_cast_triggers(spell, controller)?;
         self.sync_zone_counts()?;
         Ok(())
     }
@@ -1573,6 +1686,7 @@ impl GameState {
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.queue_ward_triggers(next.stack.len() - 1)?;
+        next.queue_spell_cast_triggers(spell, controller)?;
         if let Some(mode) = mode {
             next.events.push(Event::SpellModeChosen(spell, mode));
         }
@@ -1653,6 +1767,7 @@ impl GameState {
             reference: None,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
+        next.queue_spell_cast_triggers(spell, controller)?;
         next.sync_zone_counts()?;
         *self = next;
         Ok(())
@@ -2558,9 +2673,20 @@ impl GameState {
                         if *amount > 0
                 )
             });
+            let produced_colorless = self.events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    Event::ManaAdded(_, ColoredMana::Colorless, amount)
+                        | Event::RestrictedManaAdded(_, amount)
+                        if *amount > 0
+                )
+            });
             if cost_taps_source(&ability.cost) {
                 if produced {
                     self.resolve_enchanted_tapped_for_mana(source_id)?;
+                }
+                if produced_colorless {
+                    self.resolve_colorless_tap_triggers(controller)?;
                 }
                 self.queue_source_triggers(
                     card,
@@ -4096,6 +4222,9 @@ impl GameState {
         let mut creature_grants = Vec::new();
         // Basic land types every land gains (layer 4, Yavimaya, Cradle of Growth).
         let mut land_types = Vec::new();
+        // Colorless-creature anthems of this permanent's controller (layer 7c, Forsaken
+        // Monument), applied after every type-changing effect.
+        let mut colorless_boosts: Vec<(i32, i32)> = Vec::new();
         for (source_id, card) in sources {
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
@@ -4112,6 +4241,14 @@ impl GameState {
                         // A registered source that lost all its abilities adds nothing.
                         if !self.registered_source_lost_abilities(*source_id) {
                             land_types.push(subtype.clone());
+                        }
+                        continue;
+                    }
+                    if let Effect::BoostColorlessCreaturesYouControl { power, toughness } = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                        {
+                            colorless_boosts.push((*power, *toughness));
                         }
                         continue;
                     }
@@ -4190,6 +4327,24 @@ impl GameState {
         if result.card_types.contains(&CardType::Creature) {
             for keyword in creature_grants {
                 result.add_keyword(keyword);
+            }
+        }
+        if !colorless_boosts.is_empty() && result.card_types.contains(&CardType::Creature) {
+            // An unregistered legacy permanent has no known colors: fail closed.
+            if self.registered_card_on_battlefield(permanent_id).is_none() {
+                return Err(EngineError::UnsupportedTarget);
+            }
+            if self.object_colors(permanent_id).is_empty() {
+                for (power, toughness) in colorless_boosts {
+                    result.power = result
+                        .power
+                        .checked_add(power)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                    result.toughness = result
+                        .toughness
+                        .checked_add(toughness)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                }
             }
         }
         // Keywords granted until end of turn live on the registered card's current object.
@@ -5631,6 +5786,19 @@ impl GameState {
                     })?;
                 }
                 Effect::DrawCards { amount } => self.draw_cards(controller, *amount)?,
+                Effect::PutCommanderFromCommandZoneIntoHand => {
+                    self.put_commander_into_hand(controller)?
+                }
+                Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {
+                    let color =
+                        self.land_producible_mana_choice(controller, source_id, mana_choice)?;
+                    *self.players[controller].mana.entry(color).or_default() += 1;
+                    self.events.push(Event::ManaAdded(controller, color, 1));
+                }
+                // Static; never resolves from the stack.
+                Effect::BoostColorlessCreaturesYouControl { .. } => {
+                    return Err(EngineError::StaticEffectCannotResolve);
+                }
                 Effect::PlayerDrawsCards { player, amount } => {
                     let drawer = match player {
                         crate::ir::AffectedPlayer::Controller => controller,
@@ -6121,6 +6289,120 @@ impl GameState {
     }
 
     /// `player` draws `amount` cards one at a time (replacement, empty-library attempts).
+    /// Command Beacon: put the controller's commander from the command zone into their hand
+    /// (XMage `getCommanderCardsFromCommandZone(controller, COMMANDER_OR_OATHBREAKER)`). No
+    /// such commander: nothing happens. Two (partner): XMage asks which, so fail closed.
+    fn put_commander_into_hand(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let mut commanders = Vec::new();
+        for card in self.game.cards_in(game::Zone::Command(player)) {
+            let data = self.game.card(*card).map_err(EngineError::Game)?;
+            if data.commander && data.owner == player {
+                commanders.push(*card);
+            }
+        }
+        match commanders.as_slice() {
+            [] => Ok(()),
+            [card] => {
+                self.game
+                    .move_card(*card, game::Zone::Hand(player))
+                    .map_err(EngineError::Game)?;
+                self.events
+                    .push(Event::CommanderReturnedToHand(*card, controller));
+                self.sync_zone_counts()
+            }
+            _ => Err(EngineError::AmbiguousCommander),
+        }
+    }
+
+    /// The mana types the lands `controller` controls other than `source` could produce
+    /// (XMage `AnyColorLandsProduceManaAbility.getManaTypesFromPermanent` over each such
+    /// land's activated mana abilities: tapped or not, costs ignored). Fails closed on a mana
+    /// effect whose types cannot be enumerated exactly.
+    fn lands_could_produce(
+        &self,
+        controller: PlayerId,
+        source: Option<CardInstanceId>,
+    ) -> Result<BTreeSet<ColoredMana>, EngineError> {
+        let sources = self.registered_sources();
+        let mut types = BTreeSet::new();
+        for (card, id) in &self.registered_permanents {
+            if Some(*card) == source
+                || self.game.zone_of(*card).map_err(EngineError::Game)? != game::Zone::Battlefield
+            {
+                continue;
+            }
+            let object = self.game.object(*card).map_err(EngineError::Game)?;
+            if object.controller.get() as usize != controller {
+                continue;
+            }
+            let characteristics = self.characteristics_for(&sources, *id)?;
+            if !characteristics.card_types.contains(&CardType::Land)
+                || object.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(id)
+                || self.modifiers.source_abilities_removed
+            {
+                continue;
+            }
+            // A Forest (printed or granted, Yavimaya) has "{T}: Add {G}".
+            if characteristics.subtypes.contains(&Subtype::Forest) {
+                types.insert(ColoredMana::Green);
+            }
+            for ability in &self.effective_definition(*card)?.abilities {
+                if ability.kind != AbilityKind::Mana {
+                    continue;
+                }
+                if ability.activation_condition.is_some() {
+                    return Err(EngineError::UnmodeledLandManaTypes);
+                }
+                for effect in &ability.effects {
+                    match effect {
+                        Effect::AddMana { mana, .. } | Effect::AddRestrictedMana { mana, .. } => {
+                            types.insert(ColoredMana::try_from(*mana)?);
+                        }
+                        Effect::AddManaChoice { choices, .. } => {
+                            for mana in choices {
+                                types.insert(ColoredMana::try_from(*mana)?);
+                            }
+                        }
+                        Effect::AddManaAnyColor { .. } => types.extend([
+                            ColoredMana::White,
+                            ColoredMana::Blue,
+                            ColoredMana::Black,
+                            ColoredMana::Red,
+                            ColoredMana::Green,
+                        ]),
+                        Effect::AddManaCommanderIdentity { .. } => {
+                            types.extend(self.players[controller].commander_colors.iter().copied())
+                        }
+                        _ => return Err(EngineError::UnmodeledLandManaTypes),
+                    }
+                }
+            }
+        }
+        Ok(types)
+    }
+
+    /// Horizon of Progress: the one type `mana_choice` selects among the types other lands
+    /// could produce; with exactly one type the choice is automatic (an explicit choice must
+    /// match it). No producible type fails closed.
+    fn land_producible_mana_choice(
+        &self,
+        controller: PlayerId,
+        source_id: ObjectId,
+        mana_choice: Option<ColoredMana>,
+    ) -> Result<ColoredMana, EngineError> {
+        let source = self.registered_card_for(source_id);
+        let types = self.lands_could_produce(controller, source)?;
+        match (types.len(), mana_choice) {
+            (0, _) => Err(EngineError::UnmodeledLandManaTypes),
+            (1, None) => Ok(*types.iter().next().expect("one type")),
+            (_, None) => Err(EngineError::MissingManaChoice),
+            (_, Some(color)) if types.contains(&color) => Ok(color),
+            (_, Some(_)) => Err(EngineError::InvalidManaChoice),
+        }
+    }
+
     fn draw_cards(&mut self, drawer: PlayerId, amount: u8) -> Result<(), EngineError> {
         for _ in 0..amount {
             let player = &mut self.players[drawer];
@@ -6638,6 +6920,13 @@ pub enum EngineError {
     /// A combat-damage situation this engine cannot model exactly (first strike on either
     /// side, protection on a blocker, a granted draw trigger, poison that would end the game).
     UnsupportedCombat,
+    /// A mana type "a land you control could produce" cannot be determined exactly (a land
+    /// mana ability this engine cannot enumerate) or no land can produce anything; fails
+    /// closed.
+    UnmodeledLandManaTypes,
+    /// Command Beacon found two of the controller's commanders in the command zone (partner):
+    /// XMage asks which to return, a choice this engine does not model; fails closed.
+    AmbiguousCommander,
 }
 
 #[cfg(test)]

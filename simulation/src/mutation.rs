@@ -471,6 +471,250 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(land_trigger_overload_mutations(card));
     mutations.extend(vehicle_historic_mutations(card));
     mutations.extend(cube_rings_mutations(card));
+    mutations.extend(lands_family_mutations(card));
+    mutations
+}
+
+/// Mutations for Command Beacon (the sacrifice or tap cost gone, a different effect, colorless
+/// mana changed, the activation a mana ability), Horizon of Progress (the life payment, the
+/// mana effect, the put's cost, tapping, optionality, count, and filter, the draw's cost,
+/// sacrifice, and count), and Forsaken Monument (the anthem's size and filter, the mana trigger
+/// event and amount, the spell trigger event and life). Every one is behavioral: the scenarios
+/// activate, resolve, tap, cast, and probe characteristics in a real world.
+pub fn lands_family_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, Effect as E, ManaSymbol, TriggerEvent};
+    type Edit = fn(&mut CardDefinition);
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_command_beacon_card(card) {
+        vec![
+            ("the beacon's mana ability is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the beacon makes green mana", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("the beacon makes two mana", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 2,
+                }];
+            }),
+            ("the beacon's mana ability doesn't tap", |card| {
+                card.abilities[0].cost = Cost::None;
+            }),
+            ("the activation is gone", |card| {
+                card.abilities.pop();
+            }),
+            ("the activation doesn't sacrifice", |card| {
+                card.abilities[1].cost = Cost::TapSource;
+            }),
+            ("the activation doesn't tap", |card| {
+                card.abilities[1].cost = Cost::SacrificeSource;
+            }),
+            ("the activation does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("the activation draws a card instead", |card| {
+                card.abilities[1].effects = vec![E::DrawCards { amount: 1 }];
+            }),
+            ("the activation is a mana ability", |card| {
+                card.abilities[1].kind = AbilityKind::Mana;
+            }),
+        ]
+    } else if crate::ir::is_horizon_of_progress_card(card) {
+        vec![
+            ("no life payment", |card| {
+                card.abilities[0].cost = Cost::TapSource;
+            }),
+            ("two life payment", |card| {
+                card.abilities[0].cost = Cost::Composite(vec![Cost::TapSource, Cost::PayLife(2)]);
+            }),
+            ("the mana ability doesn't tap", |card| {
+                card.abilities[0].cost = Cost::PayLife(1);
+            }),
+            ("the mana is any color", |card| {
+                card.abilities[0].effects = vec![E::AddManaAnyColor { amount: 1 }];
+            }),
+            ("the mana is only colorless", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }];
+            }),
+            ("the mana ability is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the mana ability uses the stack", |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+            }),
+            ("the put costs {2}", |card| {
+                card.abilities[1].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                    Cost::TapSource,
+                ]);
+            }),
+            ("the put costs {4}", |card| {
+                card.abilities[1].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(4)]),
+                    Cost::TapSource,
+                ]);
+            }),
+            ("the put doesn't tap", |card| {
+                card.abilities[1].cost = Cost::Mana(vec![ManaSymbol::Generic(3)]);
+            }),
+            ("the land enters untapped", |card| {
+                if let E::PutFromHandOntoBattlefield { tapped, .. } =
+                    &mut card.abilities[1].effects[0]
+                {
+                    *tapped = false;
+                }
+            }),
+            ("the put is mandatory", |card| {
+                if let E::PutFromHandOntoBattlefield { optional, .. } =
+                    &mut card.abilities[1].effects[0]
+                {
+                    *optional = false;
+                }
+            }),
+            ("the put takes two lands", |card| {
+                if let E::PutFromHandOntoBattlefield { maximum, .. } =
+                    &mut card.abilities[1].effects[0]
+                {
+                    *maximum = Some(2);
+                }
+            }),
+            ("the put takes any permanent", |card| {
+                if let E::PutFromHandOntoBattlefield { filter, .. } =
+                    &mut card.abilities[1].effects[0]
+                {
+                    filter.card_types = vec![];
+                }
+            }),
+            ("the put is gone", |card| {
+                card.abilities.remove(1);
+            }),
+            ("the draw costs nothing", |card| {
+                card.abilities[2].cost =
+                    Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]);
+            }),
+            ("the draw costs {2}", |card| {
+                card.abilities[2].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                    Cost::TapSource,
+                    Cost::SacrificeSource,
+                ]);
+            }),
+            ("the draw doesn't sacrifice", |card| {
+                card.abilities[2].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                    Cost::TapSource,
+                ]);
+            }),
+            ("the draw doesn't tap", |card| {
+                card.abilities[2].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                    Cost::SacrificeSource,
+                ]);
+            }),
+            ("the draw draws two", |card| {
+                card.abilities[2].effects = vec![E::DrawCards { amount: 2 }];
+            }),
+            ("the draw is gone", |card| {
+                card.abilities.pop();
+            }),
+        ]
+    } else if crate::ir::is_forsaken_monument_card(card) {
+        vec![
+            ("the anthem is +1/+1", |card| {
+                card.abilities[0].effects = vec![E::BoostColorlessCreaturesYouControl {
+                    power: 1,
+                    toughness: 1,
+                }];
+            }),
+            ("the anthem is +3/+3", |card| {
+                card.abilities[0].effects = vec![E::BoostColorlessCreaturesYouControl {
+                    power: 3,
+                    toughness: 3,
+                }];
+            }),
+            ("the anthem is +2/+0", |card| {
+                card.abilities[0].effects = vec![E::BoostColorlessCreaturesYouControl {
+                    power: 2,
+                    toughness: 0,
+                }];
+            }),
+            ("the anthem is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the mana trigger is gone", |card| {
+                card.abilities.remove(1);
+            }),
+            ("the mana trigger adds two", |card| {
+                card.abilities[1].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 2,
+                }];
+            }),
+            ("the mana trigger adds green", |card| {
+                card.abilities[1].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("the mana trigger does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            (
+                "the mana trigger is a tapped-for-mana self trigger",
+                |card| {
+                    if let Some(trigger) = &mut card.abilities[1].trigger {
+                        trigger.event = TriggerEvent::PermanentTappedForMana;
+                    }
+                },
+            ),
+            ("the life trigger is gone", |card| {
+                card.abilities.pop();
+            }),
+            ("the life trigger gains three", |card| {
+                card.abilities[2].effects = vec![E::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 3,
+                }];
+            }),
+            ("the life trigger gains one", |card| {
+                card.abilities[2].effects = vec![E::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 1,
+                }];
+            }),
+            ("the life trigger drains the opponent", |card| {
+                card.abilities[2].effects = vec![E::ChangeLife {
+                    player: AffectedPlayer::EachOpponent,
+                    amount: -2,
+                }];
+            }),
+            ("the life trigger is a creature-enters trigger", |card| {
+                if let Some(trigger) = &mut card.abilities[2].trigger {
+                    trigger.event = TriggerEvent::SpellCast;
+                }
+            }),
+            ("the legendary supertype is gone", |card| {
+                card.supertypes.clear();
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        if description == "the legendary supertype is gone" {
+            structural(&mut mutations, card, description, edit);
+        } else {
+            behavioral(&mut mutations, card, description, edit);
+        }
+    }
     mutations
 }
 

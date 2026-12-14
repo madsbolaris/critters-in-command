@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f9251eb7cc60cada54810a06f1a7cc9ee2e6512dbd90a5b0f41bbccdbb65bfd1",
+  "adapter_source_sha256": "8b7c18b0e04e15bc7e9c46f1ee1e3997941adce8bd0008ad124c6356840ba437",
+  "prompt_sha256": "ae972df5bddf50e8240ee91c950b35cce0e641a19d937ee22a2741c8b994ad9e",
+  "scenarios": {
+    "returns-commander": {
+      "method": "sacrificeReturnsCommanderToHand",
+      "status": "passed",
+      "semantics": [
+        "{T}, Sacrifice this: put your commander into your hand from the command zone",
+        "the commander leaves the command zone for its owner's hand and the Beacon is sacrificed"
+      ]
+    },
+    "mana": {
+      "method": "manaAbilityAddsColorless",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {C}",
+        "a mana ability that adds one colorless mana"
+      ]
+    },
+    "no-commander": {
+      "method": "noCommanderInCommandZoneDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "with no commander in the command zone the activation still costs the Beacon and nothing else happens"
+      ]
+    },
+    "opponents-commander": {
+      "method": "opponentsCommanderIsNotReturned",
+      "status": "passed",
+      "semantics": [
+        "only your own commander is returned, never an opponent's"
+      ]
+    },
+    "instant-speed": {
+      "method": "returnsCommanderOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "the activated ability can be activated at instant speed on an opponent's turn"
+      ]
+    },
+    "tap-cost": {
+      "method": "tappedBeaconCannotActivate",
+      "status": "passed",
+      "semantics": [
+        "the {T} cost needs an untapped Beacon, so a tapped Beacon cannot activate"
+      ]
+    }
+  }
+}

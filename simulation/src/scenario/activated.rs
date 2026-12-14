@@ -764,6 +764,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::metalcraft::is_metalcraft_family(ability)
             || super::tokens::is_costed_family(ability)
             || super::land_trigger_overload::owns_ability(ability)
+            || super::lands::owns_ability(ability)
         {
             continue;
         }
