@@ -6,6 +6,20 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## PAUSED on Claude Pro limit Dec 14, 2026 ~13:54 UTC — Bello 80/100
+
+- Claude hit the 5-hour limit ("resets 5:50pm (UTC)", 17:50 UTC Dec 14)
+  ~6 min into the alt-cost/modal slice (Deflecting Swat + Force of Vigor +
+  Untimely Malfunction; brief /tmp/altcost-brief-0874118.md). PARTIAL
+  uncommitted: simulation/src/{codegen,engine,goldfish,ir}.rs +275/-2
+  (gates NOT run, do not discard/assume correct; slice_base_head 0874118).
+  Pause recorded cr.py + runstate; cron reports READY after reset, main
+  chat spawns coordinator with COORDINATOR-BRIEF.md + fresh owner token,
+  clears cr.py only after runstate running. Message Matthew on pause and
+  resume. Expect 83/100, 121/860 after slice; then Tibalt's Trickery +
+  Reckless Handling, library filters, MDFC/meld/saga/rest. Trading Post +
+  Unwinding Clock blocked, never waive.
+
 ## Upkeep/draw: Bonehoard Dracosaur + Coercive Portal + The Immortal Sun Dec 14, 2026 — Bello 80/100, extraction 118/860
 
 - Resumed Dec 14 13:00 UTC after 12:50 UTC reset; finished PARTIAL slice
