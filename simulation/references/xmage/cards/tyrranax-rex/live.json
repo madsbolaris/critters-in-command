@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9995a055a1d50bd7cba6ec526246ac7328d0f4a525fe2ef2a393a90938a9bc2f",
+  "adapter_source_sha256": "596bcd7012b82a2e40bb58796a9c4f11ea157afb52f667d363b3ffb94c5b8ab1",
+  "prompt_sha256": "3ac05cdb97746a70f5281617a6231330c356a12295c60cb491aacaa9ce9ebbe3",
+  "scenarios": {
+    "cant-be-countered": {
+      "method": "cantBeCountered",
+      "status": "passed",
+      "semantics": [
+        "this spell can't be countered: a Counterspell cast on it does nothing and Tyrranax Rex resolves"
+      ]
+    },
+    "haste-attacks-immediately": {
+      "method": "hasteAttacksTheTurnItIsCast",
+      "status": "passed",
+      "semantics": [
+        "haste: Tyrranax Rex attacks the turn it is cast and deals 8 combat damage to the player"
+      ]
+    },
+    "toxic-four-poison": {
+      "method": "toxicGivesFourPoisonCounters",
+      "status": "passed",
+      "semantics": [
+        "toxic 4: combat damage dealt to a player gives that player four poison counters in addition to the life loss"
+      ]
+    },
+    "trample-over-blocker-toxic": {
+      "method": "trampleOverBlockerStillPoisons",
+      "status": "passed",
+      "semantics": [
+        "trample: 2 damage to a 2/2 blocker, 6 to the player; the player loses 6 life and gets four poison counters"
+      ]
+    },
+    "ward-declined": {
+      "method": "wardFourDeclinedCountersSpell",
+      "status": "passed",
+      "semantics": [
+        "ward {4}: an opponent's spell targeting Tyrranax Rex is countered unless they pay {4}; declining counters it and Rex survives"
+      ]
+    },
+    "ward-paid": {
+      "method": "wardFourPaidSpellResolves",
+      "status": "passed",
+      "semantics": [
+        "paying the ward {4} lets the spell resolve: Murder destroys Tyrranax Rex"
+      ]
+    },
+    "no-poison-without-combat-damage": {
+      "method": "noPoisonWithoutCombatDamage",
+      "status": "passed",
+      "semantics": [
+        "without attacking the player has no poison counters"
+      ]
+    }
+  }
+}

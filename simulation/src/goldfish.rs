@@ -1123,6 +1123,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if card.abilities.iter().any(is_cube_rings_part)
             && !crate::ir::is_cosmic_cube_card(card)
             && !crate::ir::is_rings_of_brighthearth_card(card)
+            && !crate::ir::is_tyrranax_rex_card(card)
         {
             bail!(
                 "{card_path}: unsupported ward, attack look-and-cast, or activation-copy configuration"
@@ -1150,6 +1151,11 @@ fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
         || crate::ir::is_aura_attach_land_spell(ability)
         || crate::ir::is_enchant_land_ability(ability)
         || crate::ir::is_enchanted_land_mana_trigger(ability)
+        || crate::ir::is_sokenzan_channel_ability(ability)
+        || crate::ir::is_aura_attach_forest_spell(ability)
+        || ability.effects == [Effect::EnchantForest]
+        || ability.effects == [Effect::ChooseColorAsEnters]
+        || crate::ir::is_utopia_mana_trigger(ability)
 }
 
 /// Permanent cards the goldfish holds and never casts (`is_castable_card` is false for them).
@@ -1169,6 +1175,7 @@ fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
 /// approximated action.
 fn is_held_phase_channel_aura_card(card: &CardDefinition) -> bool {
     crate::ir::is_wild_growth_card(card)
+        || crate::ir::is_utopia_sprawl_card(card)
         || (card.card_types == [CardType::Enchantment]
             && card.supertypes.is_empty()
             && card.subtypes.is_empty()
@@ -1189,7 +1196,8 @@ fn is_channel_land(card: &CardDefinition) -> bool {
         && matches!(
             card.abilities.as_slice(),
             [mana, channel] if mana.kind == AbilityKind::Mana
-                && crate::ir::is_boseiju_channel_ability(channel)
+                && (crate::ir::is_boseiju_channel_ability(channel)
+                    || crate::ir::is_sokenzan_channel_ability(channel))
         )
 }
 
@@ -1819,10 +1827,17 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
                 | Keyword::Trample
                 | Keyword::Indestructible
                 | Keyword::Haste
+                | Keyword::Toxic(_)
         )
     {
         return Ok(());
     }
+    // Tyrranax Rex's "This spell can't be countered.": goldfish opponents never counter, so it
+    // changes nothing (validated with its card in `CardDefinition::validate`).
+    if *effect == Effect::CantBeCounteredSource {
+        return Ok(());
+    }
+    // Utopia Sprawl's "Enchant Forest" and as-enters color choice are held with the card.
     let Effect::AnimatePermanents {
         condition,
         filter,
@@ -1984,6 +1999,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::EnchantLand
         | Effect::AttachToTarget
         | Effect::AddManaToEnchantedPermanentController { .. }
+        | Effect::CreateTokensWithHasteUntilEndOfTurn { .. }
+        | Effect::EnchantForest
+        | Effect::ChooseColorAsEnters
+        | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
+        | Effect::CantBeCounteredSource
         | Effect::AllLandsHaveBasicLandType { .. }
         | Effect::DestroyEach { .. }
         | Effect::BecomesArtifactCreatureUntilEndOfTurn
@@ -3143,6 +3163,7 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                     ability.kind == AbilityKind::Activated
                         && !supported_search_activation(ability)
                         && !crate::ir::is_boseiju_channel_ability(ability)
+                        && !crate::ir::is_sokenzan_channel_ability(ability)
                         // Crew is activated only by the combat policy (`crew_vehicles`).
                         && !crate::ir::is_crew_ability(ability)
                 })
@@ -4867,6 +4888,10 @@ impl DynamicCharacteristics {
             Keyword::Hexproof => {}
             // Menace only restricts blocks, and goldfish opponents never block.
             Keyword::Menace => {}
+            // Toxic only adds poison counters to the defending player, which the goldfish
+            // does not track (its opponents are never eliminated by poison): ignoring it
+            // under-uses the keyword and never takes an illegal action.
+            Keyword::Toxic(_) => {}
         }
     }
 }
@@ -10793,6 +10818,97 @@ mod tests {
         let mut copying_creature = creature("Copying creature", 3);
         copying_creature.abilities = rings.abilities.clone();
         assert!(validate_runtime_capabilities(&[copying_creature]).is_err());
+    }
+
+    #[test]
+    fn sokenzan_utopia_sprawl_and_tyrranax_rex_follow_their_documented_policy() {
+        let sokenzan = crate::generated::sokenzan_crucible_of_defiance::definition().clone();
+        let utopia = crate::generated::utopia_sprawl::definition().clone();
+        let rex = crate::generated::tyrranax_rex::definition().clone();
+        validate_runtime_capabilities(&[sokenzan.clone(), utopia.clone(), rex.clone()]).unwrap();
+        // Sokenzan is a land (never channeled); Utopia Sprawl is held (an Aura needs an
+        // attachment the goldfish does not track); Tyrranax Rex is cast like any creature.
+        assert!(!is_castable_card(&sokenzan));
+        assert!(!is_castable_card(&utopia));
+        assert!(is_castable_card(&rex));
+
+        let mut simulation = uprising_game(8);
+        let land = hand_card(&mut simulation, sokenzan);
+        let held = hand_card(&mut simulation, utopia);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        add_green(&mut simulation, 5);
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(held).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        assert!(!simulation.state.object(land).unwrap().tapped);
+        // 8 more mana pays {4}{G}{G}{G}; nothing else is castable.
+        add_green(&mut simulation, 3);
+        let rex_card = hand_card(&mut simulation, rex);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(rex_card).unwrap(),
+            Zone::Battlefield
+        );
+    }
+
+    #[test]
+    fn tyrranax_rex_attacks_with_haste_and_toxic_is_ignored_conservatively() {
+        let mut simulation = uprising_game(0);
+        let rex = register_battlefield(
+            &mut simulation,
+            crate::generated::tyrranax_rex::definition().clone(),
+        );
+        assert!(simulation.state.object(rex).unwrap().summoning_sick);
+        let life = simulation.state.player(OPPONENTS[0]).unwrap().life;
+        combat_phase(&mut simulation).unwrap();
+        // The turn it entered: haste lets it attack for 8, and the goldfish does not track
+        // poison (toxic is ignored, which under-uses the card).
+        assert_eq!(
+            simulation.state.player(OPPONENTS[0]).unwrap().life,
+            life - 8
+        );
+        assert!(simulation.state.object(rex).unwrap().tapped);
+    }
+
+    #[test]
+    fn sokenzan_utopia_and_rex_preflight_reject_near_misses() {
+        let sokenzan = crate::generated::sokenzan_crucible_of_defiance::definition().clone();
+        let utopia = crate::generated::utopia_sprawl::definition().clone();
+        let rex = crate::generated::tyrranax_rex::definition().clone();
+        let mut channel_only = sokenzan.clone();
+        channel_only.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[channel_only]).is_err());
+        let mut nonlegendary = sokenzan.clone();
+        nonlegendary.supertypes.clear();
+        assert!(validate_runtime_capabilities(&[nonlegendary]).is_err());
+        let mut artifact_sokenzan = sokenzan;
+        artifact_sokenzan.card_types = vec![CardType::Artifact];
+        assert!(validate_runtime_capabilities(&[artifact_sokenzan]).is_err());
+        let mut no_choice = utopia.clone();
+        no_choice.abilities.remove(2);
+        assert!(validate_runtime_capabilities(&[no_choice]).is_err());
+        let mut fixed_color = utopia;
+        fixed_color.abilities[3].effects = vec![Effect::AddManaToEnchantedPermanentController {
+            mana: ManaSymbol::Green,
+            amount: 1,
+        }];
+        assert!(validate_runtime_capabilities(&[fixed_color]).is_err());
+        let mut no_toxic = rex.clone();
+        no_toxic.abilities.pop();
+        // Without toxic the card is no longer Rex's exact shape, so can't-be-countered fails.
+        assert!(validate_runtime_capabilities(&[no_toxic]).is_err());
+        let mut toxic_elsewhere = creature("Toxic bear", 2);
+        toxic_elsewhere.abilities.push(rex.abilities[4].clone());
+        assert!(validate_runtime_capabilities(&[toxic_elsewhere]).is_err());
+        let mut uncounterable_rock = mana_rock("Uncounterable rock", 2);
+        uncounterable_rock.abilities.push(rex.abilities[0].clone());
+        assert!(validate_runtime_capabilities(&[uncounterable_rock]).is_err());
     }
 
     /// Register library cards bottom first; the last is the top card.

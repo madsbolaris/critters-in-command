@@ -1,0 +1,55 @@
+{
+  "card": "Tyrranax Rex",
+  "required_scenarios": [
+    {
+      "id": "cant-be-countered",
+      "method": "cantBeCountered",
+      "semantics": [
+        "this spell can't be countered: a Counterspell cast on it does nothing and Tyrranax Rex resolves"
+      ]
+    },
+    {
+      "id": "haste-attacks-immediately",
+      "method": "hasteAttacksTheTurnItIsCast",
+      "semantics": [
+        "haste: Tyrranax Rex attacks the turn it is cast and deals 8 combat damage to the player"
+      ]
+    },
+    {
+      "id": "toxic-four-poison",
+      "method": "toxicGivesFourPoisonCounters",
+      "semantics": [
+        "toxic 4: combat damage dealt to a player gives that player four poison counters in addition to the life loss"
+      ]
+    },
+    {
+      "id": "trample-over-blocker-toxic",
+      "method": "trampleOverBlockerStillPoisons",
+      "semantics": [
+        "trample: 2 damage to a 2/2 blocker, 6 to the player; the player loses 6 life and gets four poison counters"
+      ]
+    },
+    {
+      "id": "ward-declined",
+      "method": "wardFourDeclinedCountersSpell",
+      "semantics": [
+        "ward {4}: an opponent's spell targeting Tyrranax Rex is countered unless they pay {4}; declining counters it and Rex survives"
+      ]
+    },
+    {
+      "id": "ward-paid",
+      "method": "wardFourPaidSpellResolves",
+      "semantics": [
+        "paying the ward {4} lets the spell resolve: Murder destroys Tyrranax Rex"
+      ]
+    },
+    {
+      "id": "no-poison-without-combat-damage",
+      "method": "noPoisonWithoutCombatDamage",
+      "semantics": [
+        "without attacking the player has no poison counters"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

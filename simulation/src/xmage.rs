@@ -280,6 +280,10 @@ pub fn extract_card(
         crate::xmage_cube_rings::extract_cube_rings(source, &characteristics)?
     {
         extraction
+    } else if let Some(extraction) =
+        crate::xmage_sokenzan_utopia_rex::extract_sokenzan_utopia_rex(source, &characteristics)?
+    {
+        extraction
     } else if let Some(spell) = crate::xmage_spell::extract_spell(source, &characteristics)? {
         spell
     } else if let Some(extraction) = extract_mana_permanent(source, &characteristics)? {

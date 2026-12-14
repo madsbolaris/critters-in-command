@@ -1,0 +1,12 @@
+{
+  "name": "Utopia Sprawl",
+  "slug": "utopia-sprawl",
+  "xmage_class": "UtopiaSprawl",
+  "xmage_package": "mage.cards.u",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d7bcb4d3c6da44bee0a8cd427abf5627ad139e6a1b751b95749f997019af3070",
+  "generated_module": "utopia_sprawl",
+  "adapter_class": "CicGeneratedUtopiaSprawlTest"
+}

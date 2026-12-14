@@ -921,6 +921,26 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 mana_symbol(*mana)
             ),
         ),
+        Effect::CreateTokensWithHasteUntilEndOfTurn { token, amount } => {
+            line(
+                output,
+                indent,
+                "Effect::CreateTokensWithHasteUntilEndOfTurn {",
+            );
+            write_token(output, token, indent + 1)?;
+            line(output, indent + 1, &format!("amount: {amount},"));
+            line(output, indent, "},");
+        }
+        Effect::EnchantForest => line(output, indent, "Effect::EnchantForest,"),
+        Effect::ChooseColorAsEnters => line(output, indent, "Effect::ChooseColorAsEnters,"),
+        Effect::AddManaOfChosenColorToEnchantedPermanentController { amount } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddManaOfChosenColorToEnchantedPermanentController {{ amount: {amount} }},"
+            ),
+        ),
+        Effect::CantBeCounteredSource => line(output, indent, "Effect::CantBeCounteredSource,"),
         Effect::AllLandsHaveBasicLandType { subtype: value } => line(
             output,
             indent,
@@ -1278,6 +1298,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
         Keyword::Hexproof => "Keyword::Hexproof".into(),
         Keyword::Menace => "Keyword::Menace".into(),
+        Keyword::Toxic(amount) => format!("Keyword::Toxic({amount})"),
     }
 }
 

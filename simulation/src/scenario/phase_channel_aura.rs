@@ -46,6 +46,8 @@ pub enum PcaRole {
     DrawEngine,
     /// "{T}: Add {G} for each creature you control." (may produce nothing).
     CreatureCounter,
+    /// Yavimaya, Cradle of Growth (its generated definition): each land is a Forest.
+    Yavimaya,
 }
 
 /// One scripted action.
@@ -115,6 +117,8 @@ pub enum PcaStep {
     EnterTapped(usize),
     /// Perform state-based actions.
     Sba,
+    /// Queue the answer to the next as-enters color choice.
+    QueueColor(crate::ir::Color),
 }
 
 #[derive(Clone, Debug)]
@@ -131,6 +135,8 @@ enum Shape {
     AggravatedAssault,
     Boseiju,
     WildGrowth,
+    Sokenzan,
+    UtopiaSprawl,
 }
 
 /// True if the ability has any part of this family.
@@ -163,6 +169,10 @@ fn is_family_ability(ability: &Ability) -> bool {
                     | Effect::EnchantLand
                     | Effect::AttachToTarget
                     | Effect::AddManaToEnchantedPermanentController { .. }
+                    | Effect::CreateTokensWithHasteUntilEndOfTurn { .. }
+                    | Effect::EnchantForest
+                    | Effect::ChooseColorAsEnters
+                    | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
             )
         })
 }
@@ -180,6 +190,12 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_wild_growth_card(card) {
         return Some(Some(Shape::WildGrowth));
+    }
+    if crate::ir::is_utopia_sprawl_card(card) {
+        return Some(Some(Shape::UtopiaSprawl));
+    }
+    if crate::ir::is_sokenzan_card(card) {
+        return Some(Some(Shape::Sokenzan));
     }
     let family: Vec<_> = card
         .abilities
@@ -1303,6 +1319,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::AggravatedAssault => ("aggravated-assault", assault_cases()),
         Shape::Boseiju => ("boseiju", boseiju_cases()),
         Shape::WildGrowth => ("wild-growth", growth_cases()),
+        Shape::Sokenzan => ("sokenzan", sokenzan_cases()),
+        Shape::UtopiaSprawl => ("utopia-sprawl", utopia_cases()),
     };
     Some(
         cases
@@ -1318,6 +1336,726 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             })
             .collect(),
     )
+}
+
+// ---------------------------------------------------------------------------------------
+// Sokenzan, Crucible of Defiance
+// ---------------------------------------------------------------------------------------
+
+const SOKENZAN: usize = 0;
+const SZ_EXTRA: usize = 3;
+
+fn sokenzan_world(owner: usize, zone: WorldZone) -> Vec<(WorldCard, PcaRole)> {
+    vec![
+        under_test(owner, zone),
+        entry(
+            "Own Bear",
+            vec![CardType::Creature],
+            0,
+            WorldZone::Battlefield,
+        ),
+        entry(
+            "Opponent Bear",
+            vec![CardType::Creature],
+            1,
+            WorldZone::Battlefield,
+        ),
+    ]
+}
+
+fn sokenzan_with(
+    owner: usize,
+    zone: WorldZone,
+    extra: Vec<(WorldCard, PcaRole)>,
+    steps: Vec<PcaStep>,
+) -> PcaScenario {
+    let mut world = sokenzan_world(owner, zone);
+    world.extend(extra);
+    PcaScenario {
+        players: 2,
+        world,
+        library: 3,
+        steps,
+    }
+}
+
+fn sokenzan(extra: Vec<(WorldCard, PcaRole)>, steps: Vec<PcaStep>) -> PcaScenario {
+    sokenzan_with(0, WorldZone::Hand, extra, steps)
+}
+
+/// Exactly {3}{R} for `player`.
+fn sokenzan_mana(player: usize) -> Vec<PcaStep> {
+    vec![
+        mana(player, ColoredMana::Red, 1),
+        mana(player, ColoredMana::Colorless, 3),
+    ]
+}
+
+fn sokenzan_channel(player: usize) -> PcaStep {
+    PcaStep::Channel {
+        index: SOKENZAN,
+        player,
+        targets: vec![],
+    }
+}
+
+fn sokenzan_cases() -> Vec<Case> {
+    let legend = |name: &str| legend(name, vec![CardType::Creature], 0);
+    let channel_resolved = |extra| {
+        sokenzan(
+            extra,
+            with(sokenzan_mana(0), [sokenzan_channel(0), PcaStep::Resolve]),
+        )
+    };
+    let nodes = || {
+        vec![
+            "effect.create-tokens-with-haste",
+            "cost.discard-source",
+            "cost.legendary-reduction",
+        ]
+    };
+    vec![
+        (
+            "channel-creates-two-hasty-spirits",
+            channel_resolved(vec![]),
+            nodes(),
+        ),
+        (
+            "channel-uses-the-stack",
+            sokenzan(vec![], with(sokenzan_mana(0), [sokenzan_channel(0)])),
+            vec!["cost.discard-source", "ability.activated-from-hand"],
+        ),
+        (
+            "opponent-channels-tokens-are-theirs",
+            sokenzan_with(
+                1,
+                WorldZone::Hand,
+                vec![],
+                with(sokenzan_mana(1), [sokenzan_channel(1), PcaStep::Resolve]),
+            ),
+            vec!["effect.create-tokens-with-haste"],
+        ),
+        (
+            "countered-channel-makes-nothing",
+            sokenzan(
+                vec![],
+                with(sokenzan_mana(0), [sokenzan_channel(0), PcaStep::CounterTop]),
+            ),
+            vec!["effect.create-tokens-with-haste", "cost.discard-source"],
+        ),
+        (
+            "haste-ends-at-end-of-turn",
+            channel_resolved(vec![]).into_steps(vec![PcaStep::EndTurn, PcaStep::EndTurn]),
+            vec!["effect.create-tokens-with-haste"],
+        ),
+        (
+            "second-channel-two-more-spirits",
+            sokenzan(
+                vec![under_test(0, WorldZone::Hand)],
+                with(
+                    sokenzan_mana(0),
+                    [sokenzan_channel(0), PcaStep::Resolve]
+                        .into_iter()
+                        .chain(sokenzan_mana(0))
+                        .chain([
+                            PcaStep::Channel {
+                                index: SZ_EXTRA,
+                                player: 0,
+                                targets: vec![],
+                            },
+                            PcaStep::Resolve,
+                        ]),
+                ),
+            ),
+            vec!["effect.create-tokens-with-haste"],
+        ),
+        (
+            "instant-speed-on-opponents-turn",
+            sokenzan(
+                vec![],
+                with(
+                    vec![PcaStep::EndTurn],
+                    sokenzan_mana(0)
+                        .into_iter()
+                        .chain([sokenzan_channel(0), PcaStep::Resolve]),
+                ),
+            ),
+            vec!["ability.instant-timing"],
+        ),
+        (
+            "instant-speed-during-combat",
+            sokenzan(
+                vec![],
+                with(
+                    vec![PcaStep::Phase(
+                        game::Phase::Combat,
+                        game::Step::DeclareAttackers,
+                    )],
+                    sokenzan_mana(0)
+                        .into_iter()
+                        .chain([sokenzan_channel(0), PcaStep::Resolve]),
+                ),
+            ),
+            vec!["ability.instant-timing"],
+        ),
+        (
+            "one-legend-reduces",
+            sokenzan(
+                vec![legend("Legend A")],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    mana(0, ColoredMana::Colorless, 2),
+                    sokenzan_channel(0),
+                    PcaStep::Resolve,
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "three-legends-reduce-to-red",
+            sokenzan(
+                vec![legend("Legend A"), legend("Legend B"), legend("Legend C")],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    sokenzan_channel(0),
+                    PcaStep::Resolve,
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "legends-never-reduce-the-red",
+            sokenzan(
+                vec![
+                    legend("Legend A"),
+                    legend("Legend B"),
+                    legend("Legend C"),
+                    legend("Legend D"),
+                    legend("Legend E"),
+                ],
+                vec![mana(0, ColoredMana::Colorless, 4), sokenzan_channel(0)],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "five-legends-still-need-red",
+            sokenzan(
+                vec![
+                    legend("Legend A"),
+                    legend("Legend B"),
+                    legend("Legend C"),
+                    legend("Legend D"),
+                    legend("Legend E"),
+                ],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    sokenzan_channel(0),
+                    PcaStep::Resolve,
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "opponent-legend-does-not-reduce",
+            sokenzan(
+                vec![role(
+                    entry(
+                        "Opponent Legend",
+                        vec![CardType::Creature],
+                        1,
+                        WorldZone::Battlefield,
+                    ),
+                    PcaRole::Legendary,
+                )],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    mana(0, ColoredMana::Colorless, 2),
+                    sokenzan_channel(0),
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "legendary-noncreature-does-not-reduce",
+            sokenzan(
+                vec![legend_noncreature("Legend Relic")],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    mana(0, ColoredMana::Colorless, 2),
+                    sokenzan_channel(0),
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "nonlegendary-creature-does-not-reduce",
+            sokenzan(
+                vec![],
+                vec![
+                    mana(0, ColoredMana::Red, 1),
+                    mana(0, ColoredMana::Colorless, 2),
+                    sokenzan_channel(0),
+                ],
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "needs-red",
+            sokenzan(
+                vec![],
+                vec![mana(0, ColoredMana::Colorless, 4), sokenzan_channel(0)],
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "insufficient-mana-keeps-card",
+            sokenzan(
+                vec![],
+                vec![mana(0, ColoredMana::Red, 1), sokenzan_channel(0)],
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "channel-only-from-hand",
+            sokenzan_with(
+                0,
+                WorldZone::Battlefield,
+                vec![],
+                with(sokenzan_mana(0), [sokenzan_channel(0)]),
+            ),
+            vec!["cost.discard-source"],
+        ),
+        (
+            "channel-from-graveyard-not-allowed",
+            sokenzan_with(
+                0,
+                WorldZone::Graveyard,
+                vec![],
+                with(sokenzan_mana(0), [sokenzan_channel(0)]),
+            ),
+            vec!["cost.discard-source"],
+        ),
+        (
+            "opponent-cannot-channel-my-card",
+            sokenzan(vec![], with(sokenzan_mana(1), [sokenzan_channel(1)])),
+            vec!["cost.discard-source"],
+        ),
+        (
+            "taps-for-red-on-battlefield",
+            sokenzan_with(
+                0,
+                WorldZone::Battlefield,
+                vec![],
+                vec![PcaStep::TapForMana {
+                    index: SOKENZAN,
+                    player: 0,
+                }],
+            ),
+            vec!["ability.mana"],
+        ),
+    ]
+}
+
+fn legend_noncreature(name: &str) -> (WorldCard, PcaRole) {
+    legend(name, vec![CardType::Artifact], 0)
+}
+
+impl PcaScenario {
+    /// The same scenario with `more` steps appended.
+    fn into_steps(mut self, more: Vec<PcaStep>) -> Self {
+        self.steps.extend(more);
+        self
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Utopia Sprawl
+// ---------------------------------------------------------------------------------------
+
+const UTOPIA: usize = 0;
+const U_FOREST: usize = 1;
+const U_OPP_FOREST: usize = 2;
+const U_MOUNTAIN: usize = 3;
+const U_CREATURE: usize = 4;
+const U_DRYAD: usize = 5;
+const U_COUNTER_FOREST: usize = 6;
+const U_DRAW_FOREST: usize = 7;
+const U_SECOND: usize = 8;
+const U_YAVIMAYA: usize = 9;
+const U_SECOND_FOREST: usize = 10;
+
+fn utopia_world() -> Vec<(WorldCard, PcaRole)> {
+    let mut dryad = land(
+        "Own Dryad Arbor",
+        0,
+        WorldZone::Battlefield,
+        false,
+        vec![Subtype::Forest, Subtype::Named("Dryad".into())],
+    );
+    dryad.0.card_types = vec![CardType::Creature, CardType::Land];
+    dryad.0.power = 1;
+    dryad.0.toughness = 1;
+    let forest = |name: &str, owner: usize| {
+        role(
+            land(
+                name,
+                owner,
+                WorldZone::Battlefield,
+                true,
+                vec![Subtype::Forest],
+            ),
+            PcaRole::ManaSource,
+        )
+    };
+    vec![
+        under_test(0, WorldZone::Hand),
+        forest("Own Forest", 0),
+        forest("Opponent Forest", 1),
+        role(
+            land(
+                "Own Mountain",
+                0,
+                WorldZone::Battlefield,
+                true,
+                vec![Subtype::Mountain],
+            ),
+            PcaRole::ManaSource,
+        ),
+        entry(
+            "Own Creature",
+            vec![CardType::Creature],
+            0,
+            WorldZone::Battlefield,
+        ),
+        role(dryad, PcaRole::ManaSource),
+        role(
+            land(
+                "Own Creature Counter Forest",
+                0,
+                WorldZone::Battlefield,
+                false,
+                vec![Subtype::Forest],
+            ),
+            PcaRole::CreatureCounter,
+        ),
+        role(
+            land(
+                "Own Draw Forest",
+                0,
+                WorldZone::Battlefield,
+                false,
+                vec![Subtype::Forest],
+            ),
+            PcaRole::DrawEngine,
+        ),
+        under_test(0, WorldZone::Hand),
+        role(
+            entry(
+                "Yavimaya, Cradle of Growth",
+                vec![CardType::Land],
+                1,
+                WorldZone::Hand,
+            ),
+            PcaRole::Yavimaya,
+        ),
+        forest("Own Second Forest", 0),
+    ]
+}
+
+fn utopia(steps: Vec<PcaStep>) -> PcaScenario {
+    PcaScenario {
+        players: 2,
+        world: utopia_world(),
+        library: 3,
+        steps,
+    }
+}
+
+fn utopia_cases() -> Vec<Case> {
+    use crate::ir::Color;
+    let attach = |index: usize, target: usize, color: Color| {
+        vec![
+            PcaStep::QueueColor(color),
+            PcaStep::CastAura {
+                index,
+                player: 0,
+                targets: vec![target],
+            },
+            PcaStep::Resolve,
+        ]
+    };
+    let on_forest = |color: Color| attach(UTOPIA, U_FOREST, color);
+    let nodes = |extra: &'static str| {
+        vec![
+            "trigger.enchanted-tapped-for-mana",
+            "effect.add-chosen-color-mana",
+            extra,
+        ]
+    };
+    vec![
+        (
+            "chosen-red-adds-red",
+            utopia(with(on_forest(Color::Red), [tap_for_mana(U_FOREST, 0)])),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "chosen-white-adds-white",
+            utopia(with(on_forest(Color::White), [tap_for_mana(U_FOREST, 0)])),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "chosen-blue-adds-blue",
+            utopia(with(on_forest(Color::Blue), [tap_for_mana(U_FOREST, 0)])),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "chosen-black-adds-black",
+            utopia(with(on_forest(Color::Black), [tap_for_mana(U_FOREST, 0)])),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "chosen-green-adds-green",
+            utopia(with(on_forest(Color::Green), [tap_for_mana(U_FOREST, 0)])),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "cast-uses-the-stack",
+            utopia(vec![PcaStep::CastAura {
+                index: UTOPIA,
+                player: 0,
+                targets: vec![U_FOREST],
+            }]),
+            vec!["spell.aura-target"],
+        ),
+        (
+            "resolution-needs-a-color-answer",
+            utopia(vec![
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_FOREST],
+                },
+                PcaStep::Resolve,
+            ]),
+            vec!["effect.choose-color-as-enters"],
+        ),
+        (
+            "resolves-attached-with-its-color",
+            utopia(on_forest(Color::Red)),
+            vec!["effect.attach-to-target", "effect.choose-color-as-enters"],
+        ),
+        (
+            "opponent-forest-gives-opponent-chosen-mana",
+            utopia(with(
+                attach(UTOPIA, U_OPP_FOREST, Color::Blue),
+                [tap_for_mana(U_OPP_FOREST, 1)],
+            )),
+            nodes("target.forest"),
+        ),
+        (
+            "other-forest-unaffected",
+            utopia(with(
+                on_forest(Color::Red),
+                [tap_for_mana(U_SECOND_FOREST, 0)],
+            )),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "two-sprawls-keep-their-own-colors",
+            utopia(with(
+                on_forest(Color::Red),
+                attach(U_SECOND, U_FOREST, Color::Blue)
+                    .into_iter()
+                    .chain([tap_for_mana(U_FOREST, 0)]),
+            )),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "two-sprawls-on-different-forests",
+            utopia(with(
+                on_forest(Color::Red),
+                attach(U_SECOND, U_SECOND_FOREST, Color::White)
+                    .into_iter()
+                    .chain([tap_for_mana(U_FOREST, 0), tap_for_mana(U_SECOND_FOREST, 0)]),
+            )),
+            nodes("effect.choose-color-as-enters"),
+        ),
+        (
+            "mountain-not-targetable",
+            utopia(vec![
+                PcaStep::QueueColor(Color::Red),
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_MOUNTAIN],
+                },
+            ]),
+            vec!["target.forest"],
+        ),
+        (
+            "creature-not-targetable",
+            utopia(vec![
+                PcaStep::QueueColor(Color::Red),
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_CREATURE],
+                },
+            ]),
+            vec!["target.forest"],
+        ),
+        (
+            "forest-creature-land-targetable",
+            utopia(with(
+                attach(UTOPIA, U_DRYAD, Color::Black),
+                [tap_for_mana(U_DRYAD, 0)],
+            )),
+            nodes("target.forest"),
+        ),
+        (
+            "cast-needs-target",
+            utopia(vec![PcaStep::CastPermanent {
+                index: UTOPIA,
+                player: 0,
+            }]),
+            vec!["spell.aura-target"],
+        ),
+        (
+            "target-leaves-aura-graveyard-no-color-asked",
+            utopia(vec![
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_FOREST],
+                },
+                PcaStep::Exile(U_FOREST),
+                PcaStep::Resolve,
+            ]),
+            vec!["spell.aura-target", "target.recheck"],
+        ),
+        (
+            "enchanted-forest-leaves-sba",
+            utopia(with(
+                on_forest(Color::Red),
+                [PcaStep::Exile(U_FOREST), PcaStep::Sba],
+            )),
+            vec!["static.enchant-forest", "sba.aura"],
+        ),
+        (
+            "attached-aura-survives-sba",
+            utopia(with(on_forest(Color::Red), [PcaStep::Sba])),
+            vec!["static.enchant-forest", "sba.aura"],
+        ),
+        (
+            "control-change-new-controller-gets-chosen-mana",
+            utopia(with(
+                on_forest(Color::Red),
+                [PcaStep::GainControl(U_FOREST, 1), tap_for_mana(U_FOREST, 1)],
+            )),
+            nodes("effect.add-chosen-color-mana"),
+        ),
+        (
+            "non-mana-tap-no-trigger",
+            utopia(with(
+                attach(UTOPIA, U_DRAW_FOREST, Color::Red),
+                [PcaStep::ActivateOther {
+                    index: U_DRAW_FOREST,
+                    player: 0,
+                }],
+            )),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "tapped-forest-cannot-tap-again",
+            utopia(with(
+                on_forest(Color::Red),
+                [tap_for_mana(U_FOREST, 0), tap_for_mana(U_FOREST, 0)],
+            )),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "aura-in-hand-does-nothing",
+            utopia(vec![tap_for_mana(U_FOREST, 0)]),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "forest-producing-nothing-no-trigger",
+            // Its new controller has no creatures, so it produces no mana at all.
+            utopia(with(
+                attach(UTOPIA, U_COUNTER_FOREST, Color::Red),
+                [
+                    PcaStep::GainControl(U_COUNTER_FOREST, 1),
+                    tap_for_mana(U_COUNTER_FOREST, 1),
+                ],
+            )),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "forest-producing-mana-triggers",
+            utopia(with(
+                attach(UTOPIA, U_COUNTER_FOREST, Color::Red),
+                [tap_for_mana(U_COUNTER_FOREST, 0)],
+            )),
+            nodes("target.forest"),
+        ),
+        (
+            "aura-exiled-no-trigger",
+            utopia(with(
+                on_forest(Color::Red),
+                [PcaStep::Exile(UTOPIA), tap_for_mana(U_FOREST, 0)],
+            )),
+            vec!["trigger.enchanted-tapped-for-mana"],
+        ),
+        (
+            "yavimaya-makes-mountain-targetable",
+            utopia(with(
+                vec![
+                    PcaStep::EnterTapped(U_YAVIMAYA),
+                    PcaStep::Sba,
+                    PcaStep::QueueColor(Color::Red),
+                    PcaStep::CastAura {
+                        index: UTOPIA,
+                        player: 0,
+                        targets: vec![U_MOUNTAIN],
+                    },
+                    PcaStep::Resolve,
+                ],
+                [tap_for_mana(U_MOUNTAIN, 0)],
+            )),
+            vec!["target.forest", "effect.add-chosen-color-mana"],
+        ),
+        (
+            "yavimaya-leaves-aura-falls-off-mountain",
+            utopia(vec![
+                PcaStep::EnterTapped(U_YAVIMAYA),
+                PcaStep::Sba,
+                PcaStep::QueueColor(Color::Red),
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_MOUNTAIN],
+                },
+                PcaStep::Resolve,
+                PcaStep::Exile(U_YAVIMAYA),
+                PcaStep::Sba,
+            ]),
+            vec!["static.enchant-forest", "sba.aura"],
+        ),
+        (
+            "mountain-without-yavimaya-not-targetable",
+            utopia(vec![
+                PcaStep::EnterTapped(U_YAVIMAYA),
+                PcaStep::Exile(U_YAVIMAYA),
+                PcaStep::QueueColor(Color::Red),
+                PcaStep::CastAura {
+                    index: UTOPIA,
+                    player: 0,
+                    targets: vec![U_MOUNTAIN],
+                },
+            ]),
+            vec!["target.forest"],
+        ),
+    ]
 }
 
 fn world_entry_definition(
@@ -1355,6 +2093,9 @@ fn world_entry_definition(
                 card_types: vec![CardType::Creature],
             }],
         }),
+        PcaRole::Yavimaya => {
+            definition = crate::generated::yavimaya_cradle_of_growth::definition().clone();
+        }
         PcaRole::DrawEngine => definition.abilities.push(Ability {
             kind: AbilityKind::Activated,
             trigger: None,
@@ -1594,6 +2335,10 @@ fn run(
                 None
             }
             PcaStep::Sba => state.creature_state_based_actions().err(),
+            PcaStep::QueueColor(color) => {
+                state.queue_color_choice(*color);
+                None
+            }
         };
         if error.is_some() {
             return Ok(error);
@@ -1631,8 +2376,22 @@ mod tests {
         crate::generated::wild_growth::definition().clone()
     }
 
-    fn cards() -> [CardDefinition; 3] {
-        [assault_card(), boseiju_card(), growth_card()]
+    fn sokenzan_card() -> CardDefinition {
+        crate::generated::sokenzan_crucible_of_defiance::definition().clone()
+    }
+
+    fn utopia_card() -> CardDefinition {
+        crate::generated::utopia_sprawl::definition().clone()
+    }
+
+    fn cards() -> [CardDefinition; 5] {
+        [
+            assault_card(),
+            boseiju_card(),
+            growth_card(),
+            sokenzan_card(),
+            utopia_card(),
+        ]
     }
 
     fn run_case(card: &CardDefinition, id: &str) -> ScenarioSnapshot {
@@ -1710,7 +2469,7 @@ mod tests {
             let others = scenarios.len() - 1 - family;
             assert_eq!(
                 others,
-                if card.name.starts_with("Boseiju") {
+                if card.name.starts_with("Boseiju") || card.name.starts_with("Sokenzan") {
                     13
                 } else {
                     0
@@ -2007,6 +2766,235 @@ mod tests {
             mana_added(&run_case(&card, "land-producing-mana-triggers")),
             vec![(1, ColoredMana::Green, 1), (1, ColoredMana::Green, 1)]
         );
+    }
+
+    fn objects_named(snapshot: &ScenarioSnapshot, name: &str) -> Vec<serde_json::Value> {
+        game_json(snapshot)[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry[1]["name"] == name)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn sokenzan_channel_makes_two_hasty_spirits_with_legendary_reduction() {
+        let card = sokenzan_card();
+        let done = run_case(&card, "channel-creates-two-hasty-spirits");
+        assert_eq!(done.activation_error, None);
+        assert_eq!(done.stack_depth, 0);
+        assert!(done.mana.is_empty());
+        assert_eq!(zone_of(&done, &card.name), r#"{"Graveyard":0}"#);
+        let spirits = objects_named(&done, "Spirit Token");
+        assert_eq!(spirits.len(), 2);
+        for spirit in &spirits {
+            assert_eq!(spirit[2], serde_json::json!("Battlefield"));
+            assert_eq!(spirit[3]["controller"], serde_json::json!(0));
+            assert_eq!(spirit[3]["granted_keywords"], serde_json::json!(["Haste"]));
+        }
+        assert_eq!(
+            done.events
+                .iter()
+                .filter(|event| matches!(event, Event::TokenCreated(_, 0)))
+                .count(),
+            2
+        );
+        let used_stack = run_case(&card, "channel-uses-the-stack");
+        assert_eq!(used_stack.stack_depth, 1);
+        assert!(objects_named(&used_stack, "Spirit Token").is_empty());
+        let opponent = run_case(&card, "opponent-channels-tokens-are-theirs");
+        assert!(
+            objects_named(&opponent, "Spirit Token")
+                .iter()
+                .all(|spirit| spirit[3]["controller"] == serde_json::json!(1))
+        );
+        assert!(
+            objects_named(
+                &run_case(&card, "countered-channel-makes-nothing"),
+                "Spirit Token"
+            )
+            .is_empty()
+        );
+        let ended = run_case(&card, "haste-ends-at-end-of-turn");
+        assert!(
+            objects_named(&ended, "Spirit Token")
+                .iter()
+                .all(|spirit| spirit[3].get("granted_keywords").is_none())
+        );
+        assert_eq!(objects_named(&ended, "Spirit Token").len(), 2);
+        let twice = run_case(&card, "second-channel-two-more-spirits");
+        assert_eq!(twice.activation_error, None);
+        assert_eq!(objects_named(&twice, "Spirit Token").len(), 4);
+        for id in [
+            "instant-speed-on-opponents-turn",
+            "instant-speed-during-combat",
+            "one-legend-reduces",
+            "three-legends-reduce-to-red",
+            "five-legends-still-need-red",
+        ] {
+            let case = run_case(&card, id);
+            assert_eq!(case.activation_error, None, "{id}");
+            assert_eq!(objects_named(&case, "Spirit Token").len(), 2, "{id}");
+            assert!(case.mana.is_empty(), "{id}");
+        }
+        for (id, error) in [
+            ("legends-never-reduce-the-red", "CannotPayMana"),
+            ("opponent-legend-does-not-reduce", "CannotPayMana"),
+            ("legendary-noncreature-does-not-reduce", "CannotPayMana"),
+            ("nonlegendary-creature-does-not-reduce", "CannotPayMana"),
+            ("needs-red", "CannotPayMana"),
+            ("insufficient-mana-keeps-card", "CannotPayMana"),
+            ("channel-only-from-hand", "IllegalSelection"),
+            ("channel-from-graveyard-not-allowed", "IllegalSelection"),
+            ("opponent-cannot-channel-my-card", "IllegalSelection"),
+        ] {
+            let case = run_case(&card, id);
+            assert_eq!(case.activation_error.as_deref(), Some(error), "{id}");
+            assert!(objects_named(&case, "Spirit Token").is_empty(), "{id}");
+        }
+        assert_eq!(
+            zone_of(&run_case(&card, "insufficient-mana-keeps-card"), &card.name),
+            r#"{"Hand":0}"#
+        );
+        assert_eq!(
+            run_case(&card, "taps-for-red-on-battlefield").mana,
+            vec![(ColoredMana::Red, 1)]
+        );
+    }
+
+    #[test]
+    fn utopia_sprawl_adds_the_chosen_color_to_the_enchanted_forests_controller() {
+        let card = utopia_card();
+        let color = |case: &str| run_case(&card, case).mana;
+        assert_eq!(
+            color("chosen-red-adds-red"),
+            vec![(ColoredMana::Red, 1), (ColoredMana::Green, 1)]
+        );
+        assert_eq!(
+            color("chosen-white-adds-white"),
+            vec![(ColoredMana::White, 1), (ColoredMana::Green, 1)]
+        );
+        assert_eq!(
+            color("chosen-blue-adds-blue"),
+            vec![(ColoredMana::Blue, 1), (ColoredMana::Green, 1)]
+        );
+        assert_eq!(
+            color("chosen-black-adds-black"),
+            vec![(ColoredMana::Black, 1), (ColoredMana::Green, 1)]
+        );
+        assert_eq!(
+            color("chosen-green-adds-green"),
+            vec![(ColoredMana::Green, 2)]
+        );
+        assert_eq!(
+            color("two-sprawls-keep-their-own-colors"),
+            vec![
+                (ColoredMana::Blue, 1),
+                (ColoredMana::Red, 1),
+                (ColoredMana::Green, 1)
+            ]
+        );
+        assert_eq!(
+            color("two-sprawls-on-different-forests"),
+            vec![
+                (ColoredMana::White, 1),
+                (ColoredMana::Red, 1),
+                (ColoredMana::Green, 2)
+            ]
+        );
+        assert_eq!(
+            color("other-forest-unaffected"),
+            vec![(ColoredMana::Green, 1)]
+        );
+        let opponent = run_case(&card, "opponent-forest-gives-opponent-chosen-mana");
+        assert_eq!(
+            mana_added(&opponent),
+            vec![(1, ColoredMana::Green, 1), (1, ColoredMana::Blue, 1)]
+        );
+        assert!(opponent.mana.is_empty());
+        assert_eq!(
+            mana_added(&run_case(
+                &card,
+                "control-change-new-controller-gets-chosen-mana"
+            )),
+            vec![(1, ColoredMana::Green, 1), (1, ColoredMana::Red, 1)]
+        );
+        assert_eq!(
+            mana_added(&run_case(&card, "forest-creature-land-targetable")),
+            vec![(0, ColoredMana::Green, 1), (0, ColoredMana::Black, 1)]
+        );
+        assert_eq!(
+            mana_added(&run_case(&card, "forest-producing-mana-triggers")),
+            // Two creatures (Own Creature and the Dryad Arbor) make {G}{G}, then the bonus.
+            vec![(0, ColoredMana::Green, 2), (0, ColoredMana::Red, 1)]
+        );
+        for id in [
+            "forest-producing-nothing-no-trigger",
+            "non-mana-tap-no-trigger",
+        ] {
+            let case = run_case(&card, id);
+            assert_eq!(case.activation_error, None, "{id}");
+            assert!(
+                mana_added(&case)
+                    .iter()
+                    .all(|(_, mana, _)| *mana != ColoredMana::Red),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            color("aura-in-hand-does-nothing"),
+            vec![(ColoredMana::Green, 1)]
+        );
+        assert_eq!(
+            color("aura-exiled-no-trigger"),
+            vec![(ColoredMana::Green, 1)]
+        );
+        let twice = run_case(&card, "tapped-forest-cannot-tap-again");
+        assert_eq!(twice.activation_error.as_deref(), Some("IllegalSelection"));
+        for (id, error) in [
+            ("mountain-not-targetable", "IllegalSelection"),
+            ("creature-not-targetable", "IllegalSelection"),
+            (
+                "mountain-without-yavimaya-not-targetable",
+                "IllegalSelection",
+            ),
+            ("cast-needs-target", "MissingTarget"),
+            ("resolution-needs-a-color-answer", "MissingColorChoice"),
+        ] {
+            assert_eq!(
+                run_case(&card, id).activation_error.as_deref(),
+                Some(error),
+                "{id}"
+            );
+        }
+        assert_eq!(run_case(&card, "cast-uses-the-stack").stack_depth, 1);
+        let fizzled = run_case(&card, "target-leaves-aura-graveyard-no-color-asked");
+        assert_eq!(fizzled.activation_error, None);
+        assert!(fizzled.events.contains(&Event::AbilityFizzled));
+        assert_eq!(zone_of(&fizzled, &card.name), r#"{"Graveyard":0}"#);
+        let attached = run_case(&card, "resolves-attached-with-its-color");
+        assert!(
+            attached
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::ColorChosen(_, crate::ir::Color::Red)))
+        );
+        let sba = run_case(&card, "enchanted-forest-leaves-sba");
+        assert_eq!(zone_of(&sba, &card.name), r#"{"Graveyard":0}"#);
+        let kept = run_case(&card, "attached-aura-survives-sba");
+        assert_eq!(zone_of(&kept, &card.name), r#""Battlefield""#);
+        // Yavimaya makes the Mountain a Forest (so it is enchantable and taps for the bonus);
+        // when Yavimaya leaves the Aura is put into the graveyard.
+        assert_eq!(
+            mana_added(&run_case(&card, "yavimaya-makes-mountain-targetable"))
+                .iter()
+                .filter(|(_, mana, _)| *mana == ColoredMana::Red)
+                .count(),
+            1
+        );
+        let fell = run_case(&card, "yavimaya-leaves-aura-falls-off-mountain");
+        assert_eq!(zone_of(&fell, &card.name), r#"{"Graveyard":0}"#);
     }
 
     #[test]

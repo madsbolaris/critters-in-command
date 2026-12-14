@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "85ad12c2ccd3935db2d06ec894d945c9fb415a82926d21e8f184e70c1343def4",
+  "adapter_source_sha256": "a46d9d0c5f61e2175853f379129c135671c880fca70234c95f597d0bdc294b70",
+  "prompt_sha256": "acfb66a95b0fb867a0b513e41665ff9736b21730520d0a75ea65b776018ab5b2",
+  "scenarios": {
+    "makes-two-hasty-spirits": {
+      "method": "channelMakesTwoHastySpirits",
+      "status": "passed",
+      "semantics": [
+        "channel: activated from hand by paying {3}{R} and discarding Sokenzan",
+        "create two 1/1 colorless Spirit creature tokens",
+        "the tokens gain haste until end of turn: both attack the turn they are created"
+      ]
+    },
+    "one-legendary-reduces": {
+      "method": "oneLegendaryCreatureReducesCost",
+      "status": "passed",
+      "semantics": [
+        "this ability costs {1} less to activate for each legendary creature you control",
+        "with one legendary creature channel costs {2}{R}"
+      ]
+    },
+    "two-legendary-reduce": {
+      "method": "twoLegendaryCreaturesReduceCost",
+      "status": "passed",
+      "semantics": [
+        "two legendary creatures reduce the cost to {1}{R}"
+      ]
+    },
+    "colored-cost-not-reduced": {
+      "method": "coloredCostNotReduced",
+      "status": "passed",
+      "semantics": [
+        "the reduction applies to generic mana only: without a red source channel is not playable even with legendary creatures"
+      ]
+    },
+    "nonlegendary-does-not-count": {
+      "method": "nonlegendaryCreatureDoesNotReduce",
+      "status": "passed",
+      "semantics": [
+        "a nonlegendary creature does not reduce the cost: {3}{R} is still required"
+      ]
+    },
+    "instant-speed-on-opponents-turn": {
+      "method": "channelAtInstantSpeedOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "channel may be activated at instant speed, including during an opponent's turn",
+        "the tokens enter under the activator's control"
+      ]
+    },
+    "taps-for-red": {
+      "method": "tapsForRed",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {R}: Sokenzan on the battlefield pays for a red spell"
+      ]
+    }
+  }
+}

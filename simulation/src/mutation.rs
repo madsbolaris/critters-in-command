@@ -524,6 +524,61 @@ pub fn cube_rings_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                 card.abilities[1].effects = vec![E::DrawCards { amount: 1 }];
             }),
         ]
+    } else if crate::ir::is_tyrranax_rex_card(card) {
+        use crate::ir::Keyword;
+        fn rex_ward(card: &mut CardDefinition, amount: u8) {
+            card.abilities[2].effects = vec![E::CounterTargetingObjectUnlessItsControllerPays {
+                cost: Cost::Mana(vec![ManaSymbol::Generic(amount)]),
+            }];
+        }
+        fn rex_keyword(card: &mut CardDefinition, index: usize, keyword: Keyword) {
+            card.abilities[index].effects = vec![E::StaticSourceKeyword { keyword }];
+        }
+        vec![
+            ("Rex can be countered", |card| {
+                card.abilities.remove(0);
+            }),
+            ("Rex has no trample", |card| {
+                card.abilities.remove(1);
+            }),
+            ("Rex has flying instead of trample", |card| {
+                rex_keyword(card, 1, Keyword::Flying)
+            }),
+            ("Rex has no haste", |card| {
+                card.abilities.remove(3);
+            }),
+            ("Rex has first strike instead of haste", |card| {
+                rex_keyword(card, 3, Keyword::FirstStrike)
+            }),
+            ("Rex has no toxic", |card| {
+                card.abilities.pop();
+            }),
+            ("Rex has toxic 3", |card| {
+                rex_keyword(card, 4, Keyword::Toxic(3))
+            }),
+            ("Rex has toxic 5", |card| {
+                rex_keyword(card, 4, Keyword::Toxic(5))
+            }),
+            ("Rex has no ward", |card| {
+                card.abilities.remove(2);
+            }),
+            ("Rex has ward {3}", |card| rex_ward(card, 3)),
+            ("Rex has ward {5}", |card| rex_ward(card, 5)),
+            ("Rex's ward does nothing", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("Rex is a 7/8", |card| card.power = 7),
+            ("Rex is an 8/7", |card| card.toughness = 7),
+            ("Rex costs one less generic", |card| {
+                card.mana_cost[0] = ManaSymbol::Generic(3);
+            }),
+            ("Rex costs one more green", |card| {
+                card.mana_cost.push(ManaSymbol::Green);
+            }),
+            ("Rex costs blue instead of green", |card| {
+                *card.mana_cost.last_mut().expect("green symbol") = ManaSymbol::Blue;
+            }),
+        ]
     } else if crate::ir::is_rings_of_brighthearth_card(card) {
         vec![
             ("copy costs {1}", |card| copy_cost(card, 1)),
@@ -928,6 +983,124 @@ pub fn phase_channel_aura_mutations(card: &CardDefinition) -> Vec<SemanticMutati
             ("channel discards nothing", |card| {
                 let symbols = channel_mana(card).clone();
                 card.abilities[1].cost = Cost::ManaReducedPerLegendaryCreature(symbols);
+            }),
+        ]
+    } else if crate::ir::is_sokenzan_card(card) {
+        fn spirits(card: &mut CardDefinition) -> (&mut crate::ir::TokenDefinition, &mut u8) {
+            match &mut card.abilities[1].effects[0] {
+                E::CreateTokensWithHasteUntilEndOfTurn { token, amount } => (token, amount),
+                _ => unreachable!("mutation source creates hasty tokens"),
+            }
+        }
+        vec![
+            ("Sokenzan's channel cost is not reduced", |card| {
+                let symbols = channel_mana(card).clone();
+                if let Cost::Composite(costs) = &mut card.abilities[1].cost {
+                    costs[0] = Cost::Mana(symbols);
+                }
+            }),
+            ("Sokenzan's channel costs one generic more", |card| {
+                channel_mana(card)[0] = ManaSymbol::Generic(4);
+            }),
+            ("Sokenzan's channel costs one generic less", |card| {
+                channel_mana(card)[0] = ManaSymbol::Generic(2);
+            }),
+            ("Sokenzan's channel costs no red", |card| {
+                channel_mana(card).pop();
+            }),
+            ("Sokenzan's channel costs green", |card| {
+                *channel_mana(card).last_mut().expect("red symbol") = ManaSymbol::Green;
+            }),
+            ("Sokenzan's channel discards nothing", |card| {
+                let symbols = channel_mana(card).clone();
+                card.abilities[1].cost = Cost::ManaReducedPerLegendaryCreature(symbols);
+            }),
+            ("Sokenzan's channel creates nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("Sokenzan's channel creates one Spirit", |card| {
+                *spirits(card).1 = 1
+            }),
+            ("Sokenzan's channel creates three Spirits", |card| {
+                *spirits(card).1 = 3
+            }),
+            ("Sokenzan's Spirits have no haste", |card| {
+                let (token, amount) = (spirits(card).0.clone(), *spirits(card).1);
+                card.abilities[1].effects = vec![E::CreateToken { token, amount }];
+            }),
+            ("Sokenzan's Spirits are 2/2", |card| {
+                let token = spirits(card).0;
+                token.power = 2;
+                token.toughness = 2;
+            }),
+            ("Sokenzan's Spirits are red", |card| {
+                spirits(card).0.colors = vec![crate::ir::Color::Red];
+            }),
+            ("Sokenzan's Spirits are Goblins", |card| {
+                spirits(card).0.subtypes = vec![crate::ir::Subtype::Named("Goblin".into())];
+            }),
+            ("Sokenzan taps for green", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("Sokenzan is a plain land with no channel", |card| {
+                card.abilities.pop();
+            }),
+        ]
+    } else if crate::ir::is_utopia_sprawl_card(card) {
+        vec![
+            ("Utopia Sprawl adds fixed red", |card| {
+                card.abilities[3].effects = vec![E::AddManaToEnchantedPermanentController {
+                    mana: ManaSymbol::Red,
+                    amount: 1,
+                }];
+            }),
+            ("Utopia Sprawl adds two of the chosen color", |card| {
+                card.abilities[3].effects =
+                    vec![E::AddManaOfChosenColorToEnchantedPermanentController { amount: 2 }];
+            }),
+            ("Utopia Sprawl's controller gets the mana", |card| {
+                card.abilities[3].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("Utopia Sprawl adds no mana", |card| {
+                card.abilities[3].effects.clear();
+            }),
+            ("Utopia Sprawl chooses no color", |card| {
+                card.abilities.remove(2);
+            }),
+            ("Utopia Sprawl enchants any permanent", |card| {
+                card.abilities[0].targets[0].filter.subtypes.clear();
+            }),
+            ("Utopia Sprawl enchants any land", |card| {
+                let filter = &mut card.abilities[0].targets[0].filter;
+                filter.subtypes.clear();
+                filter.card_types = vec![CardType::Land];
+            }),
+            ("Utopia Sprawl enchants Forest creatures only", |card| {
+                card.abilities[0].targets[0].filter.card_types = vec![CardType::Creature];
+            }),
+            ("Utopia Sprawl enchants only your Forests", |card| {
+                card.abilities[0].targets[0].filter.controller = Some(ControllerPredicate::You);
+            }),
+            ("Utopia Sprawl does not attach", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("Utopia Sprawl loses Enchant Forest", |card| {
+                card.abilities.remove(1);
+            }),
+            (
+                "Utopia Sprawl enchants a land instead of a Forest",
+                |card| {
+                    card.abilities[1].effects = vec![E::EnchantLand];
+                },
+            ),
+            ("Utopia Sprawl targets nothing", |card| {
+                card.abilities[0].targets.clear();
             }),
         ]
     } else if crate::ir::is_wild_growth_card(card) {

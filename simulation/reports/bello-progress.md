@@ -6,22 +6,35 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
-## PAUSED on Claude Pro limit Dec 14, 2026 01:09 UTC — Bello 71/100
+## Reuse: Sokenzan + Utopia Sprawl + Tyrranax Rex Dec 14, 2026 — Bello 74/100, extraction 112/860
 
-- Claude hit the 5-hour limit ("resets 4:10am (UTC)", 04:10 UTC Dec 14)
-  at the start of the Sokenzan + Utopia Sprawl + Tyrranax Rex slice; no
-  partial work, tree clean at 1090653. Pause recorded cr.py + runstate;
-  cron reports READY after reset, main chat spawns coordinator with
-  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
-  runstate running. Message Matthew on pause and resume.
-- This window: Mole Module + Displaced Dinosaurs committed a4ca52a
-  (Bello 69/100, live 7/7 + 6/6) and Cosmic Cube + Rings of Brighthearth
-  committed 1090653 (Bello 71/100, extraction 109/860, live 7/7 + 7/7);
-  all gates coordinator-verified (cargo test 445 lib, Python 33,
-  verify-phase1, fmt, clippy). A runtime restart killed the first
-  Cosmic/Rings Claude call; partial work preserved and finished cleanly.
-- Next: Sokenzan + Utopia Sprawl + Tyrranax Rex (expect 74/100), then
-  families below. Trading Post + Unwinding Clock blocked, never waive.
+- Resumed Dec 14 07:56 UTC (reset was 04:10 UTC; resume check fired late —
+  watchdog stale-pause hardening queued next, see INFRA-HARDENING.md).
+  Claude Sonnet slice, coordinator-verified gates: fmt, clippy -D warnings,
+  cargo test (455 lib + all groups), Python 33 OK, verify-phase1 OK,
+  compile-deck 74/100, audit-decks 112/860. Live XMage 7/7 each
+  (Sokenzan attempt 1, Utopia/Rex attempt 2), no AUTO_SERVER warning,
+  no waivers.
+- Sokenzan: channel {3}{R} discard, two 1/1 colorless Spirit tokens with
+  haste until end of turn, cost {1} less per legendary creature you control
+  (generic only), instant speed; {T}: Add {R}. ~20 scenarios, 15 mutations.
+- Utopia Sprawl: enchant Forest (any Forest subtype, incl. via Yavimaya;
+  aura to graveyard when Forest subtype/permanent lost), choose color as it
+  enters (fail closed MissingColorChoice), enchanted Forest tapped for mana
+  adds chosen color to its controller. ~29 scenarios, 13 mutations. Fix:
+  engine sync_zone_counts stale Forest subtype after Yavimaya leaves.
+- Tyrranax Rex: can't be countered, trample, ward {4}, toxic 4, haste;
+  blocked-trample toxic poison; fail closed at 10 poison / first strike /
+  protection blocker / granted draw trigger. ~28 scenarios, 17 mutations.
+  Extractors exact-shape, 35 negatives total.
+- Goldfish (documented, unit-tested): Sokenzan played as land, channel
+  unused; Utopia held; Rex cast + attacks, poison/ward untracked.
+  Full benchmark-goldfish still refuses (26 unsupported).
+- Next: watchdog stale-pause hardening (INFRA-HARDENING follow-up), then
+  lands family (Cragcrown Pathway MDFC, Horizon of Progress, Forsaken
+  Monument, Command Beacon, Hanweir Battlements meld), then upkeep/draw,
+  alt-cost/modal, library filters, rest. Trading Post + Unwinding Clock
+  blocked, never waive (awaiting Matthew).
 
 ## No-mapped-constructor 3: Cosmic Cube + Rings of Brighthearth Dec 14, 2026 — Bello 71/100, extraction 109/860
 

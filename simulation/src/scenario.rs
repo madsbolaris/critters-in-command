@@ -385,6 +385,9 @@ pub struct ScenarioSnapshot {
     pub library_cards: usize,
     pub attempted_empty_draw: bool,
     pub life_totals: Vec<i32>,
+    /// Each player's poison counters (shared game state; empty for legacy worlds).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poison_counters: Vec<u32>,
     pub source_present: bool,
     pub source_counters: Option<u8>,
     pub source_has_trample: Option<bool>,
@@ -405,6 +408,9 @@ pub struct ScenarioSnapshot {
     pub permanent_first_strike: Option<bool>,
     #[serde(default)]
     pub permanent_vigilance: Option<bool>,
+    /// The probed permanent's total toxic N (poison counters it gives with combat damage).
+    #[serde(default)]
+    pub permanent_toxic: Option<u8>,
     /// Whether the probed permanent has hexproof (granted until end of turn).
     #[serde(default)]
     pub permanent_hexproof: Option<bool>,
@@ -1148,6 +1154,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             library_cards: 0,
             attempted_empty_draw: false,
             life_totals: vec![],
+            poison_counters: vec![],
             source_present: false,
             source_counters: None,
             source_has_trample: None,
@@ -1165,6 +1172,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_trample: None,
             permanent_first_strike: None,
             permanent_vigilance: None,
+            permanent_toxic: None,
             permanent_hexproof: None,
             permanent_protection_from: None,
             blocking_legal: None,
@@ -1543,6 +1551,19 @@ fn snapshot(
         library_cards: state.players[0].library_cards,
         attempted_empty_draw: state.players[0].attempted_empty_draw,
         life_totals: state.players.iter().map(|player| player.life).collect(),
+        poison_counters: if state.definitions.is_empty() {
+            vec![]
+        } else {
+            (0..state.players.len())
+                .filter_map(|index| {
+                    state
+                        .game
+                        .player(crate::game::PlayerId::new(index as u32))
+                        .ok()
+                        .map(|player| player.poison)
+                })
+                .collect()
+        },
         source_present: source.is_some(),
         source_counters: source.map(|permanent| permanent.plus_one_counters),
         source_has_trample: source.map(|permanent| permanent.trample_until_turn.is_some()),
@@ -1564,6 +1585,7 @@ fn snapshot(
         permanent_trample: characteristics.map(|value| value.trample),
         permanent_first_strike: characteristics.map(|value| value.first_strike),
         permanent_vigilance: characteristics.map(|value| value.vigilance),
+        permanent_toxic: characteristics.map(|value| value.toxic),
         permanent_hexproof: characteristics.map(|value| value.hexproof),
         permanent_protection_from: characteristics.map(|value| value.protection_from.clone()),
         blocking_legal: None,

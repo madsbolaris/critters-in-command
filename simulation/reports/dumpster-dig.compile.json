@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 71,
-  "unsupported_cards": 29,
+  "supported_cards": 74,
+  "unsupported_cards": 26,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -3040,9 +3040,79 @@
     {
       "name": "Sokenzan, Crucible of Defiance",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ChannelAbility(\"{3}{R}\", new SokenzanCrucibleOfDefianceEffect())",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Sokenzan, Crucible of Defiance",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "ManaReducedPerLegendaryCreature": [
+                    {
+                      "Generic": 3
+                    },
+                    "Red"
+                  ]
+                },
+                "DiscardSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensWithHasteUntilEndOfTurn": {
+                  "token": {
+                    "name": "Spirit Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Spirit"
+                      }
+                    ],
+                    "colors": [],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "amount": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Sol Ring",
@@ -3639,9 +3709,113 @@
     {
       "name": "Tyrranax Rex",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"WardAbility\", \"ToxicAbility\"]",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Tyrranax Rex",
+        "mana_cost": [
+          {
+            "Generic": 4
+          },
+          "Green",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "PHYREXIAN"
+          },
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 8,
+        "toughness": 8,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "CantBeCounteredSource"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "BecomesTargetOfOpponentObject",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CounterTargetingObjectUnlessItsControllerPays": {
+                  "cost": {
+                    "Mana": [
+                      {
+                        "Generic": 4
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Haste"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": {
+                    "Toxic": 4
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Untimely Malfunction",
@@ -3667,9 +3841,95 @@
     {
       "name": "Utopia Sprawl",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped activate-as-sorcery, channel, or aura statement: this.getSpellAbility().addTarget(auraTarget)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Utopia Sprawl",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [
+          "Aura"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [
+                    "Forest"
+                  ],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "AttachToTarget"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EnchantForest"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ChooseColorAsEnters"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EnchantedPermanentTappedForMana",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaOfChosenColorToEnchantedPermanentController": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Vandalblast",

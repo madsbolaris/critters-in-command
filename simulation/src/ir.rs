@@ -648,6 +648,37 @@ pub enum Effect {
         mana: ManaSymbol,
         amount: u8,
     },
+    /// "Create `amount` <token>. They gain haste until end of turn." (Sokenzan, Crucible of
+    /// Defiance's card-local `SokenzanCrucibleOfDefianceEffect`: `SpiritToken.putOntoBattlefield`
+    /// then `GainAbilityTargetEffect(HasteAbility)` fixed to exactly the created tokens, until
+    /// end of turn): the controller creates the tokens, which have haste until end of turn.
+    /// Only valid as the single effect of Sokenzan's channel (`is_sokenzan_channel_ability`).
+    CreateTokensWithHasteUntilEndOfTurn {
+        token: TokenDefinition,
+        amount: u8,
+    },
+    /// "Enchant Forest" (XMage `EnchantAbility(TargetPermanent(FilterPermanent(SubType.FOREST)))`):
+    /// this Aura can only be attached to a permanent with the subtype Forest (a land with the
+    /// Forest type, or any other permanent that has it); it is put into its owner's graveyard
+    /// as a state-based action if attached to an illegal object or to nothing (CR 704.5m).
+    /// Only valid in Utopia Sprawl's shape (`is_utopia_sprawl_card`).
+    EnchantForest,
+    /// "As this enters, choose a color." (XMage `AsEntersBattlefieldAbility(new
+    /// ChooseColorEffect(Outcome.Detriment))`): a replacement-style choice made by the
+    /// controller as the permanent enters; the color is remembered for that object only (a new
+    /// object after any zone change chooses again). Only valid in Utopia Sprawl's shape.
+    ChooseColorAsEnters,
+    /// "Its controller adds `amount` mana of the chosen color" (Utopia Sprawl's card-local
+    /// `UtopiaSprawlEffect`): adds `amount` mana of the color this permanent chose as it entered
+    /// to the pool of the player who controls the enchanted permanent. Only valid in Utopia
+    /// Sprawl's mana trigger.
+    AddManaOfChosenColorToEnchantedPermanentController {
+        amount: u8,
+    },
+    /// "This spell can't be countered." (XMage `CantBeCounteredSourceAbility`: a static ability
+    /// that functions on the stack only; any attempt to counter this spell does nothing). Only
+    /// valid in Tyrranax Rex's shape (`is_tyrranax_rex_card`).
+    CantBeCounteredSource,
     /// "Each land is a <subtype> in addition to its other land types" (XMage
     /// `AddBasicLandTypeAllLandsEffect(subtype)`, layer 4, `Duration.WhileOnBattlefield`): while
     /// the source is on the battlefield with its abilities, every land permanent (any
@@ -843,6 +874,20 @@ impl TokenDefinition {
         }
     }
 
+    /// XMage's `SpiritToken`: "Spirit Token", a 1/1 colorless Spirit creature token.
+    pub fn spirit() -> Self {
+        Self {
+            name: "Spirit Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named("Spirit".into())],
+            colors: vec![],
+            power: 1,
+            toughness: 1,
+            keywords: vec![],
+            abilities: vec![],
+        }
+    }
+
     /// XMage's `BeastToken`: "Beast Token", a 3/3 green Beast creature token.
     pub fn beast() -> Self {
         Self {
@@ -993,6 +1038,11 @@ pub enum Keyword {
     /// creature can't be blocked except by two or more creatures. Only valid as Mole Module's
     /// intrinsic keyword (`is_mole_module_card`).
     Menace,
+    /// Toxic N (CR 702.164, XMage `ToxicAbility(N)`): a player dealt combat damage by this
+    /// creature also gets N poison counters (once per instance, independent of the damage
+    /// amount, if at least 1 damage is dealt). Only valid as Tyrranax Rex's intrinsic keyword
+    /// (`is_tyrranax_rex_card`).
+    Toxic(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1211,6 +1261,7 @@ impl CardDefinition {
             if spell_parts
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
+                && !is_aura_attach_forest_spell(ability)
                 && !is_boseiju_channel_ability(ability)
                 && !is_vandalblast_card_spell(self, ability)
             {
@@ -2252,6 +2303,148 @@ pub fn is_wild_growth_card(card: &CardDefinition) -> bool {
         )
 }
 
+/// XMage `new TargetPermanent(new FilterPermanent(SubType.FOREST, "Forest"))`: exactly one
+/// permanent with the subtype Forest (any type, any controller).
+pub fn forest_permanent_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.subtypes = vec![Subtype::Forest];
+    target
+}
+
+/// An Aura spell's "enchant Forest" spell ability: a spell ability with exactly one
+/// `forest_permanent_target` whose single effect is `AttachToTarget`.
+pub fn is_aura_attach_forest_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [forest_permanent_target()]
+        && ability.effects == [Effect::AttachToTarget]
+}
+
+/// A costless, targetless, unconditional static ability with exactly the single `effect`.
+fn is_plain_static_ability(ability: &Ability, effect: &Effect) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects == std::slice::from_ref(effect)
+}
+
+/// "Whenever enchanted Forest is tapped for mana, its controller adds an additional mana of the
+/// chosen color.": an unconditional, controller-scoped, targetless, cost-free trigger on
+/// `EnchantedPermanentTappedForMana` whose single effect adds one mana of the chosen color.
+pub fn is_utopia_mana_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EnchantedPermanentTappedForMana,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::AddManaOfChosenColorToEnchantedPermanentController { amount: 1 }]
+}
+
+/// Utopia Sprawl: a supertype-less {G} Aura enchantment whose abilities are exactly, in XMage's
+/// constructor order, the enchant-Forest spell ability, "Enchant Forest", the as-enters color
+/// choice, and the chosen-color mana trigger.
+pub fn is_utopia_sprawl_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.subtypes == [Subtype::Aura]
+        && card.supertypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [spell, enchant, choose, trigger]
+                if is_aura_attach_forest_spell(spell)
+                    && is_plain_static_ability(enchant, &Effect::EnchantForest)
+                    && is_plain_static_ability(choose, &Effect::ChooseColorAsEnters)
+                    && is_utopia_mana_trigger(trigger)
+        )
+}
+
+/// Sokenzan, Crucible of Defiance's "Channel — {3}{R}, Discard this card: Create two 1/1
+/// colorless Spirit creature tokens. They gain haste until end of turn. This ability costs {1}
+/// less to activate for each legendary creature you control." (XMage `ChannelAbility`: zone
+/// HAND, instant timing, `ManaCostsImpl` then `DiscardSourceCost`, `LegendaryCreatureCostAdjuster`):
+/// an unconditional, targetless activated ability with cost
+/// `Composite([ManaReducedPerLegendaryCreature(<plain mana>), DiscardSource])` and the single
+/// effect `CreateTokensWithHasteUntilEndOfTurn` of two Spirit tokens.
+pub fn is_sokenzan_channel_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(
+            &ability.cost,
+            Cost::Composite(costs) if matches!(
+                costs.as_slice(),
+                [Cost::ManaReducedPerLegendaryCreature(symbols), Cost::DiscardSource]
+                    if is_plain_mana_cost(symbols)
+            )
+        )
+        && ability.effects
+            == [Effect::CreateTokensWithHasteUntilEndOfTurn {
+                token: TokenDefinition::spirit(),
+                amount: 2,
+            }]
+}
+
+/// Sokenzan, Crucible of Defiance: a legendary land (no subtypes) with exactly `{T}: Add {R}`
+/// then its channel ability.
+pub fn is_sokenzan_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, channel]
+                if mana.kind == AbilityKind::Mana
+                    && mana.cost == Cost::TapSource
+                    && mana.trigger.is_none()
+                    && mana.activation_condition.is_none()
+                    && mana.targets.is_empty()
+                    && mana.effects == [Effect::AddMana { mana: ManaSymbol::Red, amount: 1 }]
+                    && is_sokenzan_channel_ability(channel)
+        )
+}
+
+/// Tyrranax Rex: a nonlegendary Phyrexian Dinosaur creature whose abilities are exactly, in
+/// XMage's constructor order, "This spell can't be countered.", trample, ward {N}
+/// (`is_ward_ability`), haste, and toxic N.
+pub fn is_tyrranax_rex_card(card: &CardDefinition) -> bool {
+    let keyword = |ability: &Ability, keyword: Keyword| {
+        is_plain_static_ability(ability, &Effect::StaticSourceKeyword { keyword })
+    };
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes
+            == [
+                Subtype::Named("PHYREXIAN".into()),
+                Subtype::Named("DINOSAUR".into()),
+            ]
+        && card.power > 0
+        && card.toughness > 0
+        && matches!(
+            card.abilities.as_slice(),
+            [uncounterable, trample, ward, haste, toxic]
+                if is_plain_static_ability(uncounterable, &Effect::CantBeCounteredSource)
+                    && keyword(trample, Keyword::Trample)
+                    && is_ward_ability(ward)
+                    && keyword(haste, Keyword::Haste)
+                    && matches!(
+                        toxic.effects.as_slice(),
+                        [Effect::StaticSourceKeyword { keyword: Keyword::Toxic(amount) }]
+                            if *amount > 0 && keyword(toxic, Keyword::Toxic(*amount))
+                    )
+        )
+}
+
 /// Yavimaya, Cradle of Growth's "Each land is a Forest in addition to its other land types.":
 /// an unconditional, costless, targetless static ability whose single effect is
 /// `AllLandsHaveBasicLandType { subtype: Forest }`.
@@ -2729,7 +2922,7 @@ fn validate_cube_rings_parts(card: &CardDefinition, ability: &Ability) -> Result
                 | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
         )
     });
-    if cube_part && !is_cosmic_cube_card(card) {
+    if cube_part && !is_cosmic_cube_card(card) && !is_tyrranax_rex_card(card) {
         return Err("ward, whenever-you-attack triggers, and look-and-cast-free require exactly Cosmic Cube's shape: an artifact with ward {N} and the look-at-six attack trigger".into());
     }
     let rings_part = event == Some(TriggerEvent::YouActivateNonManaAbility)
@@ -2810,8 +3003,38 @@ fn validate_phase_channel_aura_parts(
             .targets
             .iter()
             .any(|target| target.filter.land_alternative_nonbasic);
-    if channel_parts && !is_boseiju_channel_ability(ability) {
-        return Err("discard-this-card costs, legendary-creature cost reduction, nonbasic-land target alternatives, and target-controller land searches require exactly Boseiju, Who Endures' channel shape".into());
+    if channel_parts
+        && !is_boseiju_channel_ability(ability)
+        && !(is_sokenzan_channel_ability(ability) && is_sokenzan_card(card))
+    {
+        return Err("discard-this-card costs, legendary-creature cost reduction, nonbasic-land target alternatives, and target-controller land searches require exactly Boseiju, Who Endures' or Sokenzan, Crucible of Defiance's channel shape".into());
+    }
+    if ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::CreateTokensWithHasteUntilEndOfTurn { .. }))
+        && !(is_sokenzan_channel_ability(ability) && is_sokenzan_card(card))
+    {
+        return Err("create-tokens-with-haste requires exactly Sokenzan, Crucible of Defiance's shape: a legendary land whose single channel ability creates two Spirit tokens".into());
+    }
+    let utopia_parts = ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::EnchantForest
+                | Effect::ChooseColorAsEnters
+                | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
+        )
+    }) || ability.targets.contains(&forest_permanent_target());
+    if utopia_parts && !is_utopia_sprawl_card(card) {
+        return Err("enchant Forest, choose-a-color-as-enters, and chosen-color enchanted-Forest mana triggers require exactly Utopia Sprawl's shape: an Aura enchantment with an enchant-Forest spell, Enchant Forest, an as-enters color choice, and a whenever-enchanted-Forest-is-tapped-for-mana trigger".into());
+    }
+    let rex_parts = ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::CantBeCounteredSource))
+        || format!("{:?}", ability.effects).contains("Toxic(");
+    if rex_parts && !is_tyrranax_rex_card(card) {
+        return Err("can't-be-countered and toxic require exactly Tyrranax Rex's shape: a Phyrexian Dinosaur creature with can't be countered, trample, ward {N}, haste, and toxic N".into());
     }
     let aura_parts = ability
         .trigger
@@ -2825,7 +3048,7 @@ fn validate_phase_channel_aura_parts(
                     | Effect::AddManaToEnchantedPermanentController { .. }
             )
         });
-    if aura_parts && !is_wild_growth_card(card) {
+    if aura_parts && !is_wild_growth_card(card) && !is_utopia_sprawl_card(card) {
         return Err("enchant land, attach-to-target, and enchanted-land mana triggers require exactly Wild Growth's shape: an Aura enchantment with an enchant-land spell, Enchant land, and a whenever-enchanted-land-is-tapped-for-mana trigger adding mana to its controller".into());
     }
     Ok(())
@@ -3122,6 +3345,72 @@ mod tests {
         let mut no_trigger = growth;
         no_trigger.abilities.pop();
         rejects(no_trigger);
+    }
+
+    #[test]
+    fn sokenzan_utopia_sprawl_and_rex_validate_only_exact_shapes() {
+        let sokenzan = crate::generated::sokenzan_crucible_of_defiance::definition().clone();
+        let utopia = crate::generated::utopia_sprawl::definition().clone();
+        let rex = crate::generated::tyrranax_rex::definition().clone();
+        for card in [&sokenzan, &utopia, &rex] {
+            card.validate().unwrap();
+        }
+        let rejects = |card: CardDefinition| assert!(card.validate().is_err(), "{card:?}");
+        let mut plain_cost = sokenzan.clone();
+        plain_cost.abilities[1].cost = Cost::Mana(vec![ManaSymbol::Generic(3), ManaSymbol::Red]);
+        rejects(plain_cost);
+        let mut no_haste = sokenzan.clone();
+        no_haste.abilities[1].effects = vec![Effect::CreateToken {
+            token: TokenDefinition::spirit(),
+            amount: 2,
+        }];
+        rejects(no_haste);
+        let mut three_spirits = sokenzan.clone();
+        if let Effect::CreateTokensWithHasteUntilEndOfTurn { amount, .. } =
+            &mut three_spirits.abilities[1].effects[0]
+        {
+            *amount = 3;
+        }
+        rejects(three_spirits);
+        let mut targeted = sokenzan.clone();
+        targeted.abilities[1].targets.push(any_permanent_target());
+        rejects(targeted);
+        let mut not_land = sokenzan;
+        not_land.card_types = vec![CardType::Artifact];
+        rejects(not_land);
+
+        let mut any_permanent = utopia.clone();
+        any_permanent.abilities[1].effects = vec![Effect::EnchantForest];
+        any_permanent.abilities[0].targets = vec![any_permanent_target()];
+        rejects(any_permanent);
+        let mut no_choice = utopia.clone();
+        no_choice.abilities.remove(2);
+        rejects(no_choice);
+        let mut fixed = utopia.clone();
+        fixed.abilities[3].effects = vec![Effect::AddManaToEnchantedPermanentController {
+            mana: ManaSymbol::Green,
+            amount: 1,
+        }];
+        rejects(fixed);
+        let mut two_mana = utopia;
+        two_mana.abilities[3].effects =
+            vec![Effect::AddManaOfChosenColorToEnchantedPermanentController { amount: 2 }];
+        rejects(two_mana);
+
+        let mut no_toxic = rex.clone();
+        no_toxic.abilities.pop();
+        rejects(no_toxic);
+        let mut zero_toxic = rex.clone();
+        zero_toxic.abilities[4].effects = vec![Effect::StaticSourceKeyword {
+            keyword: Keyword::Toxic(0),
+        }];
+        rejects(zero_toxic);
+        let mut no_uncounterable = rex.clone();
+        no_uncounterable.abilities.remove(0);
+        rejects(no_uncounterable);
+        let mut not_dinosaur = rex;
+        not_dinosaur.subtypes.clear();
+        rejects(not_dinosaur);
     }
 
     const TARGETED: &str = "targeted activated effects";

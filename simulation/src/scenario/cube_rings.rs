@@ -51,6 +51,8 @@ pub enum CrRole {
     SacrificeDraw,
     /// An instant: "Destroy target artifact."
     Shatter,
+    /// An instant: "Destroy target creature."
+    Murder,
 }
 
 /// One scripted action.
@@ -99,6 +101,19 @@ pub enum CrStep {
     Exile(usize),
     /// World permanent `index` loses all abilities.
     RemoveAbilities(usize),
+    /// Player casts world creature `index` from their hand, paying its whole mana cost.
+    CastCreature { index: usize, player: usize },
+    /// Counter the top stack object.
+    CounterTop,
+    /// World permanent `index` untaps (the untap step is not walked).
+    Untap(usize),
+    /// World attacker `attacker` deals its combat damage to `defender`, unblocked if
+    /// `blockers` is empty, else blocked by those world creatures (in damage assignment order).
+    CombatDamage {
+        attacker: usize,
+        defender: usize,
+        blockers: Vec<usize>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -119,13 +134,18 @@ pub struct CrScenario {
 enum Shape {
     CosmicCube,
     Rings,
+    TyrranaxRex,
 }
 
 fn mentions_family(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
         | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
-        | Effect::CopyTriggeringAbility => true,
+        | Effect::CopyTriggeringAbility
+        | Effect::CantBeCounteredSource
+        | Effect::StaticSourceKeyword {
+            keyword: crate::ir::Keyword::Toxic(_),
+        } => true,
         Effect::DoIfCostPaid { effect, .. } => mentions_family(effect),
         _ => false,
     }
@@ -164,6 +184,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_rings_of_brighthearth_card(card) {
         return Some(Some(Shape::Rings));
+    }
+    if crate::ir::is_tyrranax_rex_card(card) {
+        return Some(Some(Shape::TyrranaxRex));
     }
     None
 }
@@ -976,6 +999,458 @@ fn rings_cases() -> Vec<Case> {
     ]
 }
 
+// ---------------------------------------------------------------------------------------
+// Tyrranax Rex
+// ---------------------------------------------------------------------------------------
+
+const REX: usize = 0;
+const REX_OPP_BEAR: usize = 1;
+const REX_OPP_BEAR_TWO: usize = 2;
+const REX_OPP_WALL: usize = 3;
+const REX_OPP_BIG_WALL: usize = 4;
+const REX_OPP_OGRE: usize = 5;
+const REX_MURDER: usize = 6;
+const REX_OPP_PINGER: usize = 7;
+const REX_PINGER: usize = 8;
+const REX_OWN_BEAR: usize = 9;
+const REX_OPP_OGRE_TWO: usize = 10;
+const REX_OPP_OGRE_THREE: usize = 11;
+
+fn rex_world(zone: WorldZone) -> Vec<(WorldCard, CrRole)> {
+    vec![
+        role(
+            creature("Card under test", 0, 0, 0, zone),
+            CrRole::UnderTest,
+        ),
+        creature("Opponent Bear", 2, 2, 1, WorldZone::Battlefield),
+        creature("Opponent Bear Two", 2, 2, 1, WorldZone::Battlefield),
+        creature("Opponent Wall", 0, 8, 1, WorldZone::Battlefield),
+        creature("Opponent Big Wall", 0, 9, 1, WorldZone::Battlefield),
+        creature("Opponent Ogre", 3, 3, 1, WorldZone::Battlefield),
+        role(
+            entry(
+                "Opponent Murder",
+                vec![CardType::Instant],
+                1,
+                WorldZone::Hand,
+            ),
+            CrRole::Murder,
+        ),
+        role(
+            noncreature(
+                "Opponent Pinger",
+                CardType::Artifact,
+                1,
+                WorldZone::Battlefield,
+            ),
+            CrRole::Pinger,
+        ),
+        role(
+            noncreature("Own Pinger", CardType::Artifact, 0, WorldZone::Battlefield),
+            CrRole::Pinger,
+        ),
+        creature("Own Bear", 2, 2, 0, WorldZone::Battlefield),
+        creature("Opponent Ogre Two", 3, 3, 1, WorldZone::Battlefield),
+        creature("Opponent Ogre Three", 3, 3, 1, WorldZone::Battlefield),
+    ]
+}
+
+/// A Tyrranax Rex scenario with the card under test in `zone`; `sick` makes a battlefield Rex
+/// summoning sick (it just entered).
+fn rex_in(zone: WorldZone, sick: bool, steps: Vec<CrStep>, probe: Option<usize>) -> CrScenario {
+    CrScenario {
+        players: 2,
+        world: rex_world(zone),
+        library: 2,
+        sick: if sick { vec![REX] } else { vec![] },
+        steps,
+        probe,
+    }
+}
+
+fn rex(steps: Vec<CrStep>, probe: Option<usize>) -> CrScenario {
+    rex_in(WorldZone::Battlefield, true, steps, probe)
+}
+
+fn rex_in_hand(steps: Vec<CrStep>, probe: Option<usize>) -> CrScenario {
+    rex_in(WorldZone::Hand, false, steps, probe)
+}
+
+/// {4}{G}{G}{G} for player 0.
+fn rex_mana() -> Vec<CrStep> {
+    vec![
+        CrStep::AddMana {
+            player: 0,
+            color: ColoredMana::Green,
+            amount: 3,
+        },
+        CrStep::AddMana {
+            player: 0,
+            color: ColoredMana::Colorless,
+            amount: 4,
+        },
+    ]
+}
+
+fn cast_rex() -> Vec<CrStep> {
+    let mut steps = rex_mana();
+    steps.push(CrStep::CastCreature {
+        index: REX,
+        player: 0,
+    });
+    steps
+}
+
+fn rex_then(extra: impl IntoIterator<Item = CrStep>) -> Vec<CrStep> {
+    let mut steps = cast_rex();
+    steps.push(CrStep::Resolve);
+    steps.extend(extra);
+    steps
+}
+
+fn rex_hits(blockers: Vec<usize>) -> Vec<CrStep> {
+    vec![
+        CrStep::Attack(vec![REX]),
+        CrStep::CombatDamage {
+            attacker: REX,
+            defender: 1,
+            blockers,
+        },
+    ]
+}
+
+fn murder_rex() -> CrStep {
+    CrStep::CastTargeted {
+        index: REX_MURDER,
+        player: 1,
+        targets: vec![REX],
+    }
+}
+
+fn rex_cases() -> Vec<Case> {
+    let hit = |blockers: Vec<usize>| rex(rex_hits(blockers), Some(REX));
+    let mut opponents_rex_world = rex_in_hand(vec![], Some(REX));
+    opponents_rex_world.world[REX].0.owner = 1;
+    opponents_rex_world.steps = vec![
+        CrStep::EndTurn,
+        CrStep::AddMana {
+            player: 1,
+            color: ColoredMana::Green,
+            amount: 3,
+        },
+        CrStep::AddMana {
+            player: 1,
+            color: ColoredMana::Colorless,
+            amount: 4,
+        },
+        CrStep::CastCreature {
+            index: REX,
+            player: 1,
+        },
+        CrStep::Resolve,
+        CrStep::Attack(vec![REX]),
+        CrStep::CombatDamage {
+            attacker: REX,
+            defender: 0,
+            blockers: vec![],
+        },
+    ];
+    let long_game = {
+        let mut steps = rex_hits(vec![]);
+        for _ in 0..2 {
+            steps.extend([CrStep::EndTurn, CrStep::EndTurn, CrStep::Untap(REX)]);
+            steps.extend(rex_hits(vec![]));
+        }
+        steps
+    };
+    let second_hit = {
+        let mut steps = rex_hits(vec![]);
+        steps.extend([CrStep::EndTurn, CrStep::EndTurn, CrStep::Untap(REX)]);
+        steps.extend(rex_hits(vec![]));
+        steps
+    };
+    vec![
+        (
+            "is-an-8-8-trample-haste-toxic-ward-creature",
+            rex(vec![], Some(REX)),
+            vec![
+                "card.characteristics",
+                "keyword.toxic",
+                "keyword.haste",
+                "keyword.trample",
+            ],
+        ),
+        (
+            "cast-uses-the-stack",
+            rex_in_hand(cast_rex(), None),
+            vec!["cost.mana", "spell.creature"],
+        ),
+        (
+            "cast-resolves-onto-the-battlefield",
+            rex_in_hand(rex_then([]), Some(REX)),
+            vec!["spell.creature"],
+        ),
+        (
+            "cast-without-mana-fails",
+            rex_in_hand(
+                vec![CrStep::CastCreature {
+                    index: REX,
+                    player: 0,
+                }],
+                None,
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "cast-with-six-mana-fails",
+            rex_in_hand(
+                vec![
+                    CrStep::AddMana {
+                        player: 0,
+                        color: ColoredMana::Green,
+                        amount: 6,
+                    },
+                    CrStep::CastCreature {
+                        index: REX,
+                        player: 0,
+                    },
+                ],
+                None,
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "cast-needs-three-green",
+            rex_in_hand(
+                vec![
+                    CrStep::AddMana {
+                        player: 0,
+                        color: ColoredMana::Green,
+                        amount: 2,
+                    },
+                    CrStep::AddMana {
+                        player: 0,
+                        color: ColoredMana::Colorless,
+                        amount: 5,
+                    },
+                    CrStep::CastCreature {
+                        index: REX,
+                        player: 0,
+                    },
+                ],
+                None,
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "counter-attempt-fails-and-it-resolves",
+            rex_in_hand(
+                {
+                    let mut steps = cast_rex();
+                    steps.extend([CrStep::CounterTop, CrStep::Resolve]);
+                    steps
+                },
+                Some(REX),
+            ),
+            vec!["static.cant-be-countered", "spell.creature"],
+        ),
+        (
+            "counter-attempt-leaves-it-on-the-stack",
+            rex_in_hand(
+                {
+                    let mut steps = cast_rex();
+                    steps.push(CrStep::CounterTop);
+                    steps
+                },
+                None,
+            ),
+            vec!["static.cant-be-countered"],
+        ),
+        (
+            "ward-triggers-on-opponent-spell",
+            rex(vec![murder_rex()], None),
+            vec!["ward.trigger"],
+        ),
+        (
+            "ward-counters-when-declined",
+            rex(
+                vec![
+                    CrStep::AddMana {
+                        player: 1,
+                        color: ColoredMana::Colorless,
+                        amount: 4,
+                    },
+                    murder_rex(),
+                    CrStep::ResolvePay(false),
+                ],
+                Some(REX),
+            ),
+            vec!["ward.counter"],
+        ),
+        (
+            "ward-paid-spell-resolves-and-destroys",
+            rex(
+                vec![
+                    CrStep::AddMana {
+                        player: 1,
+                        color: ColoredMana::Colorless,
+                        amount: 4,
+                    },
+                    murder_rex(),
+                    CrStep::ResolvePay(true),
+                    CrStep::Resolve,
+                ],
+                None,
+            ),
+            vec!["ward.pay", "ward.cost"],
+        ),
+        (
+            "ward-five-mana-leaves-one",
+            rex(
+                vec![
+                    CrStep::AddMana {
+                        player: 1,
+                        color: ColoredMana::Colorless,
+                        amount: 5,
+                    },
+                    murder_rex(),
+                    CrStep::ResolvePay(true),
+                ],
+                None,
+            ),
+            vec!["ward.cost"],
+        ),
+        (
+            "ward-three-mana-is-not-enough",
+            rex(
+                vec![
+                    CrStep::AddMana {
+                        player: 1,
+                        color: ColoredMana::Colorless,
+                        amount: 3,
+                    },
+                    murder_rex(),
+                    CrStep::ResolvePay(true),
+                ],
+                Some(REX),
+            ),
+            vec!["ward.cost"],
+        ),
+        (
+            "ward-unpayable-counters",
+            rex(vec![murder_rex(), CrStep::Resolve], Some(REX)),
+            vec!["ward.counter"],
+        ),
+        (
+            "ward-counters-opponent-ability",
+            rex(
+                vec![
+                    CrStep::Activate {
+                        index: REX_OPP_PINGER,
+                        player: 1,
+                        targets: vec![REX],
+                    },
+                    CrStep::ResolvePay(false),
+                ],
+                Some(REX),
+            ),
+            vec!["ward.trigger", "ward.counter"],
+        ),
+        (
+            "own-ability-no-ward",
+            rex(
+                vec![
+                    CrStep::Activate {
+                        index: REX_PINGER,
+                        player: 0,
+                        targets: vec![REX],
+                    },
+                    CrStep::Resolve,
+                ],
+                Some(REX),
+            ),
+            vec!["ward.opponent-only"],
+        ),
+        (
+            "ward-other-target-no-trigger",
+            rex(
+                vec![CrStep::CastTargeted {
+                    index: REX_MURDER,
+                    player: 1,
+                    targets: vec![REX_OWN_BEAR],
+                }],
+                None,
+            ),
+            vec!["ward.trigger"],
+        ),
+        (
+            "ward-abilities-removed",
+            rex(vec![CrStep::RemoveAbilities(REX), murder_rex()], None),
+            vec!["ward.trigger"],
+        ),
+        (
+            "haste-attacks-the-turn-it-enters",
+            rex(vec![CrStep::Attack(vec![REX])], Some(REX)),
+            vec!["keyword.haste"],
+        ),
+        (
+            "unblocked-damage-gives-poison",
+            hit(vec![]),
+            vec!["keyword.toxic", "combat.damage"],
+        ),
+        (
+            "poison-is-given-to-the-damaged-player-only",
+            opponents_rex_world,
+            vec!["keyword.toxic"],
+        ),
+        (
+            "poison-accumulates-per-combat",
+            rex(second_hit, Some(REX)),
+            vec!["keyword.toxic"],
+        ),
+        (
+            "poison-that-would-end-the-game-fails-closed",
+            rex(long_game, Some(REX)),
+            vec!["keyword.toxic"],
+        ),
+        (
+            "trample-over-a-small-blocker-still-poisons",
+            hit(vec![REX_OPP_BEAR]),
+            vec!["keyword.trample", "keyword.toxic", "combat.damage"],
+        ),
+        (
+            "trample-over-two-blockers-splits-damage",
+            hit(vec![REX_OPP_BEAR, REX_OPP_BEAR_TWO]),
+            vec!["keyword.trample", "keyword.toxic"],
+        ),
+        (
+            "blocker-with-power-damages-rex-back",
+            hit(vec![REX_OPP_OGRE]),
+            vec!["keyword.trample", "combat.damage"],
+        ),
+        (
+            "lethal-to-blocker-exactly-no-damage-no-poison",
+            hit(vec![REX_OPP_WALL]),
+            vec!["keyword.trample", "keyword.toxic"],
+        ),
+        (
+            "blocker-too-big-no-damage-no-poison",
+            hit(vec![REX_OPP_BIG_WALL]),
+            vec!["keyword.trample", "keyword.toxic"],
+        ),
+        (
+            "three-ogres-kill-rex-and-two-die",
+            hit(vec![REX_OPP_OGRE, REX_OPP_OGRE_TWO, REX_OPP_OGRE_THREE]),
+            vec!["keyword.trample", "combat.damage"],
+        ),
+        (
+            "blocker-not-controlled-by-the-defender-fails",
+            hit(vec![REX_OWN_BEAR]),
+            vec!["combat.damage"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -983,6 +1458,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let (name, cases) = match shape {
         Shape::CosmicCube => ("cosmic-cube", cube_cases()),
         Shape::Rings => ("rings-of-brighthearth", rings_cases()),
+        Shape::TyrranaxRex => ("tyrranax-rex", rex_cases()),
     };
     Some(
         cases
@@ -1096,6 +1572,12 @@ fn world_entry_definition(
             let mut ability =
                 plain_ability(AbilityKind::Spell, Cost::None, vec![Effect::DestroyTarget]);
             ability.targets = vec![single_target(vec![CardType::Artifact])];
+            definition.abilities.push(ability);
+        }
+        CrRole::Murder => {
+            let mut ability =
+                plain_ability(AbilityKind::Spell, Cost::None, vec![Effect::DestroyTarget]);
+            ability.targets = vec![single_target(vec![CardType::Creature])];
             definition.abilities.push(ability);
         }
     }
@@ -1272,6 +1754,34 @@ fn run(
                 state.sync_zone_counts()?;
                 None
             }
+            CrStep::CastCreature { index, player } => state
+                .cast_permanent_paying_mana(world[*index], *player)
+                .err(),
+            CrStep::CounterTop => state.counter_top().err(),
+            CrStep::Untap(index) => {
+                state
+                    .game
+                    .set_tapped(world[*index], false)
+                    .map_err(EngineError::Game)?;
+                state.sync_zone_counts()?;
+                None
+            }
+            CrStep::CombatDamage {
+                attacker,
+                defender,
+                blockers,
+            } => {
+                let attacker = state.legacy_object_id(world[*attacker])?;
+                match ids(state, blockers) {
+                    Ok(blockers) if blockers.is_empty() => state
+                        .deal_unblocked_combat_damage(attacker, *defender)
+                        .err(),
+                    Ok(blockers) => state
+                        .deal_blocked_combat_damage(attacker, *defender, &blockers)
+                        .err(),
+                    Err(error) => Some(error),
+                }
+            }
         };
         if error.is_some() {
             return Ok(error);
@@ -1318,8 +1828,12 @@ mod tests {
         crate::generated::rings_of_brighthearth::definition().clone()
     }
 
-    fn cards() -> [CardDefinition; 2] {
-        [cube_card(), rings_card()]
+    fn rex_card() -> CardDefinition {
+        crate::generated::tyrranax_rex::definition().clone()
+    }
+
+    fn cards() -> [CardDefinition; 3] {
+        [cube_card(), rings_card(), rex_card()]
     }
 
     fn run_case(card: &CardDefinition, id: &str) -> ScenarioSnapshot {
@@ -1384,12 +1898,19 @@ mod tests {
                 .skip(1)
                 .filter(|scenario| !matches!(scenario.action, ScenarioAction::CubeRings { .. }))
                 .map(|scenario| scenario.id.clone())
+                // Tyrranax Rex's trample and haste are ordinary static keywords, so the shared
+                // keyword scenario family (blocking, evasion, removal of abilities) covers them.
+                .filter(|id| {
+                    !(card.name == "Tyrranax Rex"
+                        && (id.starts_with("ability-1-keyword-")
+                            || id.starts_with("ability-3-keyword-")))
+                })
                 .collect();
             assert!(others.is_empty(), "{}: {others:?}", card.name);
             assert!(verify_scenarios(&card, &scenarios).is_empty());
             for scenario in &scenarios[1..] {
                 let ScenarioAction::CubeRings { case } = &scenario.action else {
-                    unreachable!();
+                    continue;
                 };
                 let snapshot = execute(&card, case);
                 assert!(
@@ -1425,6 +1946,180 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn tyrranax_rex_cant_be_countered_has_ward_and_gives_toxic_poison() {
+        let card = rex_card();
+        let on_battlefield =
+            |snapshot: &ScenarioSnapshot, name: &str| zone_of(snapshot, name) == "\"Battlefield\"";
+        let rex = run_case(&card, "is-an-8-8-trample-haste-toxic-ward-creature");
+        assert_eq!(
+            (
+                rex.permanent_power,
+                rex.permanent_toughness,
+                rex.permanent_toxic,
+                rex.permanent_trample,
+                rex.permanent_haste
+            ),
+            (Some(8), Some(8), Some(4), Some(true), Some(true))
+        );
+        // Casting pays {4}{G}{G}{G} and uses the stack.
+        let cast = run_case(&card, "cast-uses-the-stack");
+        assert_eq!(error(&cast), None);
+        assert_eq!(cast.stack_depth, 1);
+        assert!(cast.mana.is_empty());
+        assert!(on_battlefield(
+            &run_case(&card, "cast-resolves-onto-the-battlefield"),
+            "Tyrranax Rex"
+        ));
+        for id in [
+            "cast-without-mana-fails",
+            "cast-with-six-mana-fails",
+            "cast-needs-three-green",
+        ] {
+            let snapshot = run_case(&card, id);
+            assert_eq!(error(&snapshot), Some("CannotPayMana"), "{id}");
+            assert_eq!(snapshot.stack_depth, 0, "{id}");
+        }
+        // A counterspell does nothing to it.
+        let countered = run_case(&card, "counter-attempt-fails-and-it-resolves");
+        assert_eq!(error(&countered), None);
+        assert!(has_event(&countered, |event| matches!(
+            event,
+            Event::CounterPrevented(_)
+        )));
+        assert!(on_battlefield(&countered, "Tyrranax Rex"));
+        let waiting = run_case(&card, "counter-attempt-leaves-it-on-the-stack");
+        assert_eq!(waiting.stack_depth, 1);
+        // Ward {4}.
+        assert_eq!(
+            run_case(&card, "ward-triggers-on-opponent-spell").stack_depth,
+            2
+        );
+        let declined = run_case(&card, "ward-counters-when-declined");
+        assert_eq!(error(&declined), None);
+        assert!(has_event(&declined, |event| matches!(
+            event,
+            Event::CounteredByWard(_)
+        )));
+        assert!(zone_of(&declined, "Opponent Murder").contains("Graveyard"));
+        assert!(on_battlefield(&declined, "Tyrranax Rex"));
+        let paid = run_case(&card, "ward-paid-spell-resolves-and-destroys");
+        assert!(has_event(&paid, |event| matches!(
+            event,
+            Event::WardCostPaid(1)
+        )));
+        assert!(zone_of(&paid, "Tyrranax Rex").contains("Graveyard"));
+        for id in ["ward-unpayable-counters", "ward-three-mana-is-not-enough"] {
+            let snapshot = run_case(&card, id);
+            assert_eq!(error(&snapshot), None, "{id}");
+            assert!(
+                has_event(&snapshot, |event| matches!(
+                    event,
+                    Event::CounteredByWard(_)
+                )),
+                "{id}"
+            );
+            assert!(on_battlefield(&snapshot, "Tyrranax Rex"), "{id}");
+        }
+        let five = run_case(&card, "ward-five-mana-leaves-one");
+        assert!(has_event(&five, |event| matches!(
+            event,
+            Event::WardCostPaid(1)
+        )));
+        let ability = run_case(&card, "ward-counters-opponent-ability");
+        assert_eq!(ability.stack_depth, 0);
+        assert!(on_battlefield(&ability, "Tyrranax Rex"));
+        let own = run_case(&card, "own-ability-no-ward");
+        assert_eq!(own.stack_depth, 0);
+        for id in ["ward-abilities-removed", "ward-other-target-no-trigger"] {
+            assert_eq!(run_case(&card, id).stack_depth, 1, "{id}");
+        }
+        // Haste: a summoning-sick Rex attacks.
+        let attacked = run_case(&card, "haste-attacks-the-turn-it-enters");
+        assert_eq!(error(&attacked), None);
+        assert!(has_event(&attacked, |event| matches!(
+            event,
+            Event::AttackersDeclared(_)
+        )));
+        // Toxic gives poison to the damaged player with combat damage of at least 1.
+        let totals = |id: &str| {
+            let snapshot = run_case(&card, id);
+            (
+                snapshot.life_totals.clone(),
+                snapshot.poison_counters.clone(),
+                snapshot.activation_error.clone(),
+            )
+        };
+        assert_eq!(
+            totals("unblocked-damage-gives-poison"),
+            (vec![40, 32], vec![0, 4], None)
+        );
+        assert_eq!(
+            totals("poison-is-given-to-the-damaged-player-only"),
+            (vec![32, 40], vec![4, 0], None)
+        );
+        assert_eq!(
+            totals("poison-accumulates-per-combat"),
+            (vec![40, 24], vec![0, 8], None)
+        );
+        assert_eq!(
+            totals("poison-that-would-end-the-game-fails-closed"),
+            (
+                vec![40, 24],
+                vec![0, 8],
+                Some("UnsupportedCombat".to_owned())
+            )
+        );
+        // Trample: lethal damage to each blocker, the rest (and the poison) to the player.
+        assert_eq!(
+            totals("trample-over-a-small-blocker-still-poisons"),
+            (vec![40, 34], vec![0, 4], None)
+        );
+        assert_eq!(
+            totals("trample-over-two-blockers-splits-damage"),
+            (vec![40, 36], vec![0, 4], None)
+        );
+        assert_eq!(
+            totals("blocker-with-power-damages-rex-back"),
+            (vec![40, 35], vec![0, 4], None)
+        );
+        assert_eq!(
+            totals("lethal-to-blocker-exactly-no-damage-no-poison"),
+            (vec![40, 40], vec![0, 0], None)
+        );
+        assert_eq!(
+            totals("blocker-too-big-no-damage-no-poison"),
+            (vec![40, 40], vec![0, 0], None)
+        );
+        assert_eq!(
+            totals("three-ogres-kill-rex-and-two-die"),
+            (vec![40, 40], vec![0, 0], None)
+        );
+        assert_eq!(
+            totals("blocker-not-controlled-by-the-defender-fails")
+                .2
+                .as_deref(),
+            Some("IllegalSelection")
+        );
+        let small = run_case(&card, "trample-over-a-small-blocker-still-poisons");
+        assert!(zone_of(&small, "Opponent Bear").contains("Graveyard"));
+        let two = run_case(&card, "trample-over-two-blockers-splits-damage");
+        assert!(zone_of(&two, "Opponent Bear").contains("Graveyard"));
+        assert!(zone_of(&two, "Opponent Bear Two").contains("Graveyard"));
+        let ogre = run_case(&card, "blocker-with-power-damages-rex-back");
+        assert!(on_battlefield(&ogre, "Tyrranax Rex"));
+        assert!(zone_of(&ogre, "Opponent Ogre").contains("Graveyard"));
+        let wall = run_case(&card, "lethal-to-blocker-exactly-no-damage-no-poison");
+        assert!(zone_of(&wall, "Opponent Wall").contains("Graveyard"));
+        let big = run_case(&card, "blocker-too-big-no-damage-no-poison");
+        assert!(on_battlefield(&big, "Opponent Big Wall"));
+        let ogres = run_case(&card, "three-ogres-kill-rex-and-two-die");
+        assert!(zone_of(&ogres, "Tyrranax Rex").contains("Graveyard"));
+        assert!(zone_of(&ogres, "Opponent Ogre").contains("Graveyard"));
+        assert!(zone_of(&ogres, "Opponent Ogre Two").contains("Graveyard"));
+        assert!(on_battlefield(&ogres, "Opponent Ogre Three"));
     }
 
     #[test]

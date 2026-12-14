@@ -1,0 +1,59 @@
+{
+  "card": "Sokenzan, Crucible of Defiance",
+  "required_scenarios": [
+    {
+      "id": "makes-two-hasty-spirits",
+      "method": "channelMakesTwoHastySpirits",
+      "semantics": [
+        "channel: activated from hand by paying {3}{R} and discarding Sokenzan",
+        "create two 1/1 colorless Spirit creature tokens",
+        "the tokens gain haste until end of turn: both attack the turn they are created"
+      ]
+    },
+    {
+      "id": "one-legendary-reduces",
+      "method": "oneLegendaryCreatureReducesCost",
+      "semantics": [
+        "this ability costs {1} less to activate for each legendary creature you control",
+        "with one legendary creature channel costs {2}{R}"
+      ]
+    },
+    {
+      "id": "two-legendary-reduce",
+      "method": "twoLegendaryCreaturesReduceCost",
+      "semantics": [
+        "two legendary creatures reduce the cost to {1}{R}"
+      ]
+    },
+    {
+      "id": "colored-cost-not-reduced",
+      "method": "coloredCostNotReduced",
+      "semantics": [
+        "the reduction applies to generic mana only: without a red source channel is not playable even with legendary creatures"
+      ]
+    },
+    {
+      "id": "nonlegendary-does-not-count",
+      "method": "nonlegendaryCreatureDoesNotReduce",
+      "semantics": [
+        "a nonlegendary creature does not reduce the cost: {3}{R} is still required"
+      ]
+    },
+    {
+      "id": "instant-speed-on-opponents-turn",
+      "method": "channelAtInstantSpeedOnOpponentsTurn",
+      "semantics": [
+        "channel may be activated at instant speed, including during an opponent's turn",
+        "the tokens enter under the activator's control"
+      ]
+    },
+    {
+      "id": "taps-for-red",
+      "method": "tapsForRed",
+      "semantics": [
+        "{T}: Add {R}: Sokenzan on the battlefield pays for a red spell"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

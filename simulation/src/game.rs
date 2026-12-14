@@ -122,6 +122,10 @@ pub struct ObjectState {
     /// attached to nothing (a state-based action puts it into its graveyard, CR 704.5m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached_to: Option<ObjectId>,
+    /// The color this permanent chose as it entered the battlefield (Utopia Sprawl). It
+    /// belongs to this object only: a zone change creates a new object that chooses again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_color: Option<crate::ir::Color>,
     /// Crew's "this Vehicle becomes an artifact creature until end of turn"
     /// (`Effect::BecomesArtifactCreatureUntilEndOfTurn`, layer 4). Ends in the cleanup step
     /// (CR 514.2) and with the object when it changes zones (CR 400.7).
@@ -173,6 +177,7 @@ impl ObjectState {
             granted_keywords: BTreeSet::new(),
             boost_until_end_of_turn: None,
             attached_to: None,
+            chosen_color: None,
             crewed: false,
             entry_animations: Vec::new(),
         }

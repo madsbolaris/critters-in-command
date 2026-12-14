@@ -1,0 +1,60 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d7bcb4d3c6da44bee0a8cd427abf5627ad139e6a1b751b95749f997019af3070",
+  "adapter_source_sha256": "5e3706965dc11656bfe836bb03ea1a18c1725347f0d1c55d9eb0b46cdd1d3350",
+  "prompt_sha256": "c9e61a5ea7d1bc369f9dc24ed58ca99be9643c2933869cfbeecb505baa79cd3b",
+  "scenarios": {
+    "adds-chosen-color": {
+      "method": "enchantedForestAddsChosenColor",
+      "status": "passed",
+      "semantics": [
+        "enchant Forest: Utopia Sprawl is cast targeting a Forest and attached to it",
+        "as it enters, choose a color",
+        "whenever enchanted Forest is tapped for mana, its controller adds one additional mana of the chosen color"
+      ]
+    },
+    "opponents-forest-gives-opponent-mana": {
+      "method": "opponentsEnchantedForestGivesOpponentMana",
+      "status": "passed",
+      "semantics": [
+        "the additional mana goes to the enchanted Forest's controller, not Utopia Sprawl's controller"
+      ]
+    },
+    "only-forest-subtype": {
+      "method": "mountainIsNotAValidTarget",
+      "status": "passed",
+      "semantics": [
+        "enchant Forest: a Mountain and a creature are not legal targets, so it cannot be cast"
+      ]
+    },
+    "nonbasic-forest-valid": {
+      "method": "nonbasicForestIsAValidTarget",
+      "status": "passed",
+      "semantics": [
+        "any permanent with the Forest subtype is legal, including the nonbasic Stomping Ground and the creature land Dryad Arbor"
+      ]
+    },
+    "yavimaya-makes-mountain-enchantable": {
+      "method": "yavimayaMakesMountainEnchantable",
+      "status": "passed",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes every land a Forest, so a Mountain is a legal target and adds the chosen color in addition to its own mana"
+      ]
+    },
+    "aura-leaves-with-forest-subtype": {
+      "method": "auraGoesToGraveyardWhenForestIsLost",
+      "status": "passed",
+      "semantics": [
+        "when the enchanted permanent stops being a Forest (Yavimaya leaves) Utopia Sprawl is put into its owner's graveyard"
+      ]
+    },
+    "aura-dies-with-land": {
+      "method": "auraGoesToGraveyardWhenLandDestroyed",
+      "status": "passed",
+      "semantics": [
+        "when the enchanted Forest leaves the battlefield Utopia Sprawl is put into its owner's graveyard"
+      ]
+    }
+  }
+}

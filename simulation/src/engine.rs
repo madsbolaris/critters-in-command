@@ -147,6 +147,14 @@ pub struct PermanentCharacteristics {
     /// Menace (CR 702.111b): it can't be blocked except by two or more creatures.
     #[serde(default, skip_serializing_if = "is_false")]
     pub menace: bool,
+    /// Total toxic N (CR 702.164c: multiple instances are cumulative, XMage sums every
+    /// `ToxicAbility`): poison counters a player gets when dealt combat damage by it.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub toxic: u8,
+}
+
+fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
 }
 
 fn is_false(value: &bool) -> bool {
@@ -170,6 +178,7 @@ impl PermanentCharacteristics {
             Keyword::Trample => self.trample = true,
             Keyword::Hexproof => self.hexproof = true,
             Keyword::Menace => self.menace = true,
+            Keyword::Toxic(amount) => self.toxic = self.toxic.saturating_add(amount),
         }
     }
 }
@@ -313,6 +322,14 @@ pub enum Event {
     CardsMilled(PlayerId, Vec<CardInstanceId>),
     /// This attacking permanent dealt this much combat damage to this player.
     CombatDamageDealtToPlayer(ObjectId, PlayerId, u16),
+    /// Toxic: the player got this many poison counters from the creature's combat damage.
+    PoisonCountersAdded(ObjectId, PlayerId, u8),
+    /// A spell that can't be countered stayed on the stack when something tried to counter it.
+    CounterPrevented(CardInstanceId),
+    /// An Aura chose this color as it entered the battlefield.
+    ColorChosen(CardInstanceId, Color),
+    /// A creature dealt this much combat damage to a creature (attacker, blocker, amount).
+    CombatDamageDealtToCreature(ObjectId, ObjectId, u16),
     /// The active player declared these attacking creatures (`attackers_declared`).
     AttackersDeclared(Vec<ObjectId>),
     /// The spell or ability at this stack index was countered by ward because its controller
@@ -411,6 +428,10 @@ pub struct GameState {
     /// The attacking creatures declared this turn (`attackers_declared`), until the turn ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attacking: Vec<ObjectId>,
+    /// Pending answers to as-enters color choices (`Effect::ChooseColorAsEnters`), consumed in
+    /// order as the permanents enter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_choices: Vec<Color>,
 }
 
 impl GameState {
@@ -433,7 +454,13 @@ impl GameState {
             token_definitions: BTreeMap::new(),
             mode_choices: Vec::new(),
             attacking: Vec::new(),
+            color_choices: Vec::new(),
         }
+    }
+
+    /// Queue the answer to the next as-enters color choice (`Effect::ChooseColorAsEnters`).
+    pub fn queue_color_choice(&mut self, color: Color) {
+        self.color_choices.push(color);
     }
 
     pub fn register_card(
@@ -1014,6 +1041,12 @@ impl GameState {
                 return Ok(());
             }
         }
+        if self.cant_be_countered(&self.stack[*index]) {
+            if let Some(spell) = self.stack[*index].spell_card {
+                self.events.push(Event::CounterPrevented(spell));
+            }
+            return Ok(());
+        }
         let countered = self.stack.remove(*index);
         self.finish_spell(countered.spell_card)?;
         self.events.push(Event::CounteredByWard(*index));
@@ -1239,6 +1272,86 @@ impl GameState {
         {
             return Err(EngineError::UnsupportedCost);
         }
+        self.put_permanent_spell_on_stack(card, controller)
+    }
+
+    /// Cast a registered nontarget creature spell from its owner's hand, paying its whole mana
+    /// cost (after reductions, plus any commander tax) from `controller`'s pool (the cost
+    /// decided with `CostReductionChoice::Maximum`). `CannotPayMana` leaves the state
+    /// unchanged. Lands, instants, sorceries, and Auras are not cast this way.
+    pub fn cast_permanent_paying_mana(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        if definition
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Land | CardType::Instant | CardType::Sorcery))
+        {
+            return Err(EngineError::NotSpell);
+        }
+        if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
+            return Err(EngineError::MissingTarget);
+        }
+        if self.game.zone_of(card).map_err(EngineError::Game)?
+            != game::Zone::Hand(game::PlayerId::new(controller as u32))
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let cost = self
+            .game
+            .casting_cost(
+                card,
+                game::PlayerId::new(controller as u32),
+                &self.definitions,
+                &game::CostReductionChoice::Maximum,
+            )
+            .map_err(EngineError::Game)?;
+        let mut symbols = cost.symbols.clone();
+        if cost.additional_generic > 0 {
+            symbols.push(ManaSymbol::Generic(
+                u8::try_from(cost.additional_generic)
+                    .map_err(|_| EngineError::ArithmeticOverflow)?,
+            ));
+        }
+        symbols.retain(|symbol| *symbol != ManaSymbol::Generic(0));
+        if symbols.contains(&ManaSymbol::X) {
+            return Err(EngineError::UnsupportedCost);
+        }
+        let plan = plan_mana_payment(&self.players[controller].mana, &symbols)
+            .ok_or(EngineError::CannotPayMana)?;
+        let mut next = self.clone();
+        let resources_before = next.players.clone();
+        let pool = &mut next.players[controller].mana;
+        for (color, amount) in plan {
+            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
+            *available = available
+                .checked_sub(amount)
+                .ok_or(EngineError::CannotPayMana)?;
+            if *available == 0 {
+                pool.remove(&color);
+            }
+        }
+        next.sync_player_resources(&resources_before)?;
+        next.put_permanent_spell_on_stack(card, controller)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn put_permanent_spell_on_stack(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
         self.game
             .move_card(card, game::Zone::Stack)
             .map_err(EngineError::Game)?;
@@ -1385,6 +1498,7 @@ impl GameState {
             .iter()
             .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
             && !crate::ir::is_wild_growth_card(&card)
+            && !crate::ir::is_utopia_sprawl_card(&card)
         {
             return Err(EngineError::NotSpell);
         }
@@ -1564,11 +1678,18 @@ impl GameState {
             player.library_cards = self.game.cards_in(game::Zone::Library(id)).len();
             player.hand_cards = self.game.cards_in(game::Zone::Hand(id)).len();
         }
+        // Forget every card that left the battlefield first: a permanent's derived land types
+        // (Yavimaya, Cradle of Growth) must not see a source that just left, whatever the
+        // registration order.
+        for id in self.definitions.keys() {
+            if self.game.zone_of(*id) != Ok(game::Zone::Battlefield)
+                && let Some(old_id) = self.registered_permanents.remove(id)
+            {
+                self.permanents.remove(&old_id);
+            }
+        }
         for (id, definition) in &self.definitions {
             if self.game.zone_of(*id) != Ok(game::Zone::Battlefield) {
-                if let Some(old_id) = self.registered_permanents.remove(id) {
-                    self.permanents.remove(&old_id);
-                }
                 continue;
             }
             let mut permanent = self.card_view(*id, definition)?;
@@ -3606,6 +3727,18 @@ impl GameState {
                         Effect::AddManaToEnchantedPermanentController { mana, amount } => {
                             added.push((ColoredMana::try_from(*mana)?, *amount));
                         }
+                        // Utopia Sprawl: the color this Aura chose as it entered (none chosen:
+                        // XMage's `new Mana()`, nothing is added).
+                        Effect::AddManaOfChosenColorToEnchantedPermanentController { amount } => {
+                            if let Some(color) = self
+                                .game
+                                .object(aura)
+                                .map_err(EngineError::Game)?
+                                .chosen_color
+                            {
+                                added.push((colored_mana_of(color), *amount));
+                            }
+                        }
                         _ => return Err(EngineError::StaticEffectCannotResolve),
                     }
                 }
@@ -3652,14 +3785,26 @@ impl GameState {
                 .abilities
                 .iter()
                 .any(crate::ir::is_enchant_land_ability);
+            let enchants_forest = definition
+                .abilities
+                .iter()
+                .any(|ability| ability.effects == [Effect::EnchantForest]);
             let legal = match attached {
-                Some(card) if enchants_land => match self.registered_permanents.get(&card) {
-                    Some(id) => self
-                        .characteristics_for(&sources, *id)?
-                        .card_types
-                        .contains(&CardType::Land),
-                    None => false,
-                },
+                Some(card) if enchants_land || enchants_forest => {
+                    match self.registered_permanents.get(&card) {
+                        Some(id) => {
+                            let characteristics = self.characteristics_for(&sources, *id)?;
+                            if enchants_land {
+                                characteristics.card_types.contains(&CardType::Land)
+                            } else {
+                                characteristics
+                                    .subtypes
+                                    .contains(&crate::ir::Subtype::Forest)
+                            }
+                        }
+                        None => false,
+                    }
+                }
                 _ => false,
             };
             if !legal {
@@ -3677,7 +3822,29 @@ impl GameState {
         self.sync_zone_counts()
     }
 
+    /// Whether the stack object is a spell whose card has "This spell can't be countered."
+    /// (`Effect::CantBeCounteredSource`; XMage `CantBeCounteredSourceEffect` stops any
+    /// `COUNTER` event for that spell while it is on the stack).
+    fn cant_be_countered(&self, object: &StackObject) -> bool {
+        object.spell_card.is_some_and(|spell| {
+            self.definitions.get(&spell).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability.kind == AbilityKind::Static
+                        && ability.effects.contains(&Effect::CantBeCounteredSource)
+                })
+            })
+        })
+    }
+
+    /// Counter the top stack object. A spell that can't be countered stays on the stack
+    /// (`Event::CounterPrevented`) and resolves normally later.
     pub fn counter_top(&mut self) -> Result<(), EngineError> {
+        let top = self.stack.last().ok_or(EngineError::EmptyStack)?;
+        if self.cant_be_countered(top) {
+            let spell = top.spell_card.ok_or(EngineError::EmptyStack)?;
+            self.events.push(Event::CounterPrevented(spell));
+            return Ok(());
+        }
         let object = self.stack.pop().ok_or(EngineError::EmptyStack)?;
         self.finish_spell(object.spell_card)?;
         self.events.push(Event::AbilityCountered);
@@ -3915,6 +4082,7 @@ impl GameState {
             protection_from: Vec::new(),
             hexproof: false,
             menace: false,
+            toxic: 0,
         };
         // Displaced Dinosaurs' entry animation on this object (already in `card_view`'s types
         // and power/toughness): a later-timestamped Bello animation overrides its base
@@ -4171,13 +4339,178 @@ impl GameState {
         let amount =
             u16::try_from(characteristics.power).map_err(|_| EngineError::ArithmeticOverflow)?;
         let mut next = self.clone();
-        let resources_before = next.players.clone();
-        next.players[defender].life -= i32::from(amount);
-        next.sync_player_resources(&resources_before)?;
-        next.events
-            .push(Event::CombatDamageDealtToPlayer(attacker, defender, amount));
+        next.damage_player_in_combat(attacker, defender, amount, characteristics.toxic)?;
         let object = next.game.object(card).map_err(EngineError::Game)?;
         if !object.abilities_removed {
+            let definition = next
+                .definitions
+                .get(&card)
+                .cloned()
+                .ok_or(EngineError::MissingDefinition)?;
+            next.queue_source_triggers(
+                &definition,
+                TriggerEvent::DealsCombatDamageToPlayer,
+                controller,
+                attacker,
+            )?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// `amount` (at least 1) combat damage from `attacker` to `defender`: life loss, then toxic
+    /// (CR 702.164: the player also gets `toxic` poison counters, independent of the amount;
+    /// XMage `PlayerImpl.damage` adds them only for combat damage of at least 1). Ten or more
+    /// poison counters would eliminate the player, which is not modeled and fails closed.
+    fn damage_player_in_combat(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        amount: u16,
+        toxic: u8,
+    ) -> Result<(), EngineError> {
+        let resources_before = self.players.clone();
+        self.players[defender].life -= i32::from(amount);
+        self.sync_player_resources(&resources_before)?;
+        self.events
+            .push(Event::CombatDamageDealtToPlayer(attacker, defender, amount));
+        if toxic > 0 {
+            let player = self
+                .game
+                .player_mut(game::PlayerId::new(defender as u32))
+                .map_err(EngineError::Game)?;
+            player.poison = player
+                .poison
+                .checked_add(u32::from(toxic))
+                .ok_or(EngineError::ArithmeticOverflow)?;
+            if player.poison >= 10 {
+                return Err(EngineError::UnsupportedCombat);
+            }
+            self.events
+                .push(Event::PoisonCountersAdded(attacker, defender, toxic));
+        }
+        Ok(())
+    }
+
+    /// A blocked attacking registered creature deals its combat damage (CR 510.1) in one
+    /// damage step: `blockers` are the registered creatures `defender` controls that block it,
+    /// in the attacker's damage assignment order, and each deals its power to the attacker.
+    /// The attacker assigns lethal damage (toughness minus damage already marked, CR 510.1c)
+    /// to each blocker in order, and with trample the rest to `defender` (the maximizing
+    /// choice; without trample all of it goes to the blockers, the remainder on the last).
+    /// Marked damage then triggers creature state-based actions, and combat damage to a player
+    /// of at least 1 gives toxic poison and triggers the attacker's "deals combat damage to a
+    /// player" abilities. First strike on either side, protection on a blocker, and a granted
+    /// draw trigger fail closed (not modeled).
+    pub fn deal_blocked_combat_damage(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        blockers: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        let card = self
+            .registered_card_on_battlefield(attacker)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let sources = self.registered_sources();
+        let characteristics = self.characteristics_for(&sources, attacker)?;
+        let controller = self
+            .permanents
+            .get(&attacker)
+            .ok_or(EngineError::UnknownPermanent)?
+            .controller;
+        if blockers.is_empty()
+            || defender >= self.players.len()
+            || defender == controller
+            || controller != self.active_player
+            || !characteristics.card_types.contains(&CardType::Creature)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if characteristics.first_strike || characteristics.combat_damage_draw > 0 {
+            return Err(EngineError::UnsupportedCombat);
+        }
+        let mut seen = BTreeSet::new();
+        let mut blocker_state = Vec::new();
+        for id in blockers {
+            if !seen.insert(*id) {
+                return Err(EngineError::DuplicateSelection);
+            }
+            let blocker_card = self
+                .registered_card_on_battlefield(*id)
+                .ok_or(EngineError::UnknownPermanent)?;
+            let blocker = self.characteristics_for(&sources, *id)?;
+            if self
+                .permanents
+                .get(id)
+                .ok_or(EngineError::UnknownPermanent)?
+                .controller
+                != defender
+                || !blocker.card_types.contains(&CardType::Creature)
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+            if blocker.first_strike || !blocker.protection_from.is_empty() {
+                return Err(EngineError::UnsupportedCombat);
+            }
+            let marked = self
+                .game
+                .object(blocker_card)
+                .map_err(EngineError::Game)?
+                .marked_damage;
+            blocker_state.push((blocker_card, *id, blocker.toughness, marked, blocker.power));
+        }
+        drop(sources);
+        let mut power = u16::try_from(characteristics.power.max(0))
+            .map_err(|_| EngineError::ArithmeticOverflow)?;
+        let mut next = self.clone();
+        let mut assignments = Vec::new();
+        for (index, (blocker_card, id, toughness, marked, _)) in blocker_state.iter().enumerate() {
+            let lethal = u16::try_from((i64::from(*toughness) - i64::from(*marked)).max(0))
+                .map_err(|_| EngineError::ArithmeticOverflow)?;
+            let last = index + 1 == blocker_state.len();
+            let assigned = if last && !characteristics.trample {
+                power
+            } else {
+                lethal.min(power)
+            };
+            power -= assigned;
+            if assigned > 0 {
+                next.game
+                    .mark_damage(*blocker_card, u32::from(assigned))
+                    .map_err(EngineError::Game)?;
+                assignments.push((*id, assigned));
+            }
+        }
+        for (id, assigned) in assignments {
+            next.events
+                .push(Event::CombatDamageDealtToCreature(attacker, id, assigned));
+        }
+        // The blockers deal their damage to the attacker simultaneously.
+        for (_, id, _, _, blocker_power) in &blocker_state {
+            let dealt = u16::try_from((*blocker_power).max(0))
+                .map_err(|_| EngineError::ArithmeticOverflow)?;
+            if dealt > 0 {
+                next.game
+                    .mark_damage(card, u32::from(dealt))
+                    .map_err(EngineError::Game)?;
+                next.events
+                    .push(Event::CombatDamageDealtToCreature(*id, attacker, dealt));
+            }
+        }
+        let to_player = if characteristics.trample { power } else { 0 };
+        if to_player > 0 {
+            next.damage_player_in_combat(attacker, defender, to_player, characteristics.toxic)?;
+        }
+        next.creature_toughness_and_damage_sba()?;
+        // The attacker's own "deals combat damage to a player" triggers, if it survived.
+        if to_player > 0
+            && next.game.zone_of(card) == Ok(game::Zone::Battlefield)
+            && !next
+                .game
+                .object(card)
+                .map_err(EngineError::Game)?
+                .abilities_removed
+        {
             let definition = next
                 .definitions
                 .get(&card)
@@ -4395,7 +4728,31 @@ impl GameState {
             Err(error) => return Err(error),
         }
         let (target, target_id) = self.registered_target(&object.targets)?;
+        // "As this enters, choose a color" (Utopia Sprawl): the controller's answer is
+        // required before the Aura enters; the color belongs to this new object only.
+        let chooses_color = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .abilities
+            .iter()
+            .any(|ability| ability.effects == [Effect::ChooseColorAsEnters]);
+        let chosen = if chooses_color {
+            if self.color_choices.is_empty() {
+                return Err(EngineError::MissingColorChoice);
+            }
+            Some(self.color_choices.remove(0))
+        } else {
+            None
+        };
         self.enter_battlefield_without_triggers(spell, object.controller, entry_choice, false)?;
+        if let Some(color) = chosen {
+            self.game
+                .object_mut(spell)
+                .map_err(EngineError::Game)?
+                .chosen_color = Some(color);
+            self.events.push(Event::ColorChosen(spell, color));
+        }
         self.game.attach(spell, target).map_err(EngineError::Game)?;
         self.events.push(Event::AuraAttached(spell, target_id));
         Ok(())
@@ -5022,10 +5379,30 @@ impl GameState {
                 }
                 // Static, attachment, and mana-trigger parts never resolve from the stack.
                 Effect::EnchantLand
+                | Effect::EnchantForest
+                | Effect::ChooseColorAsEnters
+                | Effect::CantBeCounteredSource
                 | Effect::AttachToTarget
                 | Effect::AddManaToEnchantedPermanentController { .. }
+                | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
                 | Effect::AllLandsHaveBasicLandType { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
+                }
+                Effect::CreateTokensWithHasteUntilEndOfTurn { token, amount } => {
+                    let created = self.create_tokens_returning(token, *amount, controller)?;
+                    // `GainAbilityTargetEffect(HasteAbility)` fixed to exactly these tokens,
+                    // until end of turn.
+                    for card in created {
+                        self.game
+                            .grant_keyword_until_end_of_turn(card, Keyword::Haste)
+                            .map_err(EngineError::Game)?;
+                        let id = self.legacy_object_id(card)?;
+                        self.events.push(Event::KeywordGranted(
+                            id,
+                            Keyword::Haste,
+                            Duration::EndOfTurn,
+                        ));
+                    }
                 }
                 Effect::DestroyEach { filter } => self.destroy_each(controller, filter)?,
                 Effect::DestroyTarget => {
@@ -5705,6 +6082,16 @@ impl GameState {
         amount: u8,
         receiver: PlayerId,
     ) -> Result<(), EngineError> {
+        self.create_tokens_returning(token, amount, receiver)
+            .map(|_| ())
+    }
+
+    fn create_tokens_returning(
+        &mut self,
+        token: &crate::ir::TokenDefinition,
+        amount: u8,
+        receiver: PlayerId,
+    ) -> Result<Vec<CardInstanceId>, EngineError> {
         // Tokens need the shared game; a legacy-only world cannot host them.
         if self.definitions.is_empty() {
             return Err(EngineError::MissingDefinition);
@@ -5714,6 +6101,7 @@ impl GameState {
             .map_err(|_| EngineError::StaticEffectCannotResolve)?;
         let definition = token.card_definition();
         self.game.turn.number = u64::from(self.turn);
+        let mut tokens = Vec::new();
         for _ in 0..amount {
             let created = self
                 .game
@@ -5726,8 +6114,10 @@ impl GameState {
                 .apply_token_entry_animations(created, &definition, &self.definitions)
                 .map_err(EngineError::Game)?;
             self.events.push(Event::TokenCreated(created, receiver));
+            tokens.push(created);
         }
-        self.sync_zone_counts()
+        self.sync_zone_counts()?;
+        Ok(tokens)
     }
 
     /// `player` draws `amount` cards one at a time (replacement, empty-library attempts).
@@ -5868,6 +6258,17 @@ fn definition_mana_value(definition: &CardDefinition) -> Result<u32, EngineError
     })
 }
 
+/// The colored mana of a color.
+fn colored_mana_of(color: Color) -> ColoredMana {
+    match color {
+        Color::White => ColoredMana::White,
+        Color::Blue => ColoredMana::Blue,
+        Color::Black => ColoredMana::Black,
+        Color::Red => ColoredMana::Red,
+        Color::Green => ColoredMana::Green,
+    }
+}
+
 /// The permanent has `keyword` (printed or granted).
 fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> bool {
     match keyword {
@@ -5881,6 +6282,7 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
         Keyword::Hexproof => characteristics.hexproof,
         Keyword::Menace => characteristics.menace,
+        Keyword::Toxic(amount) => amount > 0 && characteristics.toxic == amount,
     }
 }
 
@@ -6230,6 +6632,12 @@ pub enum EngineError {
     /// with ward an opponent controls, a free cast of a nonpermanent, Aura, `{X}`, or
     /// manaless card, or a trigger with no captured reference); fails closed.
     UnsupportedCopyOrFreeCast,
+    /// Resolution reached an as-enters color choice with no answer queued
+    /// (`GameState::queue_color_choice`).
+    MissingColorChoice,
+    /// A combat-damage situation this engine cannot model exactly (first strike on either
+    /// side, protection on a blocker, a granted draw trigger, poison that would end the game).
+    UnsupportedCombat,
 }
 
 #[cfg(test)]

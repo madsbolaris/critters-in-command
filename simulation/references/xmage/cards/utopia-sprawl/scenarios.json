@@ -1,0 +1,57 @@
+{
+  "card": "Utopia Sprawl",
+  "required_scenarios": [
+    {
+      "id": "adds-chosen-color",
+      "method": "enchantedForestAddsChosenColor",
+      "semantics": [
+        "enchant Forest: Utopia Sprawl is cast targeting a Forest and attached to it",
+        "as it enters, choose a color",
+        "whenever enchanted Forest is tapped for mana, its controller adds one additional mana of the chosen color"
+      ]
+    },
+    {
+      "id": "opponents-forest-gives-opponent-mana",
+      "method": "opponentsEnchantedForestGivesOpponentMana",
+      "semantics": [
+        "the additional mana goes to the enchanted Forest's controller, not Utopia Sprawl's controller"
+      ]
+    },
+    {
+      "id": "only-forest-subtype",
+      "method": "mountainIsNotAValidTarget",
+      "semantics": [
+        "enchant Forest: a Mountain and a creature are not legal targets, so it cannot be cast"
+      ]
+    },
+    {
+      "id": "nonbasic-forest-valid",
+      "method": "nonbasicForestIsAValidTarget",
+      "semantics": [
+        "any permanent with the Forest subtype is legal, including the nonbasic Stomping Ground and the creature land Dryad Arbor"
+      ]
+    },
+    {
+      "id": "yavimaya-makes-mountain-enchantable",
+      "method": "yavimayaMakesMountainEnchantable",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes every land a Forest, so a Mountain is a legal target and adds the chosen color in addition to its own mana"
+      ]
+    },
+    {
+      "id": "aura-leaves-with-forest-subtype",
+      "method": "auraGoesToGraveyardWhenForestIsLost",
+      "semantics": [
+        "when the enchanted permanent stops being a Forest (Yavimaya leaves) Utopia Sprawl is put into its owner's graveyard"
+      ]
+    },
+    {
+      "id": "aura-dies-with-land",
+      "method": "auraGoesToGraveyardWhenLandDestroyed",
+      "semantics": [
+        "when the enchanted Forest leaves the battlefield Utopia Sprawl is put into its owner's graveyard"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -13,6 +13,7 @@ pub mod xmage;
 pub mod xmage_cube_rings;
 pub mod xmage_land_trigger_overload;
 pub mod xmage_mana;
+pub mod xmage_sokenzan_utopia_rex;
 pub mod xmage_spell;
 pub mod xmage_vehicle_historic;
 
