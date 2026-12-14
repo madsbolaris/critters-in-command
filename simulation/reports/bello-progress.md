@@ -6,6 +6,23 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
 (pushing needs Matthew's explicit approval).
 
+## PAUSED on Claude Pro limit Dec 14, 2026 01:09 UTC — Bello 71/100
+
+- Claude hit the 5-hour limit ("resets 4:10am (UTC)", 04:10 UTC Dec 14)
+  at the start of the Sokenzan + Utopia Sprawl + Tyrranax Rex slice; no
+  partial work, tree clean at 1090653. Pause recorded cr.py + runstate;
+  cron reports READY after reset, main chat spawns coordinator with
+  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
+  runstate running. Message Matthew on pause and resume.
+- This window: Mole Module + Displaced Dinosaurs committed a4ca52a
+  (Bello 69/100, live 7/7 + 6/6) and Cosmic Cube + Rings of Brighthearth
+  committed 1090653 (Bello 71/100, extraction 109/860, live 7/7 + 7/7);
+  all gates coordinator-verified (cargo test 445 lib, Python 33,
+  verify-phase1, fmt, clippy). A runtime restart killed the first
+  Cosmic/Rings Claude call; partial work preserved and finished cleanly.
+- Next: Sokenzan + Utopia Sprawl + Tyrranax Rex (expect 74/100), then
+  families below. Trading Post + Unwinding Clock blocked, never waive.
+
 ## No-mapped-constructor 3: Cosmic Cube + Rings of Brighthearth Dec 14, 2026 — Bello 71/100, extraction 109/860
 
 - Finished the PARTIAL slice (base a4ca52a; the previous Claude call was killed
