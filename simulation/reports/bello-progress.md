@@ -6,6 +6,21 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED on Claude Pro limit Dec 14, 2026 ~19:08 UTC — Bello 83/100
+
+- Alt-cost/modal slice committed 16272bf and pushed to origin/main + branch
+  (first slice under the push-to-main rule). Claude then hit the 5-hour
+  limit immediately on the Tibalt's Trickery + Reckless Handling brief
+  ("resets 10:50pm (UTC)", 22:50 UTC Dec 14). No partial work; tree clean,
+  slice_base_head 16272bf, brief /tmp/tibalt-brief-16272bf.md (may not
+  survive; semantics: counter+random 1-3 mill/exile/cast, tutor+coin flip,
+  randomness as explicit validated choice input, no real RNG). Pause
+  recorded cr.py + runstate; cron reports READY after reset, main chat
+  spawns coordinator with COORDINATOR-BRIEF.md + fresh owner token, clears
+  cr.py only after runstate running. Expect 85/100, 123/860 after slice;
+  then library filters, MDFC/meld/saga/rest. Trading Post + Unwinding
+  Clock blocked, never waive.
+
 ## Alt-cost/modal: Deflecting Swat + Force of Vigor + Untimely Malfunction Dec 14, 2026 — Bello 83/100, extraction 121/860
 
 - Resumed Dec 14 17:59 UTC; finished PARTIAL slice (ir.rs scaffolding reviewed
