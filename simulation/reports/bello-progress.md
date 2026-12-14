@@ -3,22 +3,38 @@
 Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 `benchmark-goldfish` run end to end, with all repo gates passing
 (fmt, clippy, cargo test, Python xmage-adapter tests, verify-phase1).
-Branch: `simulator/coverage-dual-lands`. Local commits only — do NOT push
-(pushing needs Matthew's explicit approval).
+Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
+every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED on Claude Pro limit Dec 14, 2026 ~13:54 UTC — Bello 80/100
+## Alt-cost/modal: Deflecting Swat + Force of Vigor + Untimely Malfunction Dec 14, 2026 — Bello 83/100, extraction 121/860
 
-- Claude hit the 5-hour limit ("resets 5:50pm (UTC)", 17:50 UTC Dec 14)
-  ~6 min into the alt-cost/modal slice (Deflecting Swat + Force of Vigor +
-  Untimely Malfunction; brief /tmp/altcost-brief-0874118.md). PARTIAL
-  uncommitted: simulation/src/{codegen,engine,goldfish,ir}.rs +275/-2
-  (gates NOT run, do not discard/assume correct; slice_base_head 0874118).
-  Pause recorded cr.py + runstate; cron reports READY after reset, main
-  chat spawns coordinator with COORDINATOR-BRIEF.md + fresh owner token,
-  clears cr.py only after runstate running. Message Matthew on pause and
-  resume. Expect 83/100, 121/860 after slice; then Tibalt's Trickery +
-  Reckless Handling, library filters, MDFC/meld/saga/rest. Trading Post +
-  Unwinding Clock blocked, never waive.
+- Resumed Dec 14 17:59 UTC; finished PARTIAL slice (ir.rs scaffolding reviewed
+  against pinned XMage, kept; added MissingRetargetChoice, fixed 4 clippy
+  errors in partial validation). Claude Opus slice, coordinator-verified
+  gates: fmt, clippy -D warnings, cargo test (495 lib + all groups), Python
+  33 OK, verify-phase1 OK, compile-deck 83/100, audit-decks 121/860. Live
+  XMage: Swat 6/6 (attempt 2; first run adapter-guidance bug, not a
+  divergence), Force 7/7 attempt 1, Malfunction 8/8 attempt 2, no
+  AUTO_SERVER warning, no waivers. Extractor exact-shape
+  (xmage_alt_cost_modal.rs), 34 negatives.
+- Swat: free only while you control a commander (any player's); choose new
+  targets per CR 115.7d (stay or change to legal target for that spell's
+  controller, never an original target, never duplicate). 21 scenarios,
+  8 mutations killed.
+- Force: alt cost only not-your-turn, exile another green card (by mana cost)
+  from your hand; destroy up to two artifacts/enchantments, zero targets
+  legal, per-target recheck on resolution. 19 scenarios, 14 mutations.
+- Malfunction: modal destroy artifact / change target of single-target spell
+  or ability (CR 115.7a, mandatory if another legal target exists, checked
+  cast+resolution) / one-or-two creatures can't block this turn (cleared at
+  cleanup). 24 scenarios, 13 mutations.
+- Fail closed: abilities on stack untargetable (spells only); multi-target-
+  group / non-battlefield-target / pending-ward retarget UnsupportedRetarget;
+  Malfunction original target already illegal at resolution fails closed.
+- Goldfish: all three held, never cast (documented, unit-tested).
+- Next: Tibalt's Trickery + Reckless Handling, library filters (Belbe's
+  Portal, Moonsilver Key, Mystic Forge), MDFC/meld/saga/rest (17 unsupported
+  incl. blocked Trading Post + Unwinding Clock, never waive).
 
 ## Upkeep/draw: Bonehoard Dracosaur + Coercive Portal + The Immortal Sun Dec 14, 2026 — Bello 80/100, extraction 118/860
 

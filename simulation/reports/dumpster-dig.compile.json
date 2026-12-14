@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 80,
-  "unsupported_cards": 20,
+  "supported_cards": 83,
+  "unsupported_cards": 17,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1378,9 +1378,71 @@
     {
       "name": "Deflecting Swat",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Deflecting Swat",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AlternativeCost": {
+                  "condition": "CommanderControlled",
+                  "cost": "WithoutPayingManaCost"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ChooseNewTargetsForTargetStackObject"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Displaced Dinosaurs",
@@ -1596,9 +1658,81 @@
     {
       "name": "Force of Vigor",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new ExileFromHandCost(new TargetCardInHand(filter)), NotMyTurnCondition.instance,\n                \"If it's not your turn, you may exile a green card from \" +\n                        \"your hand rather than pay this spell's mana cost.\"\n        ).addHint(NotMyTurnHint.instance))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Force of Vigor",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AlternativeCost": {
+                  "condition": {
+                    "Not": "YourTurn"
+                  },
+                  "cost": {
+                    "ExileCardFromHand": {
+                      "color": "Green"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Artifact",
+                    "Enchantment"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 0,
+                "maximum": 2
+              }
+            ],
+            "effects": [
+              "DestroyTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Forest",
@@ -4253,9 +4387,123 @@
     {
       "name": "Untimely Malfunction",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.getSpellAbility().addMode(new Mode(new ChooseNewTargetsTargetEffect(true, true))\n                .addTarget(new TargetStackObject(filter)))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Untimely Malfunction",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Artifact"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "DestroyTarget"
+                      ]
+                    },
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Stack"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "ChangeTargetOfTargetSingleTargetStackObject"
+                      ]
+                    },
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Creature"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 2
+                        }
+                      ],
+                      "effects": [
+                        "CantBlockTargetThisTurn"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Unwinding Clock",

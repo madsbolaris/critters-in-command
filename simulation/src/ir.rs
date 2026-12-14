@@ -846,6 +846,46 @@ pub enum Effect {
         power: i32,
         toughness: i32,
     },
+    /// "If `condition`, you may [pay `cost`] rather than pay this spell's mana cost" (XMage
+    /// `AlternativeCostSourceAbility`, CR 118.9): the caster of this instant may cast it for
+    /// `cost` instead of its mana cost while `condition` holds as it is cast. Only valid as the
+    /// single effect of the costless static ability of Deflecting Swat (`CommanderControlled`,
+    /// `WithoutPayingManaCost`) or Force of Vigor (`Not(YourTurn)`, exile a green card from your
+    /// hand); see `is_deflecting_swat_card` / `is_force_of_vigor_card`.
+    AlternativeCost {
+        condition: Condition,
+        cost: AlternativeSpellCost,
+    },
+    /// "You may choose new targets for target spell or ability." (XMage
+    /// `ChooseNewTargetsTargetEffect()` with `TargetStackObject()`, CR 115.7d): on resolution,
+    /// for each target of the targeted stack object (in order) the resolving spell's controller
+    /// may keep it or change it to another single object that is a legal target for that
+    /// object's target (never one of the object's original targets of that target, never a
+    /// duplicate). Only valid as Deflecting Swat's spell effect.
+    ChooseNewTargetsForTargetStackObject,
+    /// "Change the target of target spell or ability with a single target." (XMage
+    /// `ChooseNewTargetsTargetEffect(true, true)` with `TargetStackObject` filtered by
+    /// `NumberOfTargetsPredicate(1)`, CR 115.7a): the targeted stack object must have exactly
+    /// one target (checked when cast and on resolution); its target must be changed to another
+    /// legal target if one exists, otherwise it stays. Only valid as Untimely Malfunction's
+    /// second mode.
+    ChangeTargetOfTargetSingleTargetStackObject,
+    /// "Target creature(s) can't block this turn." (XMage `CantBlockTargetEffect(EndOfTurn)`):
+    /// each target creature that is still legal can't be declared as a blocker until the end
+    /// of this turn. Only valid as Untimely Malfunction's third mode.
+    CantBlockTargetThisTurn,
+}
+
+/// The alternative cost of an `Effect::AlternativeCost`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AlternativeSpellCost {
+    /// "Cast this spell without paying its mana cost" (XMage `AlternativeCostSourceAbility(null,
+    /// ...)`): no cost at all.
+    WithoutPayingManaCost,
+    /// "Exile a `color` card from your hand" (XMage `ExileFromHandCost(new
+    /// TargetCardInHand(FilterOwnedCard + ColorPredicate))`): exactly one other card of that
+    /// color (by its mana cost) from the caster's hand is exiled as the cost.
+    ExileCardFromHand { color: Color },
 }
 
 /// A card filter satisfied by a card that has any of `card_types` **or** any of `subtypes`
@@ -1358,7 +1398,11 @@ impl CardDefinition {
             validate_cube_rings_parts(self, ability)?;
             validate_lands_family_parts(self, ability)?;
             validate_upkeep_draw_parts(self, ability)?;
+            validate_alt_cost_modal_parts(self, ability)?;
+            let alt_cost_modal_spell =
+                is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
             if spell_parts
+                && !alt_cost_modal_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -1388,12 +1432,15 @@ impl CardDefinition {
                     return Err("grant-until-end-of-turn, split second, and look-and-pick effects require exactly Heroic Intervention's instant, Krosan Grip's split second ability, or Commune with Dinosaurs' sorcery shape".into());
                 }
             }
+            let untimely_malfunction_spell =
+                is_untimely_malfunction_spell(ability) && is_untimely_malfunction_card(self);
             if ability
                 .effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Modal { .. } | Effect::BoostTarget { .. }))
                 && !is_modal_draw_or_boost_trigger(ability)
                 && !is_modal_damage_or_destroy_artifact_spell(ability)
+                && !untimely_malfunction_spell
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -3346,6 +3393,192 @@ fn validate_upkeep_draw_parts(card: &CardDefinition, ability: &Ability) -> Resul
         && !is_immortal_sun_card(card)
     {
         return Err("exile-and-play upkeep triggers, carnage-or-homage votes, loyalty-ability locks, and creature anthems require exactly Bonehoard Dracosaur's, Coercive Portal's, or The Immortal Sun's card shape".into());
+    }
+    Ok(())
+}
+
+/// XMage's `TargetStackObject()` (also with a `FilterStackObject` whose extra predicate lives
+/// in the effect, Untimely Malfunction): exactly one spell or ability on the stack.
+pub fn stack_object_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.zones = vec![Zone::Stack];
+    target
+}
+
+/// Force of Vigor's `TargetPermanent(0, 2, FilterArtifactOrEnchantmentPermanent, false)`: up
+/// to two distinct artifact and/or enchantment permanents, any controller.
+pub fn up_to_two_artifacts_or_enchantments_target() -> TargetSpec {
+    let mut target = artifact_or_enchantment_target();
+    target.minimum = 0;
+    target.maximum = 2;
+    target
+}
+
+/// Untimely Malfunction's `TargetCreaturePermanent(1, 2)`: one or two distinct creatures, any
+/// controller.
+pub fn one_or_two_creatures_target() -> TargetSpec {
+    let mut target = creature_permanent_target();
+    target.minimum = 1;
+    target.maximum = 2;
+    target
+}
+
+/// The static ability carrying an `Effect::AlternativeCost` (no cost, trigger, activation
+/// condition, or targets).
+pub fn is_alternative_cost_ability(
+    ability: &Ability,
+    condition: &Condition,
+    cost: &AlternativeSpellCost,
+) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::AlternativeCost { condition: c, cost: k }] if c == condition && k == cost
+        )
+}
+
+/// Deflecting Swat's spell ability: "You may choose new targets for target spell or ability."
+pub fn is_deflecting_swat_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [stack_object_target()]
+        && ability.effects == [Effect::ChooseNewTargetsForTargetStackObject]
+}
+
+/// Deflecting Swat: a nonlegendary {2}{R} instant whose abilities are exactly, in XMage's
+/// constructor order, "If you control a commander, you may cast this spell without paying its
+/// mana cost." and `is_deflecting_swat_spell`.
+pub fn is_deflecting_swat_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [alternative, spell]
+                if is_alternative_cost_ability(
+                    alternative,
+                    &Condition::CommanderControlled,
+                    &AlternativeSpellCost::WithoutPayingManaCost,
+                ) && is_deflecting_swat_spell(spell)
+        )
+}
+
+/// Force of Vigor's spell ability: "Destroy up to two target artifacts and/or enchantments."
+pub fn is_force_of_vigor_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [up_to_two_artifacts_or_enchantments_target()]
+        && ability.effects == [Effect::DestroyTarget]
+}
+
+/// Force of Vigor: a nonlegendary {2}{G}{G} instant whose abilities are exactly, in XMage's
+/// constructor order, "If it's not your turn, you may exile a green card from your hand rather
+/// than pay this spell's mana cost." and `is_force_of_vigor_spell`.
+pub fn is_force_of_vigor_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [alternative, spell]
+                if is_alternative_cost_ability(
+                    alternative,
+                    &Condition::Not(Box::new(Condition::YourTurn)),
+                    &AlternativeSpellCost::ExileCardFromHand { color: Color::Green },
+                ) && is_force_of_vigor_spell(spell)
+        )
+}
+
+/// Untimely Malfunction's spell ability: "Choose one — • Destroy target artifact. • Change the
+/// target of target spell or ability with a single target. • One or two target creatures can't
+/// block this turn.", the three modes in XMage's order.
+pub fn is_untimely_malfunction_spell(ability: &Ability) -> bool {
+    let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+        return false;
+    };
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            modes.as_slice(),
+            [destroy, change, cant_block]
+                if destroy.targets == [artifact_permanent_target()]
+                    && destroy.effects == [Effect::DestroyTarget]
+                    && change.targets == [stack_object_target()]
+                    && change.effects == [Effect::ChangeTargetOfTargetSingleTargetStackObject]
+                    && cant_block.targets == [one_or_two_creatures_target()]
+                    && cant_block.effects == [Effect::CantBlockTargetThisTurn]
+        )
+}
+
+/// Untimely Malfunction: a nonlegendary {1}{R} instant whose only ability is
+/// `is_untimely_malfunction_spell`.
+pub fn is_untimely_malfunction_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_untimely_malfunction_spell(spell))
+}
+
+/// One of Deflecting Swat, Force of Vigor, or Untimely Malfunction.
+pub fn is_alt_cost_modal_card(card: &CardDefinition) -> bool {
+    is_deflecting_swat_card(card)
+        || is_force_of_vigor_card(card)
+        || is_untimely_malfunction_card(card)
+}
+
+/// One of the three spell abilities of `is_alt_cost_modal_card`.
+pub fn is_alt_cost_modal_spell(ability: &Ability) -> bool {
+    is_deflecting_swat_spell(ability)
+        || is_force_of_vigor_spell(ability)
+        || is_untimely_malfunction_spell(ability)
+}
+
+fn is_alt_cost_modal_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::AlternativeCost { .. }
+        | Effect::ChooseNewTargetsForTargetStackObject
+        | Effect::ChangeTargetOfTargetSingleTargetStackObject
+        | Effect::CantBlockTargetThisTurn => true,
+        Effect::DoIfCostPaid { effect, .. } => is_alt_cost_modal_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_alt_cost_modal_effect),
+        Effect::Modal { modes } => modes.iter().any(|mode| {
+            mode.effects.iter().any(is_alt_cost_modal_effect)
+                || mode.targets.iter().any(is_alt_cost_modal_target)
+        }),
+        _ => false,
+    }
+}
+
+fn is_alt_cost_modal_target(target: &TargetSpec) -> bool {
+    target.zones.contains(&Zone::Stack)
+        || *target == up_to_two_artifacts_or_enchantments_target()
+        || *target == one_or_two_creatures_target()
+}
+
+/// Whether the ability carries a part only Deflecting Swat, Force of Vigor, or Untimely
+/// Malfunction may have (an alternative cost, a stack-object target, the new-targets or
+/// change-the-target effects, the can't-block effect, or the up-to-two / one-or-two targets).
+pub fn is_alt_cost_modal_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_alt_cost_modal_effect)
+        || ability.targets.iter().any(is_alt_cost_modal_target)
+}
+
+/// Validate the Deflecting Swat, Force of Vigor, and Untimely Malfunction parts: each may
+/// appear only in its exact card shape.
+fn validate_alt_cost_modal_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_alt_cost_modal_family_part(ability) && !is_alt_cost_modal_card(card) {
+        return Err("alternative costs, stack-object targets, new-target and change-the-target effects, can't-block effects, and up-to-two or one-or-two targets require exactly Deflecting Swat's, Force of Vigor's, or Untimely Malfunction's card shape".into());
     }
     Ok(())
 }

@@ -1,0 +1,58 @@
+{
+  "card": "Force of Vigor",
+  "required_scenarios": [
+    {
+      "id": "destroy-two",
+      "method": "destroysTwoTargets",
+      "semantics": [
+        "destroy up to two target artifacts and/or enchantments",
+        "an artifact and an enchantment are both destroyed"
+      ]
+    },
+    {
+      "id": "destroy-one",
+      "method": "destroysOneTarget",
+      "semantics": [
+        "up to two: a single target is enough"
+      ]
+    },
+    {
+      "id": "artifact-creature",
+      "method": "destroysArtifactCreature",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    {
+      "id": "indestructible",
+      "method": "indestructibleArtifactSurvives",
+      "semantics": [
+        "an indestructible target survives; the other target is still destroyed"
+      ]
+    },
+    {
+      "id": "exile-green-their-turn",
+      "method": "exileGreenCardOnOpponentsTurn",
+      "semantics": [
+        "if it's not your turn, you may exile a green card from your hand rather than pay its mana cost",
+        "no mana is spent and the exiled card is in exile"
+      ]
+    },
+    {
+      "id": "exile-gold-card",
+      "method": "exileMulticolorGreenCard",
+      "semantics": [
+        "a multicolored card that is green counts as a green card"
+      ]
+    },
+    {
+      "id": "own-turn-pays",
+      "method": "ownTurnPaysManaCost",
+      "semantics": [
+        "on your own turn the alternative cost is not available; the mana cost is paid",
+        "the green card stays in hand"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

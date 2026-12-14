@@ -1101,6 +1101,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             && !is_held_removal_instant(card)
             && !is_held_utility_spell(card)
             && !crate::ir::is_vandalblast_card(card)
+            && !is_held_alt_cost_modal_card(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
@@ -1153,6 +1154,12 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         // and never cast or put onto the battlefield (`is_held_upkeep_draw_card`), so none of
         // their abilities (the Dracosaur's first strike included) is ever used.
         if is_held_upkeep_draw_card(card) {
+            continue;
+        }
+        // Deflecting Swat, Force of Vigor, and Untimely Malfunction are exact (their parts are
+        // only valid in their exact shapes, `CardDefinition::validate`) and never cast
+        // (`is_held_alt_cost_modal_card`), so none of their abilities is ever used.
+        if is_held_alt_cost_modal_card(card) {
             continue;
         }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
@@ -1385,6 +1392,29 @@ fn is_held_removal_instant(card: &CardDefinition) -> bool {
     crate::ir::is_krosan_grip_card(card)
         || (card.card_types == [CardType::Instant]
             && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_removal_spell(ability)))
+}
+
+/// Deflecting Swat, Force of Vigor, and Untimely Malfunction are held and never cast
+/// (`is_castable_card` is false for every instant; each card is exact,
+/// `ir::is_deflecting_swat_card`, `ir::is_force_of_vigor_card`,
+/// `ir::is_untimely_malfunction_card`). Conservative documented policy — a goldfish opponent
+/// casts no spells and has no permanents:
+///
+/// - Deflecting Swat: its only effect is choosing new targets for a spell or ability on the
+///   stack, and the goldfish never has an opponent's spell to redirect (its own instants are
+///   held too), so it never has a useful target; its free alternative cost changes nothing;
+/// - Force of Vigor: every artifact or enchantment it could destroy is the goldfish player's
+///   own, and its alternative cost (exile a green card, only on another player's turn) would
+///   only throw away a card; never cast;
+/// - Untimely Malfunction: destroying its own artifact is never beneficial, there is no
+///   opposing spell with a single target to redirect, and making creatures unable to block
+///   matters only against a blocking opponent, which a goldfish never has; never cast.
+///
+/// They stay in hand (and still count toward hand size and discard choices) and are never
+/// tutored as castable cards. Like the other held spells this under-uses the cards; it never
+/// takes an illegal or approximated action.
+fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
+    crate::ir::is_alt_cost_modal_card(card)
 }
 
 /// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -2104,7 +2134,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ExileTopMayPlayThisTurnCreateTokensByKind { .. }
         | Effect::VoteCarnageOrHomage
         | Effect::PlayersCantActivateLoyaltyAbilities
-        | Effect::BoostCreaturesYouControl { .. } => {
+        | Effect::BoostCreaturesYouControl { .. }
+        | Effect::AlternativeCost { .. }
+        | Effect::ChooseNewTargetsForTargetStackObject
+        | Effect::ChangeTargetOfTargetSingleTargetStackObject
+        | Effect::CantBlockTargetThisTurn => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -11431,5 +11465,82 @@ mod tests {
         assert_eq!((plain.power, plain.toughness), (3, 3));
         let earlier = dynamic_characteristics(&simulation, before).unwrap();
         assert!(!earlier.card_types.contains(&CardType::Creature));
+    }
+
+    fn alt_cost_modal_instants() -> [CardDefinition; 3] {
+        [
+            crate::generated::deflecting_swat::definition().clone(),
+            crate::generated::force_of_vigor::definition().clone(),
+            crate::generated::untimely_malfunction::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn alt_cost_modal_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&alt_cost_modal_instants()).unwrap();
+        let [swat, vigor, malfunction] = alt_cost_modal_instants();
+        // Off-shape variants are rejected (by validation or by the preflight).
+        let mut sorcery = swat.clone();
+        sorcery.card_types = vec![CardType::Sorcery];
+        assert!(validate_runtime_capabilities(&[sorcery]).is_err());
+        let mut red_exile = vigor.clone();
+        red_exile.abilities[0].effects = vec![Effect::AlternativeCost {
+            condition: crate::ir::Condition::Not(Box::new(crate::ir::Condition::YourTurn)),
+            cost: crate::ir::AlternativeSpellCost::ExileCardFromHand {
+                color: crate::ir::Color::Red,
+            },
+        }];
+        assert!(validate_runtime_capabilities(&[red_exile]).is_err());
+        let mut no_alternative = vigor;
+        no_alternative.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[no_alternative]).is_err());
+        let mut two_modes = malfunction;
+        if let Effect::Modal { modes } = &mut two_modes.abilities[0].effects[0] {
+            modes.pop();
+        }
+        assert!(validate_runtime_capabilities(&[two_modes]).is_err());
+        let mut free_draw = swat;
+        free_draw.abilities[1].targets.clear();
+        free_draw.abilities[1].effects = vec![Effect::DrawCards { amount: 1 }];
+        assert!(validate_runtime_capabilities(&[free_draw]).is_err());
+    }
+
+    #[test]
+    fn alt_cost_modal_instants_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = alt_cost_modal_instants()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 10);
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        // No alternative cost is ever paid: nothing is exiled.
+        assert!(simulation.state.cards_in(Zone::Exile).is_empty());
+    }
+
+    #[test]
+    fn decks_with_alt_cost_modal_instants_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in alt_cost_modal_instants() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
     }
 }

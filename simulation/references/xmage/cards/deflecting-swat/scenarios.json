@@ -1,0 +1,53 @@
+{
+  "card": "Deflecting Swat",
+  "required_scenarios": [
+    {
+      "id": "free-with-commander",
+      "method": "freeWithCommanderRedirectsRemoval",
+      "semantics": [
+        "if you control a commander, you may cast this spell without paying its mana cost",
+        "you may choose new targets for target spell: the removal destroys the new target"
+      ]
+    },
+    {
+      "id": "no-commander-pays",
+      "method": "withoutCommanderPaysManaCost",
+      "semantics": [
+        "without a commander you control the spell is cast for its mana cost",
+        "the new target is chosen on resolution"
+      ]
+    },
+    {
+      "id": "commander-in-command-zone",
+      "method": "commanderInCommandZoneDoesNotCount",
+      "semantics": [
+        "a commander in the command zone is not a commander you control",
+        "the spell is cast for its mana cost"
+      ]
+    },
+    {
+      "id": "keep-target",
+      "method": "declinedChangeKeepsTarget",
+      "semantics": [
+        "you may leave the target unchanged",
+        "the removal then destroys its original target"
+      ]
+    },
+    {
+      "id": "opponents-turn",
+      "method": "freeOnOpponentsTurn",
+      "semantics": [
+        "the free cast works on any player's turn while you control a commander"
+      ]
+    },
+    {
+      "id": "two-targets-change-one",
+      "method": "twoTargetSpellChangesOnlySecondTarget",
+      "semantics": [
+        "each target of the spell may stay or change independently",
+        "the kept target is still destroyed; the changed one is replaced"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

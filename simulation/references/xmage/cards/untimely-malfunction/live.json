@@ -1,0 +1,67 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "906eca1b5c0bb2edbbfe2361e441b0e864183f714ce423bf6b6f2113c3e05ea2",
+  "adapter_source_sha256": "73b35fdb76ef350e2485694f0b58196052d37af59b7052940dad2f7d706e6c37",
+  "prompt_sha256": "3321f6ac4ac7490ac78da3f85e4d3d6c0864842817fac9a0608215893db63516",
+  "scenarios": {
+    "destroy-artifact": {
+      "method": "destroyModeDestroysArtifact",
+      "status": "passed",
+      "semantics": [
+        "choose one: destroy target artifact"
+      ]
+    },
+    "destroy-artifact-creature": {
+      "method": "destroyModeDestroysArtifactCreature",
+      "status": "passed",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    "destroy-indestructible": {
+      "method": "destroyModeIndestructibleSurvives",
+      "status": "passed",
+      "semantics": [
+        "destroy does not affect an indestructible artifact"
+      ]
+    },
+    "change-target": {
+      "method": "changeModeRedirectsRemoval",
+      "status": "passed",
+      "semantics": [
+        "choose one: change the target of target spell with a single target",
+        "the removal destroys the new target instead"
+      ]
+    },
+    "change-no-other-target": {
+      "method": "changeModeKeepsOnlyLegalTarget",
+      "status": "passed",
+      "semantics": [
+        "if no other legal target exists, the original target is unchanged"
+      ]
+    },
+    "cant-block-two": {
+      "method": "cantBlockModeStopsTwoBlockers",
+      "status": "passed",
+      "semantics": [
+        "choose one: one or two target creatures can't block this turn",
+        "both targeted creatures fail to block; damage goes through"
+      ]
+    },
+    "cant-block-one": {
+      "method": "cantBlockModeOtherCreatureStillBlocks",
+      "status": "passed",
+      "semantics": [
+        "only the targeted creature can't block; another creature still blocks"
+      ]
+    },
+    "cant-block-this-turn-only": {
+      "method": "cantBlockEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the restriction lasts only this turn: the creature blocks on a later turn"
+      ]
+    }
+  }
+}

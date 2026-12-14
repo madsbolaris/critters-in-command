@@ -138,6 +138,11 @@ pub struct ObjectState {
     /// earlier than every permanent that enters after it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_animations: Vec<EntryAnimation>,
+    /// "This creature can't block this turn" (Untimely Malfunction's third mode, XMage
+    /// `CantBlockTargetEffect(Duration.EndOfTurn)`). Ends in the cleanup step (CR 514.2) and
+    /// with the object when it changes zones (CR 400.7).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cant_block_this_turn: bool,
 }
 
 /// One "it becomes a <power>/<toughness> <subtype> creature in addition to its other types"
@@ -180,6 +185,7 @@ impl ObjectState {
             chosen_color: None,
             crewed: false,
             entry_animations: Vec::new(),
+            cant_block_this_turn: false,
         }
     }
 }
@@ -2162,6 +2168,7 @@ impl GameState {
             object.granted_keywords.clear();
             object.boost_until_end_of_turn = None;
             object.crewed = false;
+            object.cant_block_this_turn = false;
         }
 
         self.turn = TurnState {

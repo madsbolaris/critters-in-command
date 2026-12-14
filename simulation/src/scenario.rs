@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod activated;
+mod alt_cost_modal;
 mod cube_rings;
 mod entered;
 mod etb_draw;
@@ -27,6 +28,7 @@ mod uprising;
 mod vehicle_historic;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
+pub use alt_cost_modal::{AcCard, AcRole, AcScenario, AcStep, AcZone};
 pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
@@ -218,6 +220,12 @@ pub enum ScenarioAction {
     /// registered world.
     UpkeepDraw {
         case: UdScenario,
+    },
+    /// Deflecting Swat's free-with-a-commander casting and new targets, Force of Vigor's
+    /// exile-a-green-card casting and up-to-two destruction, and Untimely Malfunction's three
+    /// modes (destroy artifact, change the single target, can't block), in a registered world.
+    AltCostModal {
+        case: AcScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -497,6 +505,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(upkeep_draw) = upkeep_draw::generate(card) else {
         return scenarios;
     };
+    let Some(alt_cost_modal) = alt_cost_modal::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -512,6 +523,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(cube_rings);
     scenarios.extend(lands);
     scenarios.extend(upkeep_draw);
+    scenarios.extend(alt_cost_modal);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -534,6 +546,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's abilities belong
         // to `upkeep_draw`.
         if upkeep_draw::owns_ability(ability) {
+            continue;
+        }
+        // Deflecting Swat's, Force of Vigor's, and Untimely Malfunction's abilities belong to
+        // `alt_cost_modal`.
+        if alt_cost_modal::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -702,6 +719,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || tokens::is_costed_family(ability)
             || lands::owns_ability(ability)
             || upkeep_draw::owns_ability(ability)
+            || alt_cost_modal::owns_ability(ability)
         {
             continue;
         }
@@ -1310,6 +1328,9 @@ pub fn execute(
     }
     if let ScenarioAction::UpkeepDraw { case } = action {
         return upkeep_draw::execute(card, case);
+    }
+    if let ScenarioAction::AltCostModal { case } = action {
+        return alt_cost_modal::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

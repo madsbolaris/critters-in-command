@@ -10,6 +10,7 @@ pub mod mutation;
 pub mod scenario;
 pub mod verifier;
 pub mod xmage;
+pub mod xmage_alt_cost_modal;
 pub mod xmage_cube_rings;
 pub mod xmage_land_trigger_overload;
 pub mod xmage_lands;

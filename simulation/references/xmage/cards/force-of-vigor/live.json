@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "582c505c75741a0d19b7c872d1d99cbb3883e11b1b69213888ba2544b810796d",
+  "adapter_source_sha256": "058cec049320266a976aafd7fd253f06a2025eeed49a0859769a85d797fbaf52",
+  "prompt_sha256": "c4548611cc5d7e7ff68f9e3f667a81328692066766202c2b211c52d154dba201",
+  "scenarios": {
+    "destroy-two": {
+      "method": "destroysTwoTargets",
+      "status": "passed",
+      "semantics": [
+        "destroy up to two target artifacts and/or enchantments",
+        "an artifact and an enchantment are both destroyed"
+      ]
+    },
+    "destroy-one": {
+      "method": "destroysOneTarget",
+      "status": "passed",
+      "semantics": [
+        "up to two: a single target is enough"
+      ]
+    },
+    "artifact-creature": {
+      "method": "destroysArtifactCreature",
+      "status": "passed",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    "indestructible": {
+      "method": "indestructibleArtifactSurvives",
+      "status": "passed",
+      "semantics": [
+        "an indestructible target survives; the other target is still destroyed"
+      ]
+    },
+    "exile-green-their-turn": {
+      "method": "exileGreenCardOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "if it's not your turn, you may exile a green card from your hand rather than pay its mana cost",
+        "no mana is spent and the exiled card is in exile"
+      ]
+    },
+    "exile-gold-card": {
+      "method": "exileMulticolorGreenCard",
+      "status": "passed",
+      "semantics": [
+        "a multicolored card that is green counts as a green card"
+      ]
+    },
+    "own-turn-pays": {
+      "method": "ownTurnPaysManaCost",
+      "status": "passed",
+      "semantics": [
+        "on your own turn the alternative cost is not available; the mana cost is paid",
+        "the green card stays in hand"
+      ]
+    }
+  }
+}

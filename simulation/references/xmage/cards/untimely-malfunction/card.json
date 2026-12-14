@@ -1,0 +1,12 @@
+{
+  "name": "Untimely Malfunction",
+  "slug": "untimely-malfunction",
+  "xmage_class": "UntimelyMalfunction",
+  "xmage_package": "mage.cards.u",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "906eca1b5c0bb2edbbfe2361e441b0e864183f714ce423bf6b6f2113c3e05ea2",
+  "generated_module": "untimely_malfunction",
+  "adapter_class": "CicGeneratedUntimelyMalfunctionTest"
+}

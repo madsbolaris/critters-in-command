@@ -182,6 +182,10 @@ pub fn import_xmage_card(
                 effect,
                 crate::ir::Effect::AddManaCommanderIdentity { .. }
                     | crate::ir::Effect::ReduceSpellGenericCost { .. }
+                    | crate::ir::Effect::AlternativeCost {
+                        condition: crate::ir::Condition::CommanderControlled,
+                        ..
+                    }
             )
         })
     }) {

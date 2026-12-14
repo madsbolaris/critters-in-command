@@ -1,0 +1,64 @@
+{
+  "card": "Untimely Malfunction",
+  "required_scenarios": [
+    {
+      "id": "destroy-artifact",
+      "method": "destroyModeDestroysArtifact",
+      "semantics": [
+        "choose one: destroy target artifact"
+      ]
+    },
+    {
+      "id": "destroy-artifact-creature",
+      "method": "destroyModeDestroysArtifactCreature",
+      "semantics": [
+        "an artifact creature is a legal artifact target"
+      ]
+    },
+    {
+      "id": "destroy-indestructible",
+      "method": "destroyModeIndestructibleSurvives",
+      "semantics": [
+        "destroy does not affect an indestructible artifact"
+      ]
+    },
+    {
+      "id": "change-target",
+      "method": "changeModeRedirectsRemoval",
+      "semantics": [
+        "choose one: change the target of target spell with a single target",
+        "the removal destroys the new target instead"
+      ]
+    },
+    {
+      "id": "change-no-other-target",
+      "method": "changeModeKeepsOnlyLegalTarget",
+      "semantics": [
+        "if no other legal target exists, the original target is unchanged"
+      ]
+    },
+    {
+      "id": "cant-block-two",
+      "method": "cantBlockModeStopsTwoBlockers",
+      "semantics": [
+        "choose one: one or two target creatures can't block this turn",
+        "both targeted creatures fail to block; damage goes through"
+      ]
+    },
+    {
+      "id": "cant-block-one",
+      "method": "cantBlockModeOtherCreatureStillBlocks",
+      "semantics": [
+        "only the targeted creature can't block; another creature still blocks"
+      ]
+    },
+    {
+      "id": "cant-block-this-turn-only",
+      "method": "cantBlockEndsAtEndOfTurn",
+      "semantics": [
+        "the restriction lasts only this turn: the creature blocks on a later turn"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

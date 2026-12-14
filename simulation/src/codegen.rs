@@ -697,6 +697,35 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             line(output, indent, "},");
         }
         Effect::VoteCarnageOrHomage => line(output, indent, "Effect::VoteCarnageOrHomage,"),
+        Effect::AlternativeCost { condition, cost } => {
+            let cost = match cost {
+                crate::ir::AlternativeSpellCost::WithoutPayingManaCost => {
+                    "AlternativeSpellCost::WithoutPayingManaCost".to_owned()
+                }
+                crate::ir::AlternativeSpellCost::ExileCardFromHand { color } => {
+                    format!("AlternativeSpellCost::ExileCardFromHand {{ color: Color::{color:?} }}")
+                }
+            };
+            line(output, indent, "Effect::AlternativeCost {");
+            line(
+                output,
+                indent + 1,
+                &format!("condition: {},", condition_expression(condition)),
+            );
+            line(output, indent + 1, &format!("cost: {cost},"));
+            line(output, indent, "},");
+        }
+        Effect::ChooseNewTargetsForTargetStackObject => line(
+            output,
+            indent,
+            "Effect::ChooseNewTargetsForTargetStackObject,",
+        ),
+        Effect::ChangeTargetOfTargetSingleTargetStackObject => line(
+            output,
+            indent,
+            "Effect::ChangeTargetOfTargetSingleTargetStackObject,",
+        ),
+        Effect::CantBlockTargetThisTurn => line(output, indent, "Effect::CantBlockTargetThisTurn,"),
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
             indent,

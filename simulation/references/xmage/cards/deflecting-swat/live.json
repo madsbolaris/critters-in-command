@@ -1,0 +1,56 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4bab410e0be4d4c160489b2b45d6029f51cc0d55bff6ed58deeb944744d9c7b9",
+  "adapter_source_sha256": "fa4c1872761a8ed49c170443336fe8d4dfc06c17106968f89c59ddbbba3a5339",
+  "prompt_sha256": "b6c0739e60261afd603421465ec9506aa26e13ab06fe4a146c4e33b969db6a9e",
+  "scenarios": {
+    "free-with-commander": {
+      "method": "freeWithCommanderRedirectsRemoval",
+      "status": "passed",
+      "semantics": [
+        "if you control a commander, you may cast this spell without paying its mana cost",
+        "you may choose new targets for target spell: the removal destroys the new target"
+      ]
+    },
+    "no-commander-pays": {
+      "method": "withoutCommanderPaysManaCost",
+      "status": "passed",
+      "semantics": [
+        "without a commander you control the spell is cast for its mana cost",
+        "the new target is chosen on resolution"
+      ]
+    },
+    "commander-in-command-zone": {
+      "method": "commanderInCommandZoneDoesNotCount",
+      "status": "passed",
+      "semantics": [
+        "a commander in the command zone is not a commander you control",
+        "the spell is cast for its mana cost"
+      ]
+    },
+    "keep-target": {
+      "method": "declinedChangeKeepsTarget",
+      "status": "passed",
+      "semantics": [
+        "you may leave the target unchanged",
+        "the removal then destroys its original target"
+      ]
+    },
+    "opponents-turn": {
+      "method": "freeOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "the free cast works on any player's turn while you control a commander"
+      ]
+    },
+    "two-targets-change-one": {
+      "method": "twoTargetSpellChangesOnlySecondTarget",
+      "status": "passed",
+      "semantics": [
+        "each target of the spell may stay or change independently",
+        "the kept target is still destroyed; the changed one is replaced"
+      ]
+    }
+  }
+}

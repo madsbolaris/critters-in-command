@@ -473,6 +473,192 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(cube_rings_mutations(card));
     mutations.extend(lands_family_mutations(card));
     mutations.extend(upkeep_draw_mutations(card));
+    mutations.extend(alt_cost_modal_mutations(card));
+    mutations
+}
+
+/// Mutations for Deflecting Swat (the alternative cost's condition and cost, the effect forced
+/// or gone, the target zone), Force of Vigor (the alternative cost's condition, color, and
+/// kind, the target count and filter, the effect), and Untimely Malfunction (each mode's
+/// target and effect, the mode order, an added free alternative cost). Every one is behavioral
+/// except the printed mana costs, which the snapshots don't expose.
+pub fn alt_cost_modal_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AlternativeSpellCost as Alt, Color, Condition, Effect as E, ManaSymbol, Zone};
+    type Edit = fn(&mut CardDefinition);
+    fn alternative(card: &mut CardDefinition, condition: Condition, cost: Alt) {
+        card.abilities[0].effects = vec![E::AlternativeCost { condition, cost }];
+    }
+    fn not_your_turn() -> Condition {
+        Condition::Not(Box::new(Condition::YourTurn))
+    }
+    fn exile(color: Color) -> Alt {
+        Alt::ExileCardFromHand { color }
+    }
+    fn mode(card: &mut CardDefinition, index: usize) -> &mut crate::ir::AbilityMode {
+        let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+            unreachable!("Untimely Malfunction is modal");
+        };
+        &mut modes[index]
+    }
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_deflecting_swat_card(card) {
+        structural_edits = vec![("Swat costs {1}{R}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Red];
+        })];
+        vec![
+            ("the free cast needs your turn instead", |card| {
+                alternative(card, Condition::YourTurn, Alt::WithoutPayingManaCost)
+            }),
+            ("the free cast needs no commander", |card| {
+                alternative(
+                    card,
+                    Condition::Not(Box::new(Condition::CommanderControlled)),
+                    Alt::WithoutPayingManaCost,
+                )
+            }),
+            ("the free cast also needs your turn", |card| {
+                alternative(
+                    card,
+                    Condition::And(vec![Condition::CommanderControlled, Condition::YourTurn]),
+                    Alt::WithoutPayingManaCost,
+                )
+            }),
+            ("the alternative cost exiles a red card", |card| {
+                alternative(card, Condition::CommanderControlled, exile(Color::Red))
+            }),
+            ("the alternative cost is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the targets must change", |card| {
+                card.abilities[1].effects = vec![E::ChangeTargetOfTargetSingleTargetStackObject];
+            }),
+            ("it targets a permanent", |card| {
+                card.abilities[1].targets[0].zones = vec![Zone::Battlefield];
+            }),
+            ("it does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+        ]
+    } else if crate::ir::is_force_of_vigor_card(card) {
+        structural_edits = vec![("Vigor costs {3}{G}{G}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(3), ManaSymbol::Green, ManaSymbol::Green];
+        })];
+        vec![
+            ("the exile cast needs your turn", |card| {
+                alternative(card, Condition::YourTurn, exile(Color::Green))
+            }),
+            ("the exile cast needs a commander", |card| {
+                alternative(card, Condition::CommanderControlled, exile(Color::Green))
+            }),
+            ("the alternative cost exiles a red card", |card| {
+                alternative(card, not_your_turn(), exile(Color::Red))
+            }),
+            ("the alternative cost exiles a white card", |card| {
+                alternative(card, not_your_turn(), exile(Color::White))
+            }),
+            ("the alternative cost is free", |card| {
+                alternative(card, not_your_turn(), Alt::WithoutPayingManaCost)
+            }),
+            ("the alternative cost is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("it destroys up to one", |card| {
+                card.abilities[1].targets[0].maximum = 1;
+            }),
+            ("it destroys up to three", |card| {
+                card.abilities[1].targets[0].maximum = 3;
+            }),
+            ("it needs at least one target", |card| {
+                card.abilities[1].targets[0].minimum = 1;
+            }),
+            ("it targets only artifacts", |card| {
+                card.abilities[1].targets[0].filter.card_types = vec![CardType::Artifact];
+            }),
+            ("it targets only enchantments", |card| {
+                card.abilities[1].targets[0].filter.card_types = vec![CardType::Enchantment];
+            }),
+            ("it also targets creatures", |card| {
+                card.abilities[1].targets[0].filter.card_types = vec![
+                    CardType::Artifact,
+                    CardType::Enchantment,
+                    CardType::Creature,
+                ];
+            }),
+            ("it does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+        ]
+    } else if crate::ir::is_untimely_malfunction_card(card) {
+        structural_edits = vec![("Malfunction costs {R}", |card| {
+            card.mana_cost = vec![ManaSymbol::Red];
+        })];
+        vec![
+            ("mode one destroys an enchantment", |card| {
+                mode(card, 0).targets[0].filter.card_types = vec![CardType::Enchantment];
+            }),
+            ("mode one destroys a creature", |card| {
+                mode(card, 0).targets[0].filter.card_types = vec![CardType::Creature];
+            }),
+            ("mode one does nothing", |card| {
+                mode(card, 0).effects.clear();
+            }),
+            ("mode two only may choose new targets", |card| {
+                mode(card, 1).effects = vec![E::ChooseNewTargetsForTargetStackObject];
+            }),
+            ("mode two targets a permanent", |card| {
+                mode(card, 1).targets[0].zones = vec![Zone::Battlefield];
+            }),
+            ("mode three targets one creature", |card| {
+                mode(card, 2).targets[0].maximum = 1;
+            }),
+            ("mode three targets up to three", |card| {
+                mode(card, 2).targets[0].maximum = 3;
+            }),
+            ("mode three may target none", |card| {
+                mode(card, 2).targets[0].minimum = 0;
+            }),
+            ("mode three destroys", |card| {
+                mode(card, 2).effects = vec![E::DestroyTarget];
+            }),
+            ("modes one and three are swapped", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    unreachable!("Untimely Malfunction is modal");
+                };
+                modes.swap(0, 2);
+            }),
+            ("mode two is gone", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    unreachable!("Untimely Malfunction is modal");
+                };
+                modes.remove(1);
+            }),
+            ("it may be cast free with a commander", |card| {
+                card.abilities.insert(
+                    0,
+                    crate::ir::Ability {
+                        kind: crate::ir::AbilityKind::Static,
+                        trigger: None,
+                        activation_condition: None,
+                        cost: crate::ir::Cost::None,
+                        targets: vec![],
+                        effects: vec![E::AlternativeCost {
+                            condition: Condition::CommanderControlled,
+                            cost: Alt::WithoutPayingManaCost,
+                        }],
+                    },
+                );
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

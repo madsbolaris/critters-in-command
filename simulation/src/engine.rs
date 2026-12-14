@@ -364,6 +364,18 @@ pub enum Event {
     /// This player declined to cast a spell from among the looked-at cards, with this greatest
     /// attacking power.
     FreeCastDeclined(PlayerId, i32),
+    /// This player cast this spell for its alternative cost (`Effect::AlternativeCost`:
+    /// Deflecting Swat without paying its mana cost, Force of Vigor by exiling a green card).
+    CastWithAlternativeCost(CardInstanceId, PlayerId),
+    /// This player exiled this card from their hand to pay an alternative cost (Force of
+    /// Vigor's `AlternativeSpellCost::ExileCardFromHand`).
+    CardExiledFromHandAsCost(PlayerId, CardInstanceId),
+    /// The targets of this spell on the stack changed to these (flattened in `TargetSpec`
+    /// order), by Deflecting Swat's "choose new targets" or Untimely Malfunction's "change the
+    /// target".
+    StackTargetsChanged(CardInstanceId, Vec<ObjectId>),
+    /// This creature can't block this turn (Untimely Malfunction's third mode).
+    CantBlockThisTurn(ObjectId),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -1677,10 +1689,12 @@ impl GameState {
                 return Err(EngineError::WrongSelectionCount);
             }
         } else {
-            if choice.targets.is_empty() {
+            // "Up to N" targets (minimum 0, Force of Vigor) may be cast with no target.
+            if choice.targets.is_empty() && specs.iter().any(|spec| spec.minimum > 0) {
                 return Err(EngineError::MissingTarget);
             }
             self.validate_targets(&specs, controller, &choice.targets)?;
+            self.validate_stack_object_targets(&effects, &specs, &choice.targets)?;
         }
         let source_colors = definition_colors(&card);
         self.validate_target_protection(&source_colors, &choice.targets)?;
@@ -1792,6 +1806,380 @@ impl GameState {
         next.queue_spell_cast_triggers(spell, controller)?;
         next.sync_zone_counts()?;
         *self = next;
+        Ok(())
+    }
+
+    /// Cast a registered instant from its owner's hand for its alternative cost (CR 118.9,
+    /// XMage `AlternativeCostSourceAbility`): the card's single costless static
+    /// `Effect::AlternativeCost` must have its condition hold for `controller` as the spell is
+    /// cast (`CommanderControlled`: `controller` controls a commander on the battlefield, any
+    /// player's, like XMage's `ControlACommanderCondition`; `YourTurn` and its negation: the
+    /// active player), otherwise `AlternativeCostUnavailable`. The cost is then paid:
+    ///
+    /// - `WithoutPayingManaCost` (Deflecting Swat): nothing; `exiled` must be `None`;
+    /// - `ExileCardFromHand { color }` (Force of Vigor): `exiled` must be another card (never
+    ///   the spell itself, which is already on the stack, CR 601.2a) in `controller`'s hand,
+    ///   owned by them (XMage `FilterOwnedCard`), whose colors (from its mana cost) include
+    ///   `color`; it is exiled after the mode and targets are chosen (CR 601.2h).
+    ///
+    /// Any invalid payment is `InvalidAlternativeCostPayment`. Mode and targets are chosen and
+    /// validated exactly as by `cast_spell_with_choice` (this interpreter never pays mana for
+    /// instants, so the alternative cost's observable differences are its condition and the
+    /// exiled card). Failure leaves the state unchanged.
+    pub fn cast_spell_with_alternative_cost(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+        exiled: Option<CardInstanceId>,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        let card = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?;
+        let alternatives: Vec<_> = card
+            .abilities
+            .iter()
+            .filter_map(|ability| match ability.effects.as_slice() {
+                [Effect::AlternativeCost { condition, cost }]
+                    if ability.kind == AbilityKind::Static
+                        && ability.cost == Cost::None
+                        && ability.trigger.is_none()
+                        && ability.activation_condition.is_none()
+                        && ability.targets.is_empty() =>
+                {
+                    Some((condition.clone(), cost.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let [(condition, cost)] = alternatives.as_slice() else {
+            return Err(EngineError::AlternativeCostUnavailable);
+        };
+        if !self.alternative_cost_condition_holds(condition, controller)? {
+            return Err(EngineError::AlternativeCostUnavailable);
+        }
+        let exile = match (cost, exiled) {
+            (crate::ir::AlternativeSpellCost::WithoutPayingManaCost, None) => None,
+            (crate::ir::AlternativeSpellCost::ExileCardFromHand { color }, Some(exiled)) => {
+                let player = game::PlayerId::new(controller as u32);
+                let definition = self
+                    .definitions
+                    .get(&exiled)
+                    .ok_or(EngineError::InvalidAlternativeCostPayment)?;
+                if exiled == spell
+                    || self.game.zone_of(exiled).map_err(EngineError::Game)?
+                        != game::Zone::Hand(player)
+                    || self.game.card(exiled).map_err(EngineError::Game)?.owner != player
+                    || !definition_colors(definition).contains(color)
+                {
+                    return Err(EngineError::InvalidAlternativeCostPayment);
+                }
+                Some(exiled)
+            }
+            _ => return Err(EngineError::InvalidAlternativeCostPayment),
+        };
+        let mut next = self.clone();
+        next.cast_spell_with_choice(spell, controller, choice)?;
+        next.events
+            .push(Event::CastWithAlternativeCost(spell, controller));
+        if let Some(exiled) = exile {
+            next.game
+                .move_card(exiled, game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+            next.events
+                .push(Event::CardExiledFromHandAsCost(controller, exiled));
+            next.sync_zone_counts()?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// An alternative cost's condition for `controller` now. Only the conditions of the
+    /// modeled alternative costs are supported; anything else fails closed.
+    fn alternative_cost_condition_holds(
+        &self,
+        condition: &Condition,
+        controller: PlayerId,
+    ) -> Result<bool, EngineError> {
+        match condition {
+            Condition::CommanderControlled => {
+                let player = game::PlayerId::new(controller as u32);
+                for card in self.game.cards_in(game::Zone::Battlefield) {
+                    if self.game.card(*card).map_err(EngineError::Game)?.commander
+                        && self
+                            .game
+                            .object(*card)
+                            .map_err(EngineError::Game)?
+                            .controller
+                            == player
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            Condition::YourTurn => Ok(self.active_player == controller),
+            Condition::Not(inner) => Ok(!self.alternative_cost_condition_holds(inner, controller)?),
+            _ => Err(EngineError::UnsupportedCondition),
+        }
+    }
+
+    /// The stack index of the spell whose card's current object has legacy id `id` (spells
+    /// are the only stack objects with an id; abilities on the stack can't be targeted here).
+    fn stack_spell_index(&self, id: ObjectId) -> Option<usize> {
+        self.stack.iter().position(|object| {
+            object.spell_card.is_some_and(|card| {
+                self.game.zone_of(card) == Ok(game::Zone::Stack)
+                    && self.legacy_object_id(card) == Ok(id)
+            })
+        })
+    }
+
+    /// Extra checks for stack-object targets (`TargetSpec` with `Zone::Stack`): each must be a
+    /// spell on the stack (abilities have no target id; targeting them fails closed), and the
+    /// target of Untimely Malfunction's "change the target of target spell or ability with a
+    /// single target" must have exactly one target (XMage `NumberOfTargetsPredicate(1)`, checked
+    /// when cast and on resolution).
+    fn validate_stack_object_targets(
+        &self,
+        effects: &[Effect],
+        specs: &[TargetSpec],
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        if !specs.iter().any(|spec| spec.zones.contains(&Zone::Stack)) {
+            return Ok(());
+        }
+        if specs.len() != 1 || specs[0].zones != [Zone::Stack] {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        for id in targets {
+            let index = self
+                .stack_spell_index(*id)
+                .ok_or(EngineError::IllegalSelection)?;
+            if effects == [Effect::ChangeTargetOfTargetSingleTargetStackObject]
+                && self.stack[index].targets.len() != 1
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve the top object, a Deflecting Swat ("You may choose new targets for target spell
+    /// or ability", CR 115.7d) or Untimely Malfunction ("Change the target of target spell or
+    /// ability with a single target", CR 115.7a), with `choice`: one answer per target of the
+    /// targeted spell, in its flattened target order (`None` keeps that target, `Some(id)`
+    /// changes it to `id`). If the targeted spell left the stack or no longer has exactly one
+    /// target (Untimely Malfunction), the object does nothing (CR 608.2b) and `choice` is not
+    /// asked for. Otherwise, with the targeted spell's controller's perspective for legality
+    /// (hexproof, filters, protection from its colors), as XMage's `chooseNewTargets` does:
+    ///
+    /// - choose new targets: each new target must be a legal target for that spell that is
+    ///   none of its original targets and no other final target (otherwise
+    ///   `IllegalSelection`); any number may stay;
+    /// - change the target: if another legal target exists the answer must be one of them
+    ///   (the change is mandatory), otherwise the target stays and the answer must be `None`.
+    ///
+    /// The changed targets are stored on the stack object (`Event::StackTargetsChanged` when
+    /// they differ); the retargeted spell later resolves against them. No "becomes the target"
+    /// event happens (XMage changes targets without TARGETED events, so ward does not trigger).
+    /// Unmodeled shapes fail closed with `UnsupportedRetarget`. Failure leaves the state
+    /// unchanged.
+    pub fn resolve_top_with_retarget_choice(
+        &mut self,
+        choice: Vec<Option<ObjectId>>,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        let forced = match object.effects.as_slice() {
+            [Effect::ChooseNewTargetsForTargetStackObject] => false,
+            [Effect::ChangeTargetOfTargetSingleTargetStackObject] => true,
+            _ => return Err(EngineError::UnexpectedRetargetChoice),
+        };
+        let mut next = self.clone();
+        next.stack.pop();
+        next.resolve_retarget(&object, forced, &choice)?;
+        next.finish_spell(object.spell_card)?;
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn resolve_retarget(
+        &mut self,
+        object: &StackObject,
+        forced: bool,
+        choice: &[Option<ObjectId>],
+    ) -> Result<(), EngineError> {
+        if object.spell_card.is_none()
+            || object.targets.len() != 1
+            || object.target_specs.len() != 1
+            || object.target_specs[0].zones != [Zone::Stack]
+        {
+            return Err(EngineError::UnsupportedRetarget);
+        }
+        // Target legality on resolution (CR 608.2b): still a spell on the stack, matching the
+        // spec, and (change the target) still with exactly one target.
+        let legal = self
+            .validate_targets(&object.target_specs, object.controller, &object.targets)
+            .is_ok()
+            && self
+                .validate_stack_object_targets(
+                    &object.effects,
+                    &object.target_specs,
+                    &object.targets,
+                )
+                .is_ok();
+        let Some(index) = self.stack_spell_index(object.targets[0]).filter(|_| legal) else {
+            self.events.push(Event::AbilityFizzled);
+            return Ok(());
+        };
+        let targeted = self.stack[index].clone();
+        if choice.len() != targeted.targets.len() {
+            return Err(EngineError::WrongSelectionCount);
+        }
+        if targeted.targets.is_empty() {
+            return Ok(());
+        }
+        let [spec] = targeted.target_specs.as_slice() else {
+            return Err(EngineError::UnsupportedRetarget);
+        };
+        // A pending ward trigger refers to the targeting object as it was put on the stack;
+        // changing its targets would orphan that reference.
+        let warded = self.stack.iter().any(|other| {
+            matches!(
+                other.reference.as_deref(),
+                Some(StackReference::Targeting { index: referenced, .. }) if *referenced == index
+            )
+        });
+        if spec.zones != [Zone::Battlefield] || warded {
+            return Err(EngineError::UnsupportedRetarget);
+        }
+        let legal_new = |state: &Self, id: ObjectId| {
+            state.permanents.contains_key(&id)
+                && state.validate_target(spec, targeted.controller, id).is_ok()
+                && state
+                    .validate_target_protection(&targeted.source_colors, &[id])
+                    .is_ok()
+        };
+        let mut new_targets = targeted.targets.clone();
+        if forced {
+            let old = targeted.targets[0];
+            if !legal_new(self, old) {
+                return Err(EngineError::UnsupportedRetarget);
+            }
+            let candidates: Vec<ObjectId> = self
+                .permanents
+                .keys()
+                .copied()
+                .filter(|id| *id != old && legal_new(self, *id))
+                .collect();
+            match (candidates.is_empty(), choice) {
+                (true, [None]) => {}
+                (false, [Some(new)]) if candidates.contains(new) => new_targets[0] = *new,
+                _ => return Err(EngineError::IllegalSelection),
+            }
+        } else {
+            for (slot, answer) in choice.iter().enumerate() {
+                let Some(new) = answer else {
+                    continue;
+                };
+                if targeted.targets.contains(new) || !legal_new(self, *new) {
+                    return Err(EngineError::IllegalSelection);
+                }
+                new_targets[slot] = *new;
+            }
+            let mut distinct = new_targets.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            if distinct.len() != new_targets.len() {
+                return Err(EngineError::DuplicateSelection);
+            }
+        }
+        if new_targets != targeted.targets {
+            let spell = targeted
+                .spell_card
+                .ok_or(EngineError::UnsupportedRetarget)?;
+            self.stack[index].targets = new_targets.clone();
+            self.events
+                .push(Event::StackTargetsChanged(spell, new_targets));
+        }
+        Ok(())
+    }
+
+    /// Whether a spell object resolves target by target: Force of Vigor's "destroy up to two
+    /// target artifacts and/or enchantments" (a single `DestroyTarget` spec that allows zero or
+    /// several targets) and Untimely Malfunction's "one or two target creatures can't block
+    /// this turn".
+    fn resolves_each_legal_target(object: &StackObject) -> bool {
+        object.spell_card.is_some()
+            && match (object.effects.as_slice(), object.target_specs.as_slice()) {
+                ([Effect::CantBlockTargetThisTurn], [_]) => true,
+                ([Effect::DestroyTarget], [spec]) => spec.minimum == 0 || spec.maximum > 1,
+                _ => false,
+            }
+    }
+
+    /// Resolve a `resolves_each_legal_target` spell (CR 608.2b): with no target chosen ("up
+    /// to"), it resolves and does nothing; otherwise each target is rechecked on its own
+    /// (filter, zone, hexproof, protection from the spell's colors), the spell does nothing if
+    /// all are illegal, and the effect applies to each still-legal target in target order:
+    /// `DestroyTarget` through the shared destroy path (indestructible survives; a commander
+    /// fails closed), `CantBlockTargetThisTurn` marking the creature's current object (ends in
+    /// cleanup or when it leaves the battlefield).
+    fn resolve_each_legal_target(&mut self, object: &StackObject) -> Result<(), EngineError> {
+        let [spec] = object.target_specs.as_slice() else {
+            return Err(EngineError::UnsupportedTarget);
+        };
+        if object.targets.is_empty() {
+            if spec.minimum > 0 {
+                return Err(EngineError::MissingTarget);
+            }
+            return Ok(());
+        }
+        let legal: Vec<ObjectId> = object
+            .targets
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.validate_target(spec, object.controller, *id).is_ok()
+                    && self
+                        .validate_target_protection(&object.source_colors, &[*id])
+                        .is_ok()
+            })
+            .collect();
+        if legal.is_empty() {
+            self.events.push(Event::AbilityFizzled);
+            return Ok(());
+        }
+        for id in legal {
+            match object.effects.as_slice() {
+                [Effect::DestroyTarget] => self.apply_effects_inner(
+                    object.controller,
+                    object.source_id,
+                    &[Effect::DestroyTarget],
+                    &[id],
+                    None,
+                    LibrarySearchChoice::FirstLegal,
+                    game::EntryChoice::FirstLegal,
+                )?,
+                [Effect::CantBlockTargetThisTurn] => {
+                    let card = self
+                        .registered_card_on_battlefield(id)
+                        .ok_or(EngineError::UnsupportedTarget)?;
+                    self.game
+                        .object_mut(card)
+                        .map_err(EngineError::Game)?
+                        .cant_block_this_turn = true;
+                    self.events.push(Event::CantBlockThisTurn(id));
+                }
+                _ => return Err(EngineError::UnsupportedTarget),
+            }
+        }
         Ok(())
     }
 
@@ -4457,7 +4845,19 @@ impl GameState {
         // Protection (CR 702.16e): an attacker can't be blocked by creatures of a color it has
         // protection from. A protected creature can still block (that is not restricted).
         let blocker_colors = self.object_colors(blocker_id);
+        // "Can't block this turn" (Untimely Malfunction) lives on the registered object.
+        let cant_block = self
+            .registered_card_on_battlefield(blocker_id)
+            .map(|card| {
+                self.game
+                    .object(card)
+                    .map(|object| object.cant_block_this_turn)
+            })
+            .transpose()
+            .map_err(EngineError::Game)?
+            .unwrap_or(false);
         Ok(attacker.controller != blocker.controller
+            && !cant_block
             && !blocker.tapped
             && attacking.card_types.contains(&CardType::Creature)
             && blocking.card_types.contains(&CardType::Creature)
@@ -4824,6 +5224,9 @@ impl GameState {
             }
             let choice = look_pick.ok_or(EngineError::MissingLookChoice)?;
             return self.resolve_look_and_pick(object.controller, *count, filter, &choice);
+        }
+        if Self::resolves_each_legal_target(object) {
+            return self.resolve_each_legal_target(object);
         }
         let targeted = object.effects.iter().any(effect_uses_target);
         if targeted && object.targets.is_empty() {
@@ -5852,9 +6255,19 @@ impl GameState {
                 // Static; never resolves from the stack.
                 Effect::BoostColorlessCreaturesYouControl { .. }
                 | Effect::BoostCreaturesYouControl { .. }
-                | Effect::PlayersCantActivateLoyaltyAbilities => {
+                | Effect::PlayersCantActivateLoyaltyAbilities
+                | Effect::AlternativeCost { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
+                // Resolved only through `resolve_top_with_retarget_choice` (the controller's
+                // retarget answers); any other path fails closed.
+                Effect::ChooseNewTargetsForTargetStackObject
+                | Effect::ChangeTargetOfTargetSingleTargetStackObject => {
+                    return Err(EngineError::MissingRetargetChoice);
+                }
+                // Resolved target by target (`resolve_each_legal_target`); any other path fails
+                // closed.
+                Effect::CantBlockTargetThisTurn => return Err(EngineError::UnsupportedTarget),
                 Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
                     count,
                     land_token,
@@ -7185,6 +7598,22 @@ pub enum EngineError {
     /// An instant or sorcery card in exile with a play permission (Bonehoard Dracosaur): the
     /// engine casts such spells only from hand, so casting it from exile fails closed.
     UnsupportedPlayFromExile,
+    /// A "choose new targets" or "change the target" effect (Deflecting Swat, Untimely
+    /// Malfunction) resolved without the controller's retarget answers
+    /// (`resolve_top_with_retarget_choice`).
+    MissingRetargetChoice,
+    /// Retarget answers were given for a top stack object that holds no retarget effect.
+    UnexpectedRetargetChoice,
+    /// A retarget shape the engine does not model (the retargeted object has several target
+    /// specifications or non-battlefield targets, a pending ward trigger refers to it, or a
+    /// forced change whose original target is already illegal).
+    UnsupportedRetarget,
+    /// The spell has no alternative cost, or its condition does not hold as it is cast.
+    AlternativeCostUnavailable,
+    /// The alternative cost's payment is missing or invalid (Force of Vigor: no other card of
+    /// the required color from the caster's own hand; Deflecting Swat: a card offered for a
+    /// cost that exiles nothing).
+    InvalidAlternativeCostPayment,
 }
 
 #[cfg(test)]

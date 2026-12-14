@@ -1,0 +1,12 @@
+{
+  "name": "Deflecting Swat",
+  "slug": "deflecting-swat",
+  "xmage_class": "DeflectingSwat",
+  "xmage_package": "mage.cards.d",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4bab410e0be4d4c160489b2b45d6029f51cc0d55bff6ed58deeb944744d9c7b9",
+  "generated_module": "deflecting_swat",
+  "adapter_class": "CicGeneratedDeflectingSwatTest"
+}
