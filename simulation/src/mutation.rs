@@ -475,6 +475,130 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(upkeep_draw_mutations(card));
     mutations.extend(alt_cost_modal_mutations(card));
     mutations.extend(random_spells_mutations(card));
+    mutations.extend(portal_key_forge_mutations(card));
+    mutations
+}
+
+/// Mutations for Belbe's Portal (the as-enters choice gone or swapped, the activation's mana,
+/// tap, and effect), Moonsilver Key (the activation's mana, tap, and sacrifice costs, the
+/// reveal, the tutor's filter), and Mystic Forge (the cast-from-top static gone, the exile
+/// count, the life and tap costs). Every one is behavioral except the printed mana costs and
+/// the Forge's information-only look-at-top static, which the snapshots don't expose.
+pub fn portal_key_forge_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Cost as C, Effect as E, ManaSymbol};
+    type Edit = fn(&mut CardDefinition);
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_belbes_portal_card(card) {
+        structural_edits = vec![("Portal costs {4}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(4)];
+        })];
+        vec![
+            ("it chooses a color instead", |card| {
+                card.abilities[0].effects = vec![E::ChooseColorAsEnters];
+            }),
+            ("it never chooses", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("activation costs {2}", |card| {
+                card.abilities[1].cost =
+                    C::Composite(vec![C::Mana(vec![ManaSymbol::Generic(2)]), C::TapSource]);
+            }),
+            ("activation does not tap", |card| {
+                card.abilities[1].cost = C::Mana(vec![ManaSymbol::Generic(3)]);
+            }),
+            ("activation does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("activation tutors instead", |card| {
+                card.abilities[1].effects =
+                    vec![E::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal: true }];
+            }),
+        ]
+    } else if crate::ir::is_moonsilver_key_card(card) {
+        structural_edits = vec![("Key costs {3}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(3)];
+        })];
+        vec![
+            ("activation costs {2}", |card| {
+                card.abilities[0].cost = C::Composite(vec![
+                    C::Mana(vec![ManaSymbol::Generic(2)]),
+                    C::TapSource,
+                    C::SacrificeSource,
+                ]);
+            }),
+            ("activation does not tap", |card| {
+                card.abilities[0].cost = C::Composite(vec![
+                    C::Mana(vec![ManaSymbol::Generic(1)]),
+                    C::SacrificeSource,
+                ]);
+            }),
+            ("Key is not sacrificed", |card| {
+                card.abilities[0].cost =
+                    C::Composite(vec![C::Mana(vec![ManaSymbol::Generic(1)]), C::TapSource]);
+            }),
+            ("the found card is not revealed", |card| {
+                card.abilities[0].effects =
+                    vec![E::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal: false }];
+            }),
+            ("it tutors only basic lands", |card| {
+                card.abilities[0].effects = vec![E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Land],
+                        subtypes_any: vec![],
+                        basic: Some(true),
+                    },
+                    reveal: true,
+                }];
+            }),
+            ("it tutors any artifact", |card| {
+                card.abilities[0].effects = vec![E::SearchLibraryPutInHand {
+                    filter: crate::ir::artifact_card_search_filter(),
+                    reveal: true,
+                }];
+            }),
+            ("it does nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+        ]
+    } else if crate::ir::is_mystic_forge_card(card) {
+        structural_edits = vec![
+            ("Forge costs {3}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(3)];
+            }),
+            ("Forge cannot look at the top", |card| {
+                card.abilities[0].effects.clear();
+            }),
+        ];
+        vec![
+            ("it cannot cast from the top", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("it exiles two", |card| {
+                card.abilities[2].effects = vec![E::ExileTopCardsOfLibrary { count: 2 }];
+            }),
+            ("exile costs 2 life", |card| {
+                card.abilities[2].cost = C::Composite(vec![C::TapSource, C::PayLife(2)]);
+            }),
+            ("exile costs no life", |card| {
+                card.abilities[2].cost = C::TapSource;
+            }),
+            ("exile does not tap", |card| {
+                card.abilities[2].cost = C::PayLife(1);
+            }),
+            ("exile does nothing", |card| {
+                card.abilities[2].effects.clear();
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

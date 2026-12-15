@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 85,
-  "unsupported_cards": 15,
+  "supported_cards": 88,
+  "unsupported_cards": 12,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -431,9 +431,56 @@
     {
       "name": "Belbe's Portal",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped PutCardFromHandOntoBattlefieldEffect filter filter (locally defined filters are not mapped; only StaticFilters are)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Belbe's Portal",
+        "mana_cost": [
+          {
+            "Generic": 5
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ChooseCreatureTypeAsEnters"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 3
+                    }
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "PutCreatureCardOfChosenTypeFromHandOntoBattlefield"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Birds of Paradise",
@@ -2927,9 +2974,51 @@
     {
       "name": "Moonsilver Key",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped TargetCardInLibrary filter filter (locally defined filters are not mapped; only StaticFilters are)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Moonsilver Key",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHandManaArtifactOrBasicLand": {
+                  "reveal": true
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Mountain",
@@ -3034,9 +3123,66 @@
     {
       "name": "Mystic Forge",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ExileCardsFromTopOfLibraryControllerEffect",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Mystic Forge",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "LookAtTopCardOfLibraryAnyTime"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "CastArtifactAndColorlessSpellsFromTopOfLibrary"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "ExileTopCardsOfLibrary": {
+                  "count": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Nature's Lore",

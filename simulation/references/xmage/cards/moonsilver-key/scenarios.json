@@ -1,0 +1,49 @@
+{
+  "card": "Moonsilver Key",
+  "required_scenarios": [
+    {
+      "id": "basic-land",
+      "method": "findsABasicLandRevealsAndShuffles",
+      "semantics": [
+        "{1}, {T}, sacrifice Moonsilver Key: search your library for a basic land card, put it into your hand, then shuffle"
+      ]
+    },
+    {
+      "id": "mana-artifact",
+      "method": "findsAnArtifactWithAManaAbility",
+      "semantics": [
+        "an artifact card with a mana ability is eligible"
+      ]
+    },
+    {
+      "id": "artifact-land",
+      "method": "findsAnArtifactLandWithAManaAbility",
+      "semantics": [
+        "a nonbasic artifact land with a mana ability is eligible as an artifact with a mana ability"
+      ]
+    },
+    {
+      "id": "ineligible",
+      "method": "noEligibleCardFindsNothing",
+      "semantics": [
+        "an artifact without a mana ability, a nonbasic nonartifact land, and a nonartifact creature with a mana ability are not eligible",
+        "with no eligible card the search finds nothing; the Key is still sacrificed"
+      ]
+    },
+    {
+      "id": "fail-to-find",
+      "method": "mayFailToFindWithAnEligibleCardPresent",
+      "semantics": [
+        "fail to find is legal even with an eligible card in the library; the library is still shuffled"
+      ]
+    },
+    {
+      "id": "empty-library",
+      "method": "emptyLibraryStillSacrifices",
+      "semantics": [
+        "with an empty library the ability resolves, finds nothing, and the Key was sacrificed as a cost"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

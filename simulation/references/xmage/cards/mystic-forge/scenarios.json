@@ -1,0 +1,76 @@
+{
+  "card": "Mystic Forge",
+  "required_scenarios": [
+    {
+      "id": "colored-artifact",
+      "method": "castsAColoredArtifactFromTheTop",
+      "semantics": [
+        "you may cast artifact spells from the top of your library, paying their mana costs, including colored artifacts"
+      ]
+    },
+    {
+      "id": "colorless-nonartifact",
+      "method": "castsAColorlessNonartifactSpellFromTheTop",
+      "semantics": [
+        "you may cast colorless spells from the top of your library even if they are not artifacts"
+      ]
+    },
+    {
+      "id": "colored-nonartifact",
+      "method": "coloredNonartifactOnTopIsNotCastable",
+      "semantics": [
+        "a colored nonartifact spell on top is not castable"
+      ]
+    },
+    {
+      "id": "land-on-top",
+      "method": "landOnTopIsNotPlayable",
+      "semantics": [
+        "a land on top cannot be played"
+      ]
+    },
+    {
+      "id": "no-mana-cost",
+      "method": "cardWithNoManaCostIsNotCastable",
+      "semantics": [
+        "a card with no mana cost on top cannot be cast this way"
+      ]
+    },
+    {
+      "id": "top-only",
+      "method": "onlyTheTopCardIsCastable",
+      "semantics": [
+        "only the top card of the library is castable"
+      ]
+    },
+    {
+      "id": "sorcery-timing",
+      "method": "normalTimingApplies",
+      "semantics": [
+        "normal timing applies: an artifact on top is not castable during upkeep"
+      ]
+    },
+    {
+      "id": "exile-top",
+      "method": "exilesTheTopCardForOneLife",
+      "semantics": [
+        "{T}, Pay 1 life: exile the top card of your library"
+      ]
+    },
+    {
+      "id": "exile-then-cast",
+      "method": "exilingRevealsTheNextCastableCard",
+      "semantics": [
+        "after the top card is exiled, the new top card is castable if it qualifies"
+      ]
+    },
+    {
+      "id": "exile-empty",
+      "method": "exileFromAnEmptyLibraryOnlyCostsLife",
+      "semantics": [
+        "with an empty library the ability still costs 1 life and exiles nothing"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

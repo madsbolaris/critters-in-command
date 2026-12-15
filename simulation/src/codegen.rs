@@ -736,6 +736,34 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             &format!("Effect::DiscardAtRandomIfArtifactDamageEachOpponent {{ amount: {amount} }},"),
         ),
+        Effect::ChooseCreatureTypeAsEnters => {
+            line(output, indent, "Effect::ChooseCreatureTypeAsEnters,")
+        }
+        Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield => line(
+            output,
+            indent,
+            "Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield,",
+        ),
+        Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::SearchLibraryPutInHandManaArtifactOrBasicLand {{ reveal: {reveal} }},"
+            ),
+        ),
+        Effect::LookAtTopCardOfLibraryAnyTime => {
+            line(output, indent, "Effect::LookAtTopCardOfLibraryAnyTime,")
+        }
+        Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary => line(
+            output,
+            indent,
+            "Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary,",
+        ),
+        Effect::ExileTopCardsOfLibrary { count } => line(
+            output,
+            indent,
+            &format!("Effect::ExileTopCardsOfLibrary {{ count: {count} }},"),
+        ),
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
             indent,

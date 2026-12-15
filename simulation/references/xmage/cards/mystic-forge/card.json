@@ -1,0 +1,12 @@
+{
+  "name": "Mystic Forge",
+  "slug": "mystic-forge",
+  "xmage_class": "MysticForge",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5c141f3a069ffadc3092612920028eb4550ab8b29b5c9b361fb89fbc7d421feb",
+  "generated_module": "mystic_forge",
+  "adapter_class": "CicGeneratedMysticForgeTest"
+}

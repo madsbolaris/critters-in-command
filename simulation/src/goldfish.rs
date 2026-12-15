@@ -1169,6 +1169,12 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_held_random_spell_card(card) {
             continue;
         }
+        // Belbe's Portal, Moonsilver Key, and Mystic Forge are exact (their parts are only
+        // valid in their exact shapes, `CardDefinition::validate`) and never cast
+        // (`is_held_portal_key_forge_card`), so none of their abilities is ever used.
+        if is_held_portal_key_forge_card(card) {
+            continue;
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
@@ -1442,6 +1448,28 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
 /// takes an illegal or approximated action.
 fn is_held_random_spell_card(card: &CardDefinition) -> bool {
     crate::ir::is_random_spell_card(card)
+}
+
+/// Belbe's Portal, Moonsilver Key, and Mystic Forge are held and never cast
+/// (`is_castable_card` is false; each card is exact, `ir::is_belbes_portal_card`,
+/// `ir::is_moonsilver_key_card`, `ir::is_mystic_forge_card`), following the upkeep/draw
+/// artifacts' precedent. Conservative documented policy:
+///
+/// - Belbe's Portal: it needs an as-enters creature-type choice and its activation cheats a
+///   creature of that type into play; the goldfish has no creature-type policy (which type,
+///   which creature to cheat in versus cast), so it is never cast;
+/// - Moonsilver Key: its tutor's legality depends on whether library artifacts have mana
+///   abilities and the goldfish has no policy for which basic land or mana artifact to fetch
+///   (or when sacrificing the Key beats keeping mana open), so it is never cast;
+/// - Mystic Forge: casting from the top of the library needs library-top visibility and
+///   cast-from-library decisions the goldfish does not model, and its exile ability costs life
+///   for card selection the goldfish cannot value, so it is never cast.
+///
+/// All three stay in hand (they still count toward hand size and discard choices) and are
+/// never tutored as castable cards; this is a pure under-use, never an illegal or approximated
+/// action.
+fn is_held_portal_key_forge_card(card: &CardDefinition) -> bool {
+    crate::ir::is_portal_key_forge_card(card)
 }
 
 /// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -2167,7 +2195,13 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ChangeTargetOfTargetSingleTargetStackObject
         | Effect::CantBlockTargetThisTurn
         | Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
-        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => {
+        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. }
+        | Effect::ChooseCreatureTypeAsEnters
+        | Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield
+        | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
+        | Effect::LookAtTopCardOfLibraryAnyTime
+        | Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
+        | Effect::ExileTopCardsOfLibrary { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4853,7 +4887,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !is_held_land_trigger_overload_card(card)
         && !crate::ir::is_rings_of_brighthearth_card(card)
         && !crate::ir::is_forsaken_monument_card(card)
-        && !is_held_upkeep_draw_card(card))
+        && !is_held_upkeep_draw_card(card)
+        && !is_held_portal_key_forge_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
@@ -11624,6 +11659,69 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in random_spells() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    fn portal_key_forge() -> [CardDefinition; 3] {
+        [
+            crate::generated::belbes_portal::definition().clone(),
+            crate::generated::moonsilver_key::definition().clone(),
+            crate::generated::mystic_forge::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn portal_key_forge_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&portal_key_forge()).unwrap();
+        let [portal, key, forge] = portal_key_forge();
+        let mut cheap_portal = portal;
+        cheap_portal.abilities[1].cost = Cost::Mana(vec![ManaSymbol::Generic(3)]);
+        assert!(validate_runtime_capabilities(&[cheap_portal]).is_err());
+        let mut kept_key = key;
+        kept_key.abilities[0].cost = Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(1)]),
+            Cost::TapSource,
+        ]);
+        assert!(validate_runtime_capabilities(&[kept_key]).is_err());
+        let mut no_look = forge;
+        no_look.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[no_look]).is_err());
+    }
+
+    #[test]
+    fn portal_key_forge_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = portal_key_forge()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 12);
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn decks_with_portal_key_forge_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in portal_key_forge() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

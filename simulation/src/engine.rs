@@ -394,6 +394,13 @@ pub enum Event {
     /// This player was dealt this much noncombat damage by a resolving spell (Reckless
     /// Handling).
     PlayerDealtDamage(PlayerId, u16),
+    /// This permanent chose this creature type (an `ir::creature_type_key`) as it entered
+    /// (Belbe's Portal).
+    CreatureTypeChosen(CardInstanceId, String),
+    /// This player declined Belbe's Portal's "you may put a creature card of the chosen type".
+    ChosenTypePutDeclined(PlayerId),
+    /// This player cast this card from the top of their library (Mystic Forge).
+    CastFromLibraryTop(CardInstanceId, PlayerId),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -408,6 +415,14 @@ pub enum Event {
 pub struct TargetControllerSearchChoice {
     pub search: bool,
     pub card: Option<CardInstanceId>,
+}
+
+/// Where a permanent spell is cast from (`GameState::permanent_cast_origin`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CastOrigin {
+    Hand,
+    Exile,
+    LibraryTop,
 }
 
 /// The answers to Tibalt's Trickery's resolution (`Effect::
@@ -492,6 +507,25 @@ pub struct GameState {
     /// order as the permanents enter.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_choices: Vec<Color>,
+    /// Pending answers to as-enters creature-type choices (`Effect::ChooseCreatureTypeAsEnters`,
+    /// Belbe's Portal), consumed in order as such permanents enter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub creature_type_choices: Vec<Subtype>,
+    /// The creature type (`ir::creature_type_key`) each card last chose as it entered, by card.
+    /// Like XMage (`ChooseCreatureTypeEffect` stores `sourceId + "_type"`, the card's UUID,
+    /// which survives zone changes), the latest choice wins: an ability already on the stack
+    /// reads it even after its source left the battlefield, and a source that re-entered (and
+    /// chose again) makes that ability read the new choice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub chosen_creature_types: BTreeMap<CardInstanceId, String>,
+    /// The card each permanent object that chose a creature type is (legacy object id to card),
+    /// so a stack ability can find its source card's choice after the source left.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    creature_type_choosers: BTreeMap<ObjectId, CardInstanceId>,
+    /// The answer for the resolving Belbe's Portal put (`resolve_top_with_chosen_type_put`):
+    /// `Some(None)` declines, `Some(Some(card))` puts that card. Only set while it resolves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen_type_put: Option<Option<CardInstanceId>>,
 }
 
 impl GameState {
@@ -515,7 +549,17 @@ impl GameState {
             mode_choices: Vec::new(),
             attacking: Vec::new(),
             color_choices: Vec::new(),
+            creature_type_choices: Vec::new(),
+            chosen_creature_types: BTreeMap::new(),
+            creature_type_choosers: BTreeMap::new(),
+            chosen_type_put: None,
         }
+    }
+
+    /// Queue the answer to the next as-enters creature-type choice
+    /// (`Effect::ChooseCreatureTypeAsEnters`); it is validated as the permanent enters.
+    pub fn queue_creature_type_choice(&mut self, subtype: Subtype) {
+        self.creature_type_choices.push(subtype);
     }
 
     /// Queue the answer to the next as-enters color choice (`Effect::ChooseColorAsEnters`).
@@ -599,6 +643,26 @@ impl GameState {
             return Err(EngineError::StaticEffectCannotResolve);
         }
         let mut next = self.clone();
+        // "As this enters, choose a creature type" (Belbe's Portal): the controller's answer
+        // is required before the permanent enters and must be one of XMage's creature types.
+        let chooses_type = self.definitions.get(&card).is_some_and(|definition| {
+            definition
+                .abilities
+                .iter()
+                .any(|ability| ability.effects == [Effect::ChooseCreatureTypeAsEnters])
+        });
+        let chosen_type = if chooses_type {
+            if next.creature_type_choices.is_empty() {
+                return Err(EngineError::MissingCreatureTypeChoice);
+            }
+            let answer = next.creature_type_choices.remove(0);
+            Some(
+                crate::ir::creature_type_key(&answer)
+                    .ok_or(EngineError::InvalidCreatureTypeChoice)?,
+            )
+        } else {
+            None
+        };
         next.game.turn.number = u64::from(self.turn);
         next.game.turn.active_player = game::PlayerId::new(self.active_player as u32);
         next.game
@@ -621,6 +685,15 @@ impl GameState {
             .map_err(EngineError::Game)?
             .life;
         next.sync_zone_counts()?;
+        if let Some(chosen) = chosen_type
+            && let Some(id) = next.registered_permanents.get(&card).copied()
+            && next.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield
+        {
+            next.chosen_creature_types.insert(card, chosen.to_owned());
+            next.creature_type_choosers.insert(id, card);
+            next.events
+                .push(Event::CreatureTypeChosen(card, chosen.to_owned()));
+        }
         *self = next;
         Ok(result)
     }
@@ -1425,7 +1498,7 @@ impl GameState {
         if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
             return Err(EngineError::MissingTarget);
         }
-        let from_exile = self.permanent_cast_from_exile(card, controller)?;
+        let origin = self.permanent_cast_origin(card, controller)?;
         // This test interpreter only casts free permanents, including reduced costs.
         let cost = self
             .game
@@ -1444,8 +1517,12 @@ impl GameState {
         {
             return Err(EngineError::UnsupportedCost);
         }
-        if from_exile {
-            self.events.push(Event::PlayedFromExile(card, controller));
+        match origin {
+            CastOrigin::Hand => {}
+            CastOrigin::Exile => self.events.push(Event::PlayedFromExile(card, controller)),
+            CastOrigin::LibraryTop => self
+                .events
+                .push(Event::CastFromLibraryTop(card, controller)),
         }
         self.put_permanent_spell_on_stack(card, controller)
     }
@@ -1477,7 +1554,7 @@ impl GameState {
         if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
             return Err(EngineError::MissingTarget);
         }
-        let from_exile = self.permanent_cast_from_exile(card, controller)?;
+        let origin = self.permanent_cast_origin(card, controller)?;
         let cost = self
             .game
             .casting_cost(
@@ -1513,8 +1590,12 @@ impl GameState {
             }
         }
         next.sync_player_resources(&resources_before)?;
-        if from_exile {
-            next.events.push(Event::PlayedFromExile(card, controller));
+        match origin {
+            CastOrigin::Hand => {}
+            CastOrigin::Exile => next.events.push(Event::PlayedFromExile(card, controller)),
+            CastOrigin::LibraryTop => next
+                .events
+                .push(Event::CastFromLibraryTop(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller)?;
         *self = next;
@@ -4770,6 +4851,30 @@ impl GameState {
         self.resolve_top_with_search_choice(mana_choice, LibrarySearchChoice::FirstLegal)
     }
 
+    /// Resolve the top object, Belbe's Portal's put (`Effect::
+    /// PutCreatureCardOfChosenTypeFromHandOntoBattlefield`), with `choice`: `None` declines
+    /// (also the only answer when no creature card of the chosen type is in hand), `Some(card)`
+    /// puts that card. Any other top object is `UnexpectedChosenTypePutChoice`; every other
+    /// resolution path fails closed with `MissingChosenTypePutChoice`. Failure leaves the
+    /// state unchanged.
+    pub fn resolve_top_with_chosen_type_put(
+        &mut self,
+        choice: Option<CardInstanceId>,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().ok_or(EngineError::EmptyStack)?;
+        if object.spell_card.is_some()
+            || object.effects != [Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield]
+        {
+            return Err(EngineError::UnexpectedChosenTypePutChoice);
+        }
+        let mut next = self.clone();
+        next.chosen_type_put = Some(choice);
+        next.resolve_top(None)?;
+        next.chosen_type_put = None;
+        *self = next;
+        Ok(())
+    }
+
     pub fn resolve_top_with_search_choice(
         &mut self,
         mana_choice: Option<ColoredMana>,
@@ -6372,6 +6477,9 @@ impl GameState {
                 Effect::EnchantLand
                 | Effect::EnchantForest
                 | Effect::ChooseColorAsEnters
+                | Effect::ChooseCreatureTypeAsEnters
+                | Effect::LookAtTopCardOfLibraryAnyTime
+                | Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
                 | Effect::CantBeCounteredSource
                 | Effect::AttachToTarget
                 | Effect::AddManaToEnchantedPermanentController { .. }
@@ -7035,6 +7143,15 @@ impl GameState {
                     self.sync_zone_counts()?;
                     self.events.push(Event::CardsPutOntoBattlefield(selected));
                 }
+                Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield => {
+                    self.put_creature_card_of_chosen_type(controller, source_id, &entry_choice)?;
+                }
+                Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal } => {
+                    self.search_mana_artifact_or_basic_land(controller, *reveal, &search_choice)?;
+                }
+                Effect::ExileTopCardsOfLibrary { count } => {
+                    self.exile_top_cards_of_library(controller, *count)?;
+                }
                 Effect::SearchLibraryPutInHand { .. } => {
                     if self.definitions.is_empty()
                         && self.players.iter().any(|player| player.library_cards > 0)
@@ -7152,23 +7269,240 @@ impl GameState {
     /// A permanent spell is cast from its caster's hand (`false`), or from exile under a play
     /// permission granted to the caster this turn (`true`, Bonehoard Dracosaur); any other
     /// zone is an illegal selection.
-    fn permanent_cast_from_exile(
+    /// Where a permanent spell is cast from: its owner's hand, exile under a play-from-exile
+    /// permission, or the top of the caster's library under Mystic Forge's permission
+    /// (`may_cast_from_library_top`, which also requires sorcery timing). Anything else is an
+    /// illegal selection.
+    fn permanent_cast_origin(
         &self,
         card: CardInstanceId,
         controller: PlayerId,
-    ) -> Result<bool, EngineError> {
+    ) -> Result<CastOrigin, EngineError> {
         let player = game::PlayerId::new(controller as u32);
         if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Hand(player) {
-            return Ok(false);
+            return Ok(CastOrigin::Hand);
         }
         if self
             .game
             .may_play_from_exile(card, player)
             .map_err(EngineError::Game)?
         {
-            return Ok(true);
+            return Ok(CastOrigin::Exile);
+        }
+        if self.may_cast_from_library_top(card, controller)? {
+            self.require_sorcery_timing(controller)?;
+            return Ok(CastOrigin::LibraryTop);
         }
         Err(EngineError::IllegalSelection)
+    }
+
+    /// Whether `controller` may cast `card` from the top of their library now (Mystic Forge,
+    /// `Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary`): `card` is the top card of
+    /// their own library, it passes `ir::is_mystic_forge_castable` (nonland; artifact or
+    /// colorless), and they control a registered battlefield permanent with that static
+    /// ability whose abilities were not removed. The permission ends as soon as that permanent
+    /// leaves; only the current top card is ever castable.
+    fn may_cast_from_library_top(
+        &self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<bool, EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Library(player)
+            || self.game.cards_in(game::Zone::Library(player)).last() != Some(&card)
+        {
+            return Ok(false);
+        }
+        let mut granted = false;
+        for (source, id) in &self.registered_permanents {
+            if self.game.zone_of(*source).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                continue;
+            }
+            let object = self.game.object(*source).map_err(EngineError::Game)?;
+            if object.controller != player
+                || object.abilities_removed
+                || self.modifiers.abilities_removed_from.contains(id)
+            {
+                continue;
+            }
+            let grants = self.definitions.get(source).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability.kind == AbilityKind::Static
+                        && ability.effects
+                            == [Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary]
+                })
+            });
+            if grants {
+                granted = true;
+                break;
+            }
+        }
+        if !granted {
+            return Ok(false);
+        }
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        Ok(crate::ir::is_mystic_forge_castable(definition))
+    }
+
+    /// Sorcery timing (CR 307.1): `controller` is the active player, it is a main phase, and
+    /// the stack is empty.
+    fn require_sorcery_timing(&self, controller: PlayerId) -> Result<(), EngineError> {
+        if self.active_player != controller
+            || !matches!(
+                self.game.turn.phase,
+                game::Phase::PrecombatMain | game::Phase::PostcombatMain
+            )
+            || !self.stack.is_empty()
+            || !self.game.cards_in(game::Zone::Stack).is_empty()
+        {
+            return Err(EngineError::SorceryTimingRequired);
+        }
+        Ok(())
+    }
+
+    /// Resolve Belbe's Portal's put (`Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield`)
+    /// with the answer set by `resolve_top_with_chosen_type_put`, in XMage's order
+    /// (`PutCardFromHandOntoBattlefieldEffect.apply`): the may-answer, then one creature card
+    /// in `controller`'s hand whose printed subtypes include the type the source card last chose
+    /// (`chosen_creature_types`, `ir::is_creature_card_of_type`; anything else is `IllegalSelection`). It enters under
+    /// `controller`'s control through the shared entry path.
+    fn put_creature_card_of_chosen_type(
+        &mut self,
+        controller: PlayerId,
+        source_id: ObjectId,
+        entry_choice: &game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let answer = self
+            .chosen_type_put
+            .take()
+            .ok_or(EngineError::MissingChosenTypePutChoice)?;
+        let Some(card) = answer else {
+            self.events.push(Event::ChosenTypePutDeclined(controller));
+            return Ok(());
+        };
+        let chosen = self
+            .creature_type_choosers
+            .get(&source_id)
+            .and_then(|card| self.chosen_creature_types.get(card))
+            .cloned()
+            .ok_or(EngineError::MissingCreatureTypeChoice)?;
+        let player = game::PlayerId::new(controller as u32);
+        if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Hand(player) {
+            return Err(EngineError::IllegalSelection);
+        }
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        if !crate::ir::is_creature_card_of_type(definition, &chosen) {
+            return Err(EngineError::IllegalSelection);
+        }
+        self.enter_battlefield_without_triggers(card, controller, entry_choice.clone(), false)?;
+        self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
+        Ok(())
+    }
+
+    /// Resolve Moonsilver Key's search (`Effect::SearchLibraryPutInHandManaArtifactOrBasicLand`):
+    /// at most one card of `controller`'s library that is a basic land card or an artifact card
+    /// with a mana ability (`ir::is_mana_artifact_or_basic_land`) goes to their hand (revealed
+    /// if `reveal`), then the library is shuffled. Fail to find is always legal. Selecting a
+    /// card whose legality cannot be determined, or asking for the first legal card while such
+    /// a card is in the library, fails closed (`UndeterminedManaAbility`).
+    fn search_mana_artifact_or_basic_land(
+        &mut self,
+        controller: PlayerId,
+        reveal: bool,
+        choice: &LibrarySearchChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let library = self.game.cards_in(game::Zone::Library(player)).to_vec();
+        let mut legal = Vec::new();
+        let mut undetermined = Vec::new();
+        for card in &library {
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            match crate::ir::is_mana_artifact_or_basic_land(definition) {
+                Some(true) => legal.push(*card),
+                Some(false) => {}
+                None => undetermined.push(*card),
+            }
+        }
+        let selected: Vec<CardInstanceId> = match choice {
+            LibrarySearchChoice::FirstLegal => {
+                if !undetermined.is_empty() {
+                    return Err(EngineError::UndeterminedManaAbility);
+                }
+                legal.first().copied().into_iter().collect()
+            }
+            LibrarySearchChoice::Decline => Vec::new(),
+            LibrarySearchChoice::Select(selected) => selected.clone(),
+        };
+        if selected.len() > 1 {
+            return Err(EngineError::IllegalSelection);
+        }
+        for card in &selected {
+            if undetermined.contains(card) {
+                return Err(EngineError::UndeterminedManaAbility);
+            }
+            if !legal.contains(card) {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        for card in &selected {
+            self.game
+                .move_card(*card, game::Zone::Hand(player))
+                .map_err(EngineError::Game)?;
+        }
+        self.game
+            .shuffle_library(player)
+            .map_err(EngineError::Game)?;
+        self.sync_zone_counts()?;
+        self.events.push(Event::LibrarySearchResolved {
+            revealed: if reveal { selected.clone() } else { vec![] },
+            selected,
+            shuffled: true,
+        });
+        Ok(())
+    }
+
+    /// Resolve Mystic Forge's `Effect::ExileTopCardsOfLibrary`: the top `count` cards of
+    /// `controller`'s library (as many as it holds) are exiled, top first. A commander among
+    /// them fails closed (`UnsupportedCommanderExile`).
+    fn exile_top_cards_of_library(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let exiled: Vec<CardInstanceId> = self
+            .game
+            .cards_in(game::Zone::Library(player))
+            .iter()
+            .rev()
+            .take(usize::from(count))
+            .copied()
+            .collect();
+        for card in &exiled {
+            if self.game.card(*card).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedCommanderExile);
+            }
+        }
+        for card in &exiled {
+            self.game
+                .move_card(*card, game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+        }
+        self.sync_zone_counts()?;
+        if !exiled.is_empty() {
+            self.events
+                .push(Event::CardsExiledFromLibraryTop(controller, exiled));
+        }
+        Ok(())
     }
 
     /// Instant and sorcery spells are cast only from hand here: one in exile that the caster
@@ -7184,6 +7518,11 @@ impl GameState {
             .map_err(EngineError::Game)?
         {
             return Err(EngineError::UnsupportedPlayFromExile);
+        }
+        // Likewise an artifact or colorless instant or sorcery on top of the library under
+        // Mystic Forge's permission.
+        if self.may_cast_from_library_top(spell, controller)? {
+            return Err(EngineError::UnsupportedPlayFromLibraryTop);
         }
         Ok(())
     }
@@ -8012,6 +8351,30 @@ pub enum EngineError {
     /// milled, or exiled cards (command-zone replacement), or a pending ward trigger above the
     /// countered spell that refers to the stack by index.
     UnsupportedRandomSpellShape,
+    /// A permanent with "as this enters, choose a creature type" entered without a queued
+    /// answer (`queue_creature_type_choice`), or a chosen-type ability resolved for a source
+    /// that never chose one.
+    MissingCreatureTypeChoice,
+    /// The queued creature-type answer is not one of XMage's creature types.
+    InvalidCreatureTypeChoice,
+    /// Belbe's Portal's put resolved without an answer: it resolves only through
+    /// `resolve_top_with_chosen_type_put`.
+    MissingChosenTypePutChoice,
+    /// A chosen-type put answer was given for a top stack object that is not Belbe's Portal's
+    /// ability.
+    UnexpectedChosenTypePutChoice,
+    /// Moonsilver Key's search met an artifact card whose mana abilities cannot be classified
+    /// exactly (`ir::card_has_mana_ability` is `None`) where its legality matters.
+    UndeterminedManaAbility,
+    /// An instant or sorcery on top of the library that Mystic Forge would let its controller
+    /// cast: casting those from the library is not modeled.
+    UnsupportedPlayFromLibraryTop,
+    /// A spell cast from the top of the library (Mystic Forge) needs sorcery timing: its
+    /// controller's main phase with an empty stack (no flash is modeled).
+    SorceryTimingRequired,
+    /// Mystic Forge would exile a commander from the library (command-zone replacement is not
+    /// modeled here).
+    UnsupportedCommanderExile,
 }
 
 #[cfg(test)]

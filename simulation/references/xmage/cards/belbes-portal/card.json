@@ -1,0 +1,12 @@
+{
+  "name": "Belbe's Portal",
+  "slug": "belbes-portal",
+  "xmage_class": "BelbesPortal",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "a159d834bd126c7c5b17a55d8c50b66af5a0346970a9deafd8f043287a2f2ced",
+  "generated_module": "belbes_portal",
+  "adapter_class": "CicGeneratedBelbesPortalTest"
+}

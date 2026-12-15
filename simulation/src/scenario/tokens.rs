@@ -127,7 +127,9 @@ fn cost_parts(cost: &Cost) -> Vec<&Cost> {
 /// a token or whose cost discards, pays life, or sacrifices another permanent (library
 /// searches, the fetchland family, are excluded).
 pub(super) fn is_costed_family(ability: &Ability) -> bool {
+    // Mystic Forge's pay-life exile belongs to `portal_key_forge`.
     ability.kind == AbilityKind::Activated
+        && !super::portal_key_forge::owns_ability(ability)
         && !ability
             .effects
             .iter()

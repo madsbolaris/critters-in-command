@@ -1,0 +1,52 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "26466590b6e9b9cbce558e4db1a6f4bd80e17a8c4a55d6235058a6b95b7c0323",
+  "adapter_source_sha256": "b77625c97ee717b64606b88d763835a623eda26e89daf946504b5e187a6c8098",
+  "prompt_sha256": "33f70daa065153bfd20884593328ba588080ba3a3457e33eb1b4156315ab1b97",
+  "scenarios": {
+    "basic-land": {
+      "method": "findsABasicLandRevealsAndShuffles",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, sacrifice Moonsilver Key: search your library for a basic land card, put it into your hand, then shuffle"
+      ]
+    },
+    "mana-artifact": {
+      "method": "findsAnArtifactWithAManaAbility",
+      "status": "passed",
+      "semantics": [
+        "an artifact card with a mana ability is eligible"
+      ]
+    },
+    "artifact-land": {
+      "method": "findsAnArtifactLandWithAManaAbility",
+      "status": "passed",
+      "semantics": [
+        "a nonbasic artifact land with a mana ability is eligible as an artifact with a mana ability"
+      ]
+    },
+    "ineligible": {
+      "method": "noEligibleCardFindsNothing",
+      "status": "passed",
+      "semantics": [
+        "an artifact without a mana ability, a nonbasic nonartifact land, and a nonartifact creature with a mana ability are not eligible",
+        "with no eligible card the search finds nothing; the Key is still sacrificed"
+      ]
+    },
+    "fail-to-find": {
+      "method": "mayFailToFindWithAnEligibleCardPresent",
+      "status": "passed",
+      "semantics": [
+        "fail to find is legal even with an eligible card in the library; the library is still shuffled"
+      ]
+    },
+    "empty-library": {
+      "method": "emptyLibraryStillSacrifices",
+      "status": "passed",
+      "semantics": [
+        "with an empty library the ability resolves, finds nothing, and the Key was sacrificed as a cost"
+      ]
+    }
+  }
+}

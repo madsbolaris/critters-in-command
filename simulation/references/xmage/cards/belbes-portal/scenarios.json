@@ -1,0 +1,51 @@
+{
+  "card": "Belbe's Portal",
+  "required_scenarios": [
+    {
+      "id": "put-chosen-type",
+      "method": "chosenTypeCreatureIsPutOntoTheBattlefield",
+      "semantics": [
+        "as Belbe's Portal enters, its controller chooses a creature type",
+        "{3}, {T}: you may put a creature card of the chosen type from your hand onto the battlefield (put, not cast)"
+      ]
+    },
+    {
+      "id": "eligibility",
+      "method": "onlyCreatureCardsOfTheChosenTypeAreEligible",
+      "semantics": [
+        "only creature cards in your hand with the chosen subtype are eligible",
+        "a noncreature card of the chosen type and a creature of another type are not eligible",
+        "a changeling creature card has every creature type and is eligible (the simulator never extracts changeling cards)"
+      ]
+    },
+    {
+      "id": "second-subtype",
+      "method": "anyOfTheCreaturesSubtypesMatches",
+      "semantics": [
+        "a creature card with several creature types is eligible if any of them is the chosen type"
+      ]
+    },
+    {
+      "id": "decline",
+      "method": "declineLeavesTheCardInHand",
+      "semantics": [
+        "the put is optional; declining leaves every card in hand and the Portal stays tapped"
+      ]
+    },
+    {
+      "id": "none-eligible",
+      "method": "noEligibleCardPutsNothing",
+      "semantics": [
+        "with no creature card of the chosen type in hand, accepting puts nothing"
+      ]
+    },
+    {
+      "id": "activation-cost",
+      "method": "activationNeedsThreeManaAndTheTap",
+      "semantics": [
+        "the ability costs {3} and {T}; it cannot be activated with two mana available"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

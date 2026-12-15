@@ -293,6 +293,10 @@ pub fn extract_card(
     {
         extraction
     } else if let Some(extraction) =
+        crate::xmage_portal_key_forge::extract_portal_key_forge(source, &characteristics)?
+    {
+        extraction
+    } else if let Some(extraction) =
         crate::xmage_random_spells::extract_random_spells(source, &characteristics)?
     {
         extraction

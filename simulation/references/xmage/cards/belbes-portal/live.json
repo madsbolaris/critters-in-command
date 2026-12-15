@@ -1,0 +1,54 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "a159d834bd126c7c5b17a55d8c50b66af5a0346970a9deafd8f043287a2f2ced",
+  "adapter_source_sha256": "e2533c51ca8016eac89d358877191f7af596a1ffd474ca0c4953a8ea8dde7760",
+  "prompt_sha256": "fb7575211f242a9de02cf1cb60f6c031583228ce63cf2af2b2434e1932a326e5",
+  "scenarios": {
+    "put-chosen-type": {
+      "method": "chosenTypeCreatureIsPutOntoTheBattlefield",
+      "status": "passed",
+      "semantics": [
+        "as Belbe's Portal enters, its controller chooses a creature type",
+        "{3}, {T}: you may put a creature card of the chosen type from your hand onto the battlefield (put, not cast)"
+      ]
+    },
+    "eligibility": {
+      "method": "onlyCreatureCardsOfTheChosenTypeAreEligible",
+      "status": "passed",
+      "semantics": [
+        "only creature cards in your hand with the chosen subtype are eligible",
+        "a noncreature card of the chosen type and a creature of another type are not eligible",
+        "a changeling creature card has every creature type and is eligible (the simulator never extracts changeling cards)"
+      ]
+    },
+    "second-subtype": {
+      "method": "anyOfTheCreaturesSubtypesMatches",
+      "status": "passed",
+      "semantics": [
+        "a creature card with several creature types is eligible if any of them is the chosen type"
+      ]
+    },
+    "decline": {
+      "method": "declineLeavesTheCardInHand",
+      "status": "passed",
+      "semantics": [
+        "the put is optional; declining leaves every card in hand and the Portal stays tapped"
+      ]
+    },
+    "none-eligible": {
+      "method": "noEligibleCardPutsNothing",
+      "status": "passed",
+      "semantics": [
+        "with no creature card of the chosen type in hand, accepting puts nothing"
+      ]
+    },
+    "activation-cost": {
+      "method": "activationNeedsThreeManaAndTheTap",
+      "status": "passed",
+      "semantics": [
+        "the ability costs {3} and {T}; it cannot be activated with two mana available"
+      ]
+    }
+  }
+}

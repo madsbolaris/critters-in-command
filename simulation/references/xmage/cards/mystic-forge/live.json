@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5c141f3a069ffadc3092612920028eb4550ab8b29b5c9b361fb89fbc7d421feb",
+  "adapter_source_sha256": "2ec69e43ee17849787fa881e227de056cf2b47e4a0ce101d7f66201000c62718",
+  "prompt_sha256": "527aa35d785161a6228e54248191c0d9e2ca6f233495d37ba5e71995149756dd",
+  "scenarios": {
+    "colored-artifact": {
+      "method": "castsAColoredArtifactFromTheTop",
+      "status": "passed",
+      "semantics": [
+        "you may cast artifact spells from the top of your library, paying their mana costs, including colored artifacts"
+      ]
+    },
+    "colorless-nonartifact": {
+      "method": "castsAColorlessNonartifactSpellFromTheTop",
+      "status": "passed",
+      "semantics": [
+        "you may cast colorless spells from the top of your library even if they are not artifacts"
+      ]
+    },
+    "colored-nonartifact": {
+      "method": "coloredNonartifactOnTopIsNotCastable",
+      "status": "passed",
+      "semantics": [
+        "a colored nonartifact spell on top is not castable"
+      ]
+    },
+    "land-on-top": {
+      "method": "landOnTopIsNotPlayable",
+      "status": "passed",
+      "semantics": [
+        "a land on top cannot be played"
+      ]
+    },
+    "no-mana-cost": {
+      "method": "cardWithNoManaCostIsNotCastable",
+      "status": "passed",
+      "semantics": [
+        "a card with no mana cost on top cannot be cast this way"
+      ]
+    },
+    "top-only": {
+      "method": "onlyTheTopCardIsCastable",
+      "status": "passed",
+      "semantics": [
+        "only the top card of the library is castable"
+      ]
+    },
+    "sorcery-timing": {
+      "method": "normalTimingApplies",
+      "status": "passed",
+      "semantics": [
+        "normal timing applies: an artifact on top is not castable during upkeep"
+      ]
+    },
+    "exile-top": {
+      "method": "exilesTheTopCardForOneLife",
+      "status": "passed",
+      "semantics": [
+        "{T}, Pay 1 life: exile the top card of your library"
+      ]
+    },
+    "exile-then-cast": {
+      "method": "exilingRevealsTheNextCastableCard",
+      "status": "passed",
+      "semantics": [
+        "after the top card is exiled, the new top card is castable if it qualifies"
+      ]
+    },
+    "exile-empty": {
+      "method": "exileFromAnEmptyLibraryOnlyCostsLife",
+      "status": "passed",
+      "semantics": [
+        "with an empty library the ability still costs 1 life and exiles nothing"
+      ]
+    }
+  }
+}

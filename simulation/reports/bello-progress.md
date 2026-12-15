@@ -6,25 +6,50 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED on Claude Pro limit Dec 15, 2026 ~00:21 UTC — Bello 85/100
+## Library filters done Dec 15, 2026 — Bello 88/100, extraction 126/860
 
-- Random-spells slice committed 6c03c52, pushed to origin/main + branch,
-  gates coordinator-verified (fmt, clippy, cargo test 510 lib, Python 33,
-  verify-phase1, compile 85/100, extraction 123/860; live Trickery 7/7,
-  Reckless 5/5 attempt 1).
-- Library-filters slice (Belbe's Portal + Moonsilver Key + Mystic Forge)
-  in flight, cut off by limit ("resets 3:50am (UTC)", 03:50 UTC Dec 15);
-  a runtime restart also killed the first Claude call ~19 min in.
-  PARTIAL uncommitted, slice_base_head 6c03c52, gates NOT verified:
-  11 modified src files (+1142/-12), new xmage_portal_key_forge.rs +
-  scenario/portal_key_forge.rs, generated modules, creature-types.tsv,
-  bundle dirs card.json+source.java only. Resume: review diff, finish
-  scenarios/mutations/live/gates, expect 88/100, 126/860; then
-  MDFC/meld/saga/rest (12 unsupported incl. blocked Trading Post +
-  Unwinding Clock, never waive). Pause recorded cr.py + runstate; cron
-  reports READY after reset, main chat spawns coordinator with
-  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
-  runstate running. Push to origin/main after every verified slice.
+- Resumed Dec 15 ~04:00 UTC; finished PARTIAL library-filters slice
+  (slice_base_head 6c03c52), coordinator-verified gates (fmt, clippy
+  -D warnings, cargo test 529 lib + all groups, Python 33, verify-phase1,
+  compile 88/100, extraction 126/860; live Portal 6/6, Key 6/6, Forge
+  10/10 attempt 1, no AUTO_SERVER warning, no waivers). Committed and
+  pushed to origin/main + branch.
+- Next: MDFC/meld/saga/rest — 12 unsupported: Conqueror's Flail, Cragcrown
+  Pathway, Etali Primal Conqueror, Fanatic of Rhonas, Hanweir Battlements,
+  Monster Manual, The One Ring, Trumpeting Carnosaur, Urza's Saga,
+  Vaultborn Tyrant, plus blocked Trading Post + Unwinding Clock (never
+  waive, awaiting Matthew's decision).
+
+## Library filters: Belbe's Portal + Moonsilver Key + Mystic Forge Dec 15, 2026 — Bello 88/100, extraction 126/860
+
+- Claude Opus slice, finished from the paused partial (coordinator to verify
+  gates and commit). Extractor exact-shape (xmage_portal_key_forge.rs):
+  constructor templates, imports, static filter members and the card-local
+  MoonsilverKeyPredicate token for token, 35 near-miss negatives; changeling
+  and devoid creatures are proven never extracted (the IR has neither, so
+  printed subtypes/mana-cost colors are exact).
+- Portal: as-enters creature type is a queued explicit answer validated
+  against XMage's 396 creature types (creature-types.tsv; missing/invalid
+  fails closed); {3},{T} may-put resolves only via
+  resolve_top_with_chosen_type_put (decline legal; creature card in your hand
+  with the chosen printed subtype; choice keyed per card like XMage's
+  sourceId_type, re-entry chooses again). 26 scenarios, 7 mutations killed.
+- Key: basic land OR artifact with a mana ability (Mana-kind ability or a
+  tapped-for-mana triggered mana ability; unclassifiable mana-adding
+  abilities fail closed UndeterminedManaAbility); fail to find legal; reveal +
+  shuffle. 18 scenarios, 8 mutations killed.
+- Forge: cast top card if nonland, has a mana cost (XMage refuses empty
+  ManaCosts — fixed in this pass), artifact or colorless; normal cost and
+  sorcery timing; instants/sorceries, {X}, Auras from top fail closed;
+  {T}, pay 1 life exile top (empty library: life only). 25 scenarios, 8
+  mutations killed.
+- Goldfish: all three held, never cast (documented, unit-tested).
+- Live XMage: Portal 6/6, Key 6/6, Forge 10/10, attempt 1 each, no
+  AUTO_SERVER warning, no waivers. Gates: fmt, clippy -D warnings, cargo test
+  (529 lib + all groups), Python 33 OK, verify-phase1 OK, compile-deck
+  88/100, audit-decks 126/860.
+- Next: MDFC/meld/saga/rest. Trading Post + Unwinding Clock blocked, never
+  waive.
 
 ## Random spells: Tibalt's Trickery + Reckless Handling Dec 14, 2026 — Bello 85/100, extraction 123/860
 

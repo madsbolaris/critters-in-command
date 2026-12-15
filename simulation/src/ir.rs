@@ -895,6 +895,47 @@ pub enum Effect {
     DiscardAtRandomIfArtifactDamageEachOpponent {
         amount: u16,
     },
+    /// "As this enters, choose a creature type." (XMage `AsEntersBattlefieldAbility(new
+    /// ChooseCreatureTypeEffect(Outcome.PutCreatureInPlay))`): the controller's explicit
+    /// answer (`engine::GameState::queue_creature_type_choice`) is required as the permanent
+    /// enters and must be one of XMage's creature types (`creature_type_key`); it is
+    /// remembered for that object only (a new object after any zone change chooses again).
+    /// Only valid as Belbe's Portal's first ability (`is_belbes_portal_card`).
+    ChooseCreatureTypeAsEnters,
+    /// "You may put a creature card of the chosen type from your hand onto the battlefield."
+    /// (XMage `PutCardFromHandOntoBattlefieldEffect(FilterCreatureCard + ChosenSubtypePredicate)`):
+    /// on resolution the controller may put at most one creature card from their hand whose
+    /// printed subtypes include the source's chosen creature type onto the battlefield (an
+    /// explicit answer, `engine::GameState::resolve_top_with_chosen_type_put`; declining, or
+    /// having no such card, does nothing). Only valid as Belbe's Portal's activated ability.
+    PutCreatureCardOfChosenTypeFromHandOntoBattlefield,
+    /// "Search your library for an artifact card with a mana ability or a basic land card,
+    /// reveal it, put it into your hand, then shuffle." (Moonsilver Key's
+    /// `SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true)` with the card-local
+    /// `MoonsilverKeyPredicate`): a card is legal if it is a basic land card, or an artifact card
+    /// with a mana ability (`card_has_mana_ability`; an artifact for which that cannot be
+    /// determined fails closed). Fail to find is always legal. Only valid as Moonsilver Key's
+    /// activated ability.
+    SearchLibraryPutInHandManaArtifactOrBasicLand {
+        reveal: bool,
+    },
+    /// "You may look at the top card of your library any time." (XMage
+    /// `LookAtTopCardOfLibraryAnyTimeEffect`): information only, no gameplay effect. Only valid
+    /// as Mystic Forge's first ability (`is_mystic_forge_card`).
+    LookAtTopCardOfLibraryAnyTime,
+    /// "You may cast artifact spells and colorless spells from the top of your library." (XMage
+    /// `PlayFromTopOfLibraryEffect(FilterNonlandCard + (colorless OR artifact))`): while the
+    /// source is on the battlefield with its abilities, its controller may cast the top card of
+    /// their library if it is a nonland card that is an artifact or colorless, through the
+    /// normal cast path (costs paid, sorcery timing; `engine::GameState::cast_permanent_paying_mana`).
+    /// Lands on top are never playable this way. Only valid as Mystic Forge's second ability.
+    CastArtifactAndColorlessSpellsFromTopOfLibrary,
+    /// "Exile the top `count` cards of your library." (XMage
+    /// `ExileCardsFromTopOfLibraryControllerEffect(count)`): as many as the library holds (none:
+    /// nothing happens). Only valid as Mystic Forge's activated ability (count 1).
+    ExileTopCardsOfLibrary {
+        count: u8,
+    },
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -1421,6 +1462,7 @@ impl CardDefinition {
             validate_upkeep_draw_parts(self, ability)?;
             validate_alt_cost_modal_parts(self, ability)?;
             validate_random_spell_parts(self, ability)?;
+            validate_portal_key_forge_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
             let random_spell = is_random_spell(ability) && is_random_spell_card(self);
@@ -3711,6 +3753,260 @@ fn validate_random_spell_parts(card: &CardDefinition, ability: &Ability) -> Resu
     Ok(())
 }
 
+/// XMage's creature types at the pinned commit (`SubType.getCreatureTypes()`, the list
+/// `ChoiceCreatureType` offers), one `CONSTANT<TAB>description` row each.
+const CREATURE_TYPES: &str = include_str!("../references/xmage/creature-types.tsv");
+
+/// The canonical key (XMage's `SubType` constant name, e.g. `GOBLIN`) of a creature type, or
+/// `None` if `subtype` is not one of XMage's creature types. Card subtypes are imported as the
+/// constant name (`Subtype::Named("GOBLIN")`) and token subtypes as the description
+/// (`Subtype::Named("Goblin")`); both name the same type. The built-in variants map to their
+/// constants (`Equipment`, `Aura`, `Forest`, and `Mountain` are not creature types).
+pub fn creature_type_key(subtype: &Subtype) -> Option<&'static str> {
+    let name = match subtype {
+        Subtype::Rabbit => "RABBIT",
+        Subtype::Warrior => "WARRIOR",
+        Subtype::Raccoon => "RACCOON",
+        Subtype::Bard => "BARD",
+        Subtype::Elemental => "ELEMENTAL",
+        Subtype::Equipment | Subtype::Aura | Subtype::Forest | Subtype::Mountain => return None,
+        Subtype::Named(name) => name.as_str(),
+    };
+    CREATURE_TYPES
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('\t'))
+        .find(|(constant, description)| *constant == name || *description == name)
+        .map(|(constant, _)| constant)
+}
+
+/// XMage's `FilterCreatureCard` + `ChosenSubtypePredicate.TRUE` for a card in hand: a creature
+/// card whose printed subtypes include the creature type `chosen` (a `creature_type_key`).
+/// Changeling ("all creature types") and type-changing effects on cards in hand are not
+/// representable in the IR, so printed subtypes are exact.
+pub fn is_creature_card_of_type(card: &CardDefinition, chosen: &str) -> bool {
+    card.card_types.contains(&CardType::Creature)
+        && card
+            .subtypes
+            .iter()
+            .any(|subtype| creature_type_key(subtype) == Some(chosen))
+}
+
+fn effect_adds_mana(effect: &Effect) -> bool {
+    match effect {
+        Effect::AddManaAnyColor { .. }
+        | Effect::AddMana { .. }
+        | Effect::AddManaChoice { .. }
+        | Effect::AddManaCommanderIdentity { .. }
+        | Effect::AddManaForEachControlledPermanent { .. }
+        | Effect::AddRestrictedMana { .. }
+        | Effect::AddManaToEnchantedPermanentController { .. }
+        | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
+        | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => true,
+        Effect::DoIfCostPaid { effect, .. } => effect_adds_mana(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(effect_adds_mana),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(effect_adds_mana)),
+        _ => false,
+    }
+}
+
+/// Whether a card has a mana ability (XMage `getAbilities(game).anyMatch(ManaAbility.class::
+/// isInstance)`, Moonsilver Key's predicate), exactly or not at all:
+///
+/// - any `AbilityKind::Mana` ability is one (XMage's `ActivatedManaAbilityImpl`s);
+/// - a triggered ability that adds mana and triggers on a permanent being tapped for mana is a
+///   triggered mana ability (CR 605.1b; XMage `TriggeredManaAbility`, e.g. Forsaken Monument);
+/// - Blinkmoth Urn's beginning-of-precombat-main trigger adds mana but is not one (XMage
+///   `BeginningOfFirstMainTriggeredAbility`);
+/// - any other ability that adds mana cannot be classified: `None` (fail closed).
+pub fn card_has_mana_ability(card: &CardDefinition) -> Option<bool> {
+    let mut undetermined = false;
+    for ability in &card.abilities {
+        if ability.kind == AbilityKind::Mana {
+            return Some(true);
+        }
+        if !ability.effects.iter().any(effect_adds_mana) {
+            continue;
+        }
+        match (
+            ability.kind,
+            ability.trigger.as_ref().map(|trigger| trigger.event),
+        ) {
+            (
+                AbilityKind::Triggered,
+                Some(
+                    TriggerEvent::PermanentTappedForMana
+                    | TriggerEvent::EnchantedPermanentTappedForMana
+                    | TriggerEvent::YouTapPermanentForColorlessMana,
+                ),
+            ) => return Some(true),
+            (AbilityKind::Triggered, Some(TriggerEvent::BeginningOfFirstMain)) => {}
+            _ => undetermined = true,
+        }
+    }
+    (!undetermined).then_some(false)
+}
+
+/// Moonsilver Key's `MoonsilverKeyPredicate`: a basic land card (`Some(true)`), or an artifact
+/// card with a mana ability (`card_has_mana_ability`; `None` when that cannot be determined).
+pub fn is_mana_artifact_or_basic_land(card: &CardDefinition) -> Option<bool> {
+    if card.card_types.contains(&CardType::Land) && card.supertypes.contains(&Supertype::Basic) {
+        return Some(true);
+    }
+    if !card.card_types.contains(&CardType::Artifact) {
+        return Some(false);
+    }
+    card_has_mana_ability(card)
+}
+
+/// Mystic Forge's cast filter (`FilterNonlandCard` + `ColorlessPredicate` OR artifact): a
+/// nonland card with a mana cost that is an artifact or colorless (no colored mana symbol in its mana cost; the
+/// IR has no color indicators or devoid).
+pub fn is_mystic_forge_castable(card: &CardDefinition) -> bool {
+    let colorless = card.mana_cost.iter().all(|symbol| {
+        matches!(
+            symbol,
+            ManaSymbol::Generic(_) | ManaSymbol::Colorless | ManaSymbol::X
+        )
+    });
+    // XMage's `PlayFromTopOfLibraryEffect.applies` refuses spells with no mana cost
+    // (`spell.getManaCosts().isEmpty()`), so a card with no mana cost (not {0}) is never
+    // castable this way.
+    !card.card_types.contains(&CardType::Land)
+        && !card.mana_cost.is_empty()
+        && (card.card_types.contains(&CardType::Artifact) || colorless)
+}
+
+fn is_plain_activated_ability(ability: &Ability, cost: &Cost, effect: &Effect) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.cost == *cost
+        && ability.effects == std::slice::from_ref(effect)
+}
+
+fn is_plain_artifact(card: &CardDefinition, generic: u8) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(generic)]
+        && card.power == 0
+        && card.toughness == 0
+}
+
+/// Belbe's Portal's "{3}, {T}: You may put a creature card of the chosen type from your hand
+/// onto the battlefield." (`SimpleActivatedAbility(effect, ManaCostsImpl("{3}"))` then
+/// `TapSourceCost`).
+pub fn is_belbes_portal_activation(ability: &Ability) -> bool {
+    is_plain_activated_ability(
+        ability,
+        &Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(3)]),
+            Cost::TapSource,
+        ]),
+        &Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield,
+    )
+}
+
+/// Belbe's Portal: a nonlegendary {5} artifact whose abilities are exactly the as-enters
+/// creature-type choice and `is_belbes_portal_activation`.
+pub fn is_belbes_portal_card(card: &CardDefinition) -> bool {
+    is_plain_artifact(card, 5)
+        && matches!(
+            card.abilities.as_slice(),
+            [choose, put] if is_plain_static_ability(choose, &Effect::ChooseCreatureTypeAsEnters)
+                && is_belbes_portal_activation(put)
+        )
+}
+
+/// Moonsilver Key's "{1}, {T}, Sacrifice this: Search your library for an artifact card with a
+/// mana ability or a basic land card, reveal it, put it into your hand, then shuffle."
+/// (`GenericManaCost(1)`, then `TapSourceCost`, then `SacrificeSourceCost`).
+pub fn is_moonsilver_key_activation(ability: &Ability) -> bool {
+    is_plain_activated_ability(
+        ability,
+        &Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(1)]),
+            Cost::TapSource,
+            Cost::SacrificeSource,
+        ]),
+        &Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal: true },
+    )
+}
+
+/// Moonsilver Key: a nonlegendary {2} artifact whose only ability is
+/// `is_moonsilver_key_activation`.
+pub fn is_moonsilver_key_card(card: &CardDefinition) -> bool {
+    is_plain_artifact(card, 2)
+        && matches!(card.abilities.as_slice(), [key] if is_moonsilver_key_activation(key))
+}
+
+/// Mystic Forge's "{T}, Pay 1 life: Exile the top card of your library." (`TapSourceCost`, then
+/// `PayLifeCost(1)`).
+pub fn is_mystic_forge_activation(ability: &Ability) -> bool {
+    is_plain_activated_ability(
+        ability,
+        &Cost::Composite(vec![Cost::TapSource, Cost::PayLife(1)]),
+        &Effect::ExileTopCardsOfLibrary { count: 1 },
+    )
+}
+
+/// Mystic Forge: a nonlegendary {4} artifact whose abilities are exactly, in XMage's order, the
+/// look-at-top static, the cast-from-top static, and `is_mystic_forge_activation`.
+pub fn is_mystic_forge_card(card: &CardDefinition) -> bool {
+    is_plain_artifact(card, 4)
+        && matches!(
+            card.abilities.as_slice(),
+            [look, cast, exile]
+                if is_plain_static_ability(look, &Effect::LookAtTopCardOfLibraryAnyTime)
+                    && is_plain_static_ability(
+                        cast,
+                        &Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
+                    )
+                    && is_mystic_forge_activation(exile)
+        )
+}
+
+/// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.
+pub fn is_portal_key_forge_card(card: &CardDefinition) -> bool {
+    is_belbes_portal_card(card) || is_moonsilver_key_card(card) || is_mystic_forge_card(card)
+}
+
+fn is_portal_key_forge_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::ChooseCreatureTypeAsEnters
+        | Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield
+        | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
+        | Effect::LookAtTopCardOfLibraryAnyTime
+        | Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
+        | Effect::ExileTopCardsOfLibrary { .. } => true,
+        Effect::DoIfCostPaid { effect, .. } => is_portal_key_forge_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_portal_key_forge_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_portal_key_forge_effect)),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Belbe's Portal, Moonsilver Key, or Mystic Forge may
+/// have.
+pub fn is_portal_key_forge_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_portal_key_forge_effect)
+}
+
+/// Validate the Belbe's Portal, Moonsilver Key, and Mystic Forge parts: each may appear only
+/// in its exact card shape.
+fn validate_portal_key_forge_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_portal_key_forge_family_part(ability) && !is_portal_key_forge_card(card) {
+        return Err("chosen-creature-type, mana-artifact-or-basic-land search, look-at-top, cast-from-top, and exile-top effects require exactly Belbe's Portal's, Moonsilver Key's, or Mystic Forge's card shape".into());
+    }
+    Ok(())
+}
+
 fn effect_mentions_cube_rings(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
@@ -5127,5 +5423,200 @@ mod tests {
         for card in invalid {
             assert!(card.validate().is_err(), "{:?}", card.abilities);
         }
+    }
+
+    #[test]
+    fn creature_type_keys_follow_xmage_constants_and_descriptions() {
+        assert_eq!(
+            creature_type_key(&Subtype::Named("GOBLIN".into())),
+            Some("GOBLIN")
+        );
+        assert_eq!(
+            creature_type_key(&Subtype::Named("Goblin".into())),
+            Some("GOBLIN")
+        );
+        assert_eq!(creature_type_key(&Subtype::Rabbit), Some("RABBIT"));
+        assert_eq!(creature_type_key(&Subtype::Warrior), Some("WARRIOR"));
+        assert_eq!(
+            creature_type_key(&Subtype::Named("ELDRAZI".into())),
+            Some("ELDRAZI")
+        );
+        for subtype in [
+            Subtype::Forest,
+            Subtype::Mountain,
+            Subtype::Equipment,
+            Subtype::Aura,
+            Subtype::Named("ISLAND".into()),
+            Subtype::Named("VEHICLE".into()),
+            Subtype::Named("goblin".into()),
+            Subtype::Named("".into()),
+        ] {
+            assert_eq!(creature_type_key(&subtype), None, "{subtype:?}");
+        }
+        let types = CREATURE_TYPES
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .count();
+        assert_eq!(types, 396);
+    }
+
+    fn named_card(card_types: Vec<CardType>, cost: Vec<ManaSymbol>) -> CardDefinition {
+        CardDefinition {
+            name: "Test".into(),
+            mana_cost: cost,
+            supertypes: vec![],
+            card_types,
+            subtypes: vec![Subtype::Named("GOBLIN".into()), Subtype::Warrior],
+            power: 1,
+            toughness: 1,
+            abilities: vec![],
+        }
+    }
+
+    #[test]
+    fn chosen_type_filter_needs_a_creature_with_the_printed_type() {
+        let creature = named_card(vec![CardType::Creature], vec![]);
+        assert!(is_creature_card_of_type(&creature, "GOBLIN"));
+        assert!(is_creature_card_of_type(&creature, "WARRIOR"));
+        assert!(!is_creature_card_of_type(&creature, "ELF"));
+        let artifact = named_card(vec![CardType::Artifact], vec![]);
+        assert!(!is_creature_card_of_type(&artifact, "GOBLIN"));
+        let artifact_creature = named_card(vec![CardType::Artifact, CardType::Creature], vec![]);
+        assert!(is_creature_card_of_type(&artifact_creature, "GOBLIN"));
+    }
+
+    fn mana_ability(kind: AbilityKind, trigger: Option<TriggerEvent>) -> Ability {
+        let mut ability = Ability {
+            kind,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::TapSource,
+            targets: vec![],
+            effects: vec![Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 1,
+            }],
+        };
+        if let Some(event) = trigger {
+            let mut base = crate::generated::forsaken_monument::definition()
+                .abilities
+                .iter()
+                .find_map(|ability| ability.trigger.clone())
+                .unwrap();
+            base.event = event;
+            ability.trigger = Some(base);
+            ability.cost = Cost::None;
+        }
+        ability
+    }
+
+    #[test]
+    fn mana_ability_classification_is_exact_or_undetermined() {
+        let mut card = named_card(vec![CardType::Artifact], vec![ManaSymbol::Generic(2)]);
+        card.subtypes.clear();
+        assert_eq!(card_has_mana_ability(&card), Some(false));
+        card.abilities = vec![mana_ability(AbilityKind::Mana, None)];
+        assert_eq!(card_has_mana_ability(&card), Some(true));
+        card.abilities = vec![mana_ability(
+            AbilityKind::Triggered,
+            Some(TriggerEvent::PermanentTappedForMana),
+        )];
+        assert_eq!(card_has_mana_ability(&card), Some(true));
+        card.abilities = vec![mana_ability(
+            AbilityKind::Triggered,
+            Some(TriggerEvent::BeginningOfFirstMain),
+        )];
+        assert_eq!(card_has_mana_ability(&card), Some(false));
+        card.abilities = vec![mana_ability(AbilityKind::Activated, None)];
+        assert_eq!(card_has_mana_ability(&card), None);
+        // A determined mana ability wins over an undetermined one.
+        card.abilities = vec![
+            mana_ability(AbilityKind::Activated, None),
+            mana_ability(AbilityKind::Mana, None),
+        ];
+        assert_eq!(card_has_mana_ability(&card), Some(true));
+        // Pinned generated cards.
+        assert_eq!(
+            card_has_mana_ability(crate::generated::mana_vault::definition()),
+            Some(true)
+        );
+        assert_eq!(
+            card_has_mana_ability(crate::generated::blinkmoth_urn::definition()),
+            Some(false)
+        );
+        assert_eq!(
+            card_has_mana_ability(crate::generated::moonsilver_key::definition()),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn moonsilver_filter_takes_basic_lands_and_mana_artifacts_only() {
+        let forest = crate::generated::forest::definition();
+        assert_eq!(is_mana_artifact_or_basic_land(forest), Some(true));
+        let bayou = crate::generated::bayou::definition();
+        assert_eq!(is_mana_artifact_or_basic_land(bayou), Some(false));
+        assert_eq!(
+            is_mana_artifact_or_basic_land(crate::generated::mana_vault::definition()),
+            Some(true)
+        );
+        assert_eq!(
+            is_mana_artifact_or_basic_land(crate::generated::mystic_forge::definition()),
+            Some(false)
+        );
+        let mut creature = named_card(vec![CardType::Creature], vec![]);
+        creature.abilities = vec![mana_ability(AbilityKind::Activated, None)];
+        assert_eq!(is_mana_artifact_or_basic_land(&creature), Some(false));
+        let mut odd = named_card(vec![CardType::Artifact], vec![]);
+        odd.abilities = vec![mana_ability(AbilityKind::Activated, None)];
+        assert_eq!(is_mana_artifact_or_basic_land(&odd), None);
+    }
+
+    #[test]
+    fn mystic_forge_filter_is_nonland_artifact_or_colorless() {
+        use ManaSymbol::*;
+        for (types, cost, castable) in [
+            (vec![CardType::Artifact], vec![Generic(1), Red], true),
+            (vec![CardType::Creature], vec![Generic(3)], true),
+            (vec![CardType::Creature], vec![Generic(1), Green], false),
+            (vec![CardType::Instant], vec![Generic(1)], true),
+            (vec![CardType::Creature], vec![], false),
+            (vec![CardType::Artifact], vec![], false),
+            (vec![CardType::Artifact], vec![Generic(0)], true),
+            (vec![CardType::Artifact], vec![X], true),
+            (vec![CardType::Land], vec![], false),
+            (vec![CardType::Artifact, CardType::Land], vec![], false),
+            (vec![CardType::Enchantment], vec![Colorless], true),
+        ] {
+            let card = named_card(types.clone(), cost.clone());
+            assert_eq!(
+                is_mystic_forge_castable(&card),
+                castable,
+                "{types:?} {cost:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn portal_key_forge_parts_require_their_exact_cards() {
+        for card in [
+            crate::generated::belbes_portal::definition(),
+            crate::generated::moonsilver_key::definition(),
+            crate::generated::mystic_forge::definition(),
+        ] {
+            assert!(card.validate().is_ok(), "{}", card.name);
+            assert!(is_portal_key_forge_card(card));
+            let mut changed = card.clone();
+            changed.mana_cost = vec![ManaSymbol::Generic(1)];
+            assert!(changed.validate().is_err(), "{}", card.name);
+            let mut legendary = card.clone();
+            legendary.supertypes = vec![Supertype::Legendary];
+            assert!(legendary.validate().is_err(), "{}", card.name);
+        }
+        let mut grafted = crate::generated::mana_vault::definition().clone();
+        grafted
+            .abilities
+            .push(crate::generated::mystic_forge::definition().abilities[2].clone());
+        assert!(grafted.validate().is_err());
     }
 }
