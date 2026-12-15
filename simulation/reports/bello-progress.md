@@ -6,6 +6,26 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED on Claude Pro limit Dec 15, 2026 ~00:21 UTC — Bello 85/100
+
+- Random-spells slice committed 6c03c52, pushed to origin/main + branch,
+  gates coordinator-verified (fmt, clippy, cargo test 510 lib, Python 33,
+  verify-phase1, compile 85/100, extraction 123/860; live Trickery 7/7,
+  Reckless 5/5 attempt 1).
+- Library-filters slice (Belbe's Portal + Moonsilver Key + Mystic Forge)
+  in flight, cut off by limit ("resets 3:50am (UTC)", 03:50 UTC Dec 15);
+  a runtime restart also killed the first Claude call ~19 min in.
+  PARTIAL uncommitted, slice_base_head 6c03c52, gates NOT verified:
+  11 modified src files (+1142/-12), new xmage_portal_key_forge.rs +
+  scenario/portal_key_forge.rs, generated modules, creature-types.tsv,
+  bundle dirs card.json+source.java only. Resume: review diff, finish
+  scenarios/mutations/live/gates, expect 88/100, 126/860; then
+  MDFC/meld/saga/rest (12 unsupported incl. blocked Trading Post +
+  Unwinding Clock, never waive). Pause recorded cr.py + runstate; cron
+  reports READY after reset, main chat spawns coordinator with
+  COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
+  runstate running. Push to origin/main after every verified slice.
+
 ## Random spells: Tibalt's Trickery + Reckless Handling Dec 14, 2026 — Bello 85/100, extraction 123/860
 
 - Claude Opus slice (coordinator to verify gates and commit). Extractor
