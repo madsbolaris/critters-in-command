@@ -6,6 +6,25 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED on Claude Pro limit Dec 15, 2026 ~05:32 UTC — Bello 88/100
+
+- Library-filters slice committed 0037a3f, pushed origin/main + branch
+  (details below).
+- Flail/Fanatic/Vaultborn slice in flight, cut off by limit ("resets
+  8:50am (UTC)", 08:50 UTC Dec 15); a runtime restart also killed the first
+  Claude call ~34 min in. PARTIAL uncommitted, slice_base_head 0037a3f,
+  gates NOT verified: 11 modified src files (+1386/-15), new
+  xmage_flail_fanatic_vaultborn.rs + scenario/flail_fanatic_vaultborn.rs,
+  generated modules; Conqueror's Flail bundle complete incl. live.json +
+  adapter Java, Fanatic/Vaultborn bundles scenarios+guidance only (no
+  live.json). Briefs /tmp/flail-fanatic-vaultborn-brief-0037a3f.md and
+  -resume-0037a3f.md (may not survive). Resume: review diff, finish live
+  bundles/gates, expect 91/100, 129/860; then MDFC/meld/saga/rest (9
+  unsupported after that incl. blocked Trading Post + Unwinding Clock,
+  never waive). Pause recorded cr.py + runstate; main chat spawns
+  coordinator with COORDINATOR-BRIEF.md + fresh owner token, clears cr.py
+  only after runstate running. Push origin/main after every verified slice.
+
 ## Library filters done Dec 15, 2026 — Bello 88/100, extraction 126/860
 
 - Resumed Dec 15 ~04:00 UTC; finished PARTIAL library-filters slice
