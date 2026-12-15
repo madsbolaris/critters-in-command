@@ -6,6 +6,23 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED on Claude WEEKLY limit Dec 15, 2026 ~10:21 UTC — Bello 88/100
+
+- "You've hit your weekly limit · resets Dec 19, 1pm (UTC)" — not the
+  5-hour pool. Resume expected Dec 19, 2026 ~13:00 UTC (+~15 min cron).
+- This window: took over from dead coordinator (lease expired, no
+  heartbeat); restored /root/.ssh/config + known_hosts (VM replacement had
+  wiped them — that was why pushes hung); pushed pause commit c5bc8ce to
+  origin/main + branch (0037a3f..c5bc8ce verified).
+- Flail/Fanatic/Vaultborn partial advanced before the limit: Fanatic of
+  Rhonas bundle now complete incl. live.json + adapter Java. Vaultborn
+  Tyrant still scenarios+guidance only (no live.json). Src diff unchanged
+  (+1386/-15 vs 0037a3f), gates NOT verified. Finish brief saved at
+  /tmp/flail-fanatic-vaultborn-finish-c5bc8ce.md (may not survive; state
+  above suffices). Expect 91/100, 129/860; then MDFC/meld/saga/rest.
+  Trading Post + Unwinding Clock blocked, never waive.
+- Pause recorded cr.py (reset_at 2026-12-19T13:00:00Z) + runstate.
+
 ## PAUSED on Claude Pro limit Dec 15, 2026 ~05:32 UTC — Bello 88/100
 
 - Library-filters slice committed 0037a3f, pushed origin/main + branch
