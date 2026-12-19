@@ -1,0 +1,62 @@
+{
+  "card": "Conqueror's Flail",
+  "required_scenarios": [
+    {
+      "id": "equip-boost-per-color",
+      "method": "equipBoostsPerColorAmongYourPermanents",
+      "semantics": [
+        "equip {2} attaches the Flail to a creature you control and it gets +1/+1 for each color among permanents you control, a multicolored permanent adding each of its colors once"
+      ]
+    },
+    {
+      "id": "colorless-and-opponents-do-not-count",
+      "method": "colorlessAndOpponentsPermanentsDoNotCount",
+      "semantics": [
+        "colorless permanents add no color and permanents opponents control are not counted"
+      ]
+    },
+    {
+      "id": "noncreature-permanents-count",
+      "method": "coloredNoncreaturePermanentsCount",
+      "semantics": [
+        "colored noncreature permanents you control count toward the boost"
+      ]
+    },
+    {
+      "id": "re-equip-moves",
+      "method": "reEquipMovesTheFlail",
+      "semantics": [
+        "equipping another creature moves the Flail: the old creature loses the boost and the new one gets it"
+      ]
+    },
+    {
+      "id": "equip-sorcery-timing",
+      "method": "equipOnlyAsASorcery",
+      "semantics": [
+        "equip can be activated only as a sorcery: not during upkeep and not on an opponent's turn"
+      ]
+    },
+    {
+      "id": "opponent-cannot-cast-on-your-turn",
+      "method": "opponentsCantCastDuringYourTurnWhileAttached",
+      "semantics": [
+        "while the Flail is attached to a creature, opponents can't cast spells during its controller's turn, but can on their own turn"
+      ]
+    },
+    {
+      "id": "unattached-prohibits-nothing",
+      "method": "unattachedFlailProhibitsNothing",
+      "semantics": [
+        "an unattached Flail does not stop opponents from casting spells during your turn"
+      ]
+    },
+    {
+      "id": "controller-can-cast",
+      "method": "controllerCanStillCastSpells",
+      "semantics": [
+        "the Flail's controller can still cast spells during their own turn while it is attached"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

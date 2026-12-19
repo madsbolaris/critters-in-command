@@ -240,6 +240,34 @@ pub enum StackReference {
     /// (also its last known information once it left the stack, as XMage's
     /// `CopyStackObjectEffect` falls back to).
     Activated(StackObject),
+    /// An eternalize ability (Fanatic of Rhonas): the card it was activated from, read on
+    /// resolution wherever it is (XMage `game.getCard(source.getSourceId())`). A copy of the
+    /// ability loses this reference and fails closed.
+    SourceCard(CardInstanceId),
+    /// A dies trigger (Vaultborn Tyrant): the died permanent's last known information.
+    Died(DiedPermanent),
+}
+
+/// Last known information of a registered permanent with a dies trigger that left the
+/// battlefield (`GameState::sync_zone_counts`), until its dies triggers are put on the stack
+/// (`GameState::queue_dies_triggers`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiedPermanent {
+    pub card: CardInstanceId,
+    /// Its legacy object id on the battlefield.
+    pub id: ObjectId,
+    pub controller: PlayerId,
+    /// It was a token (a token that left the battlefield ceased to exist, CR 111.7, so where
+    /// it went is unknown; only `Condition::SourceIsNotToken` dies triggers are modeled for
+    /// tokens, and they never trigger).
+    pub token: bool,
+    /// It went to a graveyard (it died, CR 700.4). `false` for any other destination and for
+    /// tokens.
+    pub died: bool,
+    /// Its abilities had been removed (it has no dies trigger).
+    pub abilities_removed: bool,
+    /// Its definition (its copiable values: the printed card or token copy).
+    pub definition: CardDefinition,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -401,6 +429,14 @@ pub enum Event {
     ChosenTypePutDeclined(PlayerId),
     /// This player cast this card from the top of their library (Mystic Forge).
     CastFromLibraryTop(CardInstanceId, PlayerId),
+    /// This Equipment became attached to this creature (equip, Conqueror's Flail).
+    EquipmentAttached(CardInstanceId, CardInstanceId),
+    /// This Equipment became unattached (state-based action, CR 704.5n).
+    EquipmentUnattached(CardInstanceId),
+    /// This player exiled this card from their graveyard to pay a cost (eternalize).
+    CardExiledFromGraveyardAsCost(PlayerId, CardInstanceId),
+    /// This token was created as a copy of this card (eternalize, Vaultborn Tyrant).
+    TokenCopyCreated(CardInstanceId, CardInstanceId),
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -526,6 +562,18 @@ pub struct GameState {
     /// `Some(None)` declines, `Some(Some(card))` puts that card. Only set while it resolves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chosen_type_put: Option<Option<CardInstanceId>>,
+    /// Colors of tokens whose colors are not their definition's mana-cost colors (an
+    /// eternalized token is black with no mana cost).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub color_overrides: BTreeMap<CardInstanceId, Vec<Color>>,
+    /// Registered permanents with dies triggers that left the battlefield and whose triggers
+    /// are not on the stack yet (`queue_dies_triggers`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_dies: Vec<DiedPermanent>,
+    /// Whether each registered battlefield permanent with a dies trigger had its abilities
+    /// removed as of the last sync (its last known information when it leaves).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dies_watch: BTreeMap<CardInstanceId, bool>,
 }
 
 impl GameState {
@@ -553,6 +601,9 @@ impl GameState {
             chosen_creature_types: BTreeMap::new(),
             creature_type_choosers: BTreeMap::new(),
             chosen_type_put: None,
+            color_overrides: BTreeMap::new(),
+            pending_dies: Vec::new(),
+            dies_watch: BTreeMap::new(),
         }
     }
 
@@ -610,6 +661,7 @@ impl GameState {
         let mut next = self.clone();
         let result = next.enter_battlefield_without_triggers(card, controller, choice, tapped)?;
         next.queue_entry_triggers(&before)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(result)
     }
@@ -733,6 +785,7 @@ impl GameState {
         next.players[controller].life = next.game.player(player).map_err(EngineError::Game)?.life;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         next.queue_land_played_triggers(card)?;
         *self = next;
         Ok(result)
@@ -1207,6 +1260,8 @@ impl GameState {
             .push(Event::TopCardsLookedAt(controller, looked.clone()));
         match choice.pick {
             Some(card) => {
+                // Conqueror's Flail's prohibition fails closed here.
+                self.require_cast_permitted(controller)?;
                 self.game
                     .move_card(card, game::Zone::Stack)
                     .map_err(EngineError::Game)?;
@@ -1408,6 +1463,16 @@ impl GameState {
                     controller,
                     entered_id,
                 )?;
+                // Vaultborn Tyrant's "whenever this ... enters": the source itself, whatever
+                // its power.
+                for minimum_power in this_or_another_enters_thresholds(&definition) {
+                    self.queue_source_triggers(
+                        &definition,
+                        TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power },
+                        controller,
+                        entered_id,
+                    )?;
+                }
             }
             for watcher in &battlefield {
                 let Some(definition) = self.definitions.get(watcher).cloned() else {
@@ -1426,6 +1491,21 @@ impl GameState {
                             controller,
                             watcher_id,
                         )?;
+                    }
+                }
+                // "... or another creature with power N or greater you control enters".
+                if *watcher != card {
+                    for minimum_power in this_or_another_enters_thresholds(&definition) {
+                        if self.is_creature_with_power_at_least(entered_id, minimum_power)? {
+                            self.queue_source_triggers(
+                                &definition,
+                                TriggerEvent::ThisOrAnotherControlledCreatureEnters {
+                                    minimum_power,
+                                },
+                                controller,
+                                watcher_id,
+                            )?;
+                        }
                     }
                 }
             }
@@ -1483,6 +1563,7 @@ impl GameState {
             return Err(EngineError::UnknownPlayer);
         }
         self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
         let definition = self
             .definitions
             .get(&card)
@@ -1540,6 +1621,7 @@ impl GameState {
             return Err(EngineError::UnknownPlayer);
         }
         self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
         let definition = self
             .definitions
             .get(&card)
@@ -1607,6 +1689,7 @@ impl GameState {
         card: CardInstanceId,
         controller: PlayerId,
     ) -> Result<(), EngineError> {
+        self.require_cast_permitted(controller)?;
         self.game
             .move_card(card, game::Zone::Stack)
             .map_err(EngineError::Game)?;
@@ -1641,6 +1724,7 @@ impl GameState {
             return Err(EngineError::UnknownPlayer);
         }
         self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
         let card = self
             .definitions
             .get(&spell)
@@ -1745,6 +1829,7 @@ impl GameState {
             return Err(EngineError::UnknownPlayer);
         }
         self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
         let card = self
             .definitions
             .get(&spell)
@@ -1862,6 +1947,7 @@ impl GameState {
             return Err(EngineError::UnknownPlayer);
         }
         self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
         let card = self
             .definitions
             .get(&spell)
@@ -1949,6 +2035,7 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
+        self.require_cast_permitted(controller)?;
         let card = self
             .definitions
             .get(&spell)
@@ -2118,6 +2205,7 @@ impl GameState {
         next.finish_spell(object.spell_card)?;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -2336,6 +2424,7 @@ impl GameState {
         next.finish_spell(object.spell_card)?;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -2514,6 +2603,9 @@ impl GameState {
         card: CardInstanceId,
         controller: PlayerId,
     ) -> Result<(), EngineError> {
+        // A free cast during resolution that Conqueror's Flail prohibits fails closed (XMage
+        // would simply not cast it).
+        self.require_cast_permitted(controller)?;
         let definition = self
             .definitions
             .get(&card)
@@ -2639,11 +2731,13 @@ impl GameState {
         next.finish_spell(object.spell_card)?;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
 
     pub fn sync_zone_counts(&mut self) -> Result<(), EngineError> {
+        self.record_departures_with_dies_triggers()?;
         // Tokens that left the battlefield ceased to exist (CR 111.7): forget them.
         let departed: Vec<_> = self
             .definitions
@@ -2654,6 +2748,7 @@ impl GameState {
         for card in departed {
             self.definitions.remove(&card);
             self.token_definitions.remove(&card);
+            self.color_overrides.remove(&card);
             if let Some(old_id) = self.registered_permanents.remove(&card) {
                 self.permanents.remove(&old_id);
             }
@@ -2691,6 +2786,214 @@ impl GameState {
                 permanent.hexproof = existing.hexproof;
             }
             self.permanents.insert(legacy_id, permanent);
+        }
+        self.unattach_illegal_equipment()?;
+        self.refresh_dies_watch();
+        Ok(())
+    }
+
+    /// Whether a definition has a dies trigger (`TriggerEvent::Dies`).
+    fn has_dies_trigger(definition: &CardDefinition) -> bool {
+        definition.abilities.iter().any(|ability| {
+            ability
+                .trigger
+                .as_ref()
+                .is_some_and(|trigger| trigger.event == TriggerEvent::Dies)
+        })
+    }
+
+    /// Record the last known information (`DiedPermanent`) of every registered battlefield
+    /// permanent with a dies trigger that has left the battlefield since the last sync,
+    /// before the sync forgets it. Its dies triggers go on the stack at the next
+    /// `queue_dies_triggers`.
+    fn record_departures_with_dies_triggers(&mut self) -> Result<(), EngineError> {
+        let mut departed = Vec::new();
+        for (card, old_id) in &self.registered_permanents {
+            let token = !self.game.contains_card(*card) || self.game.is_token(*card);
+            let zone = if self.game.contains_card(*card) {
+                Some(self.game.zone_of(*card).map_err(EngineError::Game)?)
+            } else {
+                None
+            };
+            if zone == Some(game::Zone::Battlefield)
+                && self.legacy_object_id(*card).ok() == Some(*old_id)
+            {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            if !Self::has_dies_trigger(definition) {
+                continue;
+            }
+            let Some(permanent) = self.permanents.get(old_id) else {
+                continue;
+            };
+            let abilities_removed = self.dies_watch.get(card).copied().unwrap_or(false)
+                || self.modifiers.abilities_removed_from.contains(old_id);
+            let died = !token && matches!(zone, Some(game::Zone::Graveyard(_)));
+            // A nontoken that did not die, or a permanent without abilities, triggers nothing.
+            // A token's "if it's not a token" dies triggers never trigger; any other dies
+            // trigger of a token is recorded so it fails closed (where it went is unknown).
+            let token_unsupported = token
+                && definition.abilities.iter().any(|ability| {
+                    ability.trigger.as_ref().is_some_and(|trigger| {
+                        trigger.event == TriggerEvent::Dies
+                            && trigger.condition != Some(Condition::SourceIsNotToken)
+                    })
+                });
+            if abilities_removed || !(died || token_unsupported) {
+                continue;
+            }
+            departed.push(DiedPermanent {
+                card: *card,
+                id: *old_id,
+                controller: permanent.controller,
+                token,
+                died,
+                abilities_removed,
+                definition: definition.clone(),
+            });
+        }
+        self.pending_dies.extend(departed);
+        Ok(())
+    }
+
+    /// Remember, for every registered battlefield permanent with a dies trigger, whether its
+    /// abilities are removed now (its last known information if it leaves).
+    fn refresh_dies_watch(&mut self) {
+        self.dies_watch.clear();
+        for card in self.registered_permanents.keys() {
+            if let Some(definition) = self.definitions.get(card)
+                && Self::has_dies_trigger(definition)
+                && let Ok(object) = self.game.object(*card)
+            {
+                self.dies_watch.insert(*card, object.abilities_removed);
+            }
+        }
+    }
+
+    /// Put the dies triggers of every pending departure (`pending_dies`) on the stack, in
+    /// departure order, under the died permanent's last controller (CR 603.10a: leaves-the-
+    /// battlefield abilities look back in time). A departure that was not a death (exile,
+    /// hand, library), or whose abilities were removed, triggers nothing. The intervening-if
+    /// "if it's not a token" (`Condition::SourceIsNotToken`) is checked now from last known
+    /// information and again on resolution. A token's dies trigger with any other condition
+    /// fails closed (where the token went is unknown), as does any other condition.
+    fn queue_dies_triggers(&mut self) -> Result<(), EngineError> {
+        let pending = std::mem::take(&mut self.pending_dies);
+        for died in pending {
+            for (ability_index, ability) in died.definition.abilities.iter().enumerate() {
+                let Some(trigger) = &ability.trigger else {
+                    continue;
+                };
+                if trigger.event != TriggerEvent::Dies {
+                    continue;
+                }
+                let condition_holds = match &trigger.condition {
+                    Some(Condition::SourceIsNotToken) => !died.token,
+                    None if !died.token => true,
+                    _ => return Err(EngineError::UnsupportedDiesTrigger),
+                };
+                if !died.died || died.abilities_removed || !condition_holds {
+                    continue;
+                }
+                self.stack.push(StackObject {
+                    controller: died.controller,
+                    source_id: died.id,
+                    effects: ability.effects.clone(),
+                    spell_card: None,
+                    targets: Vec::new(),
+                    target_specs: Vec::new(),
+                    intervening_if: trigger.condition.clone(),
+                    source_colors: Vec::new(),
+                    x_value: None,
+                    reference: Some(Box::new(StackReference::Died(died.clone()))),
+                });
+                self.events.push(Event::AbilityPutOnStack(ability_index));
+            }
+        }
+        Ok(())
+    }
+
+    /// Fail closed if a death's triggers were never put on the stack (an engine path that
+    /// moved a permanent with a dies trigger without flushing them).
+    fn require_no_pending_dies(&self) -> Result<(), EngineError> {
+        if self.pending_dies.is_empty() {
+            Ok(())
+        } else {
+            Err(EngineError::UnsupportedDiesTrigger)
+        }
+    }
+
+    /// The registered Equipment cards on the battlefield (subtype Equipment) that are attached
+    /// to something, with that object.
+    fn attached_equipment(&self) -> Vec<(CardInstanceId, game::ObjectId)> {
+        self.registered_permanents
+            .keys()
+            .filter(|card| {
+                self.definitions
+                    .get(card)
+                    .is_some_and(|definition| definition.subtypes.contains(&Subtype::Equipment))
+            })
+            .filter_map(|card| {
+                let object = self.game.object(*card).ok()?;
+                object.attached_to.map(|attached| (*card, attached))
+            })
+            .collect()
+    }
+
+    /// The registered battlefield card whose current object is `object`.
+    fn battlefield_card_with_object(&self, object: game::ObjectId) -> Option<CardInstanceId> {
+        self.registered_permanents.keys().copied().find(|card| {
+            self.game.zone_of(*card) == Ok(game::Zone::Battlefield)
+                && self
+                    .game
+                    .card(*card)
+                    .is_ok_and(|instance| instance.object_id == object)
+        })
+    }
+
+    /// The creature a battlefield Equipment is attached to now: the registered battlefield
+    /// permanent it is attached to, if that permanent is currently a creature.
+    fn equipped_creature(
+        &self,
+        equipment: CardInstanceId,
+    ) -> Result<Option<CardInstanceId>, EngineError> {
+        if self.game.zone_of(equipment).map_err(EngineError::Game)? != game::Zone::Battlefield {
+            return Ok(None);
+        }
+        let Some(attached) = self
+            .game
+            .object(equipment)
+            .map_err(EngineError::Game)?
+            .attached_to
+        else {
+            return Ok(None);
+        };
+        let Some(card) = self.battlefield_card_with_object(attached) else {
+            return Ok(None);
+        };
+        let id = self.legacy_object_id(card)?;
+        let characteristics = self.characteristics_for(&self.registered_sources(), id)?;
+        Ok(characteristics
+            .card_types
+            .contains(&CardType::Creature)
+            .then_some(card))
+    }
+
+    /// State-based action (CR 704.5n): an Equipment attached to an object that is no longer
+    /// on the battlefield, or to a permanent that is not a creature, becomes unattached (it
+    /// stays on the battlefield).
+    fn unattach_illegal_equipment(&mut self) -> Result<(), EngineError> {
+        for (equipment, _) in self.attached_equipment() {
+            if self.equipped_creature(equipment)?.is_none() {
+                self.game
+                    .object_mut(equipment)
+                    .map_err(EngineError::Game)?
+                    .attached_to = None;
+                self.events.push(Event::EquipmentUnattached(equipment));
+            }
         }
         Ok(())
     }
@@ -2995,6 +3298,9 @@ impl GameState {
         let Some(card) = self.registered_card_on_battlefield(id) else {
             return Vec::new();
         };
+        if let Some(colors) = self.color_overrides.get(&card) {
+            return colors.clone();
+        }
         if let Some(token) = self.token_definitions.get(&card) {
             return token.colors.clone();
         }
@@ -3301,6 +3607,7 @@ impl GameState {
             | Cost::Mana(_)
             | Cost::RemoveCounters { .. }
             | Cost::DiscardSource
+            | Cost::ExileSourceFromGraveyard
             | Cost::ManaReducedPerLegendaryCreature(_) => {
                 if !selected.is_empty() {
                     return Err(EngineError::WrongSelectionCount);
@@ -3443,6 +3750,7 @@ impl GameState {
         targets: &[ObjectId],
         mana_choice: Option<ColoredMana>,
     ) -> Result<(), EngineError> {
+        self.require_no_pending_dies()?;
         self.can_activate(card, ability_index, controller, selected, targets)?;
         if self.modifiers.abilities_removed_from.contains(&source_id) {
             return Err(EngineError::AbilitiesRemoved);
@@ -3587,6 +3895,8 @@ impl GameState {
         self.sync_registered_activation(source_id, &resources_before)?;
         if !self.definitions.is_empty() {
             self.sync_zone_counts()?;
+            // A permanent sacrificed as a cost dies (CR 700.4).
+            self.queue_dies_triggers()?;
         }
         Ok(())
     }
@@ -3773,9 +4083,12 @@ impl GameState {
             Cost::Mana(symbols) => {
                 self.mana_payment_plan(controller, symbols)?;
             }
-            // Channel costs are only payable from the hand (`activate_from_hand`); a
-            // battlefield source can't discard itself.
-            Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
+            // Channel costs are only payable from the hand (`activate_from_hand`), and
+            // graveyard-exile costs only from the graveyard (`activate_from_graveyard`); a
+            // battlefield source can't pay either.
+            Cost::DiscardSource
+            | Cost::ExileSourceFromGraveyard
+            | Cost::ManaReducedPerLegendaryCreature(_) => {
                 return Err(EngineError::IllegalSelection);
             }
             Cost::Discard { count, filter } => {
@@ -3915,8 +4228,10 @@ impl GameState {
             Cost::Mana(_) => {}
             // Paid only by `activate_inner`'s crew path, never as a part.
             Cost::CrewPower(_) => return Err(EngineError::UnsupportedCost),
-            // Only payable through `activate_from_hand`.
-            Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => {
+            // Only payable through `activate_from_hand` / `activate_from_graveyard`.
+            Cost::DiscardSource
+            | Cost::ExileSourceFromGraveyard
+            | Cost::ManaReducedPerLegendaryCreature(_) => {
                 return Err(EngineError::IllegalSelection);
             }
             Cost::Discard { .. } => {
@@ -4316,7 +4631,9 @@ impl GameState {
             Condition::SourceOnBattlefield
             | Condition::Threshold { .. }
             | Condition::ManaValueAtLeast(_)
-            | Condition::XAtLeast(_) => Err(EngineError::UnsupportedCondition),
+            | Condition::XAtLeast(_)
+            // Only read from a died permanent's last known information (dies triggers).
+            | Condition::SourceIsNotToken => Err(EngineError::UnsupportedCondition),
         }
     }
 
@@ -4983,6 +5300,7 @@ impl GameState {
         look_pick: Option<LookPickChoice>,
         controller_search: Option<TargetControllerSearchChoice>,
     ) -> Result<(), EngineError> {
+        self.require_no_pending_dies()?;
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
         next.stack.pop();
@@ -5025,6 +5343,7 @@ impl GameState {
         // on the stack once the resolved object has left it.
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -5145,6 +5464,33 @@ impl GameState {
                             && permanent.controller == source.controller
                         {
                             colorless_boosts.push((*power, *toughness));
+                        }
+                        continue;
+                    }
+                    // Conqueror's Flail (layer 7c): the permanent it is attached to gets +N/+N,
+                    // N the colors among permanents the Flail's controller controls.
+                    if let Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && let Some(equipment) = self.registered_card_on_battlefield(*source_id)
+                            && let Some(equipped) =
+                                self.registered_card_on_battlefield(permanent_id)
+                            && self
+                                .game
+                                .object(equipment)
+                                .map_err(EngineError::Game)?
+                                .attached_to
+                                == Some(
+                                    self.game
+                                        .card(equipped)
+                                        .map_err(EngineError::Game)?
+                                        .object_id,
+                                )
+                        {
+                            let colors = i32::try_from(
+                                self.colors_among_permanents_controlled(source.controller)?,
+                            )
+                            .map_err(|_| EngineError::ArithmeticOverflow)?;
+                            creature_boosts.push((colors, colors));
                         }
                         continue;
                     }
@@ -5585,6 +5931,7 @@ impl GameState {
             next.damage_player_in_combat(attacker, defender, to_player, characteristics.toxic)?;
         }
         next.creature_toughness_and_damage_sba()?;
+        next.queue_dies_triggers()?;
         // The attacker's own "deals combat damage to a player" triggers, if it survived.
         if to_player > 0
             && next.game.zone_of(card) == Ok(game::Zone::Battlefield)
@@ -5666,10 +6013,19 @@ impl GameState {
         controller_search: Option<TargetControllerSearchChoice>,
     ) -> Result<(), EngineError> {
         // Intervening-if recheck on resolution (CR 603.4): if the condition no longer holds,
-        // the ability does nothing.
-        if let Some(condition) = &object.intervening_if
-            && !self.intervening_if_holds(condition, object.controller, object.source_id)?
-        {
+        // the ability does nothing. "If it's not a token" reads the died permanent's last
+        // known information, which cannot change.
+        let holds = match (&object.intervening_if, object.reference.as_deref()) {
+            (None, _) => true,
+            (Some(Condition::SourceIsNotToken), Some(StackReference::Died(died))) => !died.token,
+            (Some(Condition::SourceIsNotToken), _) => {
+                return Err(EngineError::UnsupportedDiesTrigger);
+            }
+            (Some(condition), _) => {
+                self.intervening_if_holds(condition, object.controller, object.source_id)?
+            }
+        };
+        if !holds {
             self.events
                 .push(Event::InterveningIfFailed(object.source_id));
             return Ok(());
@@ -5678,6 +6034,12 @@ impl GameState {
             object.effects.as_slice()
         {
             return self.resolve_ward(object, cost, cost_choice);
+        }
+        if let [Effect::EternalizeSourceCard] = object.effects.as_slice() {
+            return self.resolve_eternalize(object);
+        }
+        if let [Effect::CreateArtifactTokenCopyOfSource] = object.effects.as_slice() {
+            return self.resolve_artifact_token_copy(object);
         }
         if let [Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count }] =
             object.effects.as_slice()
@@ -5779,6 +6141,223 @@ impl GameState {
             search_choice,
             entry_choice,
         )
+    }
+
+    /// Equip's effect (`Effect::AttachSourceEquipmentToTarget`; the target was revalidated by
+    /// `resolve_ability_object`): if the source Equipment is still the same object on the
+    /// battlefield, it becomes attached to the target creature (XMage `AttachEffect`);
+    /// otherwise nothing happens. Re-equipping the creature it is attached to changes nothing.
+    fn attach_source_equipment(
+        &mut self,
+        source_id: ObjectId,
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        let Some(equipment) = self.registered_card_on_battlefield(source_id) else {
+            return Ok(());
+        };
+        let (creature, _) = self.registered_target(targets)?;
+        if creature == equipment {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let object = self
+            .game
+            .card(creature)
+            .map_err(EngineError::Game)?
+            .object_id;
+        if self
+            .game
+            .object(equipment)
+            .map_err(EngineError::Game)?
+            .attached_to
+            == Some(object)
+        {
+            return Ok(());
+        }
+        self.game
+            .attach(equipment, creature)
+            .map_err(EngineError::Game)?;
+        self.events
+            .push(Event::EquipmentAttached(equipment, creature));
+        Ok(())
+    }
+
+    /// Create a token copy of `definition` (its copiable values) under `controller`'s control
+    /// (it enters through the shared token path; its entry triggers apply once the resolving
+    /// object left the stack), with `colors` recorded if they differ from its mana cost's.
+    fn create_token_copy(
+        &mut self,
+        source: CardInstanceId,
+        definition: CardDefinition,
+        colors: Option<Vec<Color>>,
+        controller: PlayerId,
+    ) -> Result<CardInstanceId, EngineError> {
+        if self.definitions.is_empty() {
+            return Err(EngineError::MissingDefinition);
+        }
+        self.game.turn.number = u64::from(self.turn);
+        let token = self
+            .game
+            .create_token(
+                definition.name.clone(),
+                game::PlayerId::new(controller as u32),
+            )
+            .map_err(EngineError::Game)?;
+        self.game
+            .apply_token_entry_animations(token, &definition, &self.definitions)
+            .map_err(EngineError::Game)?;
+        self.definitions.insert(token, definition);
+        if let Some(colors) = colors {
+            self.color_overrides.insert(token, colors);
+        }
+        self.events.push(Event::TokenCreated(token, controller));
+        self.events.push(Event::TokenCopyCreated(token, source));
+        self.sync_zone_counts()?;
+        Ok(token)
+    }
+
+    /// Resolve eternalize (`Effect::EternalizeSourceCard`, XMage `EternalizeEffect`): the card
+    /// the ability was activated from (`StackReference::SourceCard`, wherever it is now)
+    /// becomes a token copy under its owner's control, except it's a 4/4 black Zombie (added
+    /// to its subtypes) with no mana cost. A token or a card without a definition, or an
+    /// ability without its card reference (a copy), fails closed.
+    fn resolve_eternalize(&mut self, object: &StackObject) -> Result<(), EngineError> {
+        let Some(StackReference::SourceCard(card)) = object.reference.as_deref() else {
+            return Err(EngineError::UnsupportedTokenCopy);
+        };
+        if self.game.is_token(*card) {
+            return Err(EngineError::UnsupportedTokenCopy);
+        }
+        let mut definition = self
+            .definitions
+            .get(card)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        definition.mana_cost.clear();
+        definition.power = 4;
+        definition.toughness = 4;
+        let zombie = Subtype::Named("ZOMBIE".into());
+        if !definition.subtypes.contains(&zombie) {
+            definition.subtypes.push(zombie);
+        }
+        let owner = self
+            .game
+            .card(*card)
+            .map_err(EngineError::Game)?
+            .owner
+            .get() as usize;
+        self.create_token_copy(*card, definition, Some(vec![Color::Black]), owner)?;
+        Ok(())
+    }
+
+    /// Resolve Vaultborn Tyrant's dies trigger (`Effect::CreateArtifactTokenCopyOfSource`):
+    /// the trigger's controller creates a token copy of the died permanent's copiable values
+    /// (its last known definition: the printed card), with the artifact card type added.
+    /// Counters, damage, attachments, and non-copy effects are not copied. Without the died
+    /// permanent's last known information it fails closed.
+    fn resolve_artifact_token_copy(&mut self, object: &StackObject) -> Result<(), EngineError> {
+        let Some(StackReference::Died(died)) = object.reference.as_deref() else {
+            return Err(EngineError::UnsupportedTokenCopy);
+        };
+        let mut definition = died.definition.clone();
+        if !definition.card_types.contains(&CardType::Artifact) {
+            definition.card_types.insert(0, CardType::Artifact);
+        }
+        self.create_token_copy(died.card, definition, None, object.controller)?;
+        Ok(())
+    }
+
+    /// Activate a registered card's ability from its owner's graveyard whose cost includes
+    /// "exile this card from your graveyard" (eternalize, XMage `EternalizeAbility`: zone
+    /// GRAVEYARD, `ExileSourceFromGraveCost`, sorcery timing): the card must be in
+    /// `controller`'s graveyard; its activation condition (sorcery timing) must hold; the
+    /// mana is paid and the card is exiled as costs; then the ability goes on the stack
+    /// referring to the card (`StackReference::SourceCard`). Split second and activated-
+    /// ability prohibitions apply. Failure leaves the state unchanged.
+    pub fn activate_from_graveyard(
+        &mut self,
+        card: CardInstanceId,
+        ability_index: usize,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len()
+            || self
+                .game
+                .player(game::PlayerId::new(controller as u32))
+                .map_err(EngineError::Game)?
+                .eliminated
+        {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_pending_dies()?;
+        self.require_no_split_second()?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        let ability = definition
+            .abilities
+            .get(ability_index)
+            .ok_or(EngineError::UnknownAbility)?
+            .clone();
+        let parts = match &ability.cost {
+            Cost::Composite(costs) => costs.as_slice(),
+            other => std::slice::from_ref(other),
+        };
+        if ability.kind != AbilityKind::Activated
+            || !parts.contains(&Cost::ExileSourceFromGraveyard)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let mut symbols = Vec::new();
+        for part in parts {
+            match part {
+                Cost::ExileSourceFromGraveyard => {}
+                Cost::Mana(mana) => symbols.extend(mana.iter().copied()),
+                _ => return Err(EngineError::UnsupportedCost),
+            }
+        }
+        if !ability.targets.is_empty() {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        if self.game.zone_of(card).map_err(EngineError::Game)?
+            != game::Zone::Graveyard(game::PlayerId::new(controller as u32))
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if self.modifiers.named_activated_abilities_prohibited {
+            return Err(EngineError::ActivatedAbilityProhibited);
+        }
+        if let Some(condition) = &ability.activation_condition
+            && !self.activation_condition_matches(condition, controller, None)?
+        {
+            return Err(EngineError::ActivationConditionNotMet);
+        }
+        let mut next = self.clone();
+        next.spend_activation_mana(controller, &symbols)?;
+        next.game
+            .move_card(card, game::Zone::Exile)
+            .map_err(EngineError::Game)?;
+        next.events
+            .push(Event::CardExiledFromGraveyardAsCost(controller, card));
+        let source_id = next.legacy_object_id(card)?;
+        next.stack.push(StackObject {
+            controller,
+            source_id,
+            effects: ability.effects.clone(),
+            spell_card: None,
+            targets: Vec::new(),
+            target_specs: Vec::new(),
+            intervening_if: None,
+            source_colors: definition_colors(&definition),
+            x_value: None,
+            reference: Some(Box::new(StackReference::SourceCard(card))),
+        });
+        next.events.push(Event::AbilityPutOnStack(ability_index));
+        next.queue_activation_triggers(next.stack.len() - 1)?;
+        next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
     }
 
     /// Resolve an Aura spell (CR 608.3): if its target is still legal (CR 608.2b, including
@@ -6234,6 +6813,28 @@ impl GameState {
         Ok(creatures)
     }
 
+    /// The number of colors among the battlefield permanents `controller` controls (XMage
+    /// `ColorsAmongControlledPermanentsCount.ALL_PERMANENTS`: the union of their colors; a
+    /// colorless permanent adds none, a multicolored one each of its colors once). Unregistered
+    /// legacy permanents have no known colors: fail closed.
+    fn colors_among_permanents_controlled(
+        &self,
+        controller: PlayerId,
+    ) -> Result<usize, EngineError> {
+        self.fail_closed_on_unregistered_permanents()?;
+        let mut colors = BTreeSet::new();
+        for id in self.registered_permanents.values() {
+            if self
+                .permanents
+                .get(id)
+                .is_some_and(|permanent| permanent.controller == controller)
+            {
+                colors.extend(self.object_colors(*id));
+            }
+        }
+        Ok(colors.len())
+    }
+
     /// Unregistered legacy permanents carry no definition, so "each creature" effects cannot
     /// see their characteristics and fail closed.
     fn fail_closed_on_unregistered_permanents(&self) -> Result<(), EngineError> {
@@ -6473,6 +7074,14 @@ impl GameState {
                 Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield => {
                     return Err(EngineError::MissingSearchChoice);
                 }
+                Effect::AttachSourceEquipmentToTarget => {
+                    self.attach_source_equipment(source_id, targets)?;
+                }
+                // Resolved only as the single effect of their own stack objects
+                // (`resolve_eternalize`, `resolve_artifact_token_copy`).
+                Effect::EternalizeSourceCard | Effect::CreateArtifactTokenCopyOfSource => {
+                    return Err(EngineError::UnsupportedTokenCopy);
+                }
                 // Static, attachment, and mana-trigger parts never resolve from the stack.
                 Effect::EnchantLand
                 | Effect::EnchantForest
@@ -6480,6 +7089,8 @@ impl GameState {
                 | Effect::ChooseCreatureTypeAsEnters
                 | Effect::LookAtTopCardOfLibraryAnyTime
                 | Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
+                | Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl
+                | Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature
                 | Effect::CantBeCounteredSource
                 | Effect::AttachToTarget
                 | Effect::AddManaToEnchantedPermanentController { .. }
@@ -7347,6 +7958,42 @@ impl GameState {
         Ok(crate::ir::is_mystic_forge_castable(definition))
     }
 
+    /// Conqueror's Flail's "As long as this is attached to a creature, your opponents can't
+    /// cast spells during your turn." (`Effect::OpponentsCantCastSpellsDuringYourTurnWhile
+    /// AttachedToCreature`, XMage `ConquerorsFlailEffect`): `caster` can't cast a spell if a
+    /// registered battlefield permanent with that static ability (abilities not removed) is
+    /// controlled by the active player, `caster` is another player (every other player is an
+    /// opponent), and it is attached to a permanent that is currently a creature
+    /// (`equipped_creature`). Also refuses to cast while a death's triggers are pending.
+    fn require_cast_permitted(&self, caster: PlayerId) -> Result<(), EngineError> {
+        self.require_no_pending_dies()?;
+        for (equipment, _) in self.attached_equipment() {
+            let prohibits = self.definitions.get(&equipment).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability.kind == AbilityKind::Static
+                        && ability.effects
+                            == [Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature]
+                })
+            });
+            if !prohibits || self.modifiers.source_abilities_removed {
+                continue;
+            }
+            let object = self.game.object(equipment).map_err(EngineError::Game)?;
+            let id = self.legacy_object_id(equipment)?;
+            if object.abilities_removed || self.modifiers.abilities_removed_from.contains(&id) {
+                continue;
+            }
+            let controller = object.controller.get() as usize;
+            if self.active_player == controller
+                && caster != controller
+                && self.equipped_creature(equipment)?.is_some()
+            {
+                return Err(EngineError::SpellCastProhibited);
+            }
+        }
+        Ok(())
+    }
+
     /// Sorcery timing (CR 307.1): `controller` is the active player, it is a main phase, and
     /// the stack is empty.
     fn require_sorcery_timing(&self, controller: PlayerId) -> Result<(), EngineError> {
@@ -7609,6 +8256,7 @@ impl GameState {
         next.resolve_carnage_or_homage(&object, votes)?;
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -7896,6 +8544,23 @@ impl GameState {
         }
         Ok(())
     }
+}
+
+/// The distinct power thresholds of `card`'s "whenever this or another creature with power N
+/// or greater you control enters" triggers (Vaultborn Tyrant).
+fn this_or_another_enters_thresholds(card: &CardDefinition) -> Vec<u8> {
+    let mut thresholds = Vec::new();
+    for ability in &card.abilities {
+        if let Some(crate::ir::Trigger {
+            event: TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power },
+            ..
+        }) = &ability.trigger
+            && !thresholds.contains(minimum_power)
+        {
+            thresholds.push(*minimum_power);
+        }
+    }
+    thresholds
 }
 
 /// The distinct power thresholds of a card's controlled-creature-enters triggers, in ability
@@ -8375,6 +9040,14 @@ pub enum EngineError {
     /// Mystic Forge would exile a commander from the library (command-zone replacement is not
     /// modeled here).
     UnsupportedCommanderExile,
+    /// Conqueror's Flail: this player can't cast spells now (an opponent's Flail is attached
+    /// to a creature during that opponent's turn).
+    SpellCastProhibited,
+    /// A dies trigger in a shape the engine does not model, or a death whose triggers were
+    /// never put on the stack (an engine path that does not flush dies triggers).
+    UnsupportedDiesTrigger,
+    /// A token copy in a shape the engine does not model (a copied eternalize ability).
+    UnsupportedTokenCopy,
 }
 
 #[cfg(test)]

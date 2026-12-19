@@ -297,6 +297,13 @@ pub fn extract_card(
     {
         extraction
     } else if let Some(extraction) =
+        crate::xmage_flail_fanatic_vaultborn::extract_flail_fanatic_vaultborn(
+            source,
+            &characteristics,
+        )?
+    {
+        extraction
+    } else if let Some(extraction) =
         crate::xmage_random_spells::extract_random_spells(source, &characteristics)?
     {
         extraction

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 88,
-  "unsupported_cards": 12,
+  "supported_cards": 89,
+  "unsupported_cards": 11,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1266,9 +1266,85 @@
     {
       "name": "Conqueror's Flail",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Conqueror's Flail",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [
+          "Equipment"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "BoostEquippedCreaturePerColorAmongPermanentsYouControl"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": "SorcerySpeed",
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 2
+                }
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "AttachSourceEquipmentToTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cosmic Cube",
@@ -1583,9 +1659,88 @@
     {
       "name": "Fanatic of Rhonas",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Fanatic of Rhonas",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "SNAKE"
+          },
+          {
+            "Named": "DRUID"
+          }
+        ],
+        "power": 1,
+        "toughness": 4,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": {
+              "ControlsCreatureWithPowerAtLeast": 4
+            },
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 4
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": "SorcerySpeed",
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 2
+                    },
+                    "Green",
+                    "Green"
+                  ]
+                },
+                "ExileSourceFromGraveyard"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "EternalizeSourceCard"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Farseek",
@@ -1942,6 +2097,13 @@
           }
         ]
       }
+    },
+    {
+      "name": "Gamble",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped local effect constructor SearchLibraryPutInHandEffect",
+      "definition": null
     },
     {
       "name": "Garruk's Uprising",
@@ -2515,6 +2677,13 @@
       }
     },
     {
+      "name": "Jeska's Will",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setChooseText(\n                \"Choose one. If you control a commander as you cast this spell, you may choose both instead.\"\n        )",
+      "definition": null
+    },
+    {
       "name": "Karplusan Forest",
       "quantity": 1,
       "status": "supported",
@@ -2740,100 +2909,6 @@
       }
     },
     {
-      "name": "Mana Vault",
-      "quantity": 1,
-      "status": "supported",
-      "detail": null,
-      "definition": {
-        "name": "Mana Vault",
-        "mana_cost": [
-          {
-            "Generic": 1
-          }
-        ],
-        "supertypes": [],
-        "card_types": [
-          "Artifact"
-        ],
-        "subtypes": [],
-        "power": 0,
-        "toughness": 0,
-        "abilities": [
-          {
-            "kind": "Static",
-            "trigger": null,
-            "activation_condition": null,
-            "cost": "None",
-            "targets": [],
-            "effects": [
-              "DoesNotUntapDuringControllersUntapStep"
-            ]
-          },
-          {
-            "kind": "Triggered",
-            "trigger": {
-              "event": "Upkeep",
-              "condition": null,
-              "scope": "Controller"
-            },
-            "activation_condition": null,
-            "cost": "None",
-            "targets": [],
-            "effects": [
-              {
-                "DoIfCostPaid": {
-                  "cost": {
-                    "Mana": [
-                      {
-                        "Generic": 4
-                      }
-                    ]
-                  },
-                  "effect": "UntapSource"
-                }
-              }
-            ]
-          },
-          {
-            "kind": "Triggered",
-            "trigger": {
-              "event": "Draw",
-              "condition": {
-                "SourceTapped": true
-              },
-              "scope": "Controller"
-            },
-            "activation_condition": null,
-            "cost": "None",
-            "targets": [],
-            "effects": [
-              {
-                "DealDamage": {
-                  "player": "Controller",
-                  "amount": 1
-                }
-              }
-            ]
-          },
-          {
-            "kind": "Mana",
-            "trigger": null,
-            "activation_condition": null,
-            "cost": "TapSource",
-            "targets": [],
-            "effects": [
-              {
-                "AddMana": {
-                  "mana": "Colorless",
-                  "amount": 3
-                }
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
       "name": "Misty Rainforest",
       "quantity": 1,
       "status": "supported",
@@ -3050,68 +3125,6 @@
               {
                 "AddMana": {
                   "mana": "Red",
-                  "amount": 1
-                }
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "name": "Mox Diamond",
-      "quantity": 1,
-      "status": "supported",
-      "detail": null,
-      "definition": {
-        "name": "Mox Diamond",
-        "mana_cost": [
-          {
-            "Generic": 0
-          }
-        ],
-        "supertypes": [],
-        "card_types": [
-          "Artifact"
-        ],
-        "subtypes": [],
-        "power": 0,
-        "toughness": 0,
-        "abilities": [
-          {
-            "kind": "Replacement",
-            "trigger": null,
-            "activation_condition": null,
-            "cost": "None",
-            "targets": [],
-            "effects": [
-              {
-                "SelfEntry": {
-                  "replacement": {
-                    "OptionalDiscard": {
-                      "filter": {
-                        "card_types": [
-                          "Land"
-                        ],
-                        "subtypes_any": [],
-                        "basic": null
-                      },
-                      "otherwise": "OwnerGraveyard"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          {
-            "kind": "Mana",
-            "trigger": null,
-            "activation_condition": null,
-            "cost": "TapSource",
-            "targets": [],
-            "effects": [
-              {
-                "AddManaAnyColor": {
                   "amount": 1
                 }
               }
@@ -4938,9 +4951,87 @@
     {
       "name": "Vaultborn Tyrant",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed addEffect constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Vaultborn Tyrant",
+        "mana_cost": [
+          {
+            "Generic": 5
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 6,
+        "toughness": 6,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "ThisOrAnotherControlledCreatureEnters": {
+                  "minimum_power": 4
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ChangeLife": {
+                  "player": "Controller",
+                  "amount": 3
+                }
+              },
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Dies",
+              "condition": "SourceIsNotToken",
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "CreateArtifactTokenCopyOfSource"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Verdant Catacombs",

@@ -180,6 +180,17 @@ pub enum TriggerEvent {
     /// a colorless `FilterSpell`, not optional): a spell with no color that the source's
     /// controller cast goes on the stack above it. Only valid in Forsaken Monument's shape.
     YouCastColorlessSpell,
+    /// "Whenever this or another creature with power `minimum_power` or greater you control
+    /// enters" (XMage `EntersBattlefieldThisOrAnotherTriggeredAbility(effect,
+    /// FilterControlledCreaturePermanent + PowerPredicate(OR_GREATER, N), false, false)`, whose
+    /// `FilterPermanentThisOrAnother` matches the source itself unconditionally and any other
+    /// permanent through the controlled-creature power filter): triggers once when the source
+    /// itself enters (whatever its power), and once per other creature entering under the
+    /// source's controller's control whose power right after it entered is at least N. Only
+    /// valid in Vaultborn Tyrant's shape (`is_vaultborn_tyrant_card`).
+    ThisOrAnotherControlledCreatureEnters {
+        minimum_power: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,6 +284,11 @@ pub enum Cost {
     /// power must total at least N. Only valid in Mole Module's crew ability
     /// (`is_mole_module_card`).
     CrewPower(u8),
+    /// "Exile this card from your graveyard" (XMage `ExileSourceFromGraveCost`): the source
+    /// card is exiled from its owner's graveyard as a cost, so the ability can only be
+    /// activated from the graveyard. Only valid in Fanatic of Rhonas's eternalize ability
+    /// (`is_fanatic_of_rhonas_eternalize`).
+    ExileSourceFromGraveyard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,6 +342,11 @@ pub enum Condition {
     /// player is the active player, it is a main phase, and the stack is empty. Only valid as
     /// the activation condition of Aggravated Assault's shape (`is_aggravated_assault_ability`).
     SorcerySpeed,
+    /// "If it's not a token" (XMage `SourceMatchesFilterCondition(FilterPermanent +
+    /// TokenPredicate.FALSE)`, read from the source permanent or its last known information):
+    /// the trigger source was not a token. Only valid as the intervening-if of Vaultborn
+    /// Tyrant's dies trigger (`is_vaultborn_tyrant_dies_trigger`).
+    SourceIsNotToken,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -936,6 +957,43 @@ pub enum Effect {
     ExileTopCardsOfLibrary {
         count: u8,
     },
+    /// "Equipped creature gets +1/+1 for each color among permanents you control." (XMage
+    /// `BoostEquippedEffect(ColorsAmongControlledPermanentsCount.ALL_PERMANENTS, ...)`, layer
+    /// 7c): while the source Equipment is on the battlefield with its abilities and attached
+    /// to a creature, that creature gets +N/+N where N is the number of colors in the union of
+    /// the colors of every permanent the source's controller controls (colorless permanents
+    /// add none; a multicolored permanent adds each of its colors once). Only valid as
+    /// Conqueror's Flail's first ability (`is_conquerors_flail_card`).
+    BoostEquippedCreaturePerColorAmongPermanentsYouControl,
+    /// "As long as this is attached to a creature, your opponents can't cast spells during
+    /// your turn." (Conqueror's Flail's card-local `ConquerorsFlailEffect`, a
+    /// `ContinuousRuleModifyingEffectImpl` on `CAST_SPELL`): a player can't cast a spell if
+    /// the source's controller is the active player, the caster is an opponent of that
+    /// controller, and the source is on the battlefield attached to a permanent that is
+    /// currently a creature. Only valid as Conqueror's Flail's second ability.
+    OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature,
+    /// Equip's effect (XMage `EquipAbility`'s `AttachEffect(Outcome, "Equip")`): on
+    /// resolution, if the source Equipment is still the same object on the battlefield and
+    /// its single target (a creature its activator controls) is still legal, the Equipment
+    /// becomes attached to that creature (moving from any creature it was attached to;
+    /// re-equipping the same creature does nothing). Only valid as Conqueror's Flail's equip
+    /// ability (`is_conquerors_flail_equip`).
+    AttachSourceEquipmentToTarget,
+    /// Eternalize's effect (XMage `EternalizeEffect`): the source card's owner creates a
+    /// token that's a copy of the card (its printed copiable values: name, types, subtypes,
+    /// abilities), except it's a 4/4 black Zombie in addition to its other creature types
+    /// with no mana cost (mana value 0). The card is read from wherever it is (it was exiled
+    /// as a cost). Only valid as Fanatic of Rhonas's eternalize ability
+    /// (`is_fanatic_of_rhonas_eternalize`).
+    EternalizeSourceCard,
+    /// "Create a token that's a copy of it, except it's an artifact in addition to its other
+    /// types." (Vaultborn Tyrant's card-local `VaultbornTyrantCreateCopyEffect`:
+    /// `CreateTokenCopyTargetEffect(controller, CardType.ARTIFACT, false)` with the source's
+    /// last known information as the saved permanent): the dies trigger's controller creates
+    /// one token copying the died permanent's copiable values (its printed card; counters,
+    /// damage, attachments, and non-copy effects are not copied), with the artifact card type
+    /// added. Only valid as Vaultborn Tyrant's dies trigger (`is_vaultborn_tyrant_dies_trigger`).
+    CreateArtifactTokenCopyOfSource,
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -1463,6 +1521,7 @@ impl CardDefinition {
             validate_alt_cost_modal_parts(self, ability)?;
             validate_random_spell_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
+            validate_flail_fanatic_vaultborn_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
             let random_spell = is_random_spell(ability) && is_random_spell_card(self);
@@ -4007,6 +4066,299 @@ fn validate_portal_key_forge_parts(card: &CardDefinition, ability: &Ability) -> 
     Ok(())
 }
 
+/// XMage's `TargetControlledCreaturePermanent()`: exactly one creature permanent the
+/// activating player controls (Equip's default target).
+pub fn controlled_creature_permanent_target() -> TargetSpec {
+    let mut target = creature_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::You);
+    target
+}
+
+/// Conqueror's Flail's "Equip {2}" (XMage `EquipAbility(Outcome.BoostCreature, new
+/// GenericManaCost(2), false)`): an activated ability costing {2}, activated only as a sorcery,
+/// targeting one creature you control, whose single effect attaches the source to it.
+pub fn is_conquerors_flail_equip(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition == Some(Condition::SorcerySpeed)
+        && ability.cost == Cost::Mana(vec![ManaSymbol::Generic(2)])
+        && ability.targets == [controlled_creature_permanent_target()]
+        && ability.effects == [Effect::AttachSourceEquipmentToTarget]
+}
+
+/// Conqueror's Flail: a nonlegendary {2} artifact — Equipment whose abilities are exactly, in
+/// XMage's order, the per-color equipped boost, the cast prohibition, and
+/// `is_conquerors_flail_equip`.
+pub fn is_conquerors_flail_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Equipment]
+        && card.mana_cost == [ManaSymbol::Generic(2)]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [boost, prohibit, equip]
+                if is_plain_static_ability(
+                    boost,
+                    &Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl
+                ) && is_plain_static_ability(
+                    prohibit,
+                    &Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature
+                ) && is_conquerors_flail_equip(equip)
+        )
+}
+
+/// A `{T}: Add {G}` mana ability (XMage `GreenManaAbility`), optionally with the Ferocious
+/// restriction and amount.
+fn is_green_tap_mana_ability(ability: &Ability, amount: u8, condition: Option<Condition>) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition == condition
+        && ability.cost == Cost::TapSource
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount,
+            }]
+}
+
+/// Fanatic of Rhonas's "Eternalize {2}{G}{G}" (XMage `EternalizeAbility(new
+/// ManaCostsImpl<>("{2}{G}{G}"), this)`: zone GRAVEYARD, the mana cost then
+/// `ExileSourceFromGraveCost`, `TimingRule.SORCERY`).
+pub fn is_fanatic_of_rhonas_eternalize(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition == Some(Condition::SorcerySpeed)
+        && ability.targets.is_empty()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![
+                    ManaSymbol::Generic(2),
+                    ManaSymbol::Green,
+                    ManaSymbol::Green,
+                ]),
+                Cost::ExileSourceFromGraveyard,
+            ])
+        && ability.effects == [Effect::EternalizeSourceCard]
+}
+
+/// Fanatic of Rhonas: a nonlegendary {1}{G} 1/4 Snake Druid creature whose abilities are
+/// exactly `{T}: Add {G}.`, Ferocious `{T}: Add {G}{G}{G}{G}.` (XMage
+/// `ActivateIfConditionManaAbility` + `FerociousCondition`: activate only if you control a
+/// creature with power 4 or greater), and `is_fanatic_of_rhonas_eternalize`.
+pub fn is_fanatic_of_rhonas_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes
+            == [
+                Subtype::Named("SNAKE".into()),
+                Subtype::Named("DRUID".into()),
+            ]
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Green]
+        && card.power == 1
+        && card.toughness == 4
+        && matches!(
+            card.abilities.as_slice(),
+            [green, ferocious, eternalize]
+                if is_green_tap_mana_ability(green, 1, None)
+                    && is_green_tap_mana_ability(
+                        ferocious,
+                        4,
+                        Some(Condition::ControlsCreatureWithPowerAtLeast(4))
+                    )
+                    && is_fanatic_of_rhonas_eternalize(eternalize)
+        )
+}
+
+/// Vaultborn Tyrant's "Whenever this or another creature with power 4 or greater you control
+/// enters, you gain 3 life and draw a card."
+pub fn is_vaultborn_tyrant_enters_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power: 4 },
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [
+                Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 3,
+                },
+                Effect::DrawCards { amount: 1 },
+            ]
+}
+
+/// Vaultborn Tyrant's "When this dies, if it's not a token, create a token that's a copy of
+/// it, except it's an artifact in addition to its other types." (XMage
+/// `DiesSourceTriggeredAbility(...).withInterveningIf(SourceMatchesFilterCondition(not token))`).
+pub fn is_vaultborn_tyrant_dies_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Dies,
+                condition: Some(Condition::SourceIsNotToken),
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::CreateArtifactTokenCopyOfSource]
+}
+
+/// Vaultborn Tyrant: a nonlegendary {5}{G}{G} 6/6 Dinosaur creature whose abilities are
+/// exactly trample, `is_vaultborn_tyrant_enters_trigger`, and `is_vaultborn_tyrant_dies_trigger`.
+pub fn is_vaultborn_tyrant_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Named("DINOSAUR".into())]
+        && card.mana_cost == [ManaSymbol::Generic(5), ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 6
+        && card.toughness == 6
+        && is_vaultborn_tyrant_shape(card)
+}
+
+/// Vaultborn Tyrant's abilities, in XMage's order.
+fn is_vaultborn_tyrant_shape(card: &CardDefinition) -> bool {
+    matches!(
+        card.abilities.as_slice(),
+        [trample, enters, dies]
+            if is_plain_static_ability(
+                trample,
+                &Effect::StaticSourceKeyword { keyword: Keyword::Trample }
+            ) && is_vaultborn_tyrant_enters_trigger(enters)
+                && is_vaultborn_tyrant_dies_trigger(dies)
+    )
+}
+
+/// The token copy a Vaultborn Tyrant's dies trigger creates (`Effect::
+/// CreateArtifactTokenCopyOfSource`): the printed Vaultborn Tyrant with the artifact type added
+/// (`[Artifact, Creature]`). Its abilities are Vaultborn Tyrant's, so its dies trigger exists
+/// but never triggers (it is a token).
+pub fn is_vaultborn_tyrant_token_copy(card: &CardDefinition) -> bool {
+    let mut printed = card.clone();
+    printed
+        .card_types
+        .retain(|kind| *kind != CardType::Artifact);
+    card.card_types == [CardType::Artifact, CardType::Creature]
+        && is_vaultborn_tyrant_card(&printed)
+}
+
+/// The token Fanatic of Rhonas's eternalize creates (`Effect::EternalizeSourceCard`): the
+/// printed Fanatic of Rhonas with no mana cost, 4/4, and Zombie appended to its subtypes (its
+/// color, black, is not part of the card definition; the engine records it).
+pub fn is_eternalized_fanatic_of_rhonas(card: &CardDefinition) -> bool {
+    let mut printed = card.clone();
+    printed.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Green];
+    printed.power = 1;
+    printed.toughness = 4;
+    printed.subtypes.pop();
+    card.mana_cost.is_empty()
+        && card.power == 4
+        && card.toughness == 4
+        && card.subtypes.last() == Some(&Subtype::Named("ZOMBIE".into()))
+        && is_fanatic_of_rhonas_card(&printed)
+}
+
+/// One of Conqueror's Flail, Fanatic of Rhonas, or Vaultborn Tyrant.
+pub fn is_flail_fanatic_vaultborn_card(card: &CardDefinition) -> bool {
+    is_conquerors_flail_card(card)
+        || is_fanatic_of_rhonas_card(card)
+        || is_vaultborn_tyrant_card(card)
+}
+
+/// A card definition the engine may hold for this family: one of the three printed cards, or
+/// one of the two token copies the family creates.
+pub fn is_flail_fanatic_vaultborn_object(card: &CardDefinition) -> bool {
+    is_flail_fanatic_vaultborn_card(card)
+        || is_vaultborn_tyrant_token_copy(card)
+        || is_eternalized_fanatic_of_rhonas(card)
+}
+
+fn is_flail_fanatic_vaultborn_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl
+        | Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature
+        | Effect::AttachSourceEquipmentToTarget
+        | Effect::EternalizeSourceCard
+        | Effect::CreateArtifactTokenCopyOfSource => true,
+        Effect::DoIfCostPaid { effect, .. } => is_flail_fanatic_vaultborn_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_flail_fanatic_vaultborn_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_flail_fanatic_vaultborn_effect)),
+        _ => false,
+    }
+}
+
+fn cost_mentions_graveyard_exile(cost: &Cost) -> bool {
+    match cost {
+        Cost::ExileSourceFromGraveyard => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_graveyard_exile),
+        _ => false,
+    }
+}
+
+fn condition_mentions_not_token(condition: &Condition) -> bool {
+    match condition {
+        Condition::SourceIsNotToken => true,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            conditions.iter().any(condition_mentions_not_token)
+        }
+        Condition::Not(condition) => condition_mentions_not_token(condition),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Conqueror's Flail, Fanatic of Rhonas, or Vaultborn
+/// Tyrant may have: their effects, the graveyard-exile cost, the this-or-another enters
+/// trigger, a dies trigger, or the not-a-token condition.
+pub fn is_flail_fanatic_vaultborn_family_part(ability: &Ability) -> bool {
+    ability
+        .effects
+        .iter()
+        .any(is_flail_fanatic_vaultborn_effect)
+        || cost_mentions_graveyard_exile(&ability.cost)
+        || ability.trigger.as_ref().is_some_and(|trigger| {
+            matches!(
+                trigger.event,
+                TriggerEvent::ThisOrAnotherControlledCreatureEnters { .. } | TriggerEvent::Dies
+            ) || trigger
+                .condition
+                .as_ref()
+                .is_some_and(condition_mentions_not_token)
+        })
+        || ability
+            .activation_condition
+            .as_ref()
+            .is_some_and(condition_mentions_not_token)
+}
+
+/// Whether the ability is one of the family's two sorcery-speed activations (equip,
+/// eternalize) on its exact card.
+fn is_flail_fanatic_sorcery_activation(card: &CardDefinition, ability: &Ability) -> bool {
+    (is_conquerors_flail_card(card) && is_conquerors_flail_equip(ability))
+        || (is_fanatic_of_rhonas_card(card) && is_fanatic_of_rhonas_eternalize(ability))
+}
+
+/// Validate the Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant parts: each may
+/// appear only in its exact card shape.
+fn validate_flail_fanatic_vaultborn_parts(
+    card: &CardDefinition,
+    ability: &Ability,
+) -> Result<(), String> {
+    if is_flail_fanatic_vaultborn_family_part(ability) && !is_flail_fanatic_vaultborn_object(card) {
+        return Err("equipped-creature color boost, opponents-can't-cast, equip attach, eternalize, graveyard-exile costs, this-or-another enters triggers, dies triggers, not-a-token conditions, and artifact token copies require exactly Conqueror's Flail's, Fanatic of Rhonas's, or Vaultborn Tyrant's card shape".into());
+    }
+    Ok(())
+}
+
 fn effect_mentions_cube_rings(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetingObjectUnlessItsControllerPays { .. }
@@ -4102,7 +4454,10 @@ fn validate_phase_channel_aura_parts(
                 Effect::UntapAllControlledCreatures | Effect::AdditionalCombatAndMainPhase
             )
         });
-    if assault_parts && !is_aggravated_assault_ability(ability) {
+    if assault_parts
+        && !is_aggravated_assault_ability(ability)
+        && !is_flail_fanatic_sorcery_activation(card, ability)
+    {
         return Err("sorcery-speed activation, untap-all-creatures, and additional combat-and-main-phase require exactly Aggravated Assault's shape: an untargeted activated ability with a mana cost, activated only as a sorcery, that untaps all creatures you control then adds an additional combat phase followed by an additional main phase".into());
     }
     let channel_parts = cost_mentions_channel(&ability.cost)

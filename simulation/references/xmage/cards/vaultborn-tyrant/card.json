@@ -1,0 +1,12 @@
+{
+  "name": "Vaultborn Tyrant",
+  "slug": "vaultborn-tyrant",
+  "xmage_class": "VaultbornTyrant",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "10252a717642321b2b6b71a8b657680ce15ada97337a75aa59aa0a578ba39bb6",
+  "generated_module": "vaultborn_tyrant",
+  "adapter_class": "CicGeneratedVaultbornTyrantTest"
+}

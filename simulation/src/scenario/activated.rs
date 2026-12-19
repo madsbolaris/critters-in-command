@@ -768,6 +768,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::upkeep_draw::owns_ability(ability)
             || super::random_spells::owns_ability(ability)
             || super::portal_key_forge::owns_ability(ability)
+            || super::flail_fanatic_vaultborn::owns_ability(ability)
         {
             continue;
         }

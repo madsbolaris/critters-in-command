@@ -252,6 +252,9 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
             ),
         ),
         Cost::CrewPower(power) => line(output, indent, &format!("cost: Cost::CrewPower({power}),")),
+        Cost::ExileSourceFromGraveyard => {
+            line(output, indent, "cost: Cost::ExileSourceFromGraveyard,")
+        }
     }
 }
 
@@ -303,6 +306,7 @@ fn cost_expression(cost: &Cost) -> String {
             permanent_filter(filter)
         ),
         Cost::CrewPower(power) => format!("Cost::CrewPower({power})"),
+        Cost::ExileSourceFromGraveyard => "Cost::ExileSourceFromGraveyard".into(),
     }
 }
 
@@ -486,6 +490,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
             )
         }
         Condition::SorcerySpeed => "Condition::SorcerySpeed".into(),
+        Condition::SourceIsNotToken => "Condition::SourceIsNotToken".into(),
     }
 }
 
@@ -495,6 +500,11 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::ControlledCreatureEnters { minimum_power } => {
             return format!(
                 "TriggerEvent::ControlledCreatureEnters {{ minimum_power: {minimum_power} }}"
+            );
+        }
+        TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power } => {
+            return format!(
+                "TriggerEvent::ThisOrAnotherControlledCreatureEnters {{ minimum_power: {minimum_power} }}"
             );
         }
         TriggerEvent::EntersBattlefield => "TriggerEvent::EntersBattlefield",
@@ -764,6 +774,23 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             &format!("Effect::ExileTopCardsOfLibrary {{ count: {count} }},"),
         ),
+        Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl => line(
+            output,
+            indent,
+            "Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl,",
+        ),
+        Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature => line(
+            output,
+            indent,
+            "Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature,",
+        ),
+        Effect::AttachSourceEquipmentToTarget => {
+            line(output, indent, "Effect::AttachSourceEquipmentToTarget,")
+        }
+        Effect::EternalizeSourceCard => line(output, indent, "Effect::EternalizeSourceCard,"),
+        Effect::CreateArtifactTokenCopyOfSource => {
+            line(output, indent, "Effect::CreateArtifactTokenCopyOfSource,")
+        }
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
             indent,

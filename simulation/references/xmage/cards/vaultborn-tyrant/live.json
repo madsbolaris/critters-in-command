@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "10252a717642321b2b6b71a8b657680ce15ada97337a75aa59aa0a578ba39bb6",
+  "adapter_source_sha256": "c41309e318b1c50b02df625be7ef0a36a32b7f6ab1ec7359bd090f344731df64",
+  "prompt_sha256": "28b468edd4acd3e220d2b3176408f3499a61357a48d4c37f6d07c49a5e36d0da",
+  "scenarios": {
+    "cast-triggers-itself": {
+      "method": "enteringTriggersItself",
+      "status": "passed",
+      "semantics": [
+        "when Vaultborn Tyrant enters, you gain 3 life and draw a card"
+      ]
+    },
+    "another-power-four-triggers": {
+      "method": "anotherPowerFourCreatureTriggers",
+      "status": "passed",
+      "semantics": [
+        "another creature with power 4 or greater entering under your control triggers it"
+      ]
+    },
+    "power-three-does-not-trigger": {
+      "method": "powerThreeCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a creature with power 3 entering does not trigger it"
+      ]
+    },
+    "opponents-creature-does-not-trigger": {
+      "method": "opponentsCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a power 4 creature entering under an opponent's control does not trigger it"
+      ]
+    },
+    "dies-creates-artifact-copy": {
+      "method": "diesCreatesAnArtifactTokenCopy",
+      "status": "passed",
+      "semantics": [
+        "when it dies, if it's not a token, create a token copy that's an artifact in addition to its other types; the token's entry triggers its own gain-and-draw"
+      ]
+    },
+    "token-copy-dying-creates-nothing": {
+      "method": "tokenCopyDyingCreatesNothing",
+      "status": "passed",
+      "semantics": [
+        "when the token copy dies, no further token is created"
+      ]
+    },
+    "bounced-creates-nothing": {
+      "method": "bouncedTyrantCreatesNothing",
+      "status": "passed",
+      "semantics": [
+        "leaving the battlefield other than by dying (returned to hand) creates no token"
+      ]
+    }
+  }
+}

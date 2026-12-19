@@ -1175,6 +1175,11 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_held_portal_key_forge_card(card) {
             continue;
         }
+        // Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are exact (their parts are
+        // only valid in their exact shapes) and never cast (`is_held_flail_fanatic_vaultborn_card`).
+        if is_held_flail_fanatic_vaultborn_card(card) {
+            continue;
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
@@ -1470,6 +1475,27 @@ fn is_held_random_spell_card(card: &CardDefinition) -> bool {
 /// action.
 fn is_held_portal_key_forge_card(card: &CardDefinition) -> bool {
     crate::ir::is_portal_key_forge_card(card)
+}
+
+/// Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are held and never cast
+/// (`is_castable_card` is false; each card is exact, `ir::is_flail_fanatic_vaultborn_card`),
+/// following the portal/key/forge precedent. Conservative documented policy:
+///
+/// - Conqueror's Flail: its value is equip timing and target choice (which creature, when to
+///   move it) plus a cast prohibition that only matters against opponents; the goldfish has no
+///   equip policy and no opponent casting, so it is never cast;
+/// - Fanatic of Rhonas: its Ferocious mana depends on a power-4 creature and its eternalize is
+///   a graveyard activation; the goldfish models neither its creatures' power-conditional mana
+///   nor graveyard activations, so it is never cast (no approximated mana creature);
+/// - Vaultborn Tyrant: its enters trigger (gain 3, draw) and its dies token copy are not part
+///   of the goldfish's creature model, so casting it as a vanilla 6/6 would misstate the deck;
+///   it is never cast.
+///
+/// All three stay in hand (they still count toward hand size and discard choices) and are
+/// never tutored as castable cards; this is a pure under-use, never an illegal or approximated
+/// action.
+fn is_held_flail_fanatic_vaultborn_card(card: &CardDefinition) -> bool {
+    crate::ir::is_flail_fanatic_vaultborn_card(card)
 }
 
 /// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -2057,7 +2083,8 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         | Condition::ControlsArtifactsAtLeast(_)
         | Condition::ManaValueAtLeast(_)
         | Condition::XAtLeast(_)
-        | Condition::SorcerySpeed => {
+        | Condition::SorcerySpeed
+        | Condition::SourceIsNotToken => {
             bail!("{path}: condition {condition:?} is unsupported")
         }
     }
@@ -2201,7 +2228,12 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
         | Effect::LookAtTopCardOfLibraryAnyTime
         | Effect::CastArtifactAndColorlessSpellsFromTopOfLibrary
-        | Effect::ExileTopCardsOfLibrary { .. } => {
+        | Effect::ExileTopCardsOfLibrary { .. }
+        | Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl
+        | Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature
+        | Effect::AttachSourceEquipmentToTarget
+        | Effect::EternalizeSourceCard
+        | Effect::CreateArtifactTokenCopyOfSource => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4539,7 +4571,8 @@ fn activation_condition_holds(
         Condition::Threshold { .. }
         | Condition::ManaValueAtLeast(_)
         | Condition::XAtLeast(_)
-        | Condition::SorcerySpeed => {
+        | Condition::SorcerySpeed
+        | Condition::SourceIsNotToken => {
             bail!("unsupported activation condition reached runtime: {condition:?}")
         }
     }
@@ -4888,7 +4921,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !crate::ir::is_rings_of_brighthearth_card(card)
         && !crate::ir::is_forsaken_monument_card(card)
         && !is_held_upkeep_draw_card(card)
-        && !is_held_portal_key_forge_card(card))
+        && !is_held_portal_key_forge_card(card)
+        && !is_held_flail_fanatic_vaultborn_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
@@ -11722,6 +11756,65 @@ mod tests {
         let mut deck = deterministic_deck();
         for index in 0..3 {
             for mut card in portal_key_forge() {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+    fn flail_fanatic_vaultborn() -> [CardDefinition; 3] {
+        [
+            crate::generated::conquerors_flail::definition().clone(),
+            crate::generated::fanatic_of_rhonas::definition().clone(),
+            crate::generated::vaultborn_tyrant::definition().clone(),
+        ]
+    }
+
+    #[test]
+    fn flail_fanatic_vaultborn_preflight_accepts_only_exact_shapes() {
+        validate_runtime_capabilities(&flail_fanatic_vaultborn()).unwrap();
+        let [flail, fanatic, vaultborn] = flail_fanatic_vaultborn();
+        let mut cheap_equip = flail;
+        cheap_equip.abilities[2].cost = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+        assert!(validate_runtime_capabilities(&[cheap_equip]).is_err());
+        let mut free_eternalize = fanatic;
+        free_eternalize.abilities[2].cost = Cost::ExileSourceFromGraveyard;
+        assert!(validate_runtime_capabilities(&[free_eternalize]).is_err());
+        let mut no_trample = vaultborn;
+        no_trample.abilities.remove(0);
+        assert!(validate_runtime_capabilities(&[no_trample]).is_err());
+    }
+
+    #[test]
+    fn flail_fanatic_vaultborn_are_held_never_cast() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, creature("Own Creature", 2));
+        let held: Vec<_> = flail_fanatic_vaultborn()
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 12);
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+    }
+
+    #[test]
+    fn decks_with_flail_fanatic_vaultborn_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..3 {
+            for mut card in flail_fanatic_vaultborn() {
                 card.name = format!("{} {index}", card.name);
                 deck.push(card);
             }

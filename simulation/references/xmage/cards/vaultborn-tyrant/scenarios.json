@@ -1,0 +1,55 @@
+{
+  "card": "Vaultborn Tyrant",
+  "required_scenarios": [
+    {
+      "id": "cast-triggers-itself",
+      "method": "enteringTriggersItself",
+      "semantics": [
+        "when Vaultborn Tyrant enters, you gain 3 life and draw a card"
+      ]
+    },
+    {
+      "id": "another-power-four-triggers",
+      "method": "anotherPowerFourCreatureTriggers",
+      "semantics": [
+        "another creature with power 4 or greater entering under your control triggers it"
+      ]
+    },
+    {
+      "id": "power-three-does-not-trigger",
+      "method": "powerThreeCreatureDoesNotTrigger",
+      "semantics": [
+        "a creature with power 3 entering does not trigger it"
+      ]
+    },
+    {
+      "id": "opponents-creature-does-not-trigger",
+      "method": "opponentsCreatureDoesNotTrigger",
+      "semantics": [
+        "a power 4 creature entering under an opponent's control does not trigger it"
+      ]
+    },
+    {
+      "id": "dies-creates-artifact-copy",
+      "method": "diesCreatesAnArtifactTokenCopy",
+      "semantics": [
+        "when it dies, if it's not a token, create a token copy that's an artifact in addition to its other types; the token's entry triggers its own gain-and-draw"
+      ]
+    },
+    {
+      "id": "token-copy-dying-creates-nothing",
+      "method": "tokenCopyDyingCreatesNothing",
+      "semantics": [
+        "when the token copy dies, no further token is created"
+      ]
+    },
+    {
+      "id": "bounced-creates-nothing",
+      "method": "bouncedTyrantCreatesNothing",
+      "semantics": [
+        "leaving the battlefield other than by dying (returned to hand) creates no token"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

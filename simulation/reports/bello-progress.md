@@ -6,41 +6,26 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED on Claude WEEKLY limit Dec 15, 2026 ~10:21 UTC — Bello 88/100
+## Flail/Fanatic/Vaultborn slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 89/100, extraction 132/949
 
-- "You've hit your weekly limit · resets Dec 19, 1pm (UTC)" — not the
-  5-hour pool. Resume expected Dec 19, 2026 ~13:00 UTC (+~15 min cron).
-- This window: took over from dead coordinator (lease expired, no
-  heartbeat); restored /root/.ssh/config + known_hosts (VM replacement had
-  wiped them — that was why pushes hung); pushed pause commit c5bc8ce to
-  origin/main + branch (0037a3f..c5bc8ce verified).
-- Flail/Fanatic/Vaultborn partial advanced before the limit: Fanatic of
-  Rhonas bundle now complete incl. live.json + adapter Java. Vaultborn
-  Tyrant still scenarios+guidance only (no live.json). Src diff unchanged
-  (+1386/-15 vs 0037a3f), gates NOT verified. Finish brief saved at
-  /tmp/flail-fanatic-vaultborn-finish-c5bc8ce.md (may not survive; state
-  above suffices). Expect 91/100, 129/860; then MDFC/meld/saga/rest.
-  Trading Post + Unwinding Clock blocked, never waive.
-- Pause recorded cr.py (reset_at 2026-12-19T13:00:00Z) + runstate.
-
-## PAUSED on Claude Pro limit Dec 15, 2026 ~05:32 UTC — Bello 88/100
-
-- Library-filters slice committed 0037a3f, pushed origin/main + branch
-  (details below).
-- Flail/Fanatic/Vaultborn slice in flight, cut off by limit ("resets
-  8:50am (UTC)", 08:50 UTC Dec 15); a runtime restart also killed the first
-  Claude call ~34 min in. PARTIAL uncommitted, slice_base_head 0037a3f,
-  gates NOT verified: 11 modified src files (+1386/-15), new
-  xmage_flail_fanatic_vaultborn.rs + scenario/flail_fanatic_vaultborn.rs,
-  generated modules; Conqueror's Flail bundle complete incl. live.json +
-  adapter Java, Fanatic/Vaultborn bundles scenarios+guidance only (no
-  live.json). Briefs /tmp/flail-fanatic-vaultborn-brief-0037a3f.md and
-  -resume-0037a3f.md (may not survive). Resume: review diff, finish live
-  bundles/gates, expect 91/100, 129/860; then MDFC/meld/saga/rest (9
-  unsupported after that incl. blocked Trading Post + Unwinding Clock,
-  never waive). Pause recorded cr.py + runstate; main chat spawns
-  coordinator with COORDINATOR-BRIEF.md + fresh owner token, clears cr.py
-  only after runstate running. Push origin/main after every verified slice.
+- Resumed after the weekly-limit pause. Vaultborn Tyrant live bundle
+  generated on attempt 1 (live.json + CicGeneratedVaultbornTyrantTest,
+  JUnit coverage verified, no AUTO_SERVER warning). Flail and Fanatic
+  bundles were already complete.
+- Gates: fmt, clippy -D warnings, cargo test, Python adapter tests,
+  verify-phase1 all pass. compile-deck exits 1 by design (incomplete deck).
+- Decklist synced from DeckCheck Dec 19 (Gamble + Jeska's Will in, Mana
+  Vault + Mox Diamond out). Compile 89/100 on the new list.
+  Extraction (audit-decks) 132/949; total grew from 860 because 16 DeckCheck
+  decks were linked.
+- 11 unsupported: Cragcrown Pathway (missing mana cost), Etali, Primal
+  Conqueror (MDFC, no public class), Gamble (SearchLibraryPutInHandEffect),
+  Hanweir Battlements (meld), Jeska's Will (modal spell), Monster Manual
+  (missing mana cost), The One Ring, Trumpeting Carnosaur (Discover),
+  Urza's Saga (saga/library search), plus blocked Trading Post and
+  Unwinding Clock (need live.json; never waive).
+- Next families: MDFC/pathway lands, meld, saga, Discover, modal spells,
+  Gamble/Jeska's Will, The One Ring.
 
 ## Library filters done Dec 15, 2026 — Bello 88/100, extraction 126/860
 

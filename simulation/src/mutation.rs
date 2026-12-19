@@ -476,6 +476,188 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(alt_cost_modal_mutations(card));
     mutations.extend(random_spells_mutations(card));
     mutations.extend(portal_key_forge_mutations(card));
+    mutations.extend(flail_fanatic_vaultborn_mutations(card));
+    mutations
+}
+
+/// Mutations for Conqueror's Flail (the boost or prohibition gone or replaced, the equip cost,
+/// timing, target, and effect, not an Equipment), Fanatic of Rhonas (the mana color and
+/// amounts, the Ferocious restriction gone or at another power, eternalize's cost, timing,
+/// exile cost, and effect, its power), and Vaultborn Tyrant (trample, the enters trigger's
+/// life, draw, power threshold, and event, the dies trigger gone, unconditional, or on
+/// entering). Every one is behavioral except the printed mana costs, which the registered
+/// worlds never read for these cards' own behavior.
+pub fn flail_fanatic_vaultborn_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{
+        AffectedPlayer, Condition as K, Cost as C, Effect as E, ManaSymbol, TriggerEvent,
+    };
+    type Edit = fn(&mut CardDefinition);
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_conquerors_flail_card(card) {
+        structural_edits = vec![("Flail costs {3}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(3)];
+        })];
+        vec![
+            ("the equipped creature is not boosted", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("it boosts every creature you control by +1/+1", |card| {
+                card.abilities[0].effects = vec![E::BoostCreaturesYouControl {
+                    power: 1,
+                    toughness: 1,
+                }];
+            }),
+            ("opponents may cast spells", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("equip costs {1}", |card| {
+                card.abilities[2].cost = C::Mana(vec![ManaSymbol::Generic(1)]);
+            }),
+            ("equip costs {3}", |card| {
+                card.abilities[2].cost = C::Mana(vec![ManaSymbol::Generic(3)]);
+            }),
+            ("equip at instant speed", |card| {
+                card.abilities[2].activation_condition = None;
+            }),
+            ("equip targets any creature", |card| {
+                card.abilities[2].targets = vec![crate::ir::creature_permanent_target()];
+            }),
+            ("equip does nothing", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("Flail is not an Equipment", |card| {
+                card.subtypes.clear();
+            }),
+        ]
+    } else if crate::ir::is_fanatic_of_rhonas_card(card) {
+        structural_edits = vec![("Fanatic costs {G}{G}", |card| {
+            card.mana_cost = vec![ManaSymbol::Green, ManaSymbol::Green];
+        })];
+        vec![
+            ("it taps for red", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Red,
+                    amount: 1,
+                }];
+            }),
+            ("Ferocious adds three", |card| {
+                card.abilities[1].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 3,
+                }];
+            }),
+            ("Ferocious is unconditional", |card| {
+                card.abilities[1].activation_condition = None;
+            }),
+            ("Ferocious needs power 5", |card| {
+                card.abilities[1].activation_condition =
+                    Some(K::ControlsCreatureWithPowerAtLeast(5));
+            }),
+            ("Ferocious needs power 3", |card| {
+                card.abilities[1].activation_condition =
+                    Some(K::ControlsCreatureWithPowerAtLeast(3));
+            }),
+            ("eternalize costs {1}{G}{G}", |card| {
+                card.abilities[2].cost = C::Composite(vec![
+                    C::Mana(vec![
+                        ManaSymbol::Generic(1),
+                        ManaSymbol::Green,
+                        ManaSymbol::Green,
+                    ]),
+                    C::ExileSourceFromGraveyard,
+                ]);
+            }),
+            ("eternalize costs {3}{G}", |card| {
+                card.abilities[2].cost = C::Composite(vec![
+                    C::Mana(vec![
+                        ManaSymbol::Generic(2),
+                        ManaSymbol::Green,
+                        ManaSymbol::Generic(1),
+                    ]),
+                    C::ExileSourceFromGraveyard,
+                ]);
+            }),
+            ("eternalize at instant speed", |card| {
+                card.abilities[2].activation_condition = None;
+            }),
+            ("eternalize does not exile the card", |card| {
+                card.abilities[2].cost = C::Mana(vec![
+                    ManaSymbol::Generic(2),
+                    ManaSymbol::Green,
+                    ManaSymbol::Green,
+                ]);
+            }),
+            ("eternalize does nothing", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("Fanatic is 2/4", |card| {
+                card.power = 2;
+            }),
+        ]
+    } else if crate::ir::is_vaultborn_tyrant_card(card) {
+        structural_edits = vec![("Tyrant costs {6}{G}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(6), ManaSymbol::Green];
+        })];
+        vec![
+            ("no trample", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("enters gains 2 life", |card| {
+                card.abilities[1].effects[0] = E::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 2,
+                };
+            }),
+            ("enters draws nothing", |card| {
+                card.abilities[1].effects.truncate(1);
+            }),
+            ("enters gains no life", |card| {
+                card.abilities[1].effects.remove(0);
+            }),
+            ("another creature needs power 5", |card| {
+                if let Some(trigger) = &mut card.abilities[1].trigger {
+                    trigger.event =
+                        TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power: 5 };
+                }
+            }),
+            ("another creature needs power 3", |card| {
+                if let Some(trigger) = &mut card.abilities[1].trigger {
+                    trigger.event =
+                        TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power: 3 };
+                }
+            }),
+            ("it triggers only on itself", |card| {
+                if let Some(trigger) = &mut card.abilities[1].trigger {
+                    trigger.event = TriggerEvent::EntersBattlefield;
+                }
+            }),
+            ("no dies copy", |card| {
+                card.abilities[2].effects.clear();
+            }),
+            ("tokens copy themselves too", |card| {
+                if let Some(trigger) = &mut card.abilities[2].trigger {
+                    trigger.condition = None;
+                }
+            }),
+            ("the copy is made on entering", |card| {
+                if let Some(trigger) = &mut card.abilities[2].trigger {
+                    trigger.event = TriggerEvent::EntersBattlefield;
+                }
+            }),
+            ("Tyrant is 6/5", |card| {
+                card.toughness = 5;
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

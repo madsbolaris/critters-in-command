@@ -15,6 +15,7 @@ mod alt_cost_modal;
 mod cube_rings;
 mod entered;
 mod etb_draw;
+mod flail_fanatic_vaultborn;
 mod land_trigger_overload;
 mod lands;
 mod metalcraft;
@@ -34,6 +35,9 @@ pub use alt_cost_modal::{AcCard, AcRole, AcScenario, AcStep, AcZone};
 pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
+pub use flail_fanatic_vaultborn::{
+    FfvCard, FfvProbe, FfvRole, FfvScenario, FfvStep, FfvTarget, FfvZone,
+};
 pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
 pub use lands::{LdCard, LdRole, LdScenario, LdStep, LdZone};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
@@ -242,6 +246,12 @@ pub enum ScenarioAction {
     /// exile-top ability, in a registered world with every choice an explicit answer.
     PortalKeyForge {
         case: PkfScenario,
+    },
+    /// Conqueror's Flail's equip, per-color boost, and cast prohibition; Fanatic of Rhonas's
+    /// Ferocious mana and eternalize; Vaultborn Tyrant's this-or-another enters trigger and
+    /// not-a-token dies copy, in a registered world with every choice an explicit answer.
+    FlailFanaticVaultborn {
+        case: FfvScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -530,6 +540,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(portal_key_forge) = portal_key_forge::generate(card) else {
         return scenarios;
     };
+    let Some(flail_fanatic_vaultborn) = flail_fanatic_vaultborn::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -548,6 +561,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(alt_cost_modal);
     scenarios.extend(random_spells);
     scenarios.extend(portal_key_forge);
+    scenarios.extend(flail_fanatic_vaultborn);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -584,6 +598,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Belbe's Portal's, Moonsilver Key's, and Mystic Forge's abilities belong to
         // `portal_key_forge`.
         if portal_key_forge::owns_ability(ability) {
+            continue;
+        }
+        // Conqueror's Flail's, Fanatic of Rhonas's, and Vaultborn Tyrant's abilities belong to
+        // `flail_fanatic_vaultborn`.
+        if flail_fanatic_vaultborn::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -755,6 +774,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || alt_cost_modal::owns_ability(ability)
             || random_spells::owns_ability(ability)
             || portal_key_forge::owns_ability(ability)
+            || flail_fanatic_vaultborn::owns_ability(ability)
         {
             continue;
         }
@@ -1192,6 +1212,8 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
         Cost::SacrificeTarget { .. } => None,
         // Crew selections are scripted by the `vehicle_historic` family.
         Cost::CrewPower(_) => None,
+        // Graveyard activations are scripted by the `flail_fanatic_vaultborn` family.
+        Cost::ExileSourceFromGraveyard => None,
     }
 }
 
@@ -1372,6 +1394,9 @@ pub fn execute(
     }
     if let ScenarioAction::PortalKeyForge { case } = action {
         return portal_key_forge::execute(card, case);
+    }
+    if let ScenarioAction::FlailFanaticVaultborn { case } = action {
+        return flail_fanatic_vaultborn::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

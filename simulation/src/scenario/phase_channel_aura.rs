@@ -141,6 +141,10 @@ enum Shape {
 
 /// True if the ability has any part of this family.
 fn is_family_ability(ability: &Ability) -> bool {
+    // Equip and eternalize are sorcery-speed too; they belong to `flail_fanatic_vaultborn`.
+    if super::flail_fanatic_vaultborn::owns_ability(ability) {
+        return false;
+    }
     let cost = |cost: &Cost| match cost {
         Cost::DiscardSource | Cost::ManaReducedPerLegendaryCreature(_) => true,
         Cost::Composite(costs) => costs.iter().any(|cost| {

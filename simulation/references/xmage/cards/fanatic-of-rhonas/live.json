@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e5fc1e0a92580903c7aaae8e8b1cafc58008d76273dfa3c77a5dcda447d12070",
+  "adapter_source_sha256": "993fc348aa81425b44482f49337bdae1ce2dc1383c6b1ff90751a3ef50d8aa65",
+  "prompt_sha256": "7b37b40c0f84c0e9ea931af1191d54ca56e018025171ae7aad3548e63da768c6",
+  "scenarios": {
+    "taps-for-green": {
+      "method": "tapsForGreen",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {G}"
+      ]
+    },
+    "ferocious-adds-four": {
+      "method": "ferociousAddsFourGreen",
+      "status": "passed",
+      "semantics": [
+        "Ferocious: {T}: Add {G}{G}{G}{G} while you control a creature with power 4 or greater"
+      ]
+    },
+    "ferocious-needs-power-four": {
+      "method": "ferociousNeedsYourPowerFourCreature",
+      "status": "passed",
+      "semantics": [
+        "Ferocious can't be activated with only a power 3 creature or when only an opponent controls a power 4 creature"
+      ]
+    },
+    "eternalize-token": {
+      "method": "eternalizeCreatesA44BlackZombieCopy",
+      "status": "passed",
+      "semantics": [
+        "eternalize {2}{G}{G}, exile this card from your graveyard: create a token copy that's a 4/4 black Zombie Snake Druid with no mana cost"
+      ]
+    },
+    "eternalize-needs-two-green": {
+      "method": "eternalizeNeedsTwoGreen",
+      "status": "passed",
+      "semantics": [
+        "eternalize's {2}{G}{G} can't be paid with only one green source"
+      ]
+    },
+    "eternalize-sorcery-timing": {
+      "method": "eternalizeOnlyAsASorcery",
+      "status": "passed",
+      "semantics": [
+        "eternalize can be activated only as a sorcery: not during upkeep and not on an opponent's turn"
+      ]
+    },
+    "eternalized-token-enables-ferocious": {
+      "method": "eternalizedTokenEnablesFerocious",
+      "status": "passed",
+      "semantics": [
+        "the 4/4 eternalized token is a Fanatic of Rhonas with power 4, so on a later turn it satisfies its own Ferocious condition and taps for {G}{G}{G}{G}"
+      ]
+    }
+  }
+}

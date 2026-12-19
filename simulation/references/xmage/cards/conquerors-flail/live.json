@@ -1,0 +1,65 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "092ed60a5a703b7dedcee5cf14fccd57ef8186e191b028b942d524798cc24c09",
+  "adapter_source_sha256": "b3886b54815101055c2468e7664567ac00827c41c820123e42a279a97dda9fa9",
+  "prompt_sha256": "ae3764638c765846a26c790bdeab454484814de1557239b2a0505d2292daa5a0",
+  "scenarios": {
+    "equip-boost-per-color": {
+      "method": "equipBoostsPerColorAmongYourPermanents",
+      "status": "passed",
+      "semantics": [
+        "equip {2} attaches the Flail to a creature you control and it gets +1/+1 for each color among permanents you control, a multicolored permanent adding each of its colors once"
+      ]
+    },
+    "colorless-and-opponents-do-not-count": {
+      "method": "colorlessAndOpponentsPermanentsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "colorless permanents add no color and permanents opponents control are not counted"
+      ]
+    },
+    "noncreature-permanents-count": {
+      "method": "coloredNoncreaturePermanentsCount",
+      "status": "passed",
+      "semantics": [
+        "colored noncreature permanents you control count toward the boost"
+      ]
+    },
+    "re-equip-moves": {
+      "method": "reEquipMovesTheFlail",
+      "status": "passed",
+      "semantics": [
+        "equipping another creature moves the Flail: the old creature loses the boost and the new one gets it"
+      ]
+    },
+    "equip-sorcery-timing": {
+      "method": "equipOnlyAsASorcery",
+      "status": "passed",
+      "semantics": [
+        "equip can be activated only as a sorcery: not during upkeep and not on an opponent's turn"
+      ]
+    },
+    "opponent-cannot-cast-on-your-turn": {
+      "method": "opponentsCantCastDuringYourTurnWhileAttached",
+      "status": "passed",
+      "semantics": [
+        "while the Flail is attached to a creature, opponents can't cast spells during its controller's turn, but can on their own turn"
+      ]
+    },
+    "unattached-prohibits-nothing": {
+      "method": "unattachedFlailProhibitsNothing",
+      "status": "passed",
+      "semantics": [
+        "an unattached Flail does not stop opponents from casting spells during your turn"
+      ]
+    },
+    "controller-can-cast": {
+      "method": "controllerCanStillCastSpells",
+      "status": "passed",
+      "semantics": [
+        "the Flail's controller can still cast spells during their own turn while it is attached"
+      ]
+    }
+  }
+}

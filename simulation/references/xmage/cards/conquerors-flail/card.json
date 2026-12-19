@@ -1,0 +1,12 @@
+{
+  "name": "Conqueror's Flail",
+  "slug": "conquerors-flail",
+  "xmage_class": "ConquerorsFlail",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "092ed60a5a703b7dedcee5cf14fccd57ef8186e191b028b942d524798cc24c09",
+  "generated_module": "conquerors_flail",
+  "adapter_class": "CicGeneratedConquerorsFlailTest"
+}

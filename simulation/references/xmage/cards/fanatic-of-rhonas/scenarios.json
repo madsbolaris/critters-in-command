@@ -1,0 +1,55 @@
+{
+  "card": "Fanatic of Rhonas",
+  "required_scenarios": [
+    {
+      "id": "taps-for-green",
+      "method": "tapsForGreen",
+      "semantics": [
+        "{T}: Add {G}"
+      ]
+    },
+    {
+      "id": "ferocious-adds-four",
+      "method": "ferociousAddsFourGreen",
+      "semantics": [
+        "Ferocious: {T}: Add {G}{G}{G}{G} while you control a creature with power 4 or greater"
+      ]
+    },
+    {
+      "id": "ferocious-needs-power-four",
+      "method": "ferociousNeedsYourPowerFourCreature",
+      "semantics": [
+        "Ferocious can't be activated with only a power 3 creature or when only an opponent controls a power 4 creature"
+      ]
+    },
+    {
+      "id": "eternalize-token",
+      "method": "eternalizeCreatesA44BlackZombieCopy",
+      "semantics": [
+        "eternalize {2}{G}{G}, exile this card from your graveyard: create a token copy that's a 4/4 black Zombie Snake Druid with no mana cost"
+      ]
+    },
+    {
+      "id": "eternalize-needs-two-green",
+      "method": "eternalizeNeedsTwoGreen",
+      "semantics": [
+        "eternalize's {2}{G}{G} can't be paid with only one green source"
+      ]
+    },
+    {
+      "id": "eternalize-sorcery-timing",
+      "method": "eternalizeOnlyAsASorcery",
+      "semantics": [
+        "eternalize can be activated only as a sorcery: not during upkeep and not on an opponent's turn"
+      ]
+    },
+    {
+      "id": "eternalized-token-enables-ferocious",
+      "method": "eternalizedTokenEnablesFerocious",
+      "semantics": [
+        "the 4/4 eternalized token is a Fanatic of Rhonas with power 4, so on a later turn it satisfies its own Ferocious condition and taps for {G}{G}{G}{G}"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}
