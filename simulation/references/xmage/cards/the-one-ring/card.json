@@ -1,0 +1,12 @@
+{
+  "name": "The One Ring",
+  "slug": "the-one-ring",
+  "xmage_class": "TheOneRing",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4f85bb3aa9cc8e3670dff54ce2610f0b21e501c958b83c4c1d92c98a4a0a6e17",
+  "generated_module": "the_one_ring",
+  "adapter_class": "CicGeneratedTheOneRingTest"
+}

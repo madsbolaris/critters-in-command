@@ -460,6 +460,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
             format!("Condition::ActiveOpponentsAtLeast({count})")
         }
         Condition::YourTurn => "Condition::YourTurn".into(),
+        Condition::SourceWasCast => "Condition::SourceWasCast".into(),
         Condition::SourceOnBattlefield => "Condition::SourceOnBattlefield".into(),
         Condition::CommanderControlled => "Condition::CommanderControlled".into(),
         Condition::OpponentPresent => "Condition::OpponentPresent".into(),
@@ -819,6 +820,32 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::CreateArtifactTokenCopyOfSource => {
             line(output, indent, "Effect::CreateArtifactTokenCopyOfSource,")
         }
+        Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn => line(
+            output,
+            indent,
+            "Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn,",
+        ),
+        Effect::ControllerLosesLifePerSourceCounter { counter } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::ControllerLosesLifePerSourceCounter {{ counter: {} }},",
+                counter_type(*counter)
+            ),
+        ),
+        Effect::DrawCardsPerSourceCounter { counter } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::DrawCardsPerSourceCounter {{ counter: {} }},",
+                counter_type(*counter)
+            ),
+        ),
+        Effect::Discover { amount } => line(
+            output,
+            indent,
+            &format!("Effect::Discover {{ amount: {amount} }},"),
+        ),
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
             indent,
@@ -1468,6 +1495,7 @@ fn counter_type(value: CounterType) -> &'static str {
     match value {
         CounterType::PlusOnePlusOne => "CounterType::PlusOnePlusOne",
         CounterType::Wish => "CounterType::Wish",
+        CounterType::Burden => "CounterType::Burden",
     }
 }
 

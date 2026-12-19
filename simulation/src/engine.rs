@@ -276,6 +276,17 @@ pub struct DiedPermanent {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// This player gained protection from everything until their next turn (The One Ring).
+    PlayerGainedProtectionFromEverything(PlayerId),
+    /// This player's protection from everything ended as their turn began.
+    PlayerProtectionEnded(PlayerId),
+    /// This much damage that would have been dealt to this player was prevented by their
+    /// protection from everything.
+    DamageToPlayerPrevented(PlayerId, u16),
+    /// This player lost this much life (not damage).
+    LifeLost(PlayerId, u32),
+    /// Discover: this player put the discovered card into their hand instead of casting it.
+    DiscoveredCardPutIntoHand(PlayerId, CardInstanceId),
     PermanentTapped(ObjectId),
     ManaAdded(PlayerId, ColoredMana, u8),
     AbilityPutOnStack(usize),
@@ -504,6 +515,18 @@ pub struct TrickeryChoice {
     pub bottom_order: Vec<CardInstanceId>,
 }
 
+/// The controller's answers to a resolving Discover (`Effect::Discover`, XMage
+/// `DiscoverEffect`): whether they cast the discovered card without paying its mana cost
+/// (`Some(true)`) or put it into their hand (`Some(false)`) — `None` exactly when no card was
+/// discovered — and the random order in which the other exiled cards go to the bottom of their
+/// library (the caller's stand-in for XMage's shuffle; each exactly once, the last
+/// bottommost; empty when at most one card remains).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverChoice {
+    pub cast: Option<bool>,
+    pub bottom_order: Vec<CardInstanceId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LookPickChoice {
     pub pick: Option<CardInstanceId>,
@@ -622,6 +645,15 @@ pub struct GameState {
     /// the milled creature card to return. Only set while it resolves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     milled_creature_choice: Option<CardInstanceId>,
+    /// Permanents that entered the battlefield as a resolving spell (CR 601, XMage
+    /// `CastFromEverywhereSourceCondition`), with the battlefield object they became: "if you
+    /// cast it" holds only while the card is still that object.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cast_permanents: BTreeMap<CardInstanceId, game::ObjectId>,
+    /// Players with protection from everything until their next turn begins (The One Ring,
+    /// `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub protected_players: BTreeSet<PlayerId>,
 }
 
 impl GameState {
@@ -656,6 +688,8 @@ impl GameState {
             adventure_spells: BTreeSet::new(),
             adventure_exile: BTreeMap::new(),
             milled_creature_choice: None,
+            cast_permanents: BTreeMap::new(),
+            protected_players: BTreeSet::new(),
         }
     }
 
@@ -2117,7 +2151,9 @@ impl GameState {
             if opponent >= self.players.len() {
                 return Err(EngineError::UnknownPlayer);
             }
+            // A player with protection from everything can't be targeted (CR 702.16b).
             if opponent == controller
+                || self.protected_players.contains(&opponent)
                 || self
                     .game
                     .player(game::PlayerId::new(opponent as u32))
@@ -2193,6 +2229,7 @@ impl GameState {
                     let opponent = object.target_player.ok_or(EngineError::MissingTarget)?;
                     let still_legal = opponent < self.players.len()
                         && opponent != controller
+                        && !self.protected_players.contains(&opponent)
                         && !self
                             .game
                             .player(game::PlayerId::new(opponent as u32))
@@ -2899,6 +2936,159 @@ impl GameState {
         self.sync_zone_counts()
     }
 
+    /// Resolve the top object, a Discover N trigger (`Effect::Discover`, Trumpeting
+    /// Carnosaur), with the controller's answers, in XMage's `DiscoverEffect` order:
+    ///
+    /// 1. Cards are exiled from the top of the controller's library one at a time until a
+    ///    nonland card with mana value N or less is exiled (or the library runs out).
+    /// 2. If such a card was exiled, `choice.cast` must say whether it is cast without paying
+    ///    its mana cost (`Some(true)`: like Tibalt's Trickery's free cast, shapes the cast
+    ///    can't model fail closed with `UnsupportedCopyOrFreeCast`) or put into the hand
+    ///    (`Some(false)`); `None` is `MissingRandomChoice`. With no such card `cast` must be
+    ///    `None` (`InvalidDiscoverChoice`).
+    /// 3. The other exiled cards go to the bottom of the library in `choice.bottom_order`
+    ///    (each exactly once, last bottommost; empty when at most one remains), otherwise
+    ///    `InvalidDiscoverChoice`.
+    ///
+    /// A commander or a two-faced card with a nonland front face among the exiled cards
+    /// fails closed (`UnsupportedRandomSpellShape`: command-zone replacement and the mana
+    /// value of a card's other face are not modeled). Any other top object is
+    /// `UnexpectedRandomChoice`. Failure leaves the state unchanged.
+    pub fn resolve_top_with_discover_choice(
+        &mut self,
+        choice: DiscoverChoice,
+    ) -> Result<(), EngineError> {
+        self.require_no_pending_dies()?;
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        let [Effect::Discover { amount }] = object.effects.as_slice() else {
+            return Err(EngineError::UnexpectedRandomChoice);
+        };
+        if object.spell_card.is_some() || !object.targets.is_empty() {
+            return Err(EngineError::UnexpectedRandomChoice);
+        }
+        let amount = *amount;
+        let mut next = self.clone();
+        next.stack.pop();
+        let holds = match &object.intervening_if {
+            Some(condition) => {
+                next.intervening_if_holds(condition, object.controller, object.source_id)?
+            }
+            None => true,
+        };
+        if holds {
+            next.resolve_discover(object.controller, amount, &choice)?;
+        } else {
+            next.events
+                .push(Event::InterveningIfFailed(object.source_id));
+        }
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
+        *self = next;
+        Ok(())
+    }
+
+    fn resolve_discover(
+        &mut self,
+        controller: PlayerId,
+        amount: u8,
+        choice: &DiscoverChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let library: Vec<CardInstanceId> = self
+            .game
+            .cards_in(game::Zone::Library(player))
+            .iter()
+            .rev()
+            .copied()
+            .collect();
+        let mut exiled = Vec::new();
+        let mut found = None;
+        for card in library {
+            exiled.push(card);
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if self.game.card(card).map_err(EngineError::Game)?.commander {
+                return Err(EngineError::UnsupportedRandomSpellShape);
+            }
+            if definition.card_types.contains(&CardType::Land) {
+                continue;
+            }
+            if definition.other_face.is_some() {
+                return Err(EngineError::UnsupportedRandomSpellShape);
+            }
+            if definition_mana_value(definition)? <= u32::from(amount) {
+                found = Some(card);
+                break;
+            }
+        }
+        for card in &exiled {
+            self.game
+                .move_card(*card, game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+        }
+        if !exiled.is_empty() {
+            self.events
+                .push(Event::CardsExiledFromLibraryTop(controller, exiled.clone()));
+        }
+        match (found, choice.cast) {
+            (None, None) => {}
+            (None, Some(_)) => return Err(EngineError::InvalidDiscoverChoice),
+            (Some(_), None) => return Err(EngineError::MissingRandomChoice),
+            (Some(card), Some(false)) => {
+                self.game
+                    .move_card(card, game::Zone::Hand(player))
+                    .map_err(EngineError::Game)?;
+                self.events
+                    .push(Event::DiscoveredCardPutIntoHand(controller, card));
+            }
+            (Some(card), Some(true)) => {
+                self.put_free_permanent_spell_on_stack(card, controller)?;
+                self.events
+                    .push(Event::CastFromExileWithoutPayingManaCost(controller, card));
+            }
+        }
+        let rest: Vec<CardInstanceId> = exiled
+            .iter()
+            .filter(|card| Some(**card) != found)
+            .copied()
+            .collect();
+        let order: Vec<CardInstanceId> = if rest.len() <= 1 {
+            if !choice.bottom_order.is_empty() {
+                return Err(EngineError::InvalidDiscoverChoice);
+            }
+            rest
+        } else {
+            let mut ordered = choice.bottom_order.clone();
+            ordered.sort();
+            let mut expected = rest;
+            expected.sort();
+            if ordered != expected {
+                return Err(EngineError::InvalidDiscoverChoice);
+            }
+            choice.bottom_order.clone()
+        };
+        for card in &order {
+            self.game
+                .move_card_with(
+                    *card,
+                    game::Zone::Library(player),
+                    game::MoveOptions {
+                        position: game::ZonePosition::Bottom,
+                        commander_replacement: false,
+                    },
+                )
+                .map_err(EngineError::Game)?;
+        }
+        if !order.is_empty() {
+            self.events
+                .push(Event::CardsPutOnLibraryBottom(controller, order));
+        }
+        self.sync_zone_counts()
+    }
+
     /// Cast `card` (in exile) without paying its mana cost for `controller` as Cosmic Cube's
     /// free cast does: only a permanent card with a nonempty mana cost without `{X}` that is
     /// not an Aura (no targets, no mode, no X to choose) — anything else fails closed with
@@ -3032,6 +3222,11 @@ impl GameState {
                                 .map_err(EngineError::Game)?
                                 .eliminated
                         {
+                            continue;
+                        }
+                        if next.protected_players.contains(&opponent) {
+                            next.events
+                                .push(Event::DamageToPlayerPrevented(opponent, amount));
                             continue;
                         }
                         next.players[opponent].life -= i32::from(amount);
@@ -4424,9 +4619,10 @@ impl GameState {
                             return Err(EngineError::IllegalSelection);
                         }
                     }
-                    // Wish counters live only in the shared game's counter map, so the
-                    // source must be a registered card; a legacy-only source fails closed.
-                    CounterType::Wish => {
+                    // Wish and burden counters live only in the shared game's counter map,
+                    // so the source must be a registered card; a legacy-only source fails
+                    // closed.
+                    CounterType::Wish | CounterType::Burden => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -4582,7 +4778,7 @@ impl GameState {
                             .checked_sub(*amount)
                             .ok_or(EngineError::IllegalSelection)?;
                     }
-                    CounterType::Wish => {
+                    CounterType::Wish | CounterType::Burden => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -4948,6 +5144,19 @@ impl GameState {
                 )
                 && self.game.turn.step == game::Step::Main
                 && self.stack.is_empty()),
+            // "If you cast it": the source is still the battlefield object a resolving spell
+            // became. A source that left the battlefield (its last known information) is not
+            // modeled and fails closed.
+            Condition::SourceWasCast => {
+                let Some(source_id) = source_id else {
+                    return Err(EngineError::UnsupportedCondition);
+                };
+                let card = self
+                    .registered_card_on_battlefield(source_id)
+                    .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
+                let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                Ok(self.cast_permanents.get(&card) == Some(&object))
+            }
             Condition::SourceOnBattlefield
             | Condition::Threshold { .. }
             | Condition::ManaValueAtLeast(_)
@@ -5198,10 +5407,12 @@ impl GameState {
             if !targets.is_empty() {
                 return Err(EngineError::WrongSelectionCount);
             }
-        } else {
-            if targets.is_empty() {
+        } else if targets.is_empty() {
+            // No target chosen: legal only if every target spec allows zero targets.
+            if ability.targets.iter().any(|spec| spec.minimum > 0) {
                 return Err(EngineError::MissingTarget);
             }
+        } else {
             self.validate_targets(&ability.targets, controller, targets)?;
         }
         let source_colors = definition_colors(&definition);
@@ -5642,6 +5853,12 @@ impl GameState {
                         entry_choice,
                         false,
                     )?;
+                    if next.game.zone_of(spell).map_err(EngineError::Game)?
+                        == game::Zone::Battlefield
+                    {
+                        let entered = next.game.card(spell).map_err(EngineError::Game)?.object_id;
+                        next.cast_permanents.insert(spell, entered);
+                    }
                 } else {
                     next.resolve_aura_spell(spell, &object, entry_choice)?;
                 }
@@ -5950,6 +6167,11 @@ impl GameState {
         } else {
             self.game.turn.active_player.get() as usize
         };
+        // "Until your next turn" ends as that player's next turn begins (CR 611.2b).
+        if self.protected_players.remove(&self.active_player) {
+            self.events
+                .push(Event::PlayerProtectionEnded(self.active_player));
+        }
     }
 
     pub fn permanent_characteristics(
@@ -6365,6 +6587,11 @@ impl GameState {
         amount: u16,
         toxic: u8,
     ) -> Result<(), EngineError> {
+        // Combat damage to a player with protection from everything would be prevented, and
+        // nothing would trigger; combat prevention is not modeled, so it fails closed.
+        if self.protected_players.contains(&defender) {
+            return Err(EngineError::UnsupportedCombat);
+        }
         let resources_before = self.players.clone();
         self.players[defender].life -= i32::from(amount);
         self.sync_player_resources(&resources_before)?;
@@ -7913,10 +8140,48 @@ impl GameState {
                     })?;
                 }
                 Effect::DealDamage { player, amount } => {
-                    self.for_each_affected_player(controller, *player, |state| {
-                        state.life -= i32::from(*amount);
-                    })?;
+                    // Damage to a player with protection from everything is prevented.
+                    for receiver in self.affected_players(controller, *player)? {
+                        if self.protected_players.contains(&receiver) {
+                            if *amount > 0 {
+                                self.events
+                                    .push(Event::DamageToPlayerPrevented(receiver, *amount));
+                            }
+                        } else {
+                            self.players[receiver].life -= i32::from(*amount);
+                        }
+                    }
                 }
+                Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn => {
+                    self.protected_players.insert(controller);
+                    self.events
+                        .push(Event::PlayerGainedProtectionFromEverything(controller));
+                }
+                Effect::ControllerLosesLifePerSourceCounter { counter } => {
+                    let count = self.source_counters_on_resolution(source_id, *counter)?;
+                    if count > 0 {
+                        let resources_before = self.players.clone();
+                        let loss =
+                            i32::try_from(count).map_err(|_| EngineError::ArithmeticOverflow)?;
+                        self.players[controller].life = self.players[controller]
+                            .life
+                            .checked_sub(loss)
+                            .ok_or(EngineError::ArithmeticOverflow)?;
+                        if !self.definitions.is_empty() {
+                            self.sync_player_resources(&resources_before)?;
+                        }
+                        self.events.push(Event::LifeLost(controller, count));
+                    }
+                }
+                Effect::DrawCardsPerSourceCounter { counter } => {
+                    let count = self.source_counters_on_resolution(source_id, *counter)?;
+                    let count = u8::try_from(count).map_err(|_| EngineError::ArithmeticOverflow)?;
+                    if count > 0 {
+                        self.draw_cards(controller, count)?;
+                    }
+                }
+                // Resolved only with explicit answers (`resolve_top_with_discover_choice`).
+                Effect::Discover { .. } => return Err(EngineError::MissingRandomChoice),
                 Effect::DrawCards { amount } => self.draw_cards(controller, *amount)?,
                 Effect::PutCommanderFromCommandZoneIntoHand => {
                     self.put_commander_into_hand(controller)?
@@ -8078,9 +8343,9 @@ impl GameState {
                                     .ok_or(EngineError::UnknownPermanent)?;
                                 source.plus_one_counters += amount;
                             }
-                            // Wish counters are stored only on registered game objects; an
-                            // unregistered legacy source fails closed.
-                            CounterType::Wish => {
+                            // Wish and burden counters are stored only on registered game
+                            // objects; an unregistered legacy source fails closed.
+                            CounterType::Wish | CounterType::Burden => {
                                 let card = self
                                     .registered_card_on_battlefield(source_id)
                                     .ok_or(EngineError::StaticEffectCannotResolve)?;
@@ -9079,6 +9344,49 @@ impl GameState {
             .eliminated)
     }
 
+    /// The players an `AffectedPlayer` names, in turn order (`for_each_affected_player`).
+    fn affected_players(
+        &self,
+        controller: PlayerId,
+        affected: crate::ir::AffectedPlayer,
+    ) -> Result<Vec<PlayerId>, EngineError> {
+        use crate::ir::AffectedPlayer;
+        Ok(match affected {
+            AffectedPlayer::Controller => vec![controller],
+            AffectedPlayer::EachOpponent => {
+                let mut opponents = Vec::new();
+                for player in 0..self.players.len() {
+                    if player != controller
+                        && !self
+                            .game
+                            .player(game::PlayerId::new(player as u32))
+                            .map_err(EngineError::Game)?
+                            .eliminated
+                    {
+                        opponents.push(player);
+                    }
+                }
+                opponents
+            }
+            AffectedPlayer::ActivePlayer => vec![self.active_player],
+            AffectedPlayer::TargetPlayer => return Err(EngineError::MissingTarget),
+        })
+    }
+
+    /// The number of `counter` counters on a resolving ability's source permanent (XMage
+    /// `CountersSourceCount`). A source that left the battlefield would be read from its last
+    /// known information, which is not modeled: that fails closed.
+    fn source_counters_on_resolution(
+        &self,
+        source_id: ObjectId,
+        counter: CounterType,
+    ) -> Result<u32, EngineError> {
+        let card = self
+            .registered_card_on_battlefield(source_id)
+            .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
+        self.counters_on(card, counter)
+    }
+
     fn for_each_affected_player(
         &mut self,
         controller: PlayerId,
@@ -9670,6 +9978,13 @@ pub enum EngineError {
     UnsupportedDiesTrigger,
     /// A token copy in a shape the engine does not model (a copied eternalize ability).
     UnsupportedTokenCopy,
+    /// An effect or intervening-if reads its source permanent (its counters, or whether it was
+    /// cast), but the source left the battlefield: its last known information is not modeled.
+    UnsupportedSourceLastKnownInformation,
+    /// A Discover resolved with answers the effect can't use: `cast` given when nothing was
+    /// discovered, or the bottom order not exactly the other exiled cards.
+    /// (`MissingRandomChoice` covers a missing answer.)
+    InvalidDiscoverChoice,
 }
 
 #[cfg(test)]

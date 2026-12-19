@@ -22,6 +22,7 @@ mod metalcraft;
 mod phase_channel_aura;
 mod portal_key_forge;
 mod random_spells;
+mod ring_carnosaur;
 mod spells;
 mod stash;
 mod tokens;
@@ -45,6 +46,7 @@ pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
 pub use portal_key_forge::{PkfCard, PkfRole, PkfScenario, PkfStep, PkfZone};
 pub use random_spells::{RsCard, RsRole, RsScenario, RsStep, RsZone};
+pub use ring_carnosaur::{RcCard, RcRole, RcScenario, RcStep, RcZone};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
 pub use stash::{StashScenario, StashStep};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
@@ -260,6 +262,12 @@ pub enum ScenarioAction {
     /// activation, in a registered world with every choice an explicit answer.
     TwoFaced {
         case: TfScenario,
+    },
+    /// The One Ring's cast-only protection, burden upkeep and draw; Trumpeting Carnosaur's
+    /// discover (explicit cast-or-hand and random bottom order answers) and hand damage
+    /// ability, in a registered world with every choice an explicit answer.
+    RingCarnosaur {
+        case: RcScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -554,6 +562,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(two_faced) = two_faced::generate(card) else {
         return scenarios;
     };
+    let Some(ring_carnosaur) = ring_carnosaur::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -574,6 +585,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(portal_key_forge);
     scenarios.extend(flail_fanatic_vaultborn);
     scenarios.extend(two_faced);
+    scenarios.extend(ring_carnosaur);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -615,6 +627,10 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Conqueror's Flail's, Fanatic of Rhonas's, and Vaultborn Tyrant's abilities belong to
         // `flail_fanatic_vaultborn`.
         if flail_fanatic_vaultborn::owns_ability(ability) {
+            continue;
+        }
+        // The One Ring's and Trumpeting Carnosaur's abilities belong to `ring_carnosaur`.
+        if ring_carnosaur::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -787,6 +803,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || random_spells::owns_ability(ability)
             || portal_key_forge::owns_ability(ability)
             || flail_fanatic_vaultborn::owns_ability(ability)
+            || ring_carnosaur::owns_ability(ability)
         {
             continue;
         }
@@ -1412,6 +1429,9 @@ pub fn execute(
     }
     if let ScenarioAction::TwoFaced { case } = action {
         return two_faced::execute(card, case);
+    }
+    if let ScenarioAction::RingCarnosaur { case } = action {
+        return ring_carnosaur::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

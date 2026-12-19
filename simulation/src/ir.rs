@@ -378,6 +378,11 @@ pub enum Condition {
     /// the trigger source was not a token. Only valid as the intervening-if of Vaultborn
     /// Tyrant's dies trigger (`is_vaultborn_tyrant_dies_trigger`).
     SourceIsNotToken,
+    /// "If you cast it" (XMage `CastFromEverywhereSourceCondition`): the source permanent
+    /// entered the battlefield as a resolving spell (from any zone it was cast from), and it
+    /// is still that object. Only valid as the intervening-if of The One Ring's ETB trigger
+    /// (`is_one_ring_protection_trigger`).
+    SourceWasCast,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1056,6 +1061,35 @@ pub enum Effect {
     /// damage, attachments, and non-copy effects are not copied), with the artifact card type
     /// added. Only valid as Vaultborn Tyrant's dies trigger (`is_vaultborn_tyrant_dies_trigger`).
     CreateArtifactTokenCopyOfSource,
+    /// "You gain protection from everything until your next turn" (XMage
+    /// `GainAbilityControllerEffect(new ProtectionFromEverythingAbility(),
+    /// Duration.UntilYourNextTurn)`): until the controller's next turn begins, the controller
+    /// can't be the target of spells or abilities (their own included) and all damage that
+    /// would be dealt to them is prevented (CR 702.16b, 702.16e, 702.16j). Life loss is not
+    /// damage and still happens. Only valid in The One Ring's ETB trigger.
+    ControllerGainsProtectionFromEverythingUntilYourNextTurn,
+    /// "You lose 1 life for each `counter` counter on this" (XMage
+    /// `LoseLifeSourceControllerEffect(new CountersSourceCount(counter))`), counted on
+    /// resolution from the source permanent or its last known information. Only valid in The
+    /// One Ring's upkeep trigger.
+    ControllerLosesLifePerSourceCounter {
+        counter: CounterType,
+    },
+    /// "Draw a card for each `counter` counter on this" (XMage
+    /// `DrawCardSourceControllerEffect(new CountersSourceCount(counter))`), counted on
+    /// resolution from the source permanent or its last known information. Only valid in The
+    /// One Ring's tap ability, after its `AddCountersToSource`.
+    DrawCardsPerSourceCounter {
+        counter: CounterType,
+    },
+    /// Discover N (CR 701.57, XMage `DiscoverEffect(N)`): exile cards from the top of your
+    /// library until you exile a nonland card with mana value N or less; cast it without
+    /// paying its mana cost or put it into your hand; put the rest on the bottom in a random
+    /// order. Resolved only with explicit answers (`GameState::resolve_top_with_discover_choice`);
+    /// every other path fails closed. Only valid in Trumpeting Carnosaur's ETB trigger.
+    Discover {
+        amount: u8,
+    },
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -1324,6 +1358,9 @@ pub enum AffectedPlayer {
 pub enum CounterType {
     PlusOnePlusOne,
     Wish,
+    /// Burden counters (XMage `CounterType.BURDEN`). Only valid in The One Ring's shape
+    /// (`is_the_one_ring_card`).
+    Burden,
 }
 
 impl CounterType {
@@ -1332,6 +1369,7 @@ impl CounterType {
         match self {
             Self::PlusOnePlusOne => "+1/+1",
             Self::Wish => "wish",
+            Self::Burden => "burden",
         }
     }
 }
@@ -1623,6 +1661,7 @@ impl CardDefinition {
             validate_alt_cost_modal_parts(self, ability)?;
             validate_random_spell_parts(self, ability)?;
             validate_jeskas_will_parts(self, ability)?;
+            validate_ring_carnosaur_parts(self, ability)?;
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -4023,6 +4062,228 @@ fn validate_jeskas_will_parts(card: &CardDefinition, ability: &Ability) -> Resul
     Ok(())
 }
 
+/// XMage's `TargetCreatureOrPlaneswalker()`: exactly one creature or planeswalker on the
+/// battlefield, any controller.
+pub fn creature_or_planeswalker_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.card_types = vec![CardType::Creature, CardType::Planeswalker];
+    target
+}
+
+/// The One Ring's "When The One Ring enters, if you cast it, you gain protection from
+/// everything until your next turn.": a controller-scoped ETB trigger with the intervening-if
+/// `SourceWasCast` and the single effect
+/// `ControllerGainsProtectionFromEverythingUntilYourNextTurn`.
+pub fn is_one_ring_protection_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: Some(Condition::SourceWasCast),
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn]
+}
+
+/// The One Ring's "At the beginning of your upkeep, you lose 1 life for each burden counter
+/// on The One Ring.": an unconditional controller-scoped upkeep trigger.
+pub fn is_one_ring_upkeep_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Upkeep,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects
+            == [Effect::ControllerLosesLifePerSourceCounter {
+                counter: CounterType::Burden,
+            }]
+}
+
+/// The One Ring's "{T}: Put a burden counter on The One Ring, then draw a card for each burden
+/// counter on The One Ring.": an unconditional targetless activated ability costing `{T}`.
+pub fn is_one_ring_draw_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.cost == Cost::TapSource
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::AddCountersToSource {
+                    counter: CounterType::Burden,
+                    amount: 1,
+                },
+                Effect::DrawCardsPerSourceCounter {
+                    counter: CounterType::Burden,
+                },
+            ]
+}
+
+/// The One Ring: a legendary {4} artifact whose abilities are exactly, in XMage's constructor
+/// order, indestructible, the protection ETB trigger, the burden upkeep trigger, and the
+/// burden draw ability.
+pub fn is_the_one_ring_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Artifact]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(4)]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [indestructible, protection, upkeep, draw]
+                if is_plain_static_ability(
+                    indestructible,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Indestructible },
+                )
+                    && is_one_ring_protection_trigger(protection)
+                    && is_one_ring_upkeep_trigger(upkeep)
+                    && is_one_ring_draw_ability(draw)
+        )
+}
+
+/// Trumpeting Carnosaur's "When this creature enters, discover 5.": an unconditional
+/// controller-scoped ETB trigger whose single effect is `Discover { amount: 5 }`.
+pub fn is_carnosaur_discover_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::Discover { amount: 5 }]
+}
+
+/// Trumpeting Carnosaur's "{2}{R}, Discard this card: It deals 3 damage to target creature or
+/// planeswalker." (XMage `SimpleActivatedAbility(Zone.HAND, DamageTargetEffect(3),
+/// ManaCostsImpl("{2}{R}"))` + `DiscardSourceCost` + `TargetCreatureOrPlaneswalker`): an
+/// unconditional activated ability from the hand (instant timing) with cost
+/// `Composite([Mana({2}{R}), DiscardSource])`, one `creature_or_planeswalker_target`, and the
+/// single effect `DealDamageToTarget { amount: 3 }`.
+pub fn is_carnosaur_hand_damage_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets == [creature_or_planeswalker_target()]
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Red]),
+                Cost::DiscardSource,
+            ])
+        && ability.effects == [Effect::DealDamageToTarget { amount: 3 }]
+}
+
+/// Trumpeting Carnosaur: a nonlegendary {4}{R}{R} Dinosaur creature 7/6 whose abilities are
+/// exactly, in XMage's constructor order, trample, the discover ETB trigger, and the hand
+/// damage ability.
+pub fn is_trumpeting_carnosaur_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Named("DINOSAUR".into())]
+        && card.mana_cost == [ManaSymbol::Generic(4), ManaSymbol::Red, ManaSymbol::Red]
+        && card.power == 7
+        && card.toughness == 6
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [trample, discover, damage]
+                if is_plain_static_ability(
+                    trample,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Trample },
+                )
+                    && is_carnosaur_discover_trigger(discover)
+                    && is_carnosaur_hand_damage_ability(damage)
+        )
+}
+
+fn is_ring_carnosaur_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn
+        | Effect::ControllerLosesLifePerSourceCounter { .. }
+        | Effect::DrawCardsPerSourceCounter { .. }
+        | Effect::Discover { .. }
+        | Effect::AddCountersToSource {
+            counter: CounterType::Burden,
+            ..
+        } => true,
+        Effect::DoIfCostPaid { effect, .. } => is_ring_carnosaur_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_ring_carnosaur_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_ring_carnosaur_effect)),
+        _ => false,
+    }
+}
+
+fn condition_mentions_source_was_cast(condition: &Condition) -> bool {
+    match condition {
+        Condition::SourceWasCast => true,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            conditions.iter().any(condition_mentions_source_was_cast)
+        }
+        Condition::Not(condition) => condition_mentions_source_was_cast(condition),
+        _ => false,
+    }
+}
+
+fn cost_mentions_burden(cost: &Cost) -> bool {
+    match cost {
+        Cost::RemoveCounters {
+            counter: CounterType::Burden,
+            ..
+        } => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_burden),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only The One Ring or Trumpeting Carnosaur may have
+/// (player protection, burden counters, per-counter life loss or draw, "if you cast it", or
+/// discover), or is one of their exact abilities.
+pub fn is_ring_carnosaur_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_ring_carnosaur_effect)
+        || ability
+            .trigger
+            .as_ref()
+            .and_then(|trigger| trigger.condition.as_ref())
+            .is_some_and(condition_mentions_source_was_cast)
+        || ability
+            .activation_condition
+            .as_ref()
+            .is_some_and(condition_mentions_source_was_cast)
+        || cost_mentions_burden(&ability.cost)
+        || is_one_ring_protection_trigger(ability)
+        || is_one_ring_upkeep_trigger(ability)
+        || is_one_ring_draw_ability(ability)
+        || is_carnosaur_discover_trigger(ability)
+        || is_carnosaur_hand_damage_ability(ability)
+}
+
+/// Validate The One Ring's and Trumpeting Carnosaur's parts: each may appear only in its exact
+/// card shape.
+fn validate_ring_carnosaur_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_ring_carnosaur_family_part(ability)
+        && !is_the_one_ring_card(card)
+        && !is_trumpeting_carnosaur_card(card)
+    {
+        return Err("player protection, burden counters, per-counter life loss and draws, \"if you cast it\", and discover require exactly The One Ring's or Trumpeting Carnosaur's card shape".into());
+    }
+    Ok(())
+}
+
 fn is_random_spell_effect(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
@@ -4809,11 +5070,11 @@ fn validate_phase_channel_aura_parts(
             .targets
             .iter()
             .any(|target| target.filter.land_alternative_nonbasic);
-    if channel_parts
-        && !is_boseiju_channel_ability(ability)
-        && !(is_sokenzan_channel_ability(ability) && is_sokenzan_card(card))
-    {
-        return Err("discard-this-card costs, legendary-creature cost reduction, nonbasic-land target alternatives, and target-controller land searches require exactly Boseiju, Who Endures' or Sokenzan, Crucible of Defiance's channel shape".into());
+    let channel_shape = is_boseiju_channel_ability(ability)
+        || (is_sokenzan_channel_ability(ability) && is_sokenzan_card(card))
+        || (is_carnosaur_hand_damage_ability(ability) && is_trumpeting_carnosaur_card(card));
+    if channel_parts && !channel_shape {
+        return Err("discard-this-card costs, legendary-creature cost reduction, nonbasic-land target alternatives, and target-controller land searches require exactly Boseiju, Who Endures', Sokenzan, Crucible of Defiance's, or Trumpeting Carnosaur's hand-activated shape".into());
     }
     if ability
         .effects

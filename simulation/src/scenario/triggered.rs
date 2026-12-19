@@ -504,6 +504,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         if !is_triggered_step_family(ability)
             || super::metalcraft::is_metalcraft_family(ability)
             || super::upkeep_draw::owns_ability(ability)
+            || super::ring_carnosaur::owns_ability(ability)
         {
             continue;
         }

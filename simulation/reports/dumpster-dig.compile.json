@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 93,
-  "unsupported_cards": 7,
+  "supported_cards": 95,
+  "unsupported_cards": 5,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -4611,9 +4611,93 @@
     {
       "name": "The One Ring",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "The One Ring",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": "SourceWasCast",
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ControllerGainsProtectionFromEverythingUntilYourNextTurn"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Upkeep",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ControllerLosesLifePerSourceCounter": {
+                  "counter": "Burden"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddCountersToSource": {
+                  "counter": "Burden",
+                  "amount": 1
+                }
+              },
+              {
+                "DrawCardsPerSourceCounter": {
+                  "counter": "Burden"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Thran Dynamo",
@@ -4773,9 +4857,112 @@
     {
       "name": "Trumpeting Carnosaur",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new DiscoverEffect(5)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Trumpeting Carnosaur",
+        "mana_cost": [
+          {
+            "Generic": 4
+          },
+          "Red",
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 7,
+        "toughness": 6,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Discover": {
+                  "amount": 5
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 2
+                    },
+                    "Red"
+                  ]
+                },
+                "DiscardSource"
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Creature",
+                    "Planeswalker"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              {
+                "DealDamageToTarget": {
+                  "amount": 3
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Tyrranax Rex",

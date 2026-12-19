@@ -6,21 +6,40 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED on Claude 5-hour limit Dec 19, 2026 ~14:56 UTC — Bello 93/100
+## The One Ring + Trumpeting Carnosaur slice finished Dec 19, 2026 — Bello 95/100, extraction 145/949
 
-- "You've hit your 5-hour limit · resets 6:10pm (UTC)". Resume expected
-  Dec 19, 2026 ~18:10 UTC (+~15 min cron). Pause recorded cr.py + runstate.
-- This window (resumed after weekly-limit reset 13:00 UTC): Flail/Fanatic/
-  Vaultborn slice finished and pushed (ae811aa, 89/100 on the NEW DeckCheck
-  list — Gamble/Jeska's Will in, Mana Vault/Mox Diamond out); Gamble +
-  Jeska's Will slice pushed (f4d37e6, 91/100); Cragcrown Pathway + Monster
-  Manual two-faced slice pushed (1f1d3c8, 93/100, extraction 143/949).
-  All gates green each slice; main and branch in sync at 1f1d3c8.
-- Limit hit at the start of The One Ring + Trumpeting Carnosaur slice;
-  no partial work, tree clean. Remaining unsupported (7): Etali, Primal
-  Conqueror (non-land DFC), Hanweir Battlements (meld), The One Ring,
-  Trumpeting Carnosaur (Discover), Urza's Saga, Trading Post + Unwinding
-  Clock (blocked/unwaived, never waive).
+- Resumed after the Dec 19 Pro-limit pause. Oracle text taken from the pinned XMage
+  classes (not memory): The One Ring's `{T}` puts a burden counter *then* draws per
+  counter; Trumpeting Carnosaur is a 7/6 trampler whose hand ability is `{2}{R}`, discard
+  it: **3** damage to target creature or planeswalker.
+- New IR: `CounterType::Burden`, `Condition::SourceWasCast` ("if you cast it"),
+  `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`,
+  `ControllerLosesLifePerSourceCounter`, `DrawCardsPerSourceCounter`, `Discover { amount }`;
+  all valid only in the two exact card shapes (`ir::is_the_one_ring_card`,
+  `ir::is_trumpeting_carnosaur_card`, `validate_ring_carnosaur_parts`). Extractor
+  `xmage_ring_carnosaur.rs` (exact constructor templates, imports, members, class count).
+- Engine: permanents that entered as resolving spells are tracked (`cast_permanents`) for
+  "if you cast it"; player protection from everything (`protected_players`) prevents
+  noncombat damage (`DealDamage`, Reckless Handling), makes the player untargetable
+  (Jeska's Will), ends as that player's next turn begins; combat damage to a protected
+  player fails closed (`UnsupportedCombat`). Per-counter effects read the source on
+  resolution; a source that left the battlefield fails closed
+  (`UnsupportedSourceLastKnownInformation`, no LKI modeled). Discover resolves only via
+  `resolve_top_with_discover_choice` (explicit cast-or-hand answer + explicit random bottom
+  order, validated; plain resolution is `MissingRandomChoice`; free cast of
+  instants/sorceries etc. fails closed like Trickery; commanders/two-faced nonland cards in
+  the exiled run fail closed). `activate_from_hand` now honors a target spec's minimum.
+- Scenarios `scenario/ring_carnosaur.rs`: 28 Ring + 34 Carnosaur executed scenarios; all
+  generic mutations plus 26 card-specific ones (`ring_carnosaur_mutations`) killed.
+- Live XMage: The One Ring 6/6, Trumpeting Carnosaur 9/9, both passed on attempt 1, no
+  AUTO_SERVER warning, no waivers. Discover's random bottom order is never pinned; live
+  assertions are order-insensitive.
+- Goldfish: both held, never cast/activated (`is_held_ring_carnosaur_card`, documented).
+- Gates: fmt, clippy -D warnings, cargo test, Python adapter tests (33), verify-phase1 all
+  pass. compile-deck exits 1 by design; compile 95/100.
+- 5 unsupported: Etali, Primal Conqueror (no public class / nonland MDFC), Hanweir
+  Battlements (meld), Urza's Saga (saga/library search), plus blocked Trading Post and
+  Unwinding Clock (need live.json; never waive).
 
 ## Cragcrown Pathway + Monster Manual slice finished Dec 19, 2026 — Bello 93/100, extraction 143/949
 

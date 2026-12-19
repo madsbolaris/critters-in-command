@@ -1193,6 +1193,19 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_held_flail_fanatic_vaultborn_card(card) {
             continue;
         }
+        // The One Ring and Trumpeting Carnosaur are exact (their parts are only valid in their
+        // exact shapes) and never cast (`is_held_ring_carnosaur_card`).
+        if card
+            .abilities
+            .iter()
+            .any(crate::ir::is_ring_carnosaur_family_part)
+            && !is_held_ring_carnosaur_card(card)
+        {
+            bail!("{card_path}: unsupported player protection, burden, or discover configuration");
+        }
+        if is_held_ring_carnosaur_card(card) {
+            continue;
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
@@ -1241,6 +1254,24 @@ fn is_held_lands_part(ability: &Ability) -> bool {
 ///
 /// All three stay in hand (they still count toward hand size and discard choices); this is a
 /// pure under-use, never an illegal or approximated action.
+/// The One Ring and Trumpeting Carnosaur are never cast and Carnosaur's hand ability is never
+/// activated (`is_castable_card` is false; each card is exact, `ir::is_the_one_ring_card`,
+/// `ir::is_trumpeting_carnosaur_card`). Conservative documented policy:
+///
+/// - The One Ring: its value is the burden draw engine, whose growing life loss and draw
+///   count would need a policy for when to stop tapping it (and its protection only matters
+///   against an opponent); the goldfish has no such policy, so it stays in hand;
+/// - Trumpeting Carnosaur: its enters trigger discovers 5, whose random bottom order and
+///   cast-or-hand choice are explicit engine inputs the goldfish never draws (randomness is
+///   never sampled here), and its hand ability needs a creature target the goldfish never
+///   has worth shooting; it is never cast or activated.
+///
+/// Both stay in hand (they still count toward hand size and discard choices); this is a pure
+/// under-use, never an illegal or approximated action.
+fn is_held_ring_carnosaur_card(card: &CardDefinition) -> bool {
+    crate::ir::is_the_one_ring_card(card) || crate::ir::is_trumpeting_carnosaur_card(card)
+}
+
 fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
     crate::ir::is_bonehoard_dracosaur_card(card)
         || crate::ir::is_coercive_portal_card(card)
@@ -2104,7 +2135,8 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         | Condition::ManaValueAtLeast(_)
         | Condition::XAtLeast(_)
         | Condition::SorcerySpeed
-        | Condition::SourceIsNotToken => {
+        | Condition::SourceIsNotToken
+        | Condition::SourceWasCast => {
             bail!("{path}: condition {condition:?} is unsupported")
         }
     }
@@ -2257,7 +2289,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::OpponentsCantCastSpellsDuringYourTurnWhileAttachedToCreature
         | Effect::AttachSourceEquipmentToTarget
         | Effect::EternalizeSourceCard
-        | Effect::CreateArtifactTokenCopyOfSource => {
+        | Effect::CreateArtifactTokenCopyOfSource
+        | Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn
+        | Effect::ControllerLosesLifePerSourceCounter { .. }
+        | Effect::DrawCardsPerSourceCounter { .. }
+        | Effect::Discover { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -4596,7 +4632,8 @@ fn activation_condition_holds(
         | Condition::ManaValueAtLeast(_)
         | Condition::XAtLeast(_)
         | Condition::SorcerySpeed
-        | Condition::SourceIsNotToken => {
+        | Condition::SourceIsNotToken
+        | Condition::SourceWasCast => {
             bail!("unsupported activation condition reached runtime: {condition:?}")
         }
     }
@@ -4946,7 +4983,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !crate::ir::is_forsaken_monument_card(card)
         && !is_held_upkeep_draw_card(card)
         && !is_held_portal_key_forge_card(card)
-        && !is_held_flail_fanatic_vaultborn_card(card))
+        && !is_held_flail_fanatic_vaultborn_card(card)
+        && !is_held_ring_carnosaur_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
@@ -11707,6 +11745,36 @@ mod tests {
             );
         }
         assert!(simulation.state.cards_in(Zone::Exile).is_empty());
+    }
+
+    #[test]
+    fn ring_and_carnosaur_pass_preflight_and_are_held() {
+        let ring = crate::generated::the_one_ring::definition().clone();
+        let carnosaur = crate::generated::trumpeting_carnosaur::definition().clone();
+        validate_runtime_capabilities(&[ring.clone(), carnosaur.clone()]).unwrap();
+        // A burden or discover part on any other card fails the preflight.
+        let mut changed = ring.clone();
+        changed.mana_cost = vec![ManaSymbol::Generic(3)];
+        assert!(validate_runtime_capabilities(&[changed]).is_err());
+        let mut changed = carnosaur.clone();
+        changed.power = 6;
+        assert!(validate_runtime_capabilities(&[changed]).is_err());
+        let mut simulation = uprising_game(8);
+        let held: Vec<_> = [ring, carnosaur]
+            .into_iter()
+            .map(|card| {
+                assert!(!is_castable_card(&card), "{}", card.name);
+                hand_card(&mut simulation, card)
+            })
+            .collect();
+        add_green(&mut simulation, 10);
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
     }
 
     fn alt_cost_modal_instants() -> [CardDefinition; 3] {

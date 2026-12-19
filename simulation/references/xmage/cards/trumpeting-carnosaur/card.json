@@ -1,0 +1,12 @@
+{
+  "name": "Trumpeting Carnosaur",
+  "slug": "trumpeting-carnosaur",
+  "xmage_class": "TrumpetingCarnosaur",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "80515426dd0dc3656bc24655a2a1118c40fb75f079fb9c0e284230b514c012ec",
+  "generated_module": "trumpeting_carnosaur",
+  "adapter_class": "CicGeneratedTrumpetingCarnosaurTest"
+}

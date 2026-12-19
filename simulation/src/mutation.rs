@@ -478,6 +478,132 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(portal_key_forge_mutations(card));
     mutations.extend(flail_fanatic_vaultborn_mutations(card));
     mutations.extend(two_faced_mutations(card));
+    mutations.extend(ring_carnosaur_mutations(card));
+    mutations
+}
+
+/// Mutations for The One Ring (the protection trigger's cast condition and effect, the upkeep
+/// trigger's effect, counter kind, and scope, the tap ability's counter, order, and draw
+/// count, indestructible, the mana cost) and Trumpeting Carnosaur (discover's number or
+/// absence, the hand ability's damage, mana cost, discard cost, and target, trample, its
+/// power/toughness, the mana cost). The registered worlds cast both cards, so every one is
+/// behavioral.
+pub fn ring_carnosaur_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{CounterType, Effect as E, ManaSymbol, TriggerScope};
+    type Edit = fn(&mut CardDefinition);
+    let edits: Vec<(&'static str, Edit)> = if crate::ir::is_the_one_ring_card(card) {
+        vec![
+            ("the protection does not need the Ring cast", |card| {
+                if let Some(trigger) = card.abilities[1].trigger.as_mut() {
+                    trigger.condition = None;
+                }
+            }),
+            ("the protection trigger does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("the protection trigger draws instead", |card| {
+                card.abilities[1].effects = vec![E::DrawCards { amount: 1 }];
+            }),
+            ("the upkeep draws instead of losing life", |card| {
+                card.abilities[2].effects = vec![E::DrawCardsPerSourceCounter {
+                    counter: CounterType::Burden,
+                }];
+            }),
+            ("the upkeep counts wish counters", |card| {
+                card.abilities[2].effects = vec![E::ControllerLosesLifePerSourceCounter {
+                    counter: CounterType::Wish,
+                }];
+            }),
+            ("the upkeep triggers on every player's upkeep", |card| {
+                if let Some(trigger) = card.abilities[2].trigger.as_mut() {
+                    trigger.scope = TriggerScope::EachPlayer;
+                }
+            }),
+            ("the tap ability adds no burden counter", |card| {
+                card.abilities[3].effects.remove(0);
+            }),
+            ("the tap ability adds two burden counters", |card| {
+                card.abilities[3].effects[0] = E::AddCountersToSource {
+                    counter: CounterType::Burden,
+                    amount: 2,
+                };
+            }),
+            ("the tap ability draws before adding the counter", |card| {
+                card.abilities[3].effects.swap(0, 1);
+            }),
+            ("the tap ability draws one card", |card| {
+                card.abilities[3].effects[1] = E::DrawCards { amount: 1 };
+            }),
+            ("the tap ability counts +1/+1 counters", |card| {
+                card.abilities[3].effects[1] = E::DrawCardsPerSourceCounter {
+                    counter: CounterType::PlusOnePlusOne,
+                };
+            }),
+            ("the Ring is not indestructible", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the Ring costs {3}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(3)];
+            }),
+        ]
+    } else if crate::ir::is_trumpeting_carnosaur_card(card) {
+        vec![
+            ("discover 4", |card| {
+                card.abilities[1].effects = vec![E::Discover { amount: 4 }];
+            }),
+            ("discover 6", |card| {
+                card.abilities[1].effects = vec![E::Discover { amount: 6 }];
+            }),
+            ("no discover", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            ("discover only if it was cast", |card| {
+                if let Some(trigger) = card.abilities[1].trigger.as_mut() {
+                    trigger.condition = Some(crate::ir::Condition::SourceWasCast);
+                }
+            }),
+            ("the hand ability deals 2", |card| {
+                card.abilities[2].effects = vec![E::DealDamageToTarget { amount: 2 }];
+            }),
+            ("the hand ability deals 4", |card| {
+                card.abilities[2].effects = vec![E::DealDamageToTarget { amount: 4 }];
+            }),
+            ("the hand ability costs {1}{R}", |card| {
+                card.abilities[2].cost = crate::ir::Cost::Composite(vec![
+                    crate::ir::Cost::Mana(vec![ManaSymbol::Generic(1), ManaSymbol::Red]),
+                    crate::ir::Cost::DiscardSource,
+                ]);
+            }),
+            ("the hand ability costs {2}{G}", |card| {
+                card.abilities[2].cost = crate::ir::Cost::Composite(vec![
+                    crate::ir::Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Green]),
+                    crate::ir::Cost::DiscardSource,
+                ]);
+            }),
+            ("the hand ability does not discard", |card| {
+                card.abilities[2].cost =
+                    crate::ir::Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Red]);
+            }),
+            ("the hand ability targets any permanent", |card| {
+                card.abilities[2].targets = vec![crate::ir::any_permanent_target()];
+            }),
+            ("no trample", |card| {
+                card.abilities.remove(0);
+            }),
+            ("it is a 6/6", |card| {
+                card.power = 6;
+            }),
+            ("it costs {5}{R}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(5), ManaSymbol::Red];
+            }),
+        ]
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 
@@ -4061,7 +4187,7 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                 continue;
             };
             let other = match counter {
-                CounterType::Wish => CounterType::PlusOnePlusOne,
+                CounterType::Wish | CounterType::Burden => CounterType::PlusOnePlusOne,
                 CounterType::PlusOnePlusOne => CounterType::Wish,
             };
             let mut changes = vec![
@@ -4559,7 +4685,7 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                         changes.push(("enter with one fewer counter", counter, amount - 1));
                     }
                     let other = match counter {
-                        CounterType::Wish => CounterType::PlusOnePlusOne,
+                        CounterType::Wish | CounterType::Burden => CounterType::PlusOnePlusOne,
                         CounterType::PlusOnePlusOne => CounterType::Wish,
                     };
                     changes.push(("change entry counter type", other, amount));

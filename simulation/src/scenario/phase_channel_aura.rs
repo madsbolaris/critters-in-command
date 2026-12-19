@@ -189,7 +189,8 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
 /// unsupported shape.
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
-    if !owns_card(card) {
+    // Trumpeting Carnosaur's hand ability (discard this card) belongs to `ring_carnosaur`.
+    if !owns_card(card) || crate::ir::is_trumpeting_carnosaur_card(card) {
         return Some(None);
     }
     if crate::ir::is_wild_growth_card(card) {

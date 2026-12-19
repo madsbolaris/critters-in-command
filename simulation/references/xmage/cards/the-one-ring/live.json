@@ -1,0 +1,59 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4f85bb3aa9cc8e3670dff54ce2610f0b21e501c958b83c4c1d92c98a4a0a6e17",
+  "adapter_source_sha256": "9fe35305ceb1ef989864aa80d8967b991562034c9ac8222a8c929099fecb6371",
+  "prompt_sha256": "fdc6db449f5e422c64961161aa7e7fdd68e2cdc0e834d213914cc2b5f20a2e0e",
+  "scenarios": {
+    "cast-protection-prevents-damage": {
+      "method": "castRingProtectsFromDamage",
+      "status": "passed",
+      "semantics": [
+        "when The One Ring enters, if you cast it, you gain protection from everything until your next turn",
+        "damage that would be dealt to you is prevented: an opponent's Flame Rift deals no damage to you on their next turn",
+        "the protection is the player's, not the Ring's; other players are still dealt damage"
+      ]
+    },
+    "protection-ends-next-turn": {
+      "method": "protectionEndsAtYourNextTurn",
+      "status": "passed",
+      "semantics": [
+        "the protection lasts until your next turn begins",
+        "on the opponent's following turn their damage is dealt to you again"
+      ]
+    },
+    "put-not-cast-no-protection": {
+      "method": "ringPutOntoBattlefieldGivesNoProtection",
+      "status": "passed",
+      "semantics": [
+        "the enters trigger has an intervening if: a Ring that entered without being cast gives no protection",
+        "damage is then dealt to you normally"
+      ]
+    },
+    "tap-burden-draw-one": {
+      "method": "tapAddsBurdenThenDrawsOne",
+      "status": "passed",
+      "semantics": [
+        "{T}: put a burden counter on The One Ring, then draw a card for each burden counter on it",
+        "the first activation puts one burden counter and draws one card",
+        "the draw counts the counter added by the same ability"
+      ]
+    },
+    "burden-upkeep-and-draw-two": {
+      "method": "secondActivationLosesLifeAndDrawsTwo",
+      "status": "passed",
+      "semantics": [
+        "at the beginning of your upkeep you lose 1 life for each burden counter on The One Ring",
+        "the second activation (two burden counters) draws two cards",
+        "life loss is not damage and is not prevented"
+      ]
+    },
+    "indestructible": {
+      "method": "ringIsIndestructible",
+      "status": "passed",
+      "semantics": [
+        "The One Ring is indestructible: an opponent's Shatter does not destroy it"
+      ]
+    }
+  }
+}

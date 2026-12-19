@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "80515426dd0dc3656bc24655a2a1118c40fb75f079fb9c0e284230b514c012ec",
+  "adapter_source_sha256": "2251e232403f62f79fdc14251727cdfaa76150f78ac2a5d6d84a4dcb7e2b11eb",
+  "prompt_sha256": "1c844ae7f48608b4527cd7909653c114ce00253129c08f378dcf194bfc35fb09",
+  "scenarios": {
+    "discover-to-hand": {
+      "method": "discoverPutsTheCardIntoHand",
+      "status": "passed",
+      "semantics": [
+        "when Trumpeting Carnosaur enters, discover 5: exile cards from the top of your library until a nonland card with mana value 5 or less",
+        "declining the free cast puts the discovered card into your hand",
+        "the other exiled cards go to the bottom of the library (in a random order)"
+      ]
+    },
+    "discover-cast-free": {
+      "method": "discoverCastsTheCardForFree",
+      "status": "passed",
+      "semantics": [
+        "the discovered card may be cast without paying its mana cost",
+        "a cast creature card resolves onto the battlefield; no extra mana is spent"
+      ]
+    },
+    "discover-skips-mana-value-six": {
+      "method": "discoverSkipsManaValueAboveFive",
+      "status": "passed",
+      "semantics": [
+        "a nonland card with mana value 6 is not discovered by discover 5",
+        "it stays in the library while a card with mana value 5 or less is found"
+      ]
+    },
+    "discover-takes-mana-value-five": {
+      "method": "discoverTakesManaValueFive",
+      "status": "passed",
+      "semantics": [
+        "a nonland card with mana value exactly 5 is discovered"
+      ]
+    },
+    "discover-only-lands": {
+      "method": "discoverWithOnlyLandsFindsNothing",
+      "status": "passed",
+      "semantics": [
+        "with no nonland card the whole library is exiled and put back on the bottom",
+        "nothing is cast or put into the hand and no choice is asked"
+      ]
+    },
+    "hand-damage-kills": {
+      "method": "handAbilityKillsAThreeToughnessCreature",
+      "status": "passed",
+      "semantics": [
+        "{2}{R}, discard this card from your hand: it deals 3 damage to target creature or planeswalker",
+        "a 3/3 creature dealt 3 damage dies; the Carnosaur is in its owner's graveyard"
+      ]
+    },
+    "hand-damage-is-three": {
+      "method": "handAbilityLeavesAFourToughnessCreature",
+      "status": "passed",
+      "semantics": [
+        "the damage is exactly 3: a 4/4 creature survives"
+      ]
+    },
+    "hand-ability-only-from-hand": {
+      "method": "handAbilityIsNotUsableFromTheBattlefield",
+      "status": "passed",
+      "semantics": [
+        "the damage ability works only from the hand (discard this card is its cost)",
+        "it is not playable while the Carnosaur is on the battlefield"
+      ]
+    },
+    "seven-six-trample": {
+      "method": "carnosaurIsASevenSixTrampler",
+      "status": "passed",
+      "semantics": [
+        "Trumpeting Carnosaur is a 7/6 creature with trample"
+      ]
+    }
+  }
+}
