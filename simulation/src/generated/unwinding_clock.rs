@@ -23,6 +23,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             controller: ControllerPredicate::You,
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

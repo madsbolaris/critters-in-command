@@ -29,6 +29,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 2 },
         ],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

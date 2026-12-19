@@ -1,0 +1,12 @@
+{
+  "name": "Cragcrown Pathway",
+  "slug": "cragcrown-pathway",
+  "xmage_class": "CragcrownPathway",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "773f834c255e3a32bb4ede6fa2644e69363a9a26b97dd2a3347f62aa34783290",
+  "generated_module": "cragcrown_pathway",
+  "adapter_class": "CicGeneratedCragcrownPathwayTest"
+}

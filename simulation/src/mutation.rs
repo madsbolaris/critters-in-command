@@ -477,6 +477,154 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(random_spells_mutations(card));
     mutations.extend(portal_key_forge_mutations(card));
     mutations.extend(flail_fanatic_vaultborn_mutations(card));
+    mutations.extend(two_faced_mutations(card));
+    mutations
+}
+
+/// Mutations for two-faced cards. A modal double-faced land: the back face gone, swapped with
+/// the front, tapping for another color or amount, its mana ability on the stack, entering
+/// tapped, or costing life to tap. Monster Manual: the adventure gone, milling another number,
+/// doing nothing, an instant, or targeted; the put-from-hand ability mandatory, for lands, into
+/// play tapped, at sorcery speed, or costing {2}{G}. Every one is behavioral except names and
+/// the adventure's printed mana cost, which the registered worlds never read.
+pub fn two_faced_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{
+        Condition, Cost as C, Effect as E, EntryReplacement, ManaSymbol, OtherFace,
+        SearchLibraryFilter,
+    };
+    type Edit = fn(&mut CardDefinition);
+    fn back(card: &mut CardDefinition) -> &mut CardDefinition {
+        match card.other_face.as_deref_mut() {
+            Some(OtherFace::ModalBack(face) | OtherFace::Adventure(face)) => face,
+            None => unreachable!("mutation source has another face"),
+        }
+    }
+    let structural_edits: Vec<(&'static str, Edit)>;
+    let edits: Vec<(&'static str, Edit)> = match card.other_face.as_deref() {
+        Some(OtherFace::ModalBack(_)) => {
+            structural_edits = vec![("the back face is renamed", |card| {
+                back(card).name = "Other Pathway".into();
+            })];
+            vec![
+                ("the back face taps for {R}", |card| {
+                    back(card).abilities[0].effects = vec![E::AddMana {
+                        mana: ManaSymbol::Red,
+                        amount: 1,
+                    }];
+                }),
+                ("the back face taps for {G}{G}", |card| {
+                    back(card).abilities[0].effects = vec![E::AddMana {
+                        mana: ManaSymbol::Green,
+                        amount: 2,
+                    }];
+                }),
+                ("the back face is gone", |card| card.other_face = None),
+                ("the faces are swapped", |card| {
+                    let front = card.front_face();
+                    let mut swapped = back(card).clone();
+                    swapped.other_face = Some(Box::new(OtherFace::ModalBack(front)));
+                    *card = swapped;
+                }),
+                ("the back face's mana ability uses the stack", |card| {
+                    back(card).abilities[0].kind = AbilityKind::Activated;
+                }),
+                ("the back face costs life to tap", |card| {
+                    back(card).abilities[0].cost = C::PayLife(1);
+                }),
+                ("the back face enters tapped", |card| {
+                    back(card).abilities.push(crate::ir::Ability {
+                        kind: AbilityKind::Replacement,
+                        trigger: None,
+                        activation_condition: None,
+                        cost: C::None,
+                        targets: vec![],
+                        effects: vec![E::SelfEntry {
+                            replacement: EntryReplacement::AlwaysTapped,
+                        }],
+                    });
+                }),
+            ]
+        }
+        Some(OtherFace::Adventure(_)) => {
+            structural_edits = vec![
+                ("the adventure costs {1}{G}", |card| {
+                    back(card).mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Green];
+                }),
+                ("the adventure is renamed", |card| {
+                    back(card).name = "Other Study".into();
+                }),
+            ];
+            vec![
+                ("the adventure is gone", |card| card.other_face = None),
+                ("the adventure mills four", |card| {
+                    back(card).abilities[0].effects =
+                        vec![E::MillThenReturnCreatureMilledToHand { count: 4 }];
+                }),
+                ("the adventure mills six", |card| {
+                    back(card).abilities[0].effects =
+                        vec![E::MillThenReturnCreatureMilledToHand { count: 6 }];
+                }),
+                ("the adventure does nothing", |card| {
+                    back(card).abilities[0].effects.clear();
+                }),
+                (
+                    "the adventure puts a milled permanent onto the battlefield",
+                    |card| {
+                        back(card).abilities[0].effects =
+                            vec![E::MillThenMayPutPermanentFromMilled { count: 5 }];
+                    },
+                ),
+                ("the adventure is an instant", |card| {
+                    back(card).card_types = vec![CardType::Instant];
+                }),
+                ("the adventure targets a creature", |card| {
+                    back(card).abilities[0].targets = vec![crate::ir::creature_permanent_target()];
+                }),
+                ("the put is mandatory", |card| {
+                    if let E::PutFromHandOntoBattlefield { optional, .. } =
+                        &mut card.abilities[0].effects[0]
+                    {
+                        *optional = false;
+                    }
+                }),
+                ("the put is of a land card", |card| {
+                    if let E::PutFromHandOntoBattlefield { filter, .. } =
+                        &mut card.abilities[0].effects[0]
+                    {
+                        *filter = SearchLibraryFilter {
+                            card_types: vec![CardType::Land],
+                            subtypes_any: vec![],
+                            basic: None,
+                        };
+                    }
+                }),
+                ("the put enters tapped", |card| {
+                    if let E::PutFromHandOntoBattlefield { tapped, .. } =
+                        &mut card.abilities[0].effects[0]
+                    {
+                        *tapped = true;
+                    }
+                }),
+                ("the put is sorcery speed", |card| {
+                    card.abilities[0].activation_condition = Some(Condition::SorcerySpeed);
+                }),
+                ("the put costs {2}{G}", |card| {
+                    card.abilities[0].cost = C::Composite(vec![
+                        C::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::Green]),
+                        C::TapSource,
+                    ]);
+                }),
+            ]
+        }
+        None => return vec![],
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

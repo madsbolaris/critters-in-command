@@ -78,6 +78,7 @@ fn extract_basic_land(
             targets: vec![],
             effects: vec![Effect::AddMana { mana, amount: 1 }],
         }],
+        other_face: None,
     };
     card.validate().map_err(|error| anyhow!(error))?;
     Ok(Extraction {
@@ -107,6 +108,12 @@ pub fn extract_card(
 ) -> Result<Extraction> {
     let source_sha256 = format!("{:x}", Sha256::digest(source.as_bytes()));
     verify_card_class(source, expected_xmage_class)?;
+    // Two-faced cards (modal double-faced, adventurer) have their own constructor shapes.
+    if let Some(extraction) =
+        crate::xmage_faces::extract_two_faced(source, canonical_name, expected_xmage_class)?
+    {
+        return Ok(extraction);
+    }
     if let Some(extraction) = extract_fetchland(source, canonical_name, expected_xmage_class)? {
         return Ok(extraction);
     }
@@ -141,6 +148,7 @@ pub fn extract_card(
         power,
         toughness,
         abilities: vec![],
+        other_face: None,
     };
     let (card, mapped_constructors) = if let Some(entry) =
         extract_self_entry(source, expected_xmage_class, &characteristics)?
@@ -509,6 +517,7 @@ fn extract_fetchland(source: &str, name: &str, class: &str) -> Result<Option<Ext
                 destination_controller: AffectedPlayer::Controller,
             }],
         }],
+        other_face: None,
     };
     reject_unknown_semantic_constructors(source, &mapped_constructors)?;
     card.validate().map_err(|error| anyhow!(error))?;
@@ -1223,7 +1232,13 @@ pub fn count_semantic_nodes(card: &CardDefinition) -> usize {
                 + usize::from(ability.activation_condition.is_some())
         })
         .sum::<usize>();
-    characteristics + abilities
+    let other_face = match card.other_face.as_deref() {
+        Some(crate::ir::OtherFace::ModalBack(face) | crate::ir::OtherFace::Adventure(face)) => {
+            1 + count_semantic_nodes(face)
+        }
+        None => 0,
+    };
+    characteristics + abilities + other_face
 }
 
 #[cfg(test)]

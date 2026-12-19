@@ -1082,6 +1082,19 @@ fn validate_compiled_deck_metadata(deck: &CompiledDeck) -> Result<()> {
     Ok(())
 }
 
+/// Two-faced cards (`CardDefinition::other_face`) are validated whole (`CardDefinition::
+/// validate`) and the goldfish only ever uses their front face, a legal choice for both
+/// supported kinds. Conservative documented policy:
+///
+/// - Cragcrown Pathway // Timbercrown Pathway (modal double-faced lands): always played as the
+///   front face through the ordinary land drop (it taps for {R}); the back face ({G}) is never
+///   chosen, so the goldfish may under-use it for green.
+/// - Monster Manual // Zoological Study: the adventure is never cast (milling five and choosing
+///   among milled creature cards would need a library-planning policy); Monster Manual is cast
+///   as the {3}{G} artifact and its `{1}{G},{T}` put uses Quicksilver Amulet's `PutFromHand`
+///   policy.
+///
+/// The goldfish never reads `other_face`, so no unchosen face is ever used.
 fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
     if deck.is_empty() {
         bail!("runtime deck cannot be empty");
@@ -2233,6 +2246,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::DiscardAtRandom
         | Effect::AddManaForEachCardInTargetOpponentHand { .. }
         | Effect::ExileTopMayPlayThisTurn { .. }
+        | Effect::MillThenReturnCreatureMilledToHand { .. }
         | Effect::ChooseCreatureTypeAsEnters
         | Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
@@ -5746,6 +5760,7 @@ mod tests {
                     amount: 1,
                 }],
             )],
+            other_face: None,
         }
     }
 
@@ -5763,6 +5778,7 @@ mod tests {
                 Cost::TapSource,
                 vec![Effect::AddMana { mana, amount: 1 }],
             )],
+            other_face: None,
         }
     }
 
@@ -5783,6 +5799,7 @@ mod tests {
                     amount: 1,
                 }],
             )],
+            other_face: None,
         }
     }
 
@@ -5832,6 +5849,7 @@ mod tests {
                     }],
                 },
             ],
+            other_face: None,
         }
     }
 
@@ -8350,6 +8368,7 @@ mod tests {
                     amount: 1,
                 }),
             ],
+            other_face: None,
         };
         validate_runtime_capabilities(std::slice::from_ref(&definition)).unwrap();
         let mut simulation = prepare_game(&deterministic_deck(), 0, 99).unwrap();
@@ -8525,6 +8544,7 @@ mod tests {
                     amount: 1,
                 }],
             }],
+            other_face: None,
         };
         let command_tower = CardDefinition {
             name: "Command Tower".into(),
@@ -8539,6 +8559,7 @@ mod tests {
                 Cost::TapSource,
                 vec![Effect::AddManaCommanderIdentity { amount: 1 }],
             )],
+            other_face: None,
         };
         validate_runtime_capabilities(&[conditional.clone(), command_tower.clone()]).unwrap();
         let conditional_id = simulation
@@ -11583,6 +11604,60 @@ mod tests {
             crate::generated::gamble::definition().clone(),
             crate::generated::jeskas_will::definition().clone(),
         ]
+    }
+
+    #[test]
+    fn two_faced_cards_pass_preflight_and_use_only_their_front_face() {
+        let pathway = crate::generated::cragcrown_pathway::definition().clone();
+        let manual = crate::generated::monster_manual::definition().clone();
+        validate_runtime_capabilities(&[pathway.clone(), manual.clone()]).unwrap();
+        let mut creature_back = pathway.clone();
+        if let Some(crate::ir::OtherFace::ModalBack(back)) = creature_back.other_face.as_deref_mut()
+        {
+            back.card_types = vec![CardType::Creature];
+        }
+        assert!(validate_runtime_capabilities(&[creature_back]).is_err());
+
+        let mut simulation = activation_game(20);
+        let land = register_zone(
+            &mut simulation,
+            pathway,
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.definitions[&land].abilities[0].effects,
+            [Effect::AddMana {
+                mana: ManaSymbol::Red,
+                amount: 1
+            }]
+        );
+
+        let mut simulation = activation_game(20);
+        let book = register_battlefield(&mut simulation, manual);
+        for index in 0..2 {
+            register_battlefield(
+                &mut simulation,
+                basic_land(
+                    &format!("Forest {index}"),
+                    Subtype::Forest,
+                    ManaSymbol::Green,
+                ),
+            );
+        }
+        let titan = register_zone(
+            &mut simulation,
+            creature("Titan", 9),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(titan).unwrap(), Zone::Battlefield);
+        assert!(tapped(&simulation, book));
+        simulation.state.validate_invariants().unwrap();
     }
 
     #[test]

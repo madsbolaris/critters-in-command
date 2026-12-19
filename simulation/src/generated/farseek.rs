@@ -40,6 +40,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             destination_controller: AffectedPlayer::Controller,
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

@@ -27,6 +27,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             card_types: vec![CardType::Artifact],
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

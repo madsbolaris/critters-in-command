@@ -2968,6 +2968,7 @@ mod tests {
             power: 11,
             toughness: 12,
             abilities: vec![],
+            other_face: None,
         }
     }
 

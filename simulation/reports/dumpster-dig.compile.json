@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 91,
-  "unsupported_cards": 9,
+  "supported_cards": 93,
+  "unsupported_cards": 7,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1494,9 +1494,66 @@
     {
       "name": "Cragcrown Pathway",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "missing mana cost",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Cragcrown Pathway",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ],
+        "other_face": {
+          "ModalBack": {
+            "name": "Timbercrown Pathway",
+            "mana_cost": [],
+            "supertypes": [],
+            "card_types": [
+              "Land"
+            ],
+            "subtypes": [],
+            "power": 0,
+            "toughness": 0,
+            "abilities": [
+              {
+                "kind": "Mana",
+                "trigger": null,
+                "activation_condition": null,
+                "cost": "TapSource",
+                "targets": [],
+                "effects": [
+                  {
+                    "AddMana": {
+                      "mana": "Green",
+                      "amount": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "Deflecting Swat",
@@ -3146,9 +3203,103 @@
     {
       "name": "Monster Manual",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "missing mana cost",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Monster Manual",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [
+          {
+            "Named": "BOOK"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    },
+                    "Green"
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "PutFromHandOntoBattlefield": {
+                  "filter": {
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "optional": true,
+                  "tapped": false,
+                  "maximum": 1
+                }
+              }
+            ]
+          }
+        ],
+        "other_face": {
+          "Adventure": {
+            "name": "Zoological Study",
+            "mana_cost": [
+              {
+                "Generic": 2
+              },
+              "Green"
+            ],
+            "supertypes": [],
+            "card_types": [
+              "Sorcery"
+            ],
+            "subtypes": [
+              {
+                "Named": "ADVENTURE"
+              }
+            ],
+            "power": 0,
+            "toughness": 0,
+            "abilities": [
+              {
+                "kind": "Spell",
+                "trigger": null,
+                "activation_condition": null,
+                "cost": "None",
+                "targets": [],
+                "effects": [
+                  {
+                    "MillThenReturnCreatureMilledToHand": {
+                      "count": 5
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "Moonsilver Key",

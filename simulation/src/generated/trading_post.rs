@@ -126,6 +126,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             effects: vec![Effect::DrawCards { amount: 1 }],
         },
     ],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

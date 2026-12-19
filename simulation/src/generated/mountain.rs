@@ -22,6 +22,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             amount: 1,
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

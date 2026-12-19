@@ -39,6 +39,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
         }],
         effects: vec![Effect::UntapTarget],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

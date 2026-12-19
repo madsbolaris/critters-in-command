@@ -51,6 +51,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             effects: vec![Effect::DestroyTarget],
         },
     ],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

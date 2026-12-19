@@ -198,6 +198,7 @@ fn definition_of(
         power,
         toughness,
         abilities,
+        other_face: None,
     }
 }
 

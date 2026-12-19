@@ -4,9 +4,9 @@ use crate::game::{self, CardInstanceId, LibrarySearchChoice};
 use serde::{Deserialize, Serialize};
 
 use crate::ir::{
-    Ability, AbilityKind, CardDefinition, CardType, Color, Condition, ControllerPredicate, Cost,
-    CounterType, Duration, Effect, Keyword, ManaSymbol, ObjectFilter, PermanentFilter, Subtype,
-    TargetSpec, TriggerEvent, TurnCondition, Zone,
+    Ability, AbilityKind, CardDefinition, CardFace, CardType, Color, Condition,
+    ControllerPredicate, Cost, CounterType, Duration, Effect, Keyword, ManaSymbol, ObjectFilter,
+    PermanentFilter, Subtype, TargetSpec, TriggerEvent, TurnCondition, Zone,
 };
 
 pub type PlayerId = usize;
@@ -295,6 +295,16 @@ pub enum Event {
     ExiledWithPlayPermission(Vec<CardInstanceId>, PlayerId),
     /// A card was played (land) or cast (spell) from exile under a play permission.
     PlayedFromExile(CardInstanceId, PlayerId),
+    /// A modal double-faced card was played as this face.
+    FaceChosen(CardInstanceId, CardFace),
+    /// This player cast this adventurer card as its adventure.
+    AdventureCast(CardInstanceId, PlayerId),
+    /// The resolved adventure was exiled; this player may cast the card from exile.
+    ExiledOnAdventure(CardInstanceId, PlayerId),
+    /// This player cast this adventurer card from exile after its adventure.
+    CastFromAdventureExile(CardInstanceId, PlayerId),
+    /// Zoological Study returned this milled creature card to its owner's hand.
+    MilledCreatureReturned(CardInstanceId),
     /// Coercive Portal: this player voted (true: carnage, false: homage).
     Voted(PlayerId, bool),
     /// Coercive Portal's vote ended with these totals (carnage, homage).
@@ -476,6 +486,8 @@ enum CastOrigin {
     Hand,
     Exile,
     LibraryTop,
+    /// Exile, after the card's resolved adventure (CR 715.4).
+    AdventureExile,
 }
 
 /// The answers to Tibalt's Trickery's resolution (`Effect::
@@ -591,6 +603,25 @@ pub struct GameState {
     /// removed as of the last sync (its last known information when it leaves).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     dies_watch: BTreeMap<CardInstanceId, bool>,
+    /// The full two-faced definition of each two-faced card whose `definitions` entry is
+    /// currently one face (CR 712.8d-e, 715.3): a modal double-faced card played as either
+    /// face, an adventurer card cast as its adventure, or either on the stack or battlefield
+    /// as its front face. Restored as the card leaves the stack and battlefield
+    /// (`sync_faces`), so in every other zone it has its full definition again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    face_restore: BTreeMap<CardInstanceId, CardDefinition>,
+    /// Adventurer cards on the stack that were cast as their adventure (`cast_adventure`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    adventure_spells: BTreeSet<CardInstanceId>,
+    /// Adventurer cards exiled by their resolving adventure (CR 715.4): the player who may
+    /// cast the card (not the adventure) from exile and the exiled object, valid for as long as
+    /// that object remains in exile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    adventure_exile: BTreeMap<CardInstanceId, (PlayerId, game::ObjectId)>,
+    /// The answer for the resolving Zoological Study (`resolve_top_with_milled_creature_choice`):
+    /// the milled creature card to return. Only set while it resolves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    milled_creature_choice: Option<CardInstanceId>,
 }
 
 impl GameState {
@@ -621,6 +652,10 @@ impl GameState {
             color_overrides: BTreeMap::new(),
             pending_dies: Vec::new(),
             dies_watch: BTreeMap::new(),
+            face_restore: BTreeMap::new(),
+            adventure_spells: BTreeSet::new(),
+            adventure_exile: BTreeMap::new(),
+            milled_creature_choice: None,
         }
     }
 
@@ -767,7 +802,54 @@ impl GameState {
         Ok(result)
     }
 
+    /// Play a land card as the land drop. A modal double-faced card needs its face chosen
+    /// (`play_land_face`) and fails closed with `MissingFaceChoice`.
     pub fn play_land(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        choice: game::EntryChoice,
+    ) -> Result<game::EntryResult, EngineError> {
+        if self.definitions.get(&card).is_some_and(|definition| {
+            matches!(
+                definition.other_face.as_deref(),
+                Some(crate::ir::OtherFace::ModalBack(_))
+            )
+        }) {
+            return Err(EngineError::MissingFaceChoice);
+        }
+        self.play_land_as_is(card, controller, choice)
+    }
+
+    /// Play a modal double-faced land card as `face` (CR 712.12): the card enters with only
+    /// that face's characteristics (the other face does not exist on the battlefield) and gets
+    /// its full definition back when it leaves (`sync_faces`). Any card that is not modal
+    /// double-faced is `NotModalDoubleFaced`; everything else is exactly `play_land`'s (land
+    /// drop, timing, zone, entry). Failure leaves the state unchanged.
+    pub fn play_land_face(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        face: CardFace,
+        choice: game::EntryChoice,
+    ) -> Result<game::EntryResult, EngineError> {
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        let chosen = definition
+            .modal_face(face)
+            .ok_or(EngineError::NotModalDoubleFaced)?;
+        let mut next = self.clone();
+        next.face_restore.insert(card, definition.clone());
+        next.definitions.insert(card, chosen);
+        let result = next.play_land_as_is(card, controller, choice)?;
+        next.events.push(Event::FaceChosen(card, face));
+        *self = next;
+        Ok(result)
+    }
+
+    fn play_land_as_is(
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
@@ -1625,6 +1707,9 @@ impl GameState {
             CastOrigin::LibraryTop => self
                 .events
                 .push(Event::CastFromLibraryTop(card, controller)),
+            CastOrigin::AdventureExile => self
+                .events
+                .push(Event::CastFromAdventureExile(card, controller)),
         }
         self.put_permanent_spell_on_stack(card, controller)
     }
@@ -1699,6 +1784,9 @@ impl GameState {
             CastOrigin::LibraryTop => next
                 .events
                 .push(Event::CastFromLibraryTop(card, controller)),
+            CastOrigin::AdventureExile => next
+                .events
+                .push(Event::CastFromAdventureExile(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller)?;
         *self = next;
@@ -2971,6 +3059,7 @@ impl GameState {
             .filter(|card| !self.game.contains_card(*card))
             .collect();
         for card in departed {
+            self.face_restore.remove(&card);
             self.definitions.remove(&card);
             self.token_definitions.remove(&card);
             self.color_overrides.remove(&card);
@@ -2978,6 +3067,7 @@ impl GameState {
                 self.permanents.remove(&old_id);
             }
         }
+        self.sync_faces()?;
         for (index, player) in self.players.iter_mut().enumerate() {
             let id = game::PlayerId::new(index as u32);
             player.library_cards = self.game.cards_in(game::Zone::Library(id)).len();
@@ -5568,6 +5658,11 @@ impl GameState {
                 controller_search,
             )?;
         }
+        if let Some(spell) = object.spell_card
+            && next.adventure_spells.contains(&spell)
+        {
+            next.exile_resolved_adventure(spell, object.controller)?;
+        }
         next.finish_spell(object.spell_card)?;
         // Permanents that entered while the object resolved (a resolving permanent spell,
         // or cards put onto the battlefield by its effects) trigger now; their triggers go
@@ -5576,6 +5671,247 @@ impl GameState {
         next.queue_entry_triggers(&self.registered_permanents)?;
         next.queue_dies_triggers()?;
         *self = next;
+        Ok(())
+    }
+
+    /// Keep two-faced cards' definitions in step with their zones (CR 712.8, 715.3-4): a card
+    /// that left the stack and battlefield gets its full definition back; a two-faced card on
+    /// the stack or battlefield with no face chosen (its front face, or an adventurer card cast
+    /// as itself) keeps only its front face. Adventure bookkeeping is dropped for cards no
+    /// longer on the stack (`adventure_spells`) or no longer in exile as the same object
+    /// (`adventure_exile`).
+    fn sync_faces(&mut self) -> Result<(), EngineError> {
+        let on_stack_or_battlefield = |state: &Self, card: CardInstanceId| {
+            matches!(
+                state.game.zone_of(card),
+                Ok(game::Zone::Stack | game::Zone::Battlefield)
+            )
+        };
+        let stashed: Vec<_> = self.face_restore.keys().copied().collect();
+        for card in stashed {
+            if !on_stack_or_battlefield(self, card)
+                && let Some(full) = self.face_restore.remove(&card)
+            {
+                self.definitions.insert(card, full);
+            }
+        }
+        let unchosen: Vec<_> = self
+            .definitions
+            .iter()
+            .filter(|(card, definition)| {
+                definition.other_face.is_some() && on_stack_or_battlefield(self, **card)
+            })
+            .map(|(card, _)| *card)
+            .collect();
+        for card in unchosen {
+            let full = self
+                .definitions
+                .get(&card)
+                .cloned()
+                .ok_or(EngineError::MissingDefinition)?;
+            self.definitions.insert(card, full.front_face());
+            self.face_restore.insert(card, full);
+        }
+        let mut adventure_spells = std::mem::take(&mut self.adventure_spells);
+        adventure_spells.retain(|card| self.game.zone_of(*card) == Ok(game::Zone::Stack));
+        self.adventure_spells = adventure_spells;
+        let mut adventure_exile = std::mem::take(&mut self.adventure_exile);
+        adventure_exile.retain(|card, (_, object)| {
+            self.game.zone_of(*card) == Ok(game::Zone::Exile)
+                && self
+                    .game
+                    .card(*card)
+                    .is_ok_and(|instance| instance.object_id == *object)
+        });
+        self.adventure_exile = adventure_exile;
+        Ok(())
+    }
+
+    /// Whether `controller` may cast `card` from exile after its adventure (CR 715.4): the
+    /// card was exiled by its own resolving adventure that `controller` controlled, and it is
+    /// still that exiled object. Only the card (never the adventure again) is cast this way.
+    fn may_cast_from_adventure_exile(
+        &self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<bool, EngineError> {
+        let Some((allowed, object)) = self.adventure_exile.get(&card) else {
+            return Ok(false);
+        };
+        Ok(*allowed == controller
+            && self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Exile
+            && self.game.card(card).map_err(EngineError::Game)?.object_id == *object)
+    }
+
+    /// A resolved adventure is exiled instead of put into its owner's graveyard (CR 715.4);
+    /// its controller may cast the card from exile for as long as it remains exiled.
+    fn exile_resolved_adventure(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if self.game.zone_of(spell).map_err(EngineError::Game)? != game::Zone::Stack {
+            return Ok(());
+        }
+        self.game
+            .move_card(spell, game::Zone::Exile)
+            .map_err(EngineError::Game)?;
+        let object = self.game.card(spell).map_err(EngineError::Game)?.object_id;
+        self.sync_zone_counts()?;
+        self.adventure_exile.insert(spell, (controller, object));
+        self.events
+            .push(Event::ExiledOnAdventure(spell, controller));
+        Ok(())
+    }
+
+    /// Cast an adventurer card from its owner's hand as its adventure (CR 715.3): the spell
+    /// has only the adventure's characteristics (`OtherFace::Adventure`) and its spell ability's
+    /// effects. Supported adventures are untargeted sorceries (`ir::is_zoological_study_card`),
+    /// so sorcery timing applies (CR 307.1). Never from exile (an exiled adventurer card may
+    /// only be cast as the card, CR 715.4) or any zone other than the owner's hand. Like
+    /// `cast_spell`, the mana cost is not paid. A card with no adventure is `NoAdventure`.
+    /// Failure leaves the state unchanged.
+    pub fn cast_adventure(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        let adventure = definition
+            .adventure_face()
+            .cloned()
+            .ok_or(EngineError::NoAdventure)?;
+        let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+        if owner != game::PlayerId::new(controller as u32)
+            || self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Hand(owner)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if adventure.card_types.contains(&CardType::Sorcery) {
+            self.require_sorcery_timing(controller)?;
+        }
+        let [ability] = adventure.abilities.as_slice() else {
+            return Err(EngineError::UnknownAbility);
+        };
+        if ability.kind != AbilityKind::Spell || !ability.targets.is_empty() {
+            return Err(EngineError::UnknownAbility);
+        }
+        let effects = ability.effects.clone();
+        let mut next = self.clone();
+        next.face_restore.insert(card, definition);
+        next.definitions.insert(card, adventure);
+        next.game
+            .move_card(card, game::Zone::Stack)
+            .map_err(EngineError::Game)?;
+        next.game
+            .object_mut(card)
+            .map_err(EngineError::Game)?
+            .controller = game::PlayerId::new(controller as u32);
+        next.adventure_spells.insert(card);
+        next.stack.push(StackObject {
+            controller,
+            source_id: 1,
+            effects,
+            spell_card: Some(card),
+            targets: Vec::new(),
+            target_specs: Vec::new(),
+            intervening_if: None,
+            source_colors: Vec::new(),
+            x_value: None,
+            reference: None,
+            target_player: None,
+        });
+        next.events.push(Event::AdventureCast(card, controller));
+        next.events.push(Event::SpellPutOnStack(card, controller));
+        next.queue_spell_cast_triggers(card, controller)?;
+        next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Resolve the top object, Zoological Study (`Effect::MillThenReturnCreatureMilledToHand`),
+    /// returning milled creature card `choice`. The choice is required when two or more creature
+    /// cards were milled (`resolve_top` then fails closed with `MissingMilledCreatureChoice`)
+    /// and must be one of them; with exactly one, it may be given and must be that card; with
+    /// none, no choice may be given. Any other top object is `UnexpectedMilledCreatureChoice`.
+    /// Failure leaves the state unchanged.
+    pub fn resolve_top_with_milled_creature_choice(
+        &mut self,
+        choice: CardInstanceId,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().ok_or(EngineError::EmptyStack)?;
+        if !object
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::MillThenReturnCreatureMilledToHand { .. }))
+        {
+            return Err(EngineError::UnexpectedMilledCreatureChoice);
+        }
+        let mut next = self.clone();
+        next.milled_creature_choice = Some(choice);
+        next.resolve_top(None)?;
+        next.milled_creature_choice = None;
+        *self = next;
+        Ok(())
+    }
+
+    /// Resolve Zoological Study's effect for `controller` (XMage `ZoologicalStudyEffect`): mill
+    /// up to `count`, then return the single milled creature card, or the chosen one of two or
+    /// more (`milled_creature_choice`), from the graveyard to its owner's hand.
+    fn mill_then_return_creature(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+    ) -> Result<(), EngineError> {
+        let answer = self.milled_creature_choice.take();
+        let player = game::PlayerId::new(controller as u32);
+        let milled = self
+            .game
+            .mill_up_to(player, usize::from(count))
+            .map_err(EngineError::Game)?;
+        self.sync_zone_counts()?;
+        self.events
+            .push(Event::CardsMilled(controller, milled.clone()));
+        let mut creatures = Vec::new();
+        for card in &milled {
+            let owner = self.game.card(*card).map_err(EngineError::Game)?.owner;
+            if self.game.zone_of(*card).map_err(EngineError::Game)? == game::Zone::Graveyard(owner)
+                && self
+                    .definitions
+                    .get(card)
+                    .ok_or(EngineError::MissingDefinition)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            {
+                creatures.push(*card);
+            }
+        }
+        let returned = match (creatures.as_slice(), answer) {
+            ([], None) => None,
+            ([], Some(_)) => return Err(EngineError::IllegalSelection),
+            ([only], None) => Some(*only),
+            ([only], Some(card)) if card == *only => Some(card),
+            (_, None) => return Err(EngineError::MissingMilledCreatureChoice),
+            (_, Some(card)) if creatures.contains(&card) => Some(card),
+            (_, Some(_)) => return Err(EngineError::IllegalSelection),
+        };
+        if let Some(card) = returned {
+            let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(card, game::Zone::Hand(owner))
+                .map_err(EngineError::Game)?;
+            self.sync_zone_counts()?;
+            self.events.push(Event::MilledCreatureReturned(card));
+        }
         Ok(())
     }
 
@@ -7819,6 +8155,9 @@ impl GameState {
                         return Err(EngineError::MissingDefinition);
                     }
                 }
+                Effect::MillThenReturnCreatureMilledToHand { count } => {
+                    self.mill_then_return_creature(controller, *count)?;
+                }
                 Effect::MillThenMayPutPermanentFromMilled { count } => {
                     if self.definitions.is_empty() {
                         return Err(EngineError::MissingDefinition);
@@ -8147,6 +8486,9 @@ impl GameState {
             .map_err(EngineError::Game)?
         {
             return Ok(CastOrigin::Exile);
+        }
+        if self.may_cast_from_adventure_exile(card, controller)? {
+            return Ok(CastOrigin::AdventureExile);
         }
         if self.may_cast_from_library_top(card, controller)? {
             self.require_sorcery_timing(controller)?;
@@ -9180,6 +9522,17 @@ fn turn_condition_matches(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
+    /// A modal double-faced card was played without choosing a face (`play_land_face`).
+    MissingFaceChoice,
+    /// A face was chosen for a card that is not modal double-faced.
+    NotModalDoubleFaced,
+    /// The card has no adventure (`cast_adventure`).
+    NoAdventure,
+    /// Zoological Study milled two or more creature cards and no choice was given
+    /// (`resolve_top_with_milled_creature_choice`).
+    MissingMilledCreatureChoice,
+    /// A milled-creature choice was given for a top object that is not Zoological Study.
+    UnexpectedMilledCreatureChoice,
     UnknownAbility,
     UnknownPermanent,
     WrongSelectionCount,
@@ -9557,6 +9910,7 @@ mod tests {
             power: 0,
             toughness: 0,
             abilities: vec![],
+            other_face: None,
         }
     }
 
@@ -10110,6 +10464,7 @@ mod tests {
                     },
                 ],
             }],
+            other_face: None,
         };
 
         state
@@ -10193,6 +10548,7 @@ mod tests {
             power: 0,
             toughness: 0,
             abilities,
+            other_face: None,
         }
     }
 
@@ -10339,6 +10695,7 @@ mod tests {
                 targets,
                 effects: vec![Effect::DrawCards { amount: 1 }],
             }],
+            other_face: None,
         }
     }
 
@@ -10409,6 +10766,7 @@ mod tests {
             power: 0,
             toughness: 0,
             abilities: vec![],
+            other_face: None,
         };
         state
             .register_card(definition, 0, game::Zone::Hand(game::PlayerId::new(0)))
@@ -10524,6 +10882,7 @@ mod tests {
                     power: 2,
                     toughness: 2,
                     abilities: vec![],
+                    other_face: None,
                 },
                 1,
                 game::Zone::Battlefield,
@@ -10817,6 +11176,7 @@ mod tests {
                     }],
                 },
             ],
+            other_face: None,
         }
     }
 
@@ -10964,6 +11324,7 @@ mod tests {
             power: 1,
             toughness: 1,
             abilities: vec![],
+            other_face: None,
         };
         let (victim_card, victim_id) = registered_source(&mut state, victim);
         state.game.prohibited_sacrifices.insert(victim_card);
@@ -11098,6 +11459,7 @@ mod tests {
                     amount: 1,
                 }],
             }],
+            other_face: None,
         };
         let mut state = state_with_tokens(1);
         assert_eq!(
@@ -11147,6 +11509,7 @@ mod activated_resolution_tests {
             power: toughness,
             toughness,
             abilities,
+            other_face: None,
         }
     }
 

@@ -26,6 +26,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             effect: Box::new(Effect::CopyTriggeringAbility),
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

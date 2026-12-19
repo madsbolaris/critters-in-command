@@ -93,6 +93,20 @@ fn write_card(output: &mut String, card: &CardDefinition, indent: usize) -> Resu
         write_ability(output, ability, indent + 2)?;
     }
     line(output, indent + 1, "],");
+    match card.other_face.as_deref() {
+        None => line(output, indent + 1, "other_face: None,"),
+        Some(face) => {
+            let (variant, definition) = match face {
+                crate::ir::OtherFace::ModalBack(back) => ("ModalBack", back),
+                crate::ir::OtherFace::Adventure(adventure) => ("Adventure", adventure),
+            };
+            output.push_str(&"    ".repeat(indent + 1));
+            output.push_str(&format!("other_face: Some(Box::new(OtherFace::{variant}("));
+            output.push('\n');
+            write_card(output, definition, indent + 2)?;
+            output.push_str("))),\n");
+        }
+    }
     output.push_str(&"    ".repeat(indent));
     output.push('}');
     Ok(())
@@ -1124,6 +1138,11 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             &format!("Effect::MillThenMayPutPermanentFromMilled {{ count: {count} }},"),
         ),
+        Effect::MillThenReturnCreatureMilledToHand { count } => line(
+            output,
+            indent,
+            &format!("Effect::MillThenReturnCreatureMilledToHand {{ count: {count} }},"),
+        ),
         Effect::HistoricEntersAsCreature {
             power,
             toughness,
@@ -1659,6 +1678,7 @@ mod tests {
                 targets: vec![target; targets],
                 effects: vec![effect],
             }],
+            other_face: None,
         };
         card.validate().unwrap();
         let generated = compact(&generate_rust(&card).unwrap());
@@ -1869,6 +1889,7 @@ mod tests {
                 targets: vec![],
                 effects: vec![effect],
             }],
+            other_face: None,
         };
         card.validate().unwrap();
         let generated = compact(&generate_rust(&card).unwrap());
@@ -2004,6 +2025,7 @@ mod tests {
                     keyword: Keyword::FirstStrike,
                 }],
             }],
+            other_face: None,
         };
         keyword.validate().unwrap();
         let generated = compact(&generate_rust(&keyword).unwrap());
@@ -2029,6 +2051,7 @@ mod tests {
                 targets: vec![],
                 effects: vec![Effect::DoesNotUntapDuringControllersUntapStep],
             }],
+            other_face: None,
         };
         does_not_untap.validate().unwrap();
         let generated = compact(&generate_rust(&does_not_untap).unwrap());

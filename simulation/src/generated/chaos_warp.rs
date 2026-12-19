@@ -39,6 +39,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             Effect::OwnerRevealsTopPermanentOntoBattlefield,
         ],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

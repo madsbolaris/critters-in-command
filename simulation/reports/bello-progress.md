@@ -6,6 +6,35 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## Cragcrown Pathway + Monster Manual slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 93/100, extraction 143/949
+
+- Resumed after a runtime restart killed the first session ~25 min in. Its
+  two-faced IR/engine work was kept as-is (coherent; built and tested clean) and
+  finished: scenarios.json + adapter-guidance.md for both cards, live bundles.
+- Two-faced model: `CardDefinition::other_face: Option<Box<OtherFace>>`
+  (`ModalBack` | `Adventure`), extracted by `xmage_faces.rs`. MDFCs are supported
+  only with two land faces (face chosen explicitly as the land drop; only the
+  chosen face exists on the battlefield; both faces return when it leaves).
+  Adventures only in Zoological Study's exact shape (`MillThenReturnCreatureMilledToHand`:
+  one milled creature returns without a choice, two or more need an explicit
+  validated choice; resolved adventure goes to exile, castable as Monster Manual
+  from there; countered goes to graveyard). Monster Manual's `{1}{G},{T}` put is
+  instant speed with an explicit may + validated creature choice. Unsupported
+  face shapes fail closed.
+- Live XMage: Cragcrown Pathway 7/7, Monster Manual 12/12, both passed on attempt
+  1, no AUTO_SERVER warning, no waivers.
+- Goldfish: front face only (Pathway always {R}; Monster Manual's adventure never
+  cast), documented in `goldfish.rs`.
+- Extraction 134 → 143: the same MDFC-land shape also extracts Barkchannel,
+  Blightstep, Branchloft, Brightclimb, Clearwater, Hengegate, Needleverge
+  Pathway (extraction only, not live-verified).
+- Gates: fmt, clippy -D warnings, cargo test (561 lib + all groups), Python
+  adapter tests (33), verify-phase1 all pass. compile-deck exits 1 by design;
+  compile 93/100.
+- 7 unsupported: Etali, Primal Conqueror (MDFC with nonland face), Hanweir
+  Battlements (meld), The One Ring, Trumpeting Carnosaur (Discover), Urza's Saga,
+  plus blocked Trading Post and Unwinding Clock (need live.json; never waive).
+
 ## Gamble + Jeska's Will slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 91/100, extraction 134/949
 
 - Gamble ({R} sorcery) and Jeska's Will ({2}{R} sorcery) extracted exactly, with

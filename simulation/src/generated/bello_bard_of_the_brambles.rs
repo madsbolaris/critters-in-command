@@ -34,6 +34,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
             combat_damage_draw: 1,
         }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

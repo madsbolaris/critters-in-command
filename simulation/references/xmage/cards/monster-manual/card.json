@@ -1,0 +1,12 @@
+{
+  "name": "Monster Manual",
+  "slug": "monster-manual",
+  "xmage_class": "MonsterManual",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "460058cccd2b86cc6156d4a72b07d20469f6de6c084beb1c877d4598c666f8c1",
+  "generated_module": "monster_manual",
+  "adapter_class": "CicGeneratedMonsterManualTest"
+}

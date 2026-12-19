@@ -23,6 +23,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
         targets: vec![],
         effects: vec![Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { reveal: true }],
     }],
+    other_face: None,
 });
 
 pub fn definition() -> &'static CardDefinition {

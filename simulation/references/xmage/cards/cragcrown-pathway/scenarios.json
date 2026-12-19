@@ -1,0 +1,64 @@
+{
+  "card": "Cragcrown Pathway",
+  "required_scenarios": [
+    {
+      "id": "both-faces-playable",
+      "method": "bothFacesArePlayableFromHand",
+      "semantics": [
+        "from hand the modal double-faced card offers exactly two play choices: Cragcrown Pathway and Timbercrown Pathway",
+        "the owner chooses which face to play"
+      ]
+    },
+    {
+      "id": "front-face-taps-for-red",
+      "method": "frontFaceEntersUntappedAndTapsForRed",
+      "semantics": [
+        "played as the front face (Cragcrown Pathway) it is a land that enters untapped",
+        "its {T}: Add {R} pays for a red spell",
+        "the back face does not exist on the battlefield: no Timbercrown Pathway permanent and no green mana"
+      ]
+    },
+    {
+      "id": "back-face-taps-for-green",
+      "method": "backFaceEntersUntappedAndTapsForGreen",
+      "semantics": [
+        "played as the back face (Timbercrown Pathway) it is a land that enters untapped",
+        "its {T}: Add {G} pays for a green spell",
+        "the front face does not exist on the battlefield: no Cragcrown Pathway permanent and no red mana"
+      ]
+    },
+    {
+      "id": "one-land-drop",
+      "method": "eitherFaceUsesTheSingleLandDrop",
+      "semantics": [
+        "playing either face is the turn's land drop",
+        "a second copy cannot then be played as either face that turn"
+      ]
+    },
+    {
+      "id": "main-phase-only",
+      "method": "neitherFaceIsPlayableDuringCombat",
+      "semantics": [
+        "neither face can be played during combat",
+        "neither face can be played on an opponent's turn"
+      ]
+    },
+    {
+      "id": "regains-both-faces-after-leaving",
+      "method": "bouncedBackFaceCanReturnAsFrontFace",
+      "semantics": [
+        "returned to hand after being played as the back face, it is a modal double-faced card again",
+        "on a later turn it can be played as the front face and taps for {R}"
+      ]
+    },
+    {
+      "id": "copies-choose-independently",
+      "method": "twoCopiesChooseDifferentFaces",
+      "semantics": [
+        "each copy chooses its own face on its own turn",
+        "with one copy as each face, both red and green mana are available"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

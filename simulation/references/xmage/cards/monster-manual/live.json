@@ -1,0 +1,114 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "460058cccd2b86cc6156d4a72b07d20469f6de6c084beb1c877d4598c666f8c1",
+  "adapter_source_sha256": "8e92672654839ec243cbb44d698581ce2f9b2a8b6240836ab4e18622f2b81372",
+  "prompt_sha256": "a193a53f5e48d6545745ee738dfaccec8b9c81b95a441ca96c572df120e46cb3",
+  "scenarios": {
+    "adventure-returns-the-only-milled-creature": {
+      "method": "adventureReturnsTheOnlyMilledCreature",
+      "status": "passed",
+      "semantics": [
+        "cast Zoological Study ({2}{G} sorcery, the adventure) from hand",
+        "mill five cards",
+        "the single milled creature card returns to hand without a choice",
+        "the resolved adventure is exiled, not put into the graveyard"
+      ]
+    },
+    "adventure-mills-exactly-five": {
+      "method": "adventureMillsExactlyFive",
+      "status": "passed",
+      "semantics": [
+        "with a larger library exactly five cards are milled",
+        "with no milled creature card nothing returns"
+      ]
+    },
+    "adventure-returns-the-chosen-creature": {
+      "method": "adventureReturnsTheChosenOfTwoMilledCreatures",
+      "status": "passed",
+      "semantics": [
+        "with two milled creature cards the controller chooses exactly one",
+        "the chosen creature card returns to hand",
+        "the other milled creature card stays in the graveyard"
+      ]
+    },
+    "adventure-short-library": {
+      "method": "adventureMillsAShortLibrary",
+      "status": "passed",
+      "semantics": [
+        "with fewer than five cards the whole library is milled",
+        "the milled creature card still returns"
+      ]
+    },
+    "adventure-is-sorcery-speed": {
+      "method": "adventureIsSorcerySpeed",
+      "status": "passed",
+      "semantics": [
+        "Zoological Study is a sorcery: not during combat",
+        "not while a spell is on the stack",
+        "not on an opponent's turn",
+        "castable in the controller's main phase with an empty stack"
+      ]
+    },
+    "cast-manual-from-exile-after-adventure": {
+      "method": "manualIsCastFromExileAfterTheAdventure",
+      "status": "passed",
+      "semantics": [
+        "after the adventure resolves, Monster Manual may be cast from exile",
+        "it is cast as the {3}{G} artifact and leaves exile",
+        "it cannot be cast as its adventure again from exile"
+      ]
+    },
+    "countered-adventure-goes-to-graveyard": {
+      "method": "counteredAdventureGoesToGraveyard",
+      "status": "passed",
+      "semantics": [
+        "a countered adventure goes to the graveyard, not exile",
+        "nothing is milled",
+        "Monster Manual cannot then be cast from the graveyard"
+      ]
+    },
+    "cast-manual-from-hand": {
+      "method": "manualCastFromHandHasNoAdventureOnTheBattlefield",
+      "status": "passed",
+      "semantics": [
+        "Monster Manual is cast from hand as a {3}{G} artifact",
+        "on the battlefield it has no adventure to cast"
+      ]
+    },
+    "put-chosen-creature": {
+      "method": "putChosenCreatureFromHand",
+      "status": "passed",
+      "semantics": [
+        "{1}{G}, {T}: you may put a creature card from your hand onto the battlefield",
+        "the controller explicitly answers yes and chooses which creature card",
+        "the chosen creature enters untapped and is not cast; the other stays in hand",
+        "a noncreature card in hand stays in hand"
+      ]
+    },
+    "put-declined": {
+      "method": "putDeclinedKeepsCostsPaid",
+      "status": "passed",
+      "semantics": [
+        "you may: answering no leaves every creature card in hand",
+        "the costs stay paid: Monster Manual is tapped and cannot activate again"
+      ]
+    },
+    "put-at-instant-speed": {
+      "method": "putAtInstantSpeedOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "no timing restriction: the ability can be activated during combat",
+        "and on an opponent's turn"
+      ]
+    },
+    "put-needs-green": {
+      "method": "putNeedsGreenMana",
+      "status": "passed",
+      "semantics": [
+        "the activation costs {1}{G}: two colorless mana do not pay it",
+        "the activated ability does not work from hand"
+      ]
+    }
+  }
+}

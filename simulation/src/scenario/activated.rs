@@ -854,6 +854,7 @@ pub(super) fn world_definition(card: &WorldCard) -> CardDefinition {
         } else {
             vec![]
         },
+        other_face: None,
     }
 }
 

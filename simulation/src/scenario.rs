@@ -26,6 +26,7 @@ mod spells;
 mod stash;
 mod tokens;
 mod triggered;
+mod two_faced;
 mod upkeep_draw;
 mod uprising;
 mod vehicle_historic;
@@ -50,6 +51,7 @@ pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
 pub use triggered::{BeforeResolution, TriggeredStep, TriggeredStepScenario};
+pub use two_faced::{TfCard, TfRole, TfScenario, TfStep, TfZone};
 pub use upkeep_draw::{UdCard, UdProbe, UdRole, UdScenario, UdStep, UdZone};
 pub use uprising::{UprisingCard, UprisingProbe, UprisingRole, UprisingScenario, UprisingStep};
 pub use vehicle_historic::{VhRole, VhScenario, VhStep};
@@ -252,6 +254,12 @@ pub enum ScenarioAction {
     /// not-a-token dies copy, in a registered world with every choice an explicit answer.
     FlailFanaticVaultborn {
         case: FfvScenario,
+    },
+    /// Two-faced cards: a modal double-faced land played as either face, and Monster
+    /// Manual's adventure (cast, mill-and-return, exile, cast from exile) and put-creature
+    /// activation, in a registered world with every choice an explicit answer.
+    TwoFaced {
+        case: TfScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -543,6 +551,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(flail_fanatic_vaultborn) = flail_fanatic_vaultborn::generate(card) else {
         return scenarios;
     };
+    let Some(two_faced) = two_faced::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -562,6 +573,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(random_spells);
     scenarios.extend(portal_key_forge);
     scenarios.extend(flail_fanatic_vaultborn);
+    scenarios.extend(two_faced);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -1398,6 +1410,9 @@ pub fn execute(
     if let ScenarioAction::FlailFanaticVaultborn { case } = action {
         return flail_fanatic_vaultborn::execute(card, case);
     }
+    if let ScenarioAction::TwoFaced { case } = action {
+        return two_faced::execute(card, case);
+    }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();
         with_haste
@@ -1799,6 +1814,7 @@ fn search_card(
         power: 0,
         toughness: 0,
         abilities: vec![],
+        other_face: None,
     }
 }
 
@@ -3981,6 +3997,7 @@ mod tests {
                 targets,
                 effects: vec![effect],
             }],
+            other_face: None,
         }
     }
 

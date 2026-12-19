@@ -742,6 +742,7 @@ fn register_vanilla(
             power: i32::from(creature),
             toughness: i32::from(creature),
             abilities: vec![],
+            other_face: None,
         },
         controller,
         game::Zone::Battlefield,
@@ -877,6 +878,7 @@ pub(crate) mod tests {
                     }],
                 },
             ],
+            other_face: None,
         }
     }
 
@@ -906,6 +908,7 @@ pub(crate) mod tests {
                     card_types: vec![CardType::Artifact],
                 }],
             }],
+            other_face: None,
         }
     }
 

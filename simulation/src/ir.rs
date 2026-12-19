@@ -10,6 +10,37 @@ pub struct CardDefinition {
     pub power: i32,
     pub toughness: i32,
     pub abilities: Vec<Ability>,
+    /// The card's second set of characteristics, if it has two (`OtherFace`). The definition's
+    /// own fields are the characteristics the card has everywhere except where that other face
+    /// was chosen: the front face of a modal double-faced card (CR 712.8a), or the adventurer
+    /// card's normal characteristics (CR 715.4). `None` for every one-faced card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_face: Option<Box<OtherFace>>,
+}
+
+/// The second face of a two-faced card, extracted from XMage's multi-face card classes. The
+/// face is a complete one-faced `CardDefinition` (its own `other_face` is `None`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OtherFace {
+    /// The back face of a modal double-faced card (CR 712; XMage `ModalDoubleFacedCard`'s
+    /// right half). Its owner chooses which face to play or cast (CR 712.12); only the chosen
+    /// face's characteristics exist on the stack and battlefield (CR 712.8d-e), and the card
+    /// has only its front face's characteristics in every other zone (CR 712.8a). Only
+    /// modal double-faced cards with two land faces are supported (`GameState::play_land_face`).
+    ModalBack(CardDefinition),
+    /// The adventure of an adventurer card (CR 715; XMage `AdventureCard.getSpellCard()`, an
+    /// `AdventureSpellCard` with subtype Adventure). Cast from hand as the adventure
+    /// (`GameState::cast_adventure`), the spell has only the adventure's characteristics; as it
+    /// resolves it is exiled instead of put into the graveyard, and its owner may later cast
+    /// the card (not the adventure) from exile (CR 715.4).
+    Adventure(CardDefinition),
+}
+
+/// Which face of a modal double-faced card is chosen as it is played (CR 712.12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardFace {
+    Front,
+    Back,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -937,6 +968,16 @@ pub enum Effect {
     ExileTopMayPlayThisTurn {
         count: u8,
     },
+    /// "Mill `count` cards, then return a creature card milled this way to your hand." (Zoological
+    /// Study's card-local `ZoologicalStudyEffect`): the controller mills as many cards as they
+    /// can (fewer from a smaller library); of the milled cards that are creature cards (XMage
+    /// `FILTER_CARD_CREATURE`), none returns nothing, exactly one returns to hand with no
+    /// choice, and two or more need the controller's explicit validated choice of exactly one
+    /// (`GameState::resolve_top_with_milled_creature_choice`; the return is not optional). Only
+    /// valid as Zoological Study's single spell effect (`is_zoological_study_card`).
+    MillThenReturnCreatureMilledToHand {
+        count: u8,
+    },
     /// "As this enters, choose a creature type." (XMage `AsEntersBattlefieldAbility(new
     /// ChooseCreatureTypeEffect(Outcome.PutCreatureInPlay))`): the controller's explicit
     /// answer (`engine::GameState::queue_creature_type_choice`) is required as the permanent
@@ -1119,6 +1160,7 @@ impl TokenDefinition {
                 })
                 .chain(self.abilities.iter().cloned())
                 .collect(),
+            other_face: None,
         }
     }
 
@@ -1337,6 +1379,45 @@ pub enum TurnCondition {
 
 impl CardDefinition {
     pub fn validate(&self) -> Result<(), String> {
+        // An Adventure spell exists only as an adventurer card's adventure face.
+        if self.subtypes.contains(&adventure_subtype()) {
+            return Err(
+                "the Adventure subtype is only valid on an adventurer card's adventure face".into(),
+            );
+        }
+        self.validate_characteristics()?;
+        validate_other_face(self)
+    }
+
+    /// This definition with only `face`'s characteristics (CR 712.8d-e): the front face is the
+    /// definition without its other face, the back face is the modal double-faced card's back.
+    /// `None` if `face` is the back of a card that is not modal double-faced.
+    pub fn modal_face(&self, face: CardFace) -> Option<CardDefinition> {
+        match (face, self.other_face.as_deref()) {
+            (CardFace::Front, Some(OtherFace::ModalBack(_))) => Some(self.front_face()),
+            (CardFace::Back, Some(OtherFace::ModalBack(back))) => Some(back.clone()),
+            _ => None,
+        }
+    }
+
+    /// This definition without its other face: the characteristics a two-faced card has on
+    /// the stack or battlefield when its front face (or its adventurer card, not the adventure)
+    /// was chosen.
+    pub fn front_face(&self) -> CardDefinition {
+        let mut front = self.clone();
+        front.other_face = None;
+        front
+    }
+
+    /// The adventure face of an adventurer card.
+    pub fn adventure_face(&self) -> Option<&CardDefinition> {
+        match self.other_face.as_deref() {
+            Some(OtherFace::Adventure(adventure)) => Some(adventure),
+            _ => None,
+        }
+    }
+
+    fn validate_characteristics(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("card name cannot be empty".into());
         }
@@ -1542,16 +1623,20 @@ impl CardDefinition {
             validate_alt_cost_modal_parts(self, ability)?;
             validate_random_spell_parts(self, ability)?;
             validate_jeskas_will_parts(self, ability)?;
+            validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
             let random_spell = is_random_spell(ability) && is_random_spell_card(self);
             let jeskas_will_spell = is_jeskas_will_spell(ability) && is_jeskas_will_card(self);
+            let zoological_study_spell =
+                is_zoological_study_spell(ability) && is_zoological_study_card(self);
             if spell_parts
                 && !alt_cost_modal_spell
                 && !random_spell
                 && !jeskas_will_spell
+                && !zoological_study_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -3959,6 +4044,103 @@ pub fn is_random_spell_family_part(ability: &Ability) -> bool {
     ability.effects.iter().any(is_random_spell_effect) || is_random_spell(ability)
 }
 
+/// XMage's `SubType.ADVENTURE`, the subtype of every adventure face (`AdventureSpellCard`).
+pub fn adventure_subtype() -> Subtype {
+    Subtype::Named("ADVENTURE".into())
+}
+
+/// Validate a two-faced card's other face (CR 712, 715). Each face must be a complete valid
+/// one-faced definition with its own name. A modal double-faced card is supported only with
+/// two land faces (the engine plays either face as the land drop); an adventurer card must be
+/// a nonland permanent card whose adventure is an untargeted instant or sorcery with subtype
+/// Adventure and a single spell ability of an exact supported shape (`is_zoological_study_card`).
+fn validate_other_face(card: &CardDefinition) -> Result<(), String> {
+    let Some(other) = card.other_face.as_deref() else {
+        return Ok(());
+    };
+    let face = match other {
+        OtherFace::ModalBack(face) | OtherFace::Adventure(face) => face,
+    };
+    if face.other_face.is_some() {
+        return Err("a card face cannot have another face".into());
+    }
+    if face.name == card.name {
+        return Err("a card's two faces must have different names".into());
+    }
+    match other {
+        OtherFace::ModalBack(back) => {
+            back.validate()?;
+            if card.card_types != [CardType::Land] || back.card_types != [CardType::Land] {
+                return Err(
+                    "modal double-faced cards are only supported with two land faces".into(),
+                );
+            }
+            if !card.mana_cost.is_empty() || !back.mana_cost.is_empty() {
+                return Err("land faces have no mana cost".into());
+            }
+        }
+        OtherFace::Adventure(adventure) => {
+            if adventure.subtypes != [adventure_subtype()] {
+                return Err("an adventure face has exactly the Adventure subtype".into());
+            }
+            adventure.validate_characteristics()?;
+            if !is_zoological_study_card(adventure) {
+                return Err(
+                    "adventures are only supported in Zoological Study's exact shape".into(),
+                );
+            }
+            if card
+                .card_types
+                .iter()
+                .any(|kind| matches!(kind, CardType::Land | CardType::Instant | CardType::Sorcery))
+            {
+                return Err("an adventurer card must be a nonland permanent card".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Zoological Study's spell ability (Monster Manual's adventure; card-local
+/// `ZoologicalStudyEffect`): "Mill five cards, then return a creature card milled this way to
+/// your hand." Untargeted.
+pub fn is_zoological_study_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::MillThenReturnCreatureMilledToHand { count: 5 }]
+}
+
+/// Zoological Study: the {2}{G} Sorcery — Adventure face of Monster Manual whose only ability
+/// is `is_zoological_study_spell`.
+pub fn is_zoological_study_card(card: &CardDefinition) -> bool {
+    card.name == "Zoological Study"
+        && card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes == [adventure_subtype()]
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [spell] if is_zoological_study_spell(spell))
+}
+
+/// Validate the Zoological Study part: the mill-then-return effect may appear only in its exact
+/// adventure face shape.
+fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::MillThenReturnCreatureMilledToHand { .. }))
+        && !is_zoological_study_card(card)
+    {
+        return Err(
+            "mill-then-return-a-creature requires exactly Zoological Study's adventure shape"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Validate the Tibalt's Trickery and Reckless Handling parts: each may appear only in its
 /// exact card shape.
 fn validate_random_spell_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
@@ -5103,6 +5285,7 @@ mod tests {
             power: 0,
             toughness: 0,
             abilities: vec![ability],
+            other_face: None,
         }
     }
 
@@ -5981,6 +6164,7 @@ mod tests {
             power: 1,
             toughness: 1,
             abilities: vec![],
+            other_face: None,
         }
     }
 
