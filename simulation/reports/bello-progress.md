@@ -6,6 +6,35 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## Gamble + Jeska's Will slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 91/100, extraction 134/949
+
+- Gamble ({R} sorcery) and Jeska's Will ({2}{R} sorcery) extracted exactly, with
+  scenarios, mutations, adapter guidance, and live XMage bundles (both passed on
+  attempt 1, JUnit coverage verified, no AUTO_SERVER warning, no waivers).
+- Gamble joins the random-spell family (Reckless Handling's explicit-choice
+  discipline): `SearchLibraryPutInHand` for any card (no reveal; an unqualified
+  search can't be declined while a card exists) then `Effect::DiscardAtRandom`,
+  resolved by `resolve_top_with_random_discard` with the discard as an explicit
+  validated card choice (missing/invalid fails closed); no damage. 17 scenarios,
+  7 behavioral mutations + the cost mutation killed.
+- Jeska's Will: new `AddManaForEachCardInTargetOpponentHand` and
+  `ExileTopMayPlayThisTurn` effects, player-target spec (`opponent_player_target`,
+  `StackObject::target_player`), `GameState::cast_jeskas_will` (one mode, or both
+  only when the caster controls a commander; the target opponent is rechecked on
+  resolution, only-mode fizzles, other mode still resolves) and
+  `resolve_jeskas_will`. The exile mode shares Bonehoard Dracosaur's play-from-exile
+  helper. Test base `CardTestCommanderDuelBase`. 26 scenarios, 11 behavioral + 2 structural mutations killed.
+- Both are held (never cast) by the goldfish, like the other random/modal spells.
+- Gates: fmt, clippy -D warnings, cargo test (547 lib + all groups), Python adapter
+  tests (33), verify-phase1 all pass. compile-deck exits 1 by design (incomplete
+  deck); compile 91/100. Extraction (audit-decks) 134/949.
+- 9 unsupported: Cragcrown Pathway (missing mana cost), Etali, Primal Conqueror
+  (MDFC, no public class), Hanweir Battlements (meld), Monster Manual (missing mana
+  cost), The One Ring, Trumpeting Carnosaur (Discover), Urza's Saga (saga/library
+  search), plus blocked Trading Post and Unwinding Clock (need live.json; never
+  waive).
+- Next families: MDFC/pathway lands, meld, saga, Discover, The One Ring.
+
 ## Flail/Fanatic/Vaultborn slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 89/100, extraction 132/949
 
 - Resumed after the weekly-limit pause. Vaultborn Tyrant live bundle

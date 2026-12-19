@@ -13,6 +13,7 @@ pub mod xmage;
 pub mod xmage_alt_cost_modal;
 pub mod xmage_cube_rings;
 pub mod xmage_flail_fanatic_vaultborn;
+pub mod xmage_jeskas_will;
 pub mod xmage_land_trigger_overload;
 pub mod xmage_lands;
 pub mod xmage_mana;

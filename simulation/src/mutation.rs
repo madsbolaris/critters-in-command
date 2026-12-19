@@ -648,6 +648,132 @@ pub fn flail_fanatic_vaultborn_mutations(card: &CardDefinition) -> Vec<SemanticM
                 card.toughness = 5;
             }),
         ]
+    } else if crate::ir::is_jeskas_will_card(card) {
+        structural_edits = vec![
+            ("Jeska's Will costs {1}{R}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Red];
+            }),
+            ("Jeska's Will is an instant", |card| {
+                card.card_types = vec![CardType::Instant];
+            }),
+        ];
+        vec![
+            ("mode one adds green mana", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[0].effects = vec![E::AddManaForEachCardInTargetOpponentHand {
+                    mana: ManaSymbol::Green,
+                }];
+            }),
+            ("mode one adds a flat red mana", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Red,
+                    amount: 1,
+                }];
+            }),
+            ("mode two exiles two cards", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[1].effects = vec![E::ExileTopMayPlayThisTurn { count: 2 }];
+            }),
+            ("mode two exiles four cards", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[1].effects = vec![E::ExileTopMayPlayThisTurn { count: 4 }];
+            }),
+            ("mode two only exiles", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[1].effects = vec![E::ExileTopCardsOfLibrary { count: 3 }];
+            }),
+            ("mode two does nothing", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[1].effects.clear();
+            }),
+            ("mode one does nothing", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[0].effects.clear();
+            }),
+            ("the modes are swapped", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes.swap(0, 1);
+            }),
+            ("it has only the mana mode", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes.truncate(1);
+            }),
+            ("mode one needs no target", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[0].targets.clear();
+            }),
+            ("mode one targets a creature", |card| {
+                let E::Modal { modes } = &mut card.abilities[0].effects[0] else {
+                    return;
+                };
+                modes[0].targets = vec![crate::ir::creature_permanent_target()];
+            }),
+        ]
+    } else if crate::ir::is_gamble_card(card) {
+        structural_edits = vec![("Gamble costs {1}{R}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Red];
+        })];
+        vec![
+            ("it tutors an artifact", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::artifact_card_search_filter(),
+                    reveal: false,
+                };
+            }),
+            ("it tutors a creature", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Creature],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: false,
+                };
+            }),
+            ("the tutored card is revealed", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::any_card_search_filter(),
+                    reveal: true,
+                };
+            }),
+            ("it deals 2 damage when an artifact is discarded", |card| {
+                card.abilities[0].effects[1] =
+                    E::DiscardAtRandomIfArtifactDamageEachOpponent { amount: 2 };
+            }),
+            ("it never discards", |card| {
+                card.abilities[0].effects.truncate(1);
+            }),
+            ("it never tutors", |card| {
+                card.abilities[0].effects.remove(0);
+            }),
+            ("it discards before tutoring", |card| {
+                card.abilities[0].effects.swap(0, 1);
+            }),
+            ("it targets a spell", |card| {
+                card.abilities[0].targets = vec![crate::ir::stack_object_target()];
+            }),
+        ]
     } else {
         return vec![];
     };

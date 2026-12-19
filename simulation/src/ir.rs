@@ -916,6 +916,27 @@ pub enum Effect {
     DiscardAtRandomIfArtifactDamageEachOpponent {
         amount: u16,
     },
+    /// "Discard a card at random" (XMage `DiscardControllerEffect(1, true)`): with a nonempty
+    /// hand the controller discards exactly one card of it (an explicit validated choice
+    /// standing for the random pick); with an empty hand nothing happens. Only valid as
+    /// Gamble's second spell effect, after its tutor.
+    DiscardAtRandom,
+    /// "Add {mana} for each card in target opponent's hand." (Jeska's Will's card-local
+    /// `JeskasWillEffect`, `Mana.RedMana(hand size)`): the controller adds one `mana` per card
+    /// in the targeted opponent's hand as the effect resolves (nothing for an empty hand or an
+    /// opponent that is no longer a legal target). Only valid as Jeska's Will's first mode.
+    AddManaForEachCardInTargetOpponentHand {
+        mana: ManaSymbol,
+    },
+    /// "Exile the top `count` cards of your library. You may play them this turn."
+    /// (`ExileTopXMayPlayUntilEffect(count, Duration.EndOfTurn)`): the controller exiles as
+    /// many of the top cards as the library holds (none if empty), and may play the cards that
+    /// reached exile (lands as the land drop, spells cast and paid normally) from exile until
+    /// the end of the turn, after which they stay exiled. Only valid as Jeska's Will's second
+    /// mode.
+    ExileTopMayPlayThisTurn {
+        count: u8,
+    },
     /// "As this enters, choose a creature type." (XMage `AsEntersBattlefieldAbility(new
     /// ChooseCreatureTypeEffect(Outcome.PutCreatureInPlay))`): the controller's explicit
     /// answer (`engine::GameState::queue_creature_type_choice`) is required as the permanent
@@ -1520,14 +1541,17 @@ impl CardDefinition {
             validate_upkeep_draw_parts(self, ability)?;
             validate_alt_cost_modal_parts(self, ability)?;
             validate_random_spell_parts(self, ability)?;
+            validate_jeskas_will_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
             let random_spell = is_random_spell(ability) && is_random_spell_card(self);
+            let jeskas_will_spell = is_jeskas_will_spell(ability) && is_jeskas_will_card(self);
             if spell_parts
                 && !alt_cost_modal_spell
                 && !random_spell
+                && !jeskas_will_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -1566,6 +1590,7 @@ impl CardDefinition {
                 && !is_modal_draw_or_boost_trigger(ability)
                 && !is_modal_damage_or_destroy_artifact_spell(ability)
                 && !untimely_malfunction_spell
+                && !jeskas_will_spell
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -3773,20 +3798,151 @@ pub fn is_reckless_handling_card(card: &CardDefinition) -> bool {
         && matches!(card.abilities.as_slice(), [spell] if is_reckless_handling_spell(spell))
 }
 
-/// One of Tibalt's Trickery or Reckless Handling.
-pub fn is_random_spell_card(card: &CardDefinition) -> bool {
-    is_tibalts_trickery_card(card) || is_reckless_handling_card(card)
+/// XMage's `new TargetCardInLibrary()` as a library-search filter: any card (Gamble's tutor).
+pub fn any_card_search_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![],
+        subtypes_any: vec![],
+        basic: None,
+    }
 }
 
-/// One of the two spell abilities of `is_random_spell_card`.
+/// Gamble's spell ability, in XMage's order: "Search your library for a card, put that card
+/// into your hand" (`SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false)`: no
+/// reveal, shuffles), then "discard a card at random" (`DiscardControllerEffect(1, true)`);
+/// untargeted.
+pub fn is_gamble_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::SearchLibraryPutInHand {
+                    filter: any_card_search_filter(),
+                    reveal: false,
+                },
+                Effect::DiscardAtRandom,
+            ]
+}
+
+/// Gamble: a nonlegendary {R} sorcery whose only ability is `is_gamble_spell`.
+pub fn is_gamble_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_gamble_spell(spell))
+}
+
+/// One of Tibalt's Trickery, Reckless Handling, or Gamble.
+pub fn is_random_spell_card(card: &CardDefinition) -> bool {
+    is_tibalts_trickery_card(card) || is_reckless_handling_card(card) || is_gamble_card(card)
+}
+
+/// One of the spell abilities of `is_random_spell_card`.
 pub fn is_random_spell(ability: &Ability) -> bool {
-    is_tibalts_trickery_spell(ability) || is_reckless_handling_spell(ability)
+    is_tibalts_trickery_spell(ability)
+        || is_reckless_handling_spell(ability)
+        || is_gamble_spell(ability)
+}
+
+/// XMage's `TargetOpponent()`: exactly one opponent player. Players are not objects in any
+/// zone, so the spec has no zones; only the engine's player-target casts
+/// (`GameState::cast_jeskas_will`) accept it.
+pub fn opponent_player_target() -> TargetSpec {
+    TargetSpec {
+        zones: vec![],
+        filter: ObjectFilter {
+            controller: Some(ControllerPredicate::Opponent),
+            owner: None,
+            card_types: vec![],
+            subtypes: vec![],
+            excluded_card_types: vec![],
+            excluded_subtypes: vec![],
+            token: None,
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+            land_alternative_nonbasic: false,
+        },
+        minimum: 1,
+        maximum: 1,
+    }
+}
+
+/// Jeska's Will's spell ability, in XMage's mode order: a single `Modal` whose first mode is
+/// `JeskasWillEffect` with `TargetOpponent()` ("Add {R} for each card in target opponent's
+/// hand.") and whose second is `ExileTopXMayPlayUntilEffect(3, Duration.EndOfTurn)` with no
+/// targets. "Choose one. If you control a commander as you cast this spell, you may choose
+/// both instead." (`setMoreCondition(2, ControlACommanderCondition.instance)`) is the card's
+/// fixed rule, applied by `GameState::cast_jeskas_will`.
+pub fn is_jeskas_will_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::Modal { modes }]
+                if modes.len() == 2
+                    && modes[0].targets == [opponent_player_target()]
+                    && modes[0].effects
+                        == [Effect::AddManaForEachCardInTargetOpponentHand {
+                            mana: ManaSymbol::Red,
+                        }]
+                    && modes[1].targets.is_empty()
+                    && modes[1].effects == [Effect::ExileTopMayPlayThisTurn { count: 3 }]
+        )
+}
+
+/// Jeska's Will: a nonlegendary {2}{R} sorcery whose only ability is `is_jeskas_will_spell`.
+pub fn is_jeskas_will_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_jeskas_will_spell(spell))
+}
+
+fn is_jeskas_will_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::AddManaForEachCardInTargetOpponentHand { .. }
+        | Effect::ExileTopMayPlayThisTurn { .. } => true,
+        Effect::DoIfCostPaid { effect, .. } => is_jeskas_will_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_jeskas_will_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_jeskas_will_effect)),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Jeska's Will may have (the per-card-in-hand mana
+/// effect, the exile-top-may-play effect, or a player target spec) or is its exact spell.
+pub fn is_jeskas_will_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_jeskas_will_effect)
+        || is_jeskas_will_spell(ability)
+        || ability.targets.contains(&opponent_player_target())
+        || ability.effects.iter().any(|effect| {
+            matches!(effect, Effect::Modal { modes }
+                if modes.iter().any(|mode| mode.targets.contains(&opponent_player_target())))
+        })
+}
+
+/// Validate Jeska's Will's parts: each may appear only in its exact card shape.
+fn validate_jeskas_will_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_jeskas_will_family_part(ability) && !is_jeskas_will_card(card) {
+        return Err("per-card-in-hand mana, exile-top-may-play, and opponent player targets require exactly Jeska's Will's card shape".into());
+    }
+    Ok(())
 }
 
 fn is_random_spell_effect(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
-        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => true,
+        | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. }
+        | Effect::DiscardAtRandom => true,
         Effect::DoIfCostPaid { effect, .. } => is_random_spell_effect(effect),
         Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_random_spell_effect),
         Effect::Modal { modes } => modes

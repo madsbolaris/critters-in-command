@@ -1435,13 +1435,20 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
     crate::ir::is_alt_cost_modal_card(card)
 }
 
-/// Tibalt's Trickery and Reckless Handling are held and never cast (`is_castable_card` is
-/// false for both; each card is exact, `ir::is_tibalts_trickery_card`,
-/// `ir::is_reckless_handling_card`). Conservative documented policy:
+/// Tibalt's Trickery, Reckless Handling, Gamble, and Jeska's Will are held and never cast
+/// (`is_castable_card` is false for all; each card is exact, `ir::is_tibalts_trickery_card`,
+/// `ir::is_reckless_handling_card`, `ir::is_gamble_card`, `ir::is_jeskas_will_card`).
+/// Conservative documented policy:
 ///
 /// - Tibalt's Trickery: its only effect counters a spell, and the goldfish never faces an
 ///   opponent's spell (its own instants are held too); countering its own spell would only
 ///   trade it for a random mill and a random free cast — a gamble, never taken;
+/// - Gamble: its tutor for any card is followed by a discard at random, which may throw away
+///   the tutored card or a better card in hand; like Reckless Handling it would need the
+///   random discard modelled as a policy decision, so it is never cast;
+/// - Jeska's Will: it needs a target opponent and a mode choice (both modes only with a
+///   commander), and playing its exiled cards needs the goldfish to plan a turn around cards
+///   it cannot see yet; the goldfish never casts it;
 /// - Reckless Handling: its artifact tutor is followed by a discard at random, which may throw
 ///   away the tutored card or the hand's best card; the 2 damage to each opponent happens
 ///   only if the random discard is an artifact. Choosing to cast it would require modelling
@@ -1452,7 +1459,7 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
 /// tutored as castable cards. Like the other held spells this under-uses the cards; it never
 /// takes an illegal or approximated action.
 fn is_held_random_spell_card(card: &CardDefinition) -> bool {
-    crate::ir::is_random_spell_card(card)
+    crate::ir::is_random_spell_card(card) || crate::ir::is_jeskas_will_card(card)
 }
 
 /// Belbe's Portal, Moonsilver Key, and Mystic Forge are held and never cast
@@ -2223,6 +2230,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::CantBlockTargetThisTurn
         | Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
         | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. }
+        | Effect::DiscardAtRandom
+        | Effect::AddManaForEachCardInTargetOpponentHand { .. }
+        | Effect::ExileTopMayPlayThisTurn { .. }
         | Effect::ChooseCreatureTypeAsEnters
         | Effect::PutCreatureCardOfChosenTypeFromHandOntoBattlefield
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
@@ -11566,17 +11576,19 @@ mod tests {
         assert!(!earlier.card_types.contains(&CardType::Creature));
     }
 
-    fn random_spells() -> [CardDefinition; 2] {
+    fn random_spells() -> [CardDefinition; 4] {
         [
             crate::generated::tibalts_trickery::definition().clone(),
             crate::generated::reckless_handling::definition().clone(),
+            crate::generated::gamble::definition().clone(),
+            crate::generated::jeskas_will::definition().clone(),
         ]
     }
 
     #[test]
     fn random_spell_preflight_accepts_only_exact_shapes() {
         validate_runtime_capabilities(&random_spells()).unwrap();
-        let [trickery, reckless] = random_spells();
+        let [trickery, reckless, gamble, jeskas] = random_spells();
         let mut sorcery = trickery.clone();
         sorcery.card_types = vec![CardType::Sorcery];
         assert!(validate_runtime_capabilities(&[sorcery]).is_err());
@@ -11587,6 +11599,17 @@ mod tests {
         let mut tutor_only = reckless;
         tutor_only.abilities[0].effects.truncate(1);
         assert!(validate_runtime_capabilities(&[tutor_only]).is_err());
+        let mut revealing = gamble;
+        revealing.abilities[0].effects[0] = Effect::SearchLibraryPutInHand {
+            filter: crate::ir::any_card_search_filter(),
+            reveal: true,
+        };
+        assert!(validate_runtime_capabilities(&[revealing]).is_err());
+        let mut exile_two = jeskas;
+        if let Effect::Modal { modes } = &mut exile_two.abilities[0].effects[0] {
+            modes[1].effects = vec![Effect::ExileTopMayPlayThisTurn { count: 2 }];
+        }
+        assert!(validate_runtime_capabilities(&[exile_two]).is_err());
     }
 
     #[test]

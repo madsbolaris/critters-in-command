@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 89,
-  "unsupported_cards": 11,
+  "supported_cards": 91,
+  "unsupported_cards": 9,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -2101,9 +2101,43 @@
     {
       "name": "Gamble",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped local effect constructor SearchLibraryPutInHandEffect",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Gamble",
+        "mana_cost": [
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": false
+                }
+              },
+              "DiscardAtRandom"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Garruk's Uprising",
@@ -2679,9 +2713,79 @@
     {
       "name": "Jeska's Will",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.getSpellAbility().getModes().setChooseText(\n                \"Choose one. If you control a commander as you cast this spell, you may choose both instead.\"\n        )",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Jeska's Will",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [
+                        {
+                          "zones": [],
+                          "filter": {
+                            "controller": "Opponent",
+                            "owner": null,
+                            "card_types": [],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        {
+                          "AddManaForEachCardInTargetOpponentHand": {
+                            "mana": "Red"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "ExileTopMayPlayThisTurn": {
+                            "count": 3
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Karplusan Forest",

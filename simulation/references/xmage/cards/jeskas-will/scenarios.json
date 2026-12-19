@@ -1,0 +1,70 @@
+{
+  "card": "Jeska's Will",
+  "required_scenarios": [
+    {
+      "id": "mana-per-opponent-card",
+      "method": "firstModeAddsRedPerCardInOpponentsHand",
+      "semantics": [
+        "choose one: add {R} for each card in target opponent's hand",
+        "the mana is added to the caster's pool and can pay for spells this turn",
+        "the cards in the caster's own hand are not counted"
+      ]
+    },
+    {
+      "id": "empty-opponent-hand",
+      "method": "firstModeWithEmptyOpponentHandAddsNothing",
+      "semantics": [
+        "an opponent with no cards in hand gives no mana"
+      ]
+    },
+    {
+      "id": "exile-three-play",
+      "method": "secondModeExilesTopThreeAndTheyMayBePlayed",
+      "semantics": [
+        "exile the top three cards of your library; you may play them this turn",
+        "an exiled land can be played as the land drop and an exiled spell can be cast",
+        "the fourth card from the top is not exiled"
+      ]
+    },
+    {
+      "id": "exile-permission-ends",
+      "method": "exiledCardsCannotBePlayedAfterTheTurnEnds",
+      "semantics": [
+        "the permission to play the exiled cards lasts only this turn",
+        "an unplayed exiled card stays exiled and can't be cast on a later turn"
+      ]
+    },
+    {
+      "id": "only-one-mode-without-commander",
+      "method": "withoutACommanderOnlyOneModeCanBeChosen",
+      "semantics": [
+        "without a commander under your control you choose exactly one mode",
+        "a commander in the command zone does not count as controlling a commander"
+      ]
+    },
+    {
+      "id": "both-modes-with-commander",
+      "method": "bothModesWithACommanderYouControl",
+      "semantics": [
+        "if you control a commander as you cast this spell you may choose both modes",
+        "both the mana and the exile-and-play modes happen"
+      ]
+    },
+    {
+      "id": "one-mode-with-commander",
+      "method": "onlyOneModeWithACommanderIsStillLegal",
+      "semantics": [
+        "with a commander you may still choose just one mode"
+      ]
+    },
+    {
+      "id": "empty-library",
+      "method": "secondModeWithShortLibraryExilesWhatIsThere",
+      "semantics": [
+        "with fewer than three cards in the library all of them are exiled and may be played",
+        "an empty library exiles nothing and does not fail"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

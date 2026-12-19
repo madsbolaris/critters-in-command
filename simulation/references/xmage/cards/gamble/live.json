@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d57e4db0a85f27a6df399422f30f17807c9ce6c03ea199e320bb2b0858241585",
+  "adapter_source_sha256": "49ed3416069750fbd249437d71bb9b56fa07c5e3bc4c3b4c3bd94185f841abb8",
+  "prompt_sha256": "3b12569b7295eca8d92171d0eba6bc093a9e39c32b2a5710f805e1d83a0ead02",
+  "scenarios": {
+    "tutored-card-discarded": {
+      "method": "tutoredCardIsTheOnlyHandCardAndIsDiscarded",
+      "status": "passed",
+      "semantics": [
+        "search your library for a card and put that card into your hand",
+        "then discard a card at random; with only the tutored card in hand it is the discarded card",
+        "the spell deals no damage and gains no life"
+      ]
+    },
+    "mixed-hand": {
+      "method": "mixedHandDiscardsExactlyOneAtRandom",
+      "status": "passed",
+      "semantics": [
+        "exactly one card is discarded at random from the hand as it is after the search",
+        "the tutored card can be the discarded card or stay in hand"
+      ]
+    },
+    "artifact-discard-no-damage": {
+      "method": "artifactDiscardDealsNoDamage",
+      "status": "passed",
+      "semantics": [
+        "an artifact card discarded at random deals no damage to any opponent",
+        "unlike Reckless Handling there is no damage clause"
+      ]
+    },
+    "any-card-type": {
+      "method": "anyCardTypeCanBeTutored",
+      "status": "passed",
+      "semantics": [
+        "the search is for any card: a creature card (not just a land or an artifact) can be found",
+        "the found card goes to hand and may then be the card discarded"
+      ]
+    },
+    "empty-library": {
+      "method": "emptyLibraryFailsToFindStillDiscards",
+      "status": "passed",
+      "semantics": [
+        "with no card in the library the search finds nothing",
+        "the random discard still happens from the hand that was already there"
+      ]
+    },
+    "empty-hand": {
+      "method": "emptyHandAndLibraryDiscardsNothing",
+      "status": "passed",
+      "semantics": [
+        "with an empty library and no other card in hand nothing is found and nothing is discarded"
+      ]
+    }
+  }
+}

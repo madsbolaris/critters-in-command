@@ -308,6 +308,10 @@ pub fn extract_card(
     {
         extraction
     } else if let Some(extraction) =
+        crate::xmage_jeskas_will::extract_jeskas_will(source, &characteristics)?
+    {
+        extraction
+    } else if let Some(extraction) =
         crate::xmage_alt_cost_modal::extract_alt_cost_modal(source, &characteristics)?
     {
         extraction

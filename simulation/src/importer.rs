@@ -176,19 +176,22 @@ pub fn import_xmage_card(
     };
     verify_pinned_source(&source, &source_sha256)?;
     let extraction = extract_card(&source, card_name, &class)?;
-    if extraction.card.abilities.iter().any(|ability| {
-        ability.effects.iter().any(|effect| {
-            matches!(
-                effect,
-                crate::ir::Effect::AddManaCommanderIdentity { .. }
-                    | crate::ir::Effect::ReduceSpellGenericCost { .. }
-                    | crate::ir::Effect::AlternativeCost {
-                        condition: crate::ir::Condition::CommanderControlled,
-                        ..
-                    }
-            )
+    // Jeska's Will's "choose both" needs a commander as it is cast.
+    if crate::ir::is_jeskas_will_card(&extraction.card)
+        || extraction.card.abilities.iter().any(|ability| {
+            ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    crate::ir::Effect::AddManaCommanderIdentity { .. }
+                        | crate::ir::Effect::ReduceSpellGenericCost { .. }
+                        | crate::ir::Effect::AlternativeCost {
+                            condition: crate::ir::Condition::CommanderControlled,
+                            ..
+                        }
+                )
+            })
         })
-    }) {
+    {
         metadata.xmage_test_base_class = "CardTestCommanderDuelBase".into();
     }
     let card_directory = references_root.join(&slug);

@@ -746,6 +746,20 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             &format!("Effect::DiscardAtRandomIfArtifactDamageEachOpponent {{ amount: {amount} }},"),
         ),
+        Effect::DiscardAtRandom => line(output, indent, "Effect::DiscardAtRandom,"),
+        Effect::AddManaForEachCardInTargetOpponentHand { mana } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddManaForEachCardInTargetOpponentHand {{ mana: {} }},",
+                mana_symbol(*mana)
+            ),
+        ),
+        Effect::ExileTopMayPlayThisTurn { count } => line(
+            output,
+            indent,
+            &format!("Effect::ExileTopMayPlayThisTurn {{ count: {count} }},"),
+        ),
         Effect::ChooseCreatureTypeAsEnters => {
             line(output, indent, "Effect::ChooseCreatureTypeAsEnters,")
         }

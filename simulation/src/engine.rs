@@ -226,6 +226,10 @@ pub struct StackObject {
     /// everything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Box<StackReference>>,
+    /// The opponent player a player-targeting spell (Jeska's Will's first mode) targets, chosen
+    /// and validated as it was cast and rechecked on resolution. `None` for every other object.
+    #[serde(default)]
+    pub target_player: Option<PlayerId>,
 }
 
 /// What a triggered ability on the stack refers to (see `StackObject::reference`).
@@ -422,6 +426,8 @@ pub enum Event {
     /// This player was dealt this much noncombat damage by a resolving spell (Reckless
     /// Handling).
     PlayerDealtDamage(PlayerId, u16),
+    /// This spell targets this opponent player (Jeska's Will's first mode).
+    SpellTargetedPlayer(CardInstanceId, PlayerId),
     /// This permanent chose this creature type (an `ir::creature_type_key`) as it entered
     /// (Belbe's Portal).
     CreatureTypeChosen(CardInstanceId, String),
@@ -437,6 +443,17 @@ pub enum Event {
     CardExiledFromGraveyardAsCost(PlayerId, CardInstanceId),
     /// This token was created as a copy of this card (eternalize, Vaultborn Tyrant).
     TokenCopyCreated(CardInstanceId, CardInstanceId),
+}
+
+/// The modes chosen as Jeska's Will is cast (`GameState::cast_jeskas_will`): `opponent` is
+/// the target of the first mode ("Add {R} for each card in target opponent's hand."; `None`
+/// when that mode is not chosen) and `exile` whether the second mode ("Exile the top three
+/// cards of your library. You may play them this turn.") is chosen. At least one mode is
+/// chosen; both only when the caster controls a commander.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JeskasWillChoice {
+    pub opponent: Option<PlayerId>,
+    pub exile: bool,
 }
 
 /// The controller's answers to Commune with Dinosaurs' "look at the top five cards" (see
@@ -891,6 +908,7 @@ impl GameState {
                                 index,
                                 object: object.clone(),
                             })),
+                            target_player: None,
                         },
                     ));
                 }
@@ -973,6 +991,7 @@ impl GameState {
                             source_colors: Vec::new(),
                             x_value: None,
                             reference: None,
+                            target_player: None,
                         },
                     ));
                 }
@@ -1067,6 +1086,7 @@ impl GameState {
                             source_colors: Vec::new(),
                             x_value: None,
                             reference: Some(Box::new(StackReference::Activated(object.clone()))),
+                            target_player: None,
                         },
                     ));
                 }
@@ -1280,6 +1300,7 @@ impl GameState {
                     source_colors: Vec::new(),
                     x_value: None,
                     reference: None,
+                    target_player: None,
                 });
                 self.events.push(Event::SpellPutOnStack(card, controller));
                 self.queue_spell_cast_triggers(card, controller)?;
@@ -1708,6 +1729,7 @@ impl GameState {
             source_colors: Vec::new(),
             x_value: None,
             reference: None,
+            target_player: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.queue_spell_cast_triggers(card, controller)?;
@@ -1788,6 +1810,7 @@ impl GameState {
             source_colors: Vec::new(),
             x_value: None,
             reference: None,
+            target_player: None,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.queue_spell_cast_triggers(spell, controller)?;
@@ -1844,6 +1867,14 @@ impl GameState {
             && !crate::ir::is_utopia_sprawl_card(&card)
         {
             return Err(EngineError::NotSpell);
+        }
+        // Jeska's Will targets an opponent player and may choose both modes: `cast_jeskas_will`.
+        if card
+            .abilities
+            .iter()
+            .any(crate::ir::is_jeskas_will_family_part)
+        {
+            return Err(EngineError::UnsupportedTarget);
         }
         self.reject_spell_from_exile(spell, controller)?;
         if self.game.zone_of(spell).map_err(EngineError::Game)?
@@ -1916,6 +1947,7 @@ impl GameState {
             source_colors,
             x_value: x,
             reference: None,
+            target_player: None,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.queue_ward_triggers(next.stack.len() - 1)?;
@@ -1928,6 +1960,190 @@ impl GameState {
         }
         next.sync_zone_counts()?;
         *self = next;
+        Ok(())
+    }
+
+    /// Cast Jeska's Will (`ir::is_jeskas_will_card`) from its owner's hand with its modes
+    /// chosen as it is put on the stack (CR 601.2b, 700.2). Exactly one mode, or both when
+    /// `controller` controls a commander as the spell is cast (XMage `setMoreCondition(2,
+    /// ControlACommanderCondition.instance)`; `BothModesUnavailable` otherwise); no mode is
+    /// `MissingModeChoice`. The first mode's target is an opponent player: `choice.opponent`
+    /// must be another player still in the game (`IllegalSelection`; out of range
+    /// `UnknownPlayer`). Only the chosen modes' effects go on the stack, in printed order.
+    /// Mana costs are not paid here (this interpreter casts spells for free). Failure leaves
+    /// the state unchanged.
+    pub fn cast_jeskas_will(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: JeskasWillChoice,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
+        let card = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        // The card's single spell ability is a two-mode `Modal` whose first mode targets an
+        // opponent player (the effects themselves are read from the modes, so a mutated
+        // definition behaves as defined; `CardDefinition::validate` admits only the exact card).
+        if !matches!(
+            card.abilities.as_slice(),
+            [Ability { kind: AbilityKind::Spell, targets, effects, .. }]
+                if targets.is_empty()
+                    && matches!(
+                        effects.as_slice(),
+                        [Effect::Modal { modes }]
+                            if modes.len() == 2
+                                && modes[0].targets == [crate::ir::opponent_player_target()]
+                                && modes[1].targets.is_empty()
+                    )
+        ) || !card.card_types.contains(&CardType::Sorcery)
+        {
+            return Err(EngineError::UnknownAbility);
+        }
+        self.reject_spell_from_exile(spell, controller)?;
+        if self.game.zone_of(spell).map_err(EngineError::Game)?
+            != game::Zone::Hand(self.game.card(spell).map_err(EngineError::Game)?.owner)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let [Effect::Modal { modes }] = card.abilities[0].effects.as_slice() else {
+            return Err(EngineError::UnknownAbility);
+        };
+        if choice.opponent.is_none() && !choice.exile {
+            return Err(EngineError::MissingModeChoice);
+        }
+        if choice.opponent.is_some()
+            && choice.exile
+            && !self
+                .alternative_cost_condition_holds(&Condition::CommanderControlled, controller)?
+        {
+            return Err(EngineError::BothModesUnavailable);
+        }
+        if let Some(opponent) = choice.opponent {
+            if opponent >= self.players.len() {
+                return Err(EngineError::UnknownPlayer);
+            }
+            if opponent == controller
+                || self
+                    .game
+                    .player(game::PlayerId::new(opponent as u32))
+                    .map_err(EngineError::Game)?
+                    .eliminated
+            {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        let mut effects = Vec::new();
+        let mut chosen = Vec::new();
+        for (index, selected) in [choice.opponent.is_some(), choice.exile]
+            .into_iter()
+            .enumerate()
+        {
+            if selected {
+                effects.extend(modes[index].effects.clone());
+                chosen.push(index);
+            }
+        }
+        let mut next = self.clone();
+        next.game
+            .move_card(spell, game::Zone::Stack)
+            .map_err(EngineError::Game)?;
+        next.game
+            .object_mut(spell)
+            .map_err(EngineError::Game)?
+            .controller = game::PlayerId::new(controller as u32);
+        let source_id = next.legacy_object_id(spell)?;
+        next.stack.push(StackObject {
+            controller,
+            source_id,
+            effects,
+            spell_card: Some(spell),
+            targets: Vec::new(),
+            target_specs: Vec::new(),
+            intervening_if: None,
+            source_colors: definition_colors(&card),
+            x_value: None,
+            reference: None,
+            target_player: choice.opponent,
+        });
+        next.events.push(Event::SpellPutOnStack(spell, controller));
+        if let Some(opponent) = choice.opponent {
+            next.events
+                .push(Event::SpellTargetedPlayer(spell, opponent));
+        }
+        next.queue_spell_cast_triggers(spell, controller)?;
+        for mode in chosen {
+            next.events.push(Event::SpellModeChosen(spell, mode));
+        }
+        next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Resolve a Jeska's Will stack object in the chosen modes' printed order. The first
+    /// mode's target opponent is rechecked (CR 608.2b): one that left the game is illegal; if
+    /// that was the only mode the spell does nothing (`AbilityFizzled`), otherwise the other
+    /// mode still resolves. A legal opponent with cards in hand gives the controller one {R}
+    /// per card (an empty hand adds nothing, like XMage's `apply` returning false); the second
+    /// mode exiles the top three cards with permission to play them this turn.
+    fn resolve_jeskas_will(&mut self, object: &StackObject) -> Result<(), EngineError> {
+        if !object.targets.is_empty() || !object.target_specs.is_empty() {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let controller = object.controller;
+        let mut legal_target = false;
+        let mut resolved_any = false;
+        for effect in &object.effects {
+            match effect {
+                Effect::AddManaForEachCardInTargetOpponentHand { mana } => {
+                    let opponent = object.target_player.ok_or(EngineError::MissingTarget)?;
+                    let still_legal = opponent < self.players.len()
+                        && opponent != controller
+                        && !self
+                            .game
+                            .player(game::PlayerId::new(opponent as u32))
+                            .map_err(EngineError::Game)?
+                            .eliminated;
+                    if !still_legal {
+                        continue;
+                    }
+                    legal_target = true;
+                    resolved_any = true;
+                    let count = self
+                        .game
+                        .cards_in(game::Zone::Hand(game::PlayerId::new(opponent as u32)))
+                        .len();
+                    if count == 0 {
+                        continue;
+                    }
+                    let amount =
+                        u8::try_from(count).map_err(|_| EngineError::ArithmeticOverflow)?;
+                    let color = ColoredMana::try_from(*mana)?;
+                    let before = self.players.clone();
+                    let pool = self.players[controller].mana.entry(color).or_default();
+                    *pool = pool
+                        .checked_add(amount)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                    self.events
+                        .push(Event::ManaAdded(controller, color, amount));
+                    self.sync_player_resources(&before)?;
+                }
+                Effect::ExileTopMayPlayThisTurn { count } => {
+                    resolved_any = true;
+                    self.exile_top_cards_with_play_permission(controller, *count)?;
+                }
+                _ => return Err(EngineError::UnsupportedTarget),
+            }
+        }
+        if !resolved_any && !legal_target {
+            self.events.push(Event::AbilityFizzled);
+        }
         Ok(())
     }
 
@@ -2000,6 +2216,7 @@ impl GameState {
             source_colors: definition_colors(&card),
             x_value: None,
             reference: None,
+            target_player: None,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.queue_spell_cast_triggers(spell, controller)?;
@@ -2638,13 +2855,15 @@ impl GameState {
             source_colors: Vec::new(),
             x_value: None,
             reference: None,
+            target_player: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.queue_spell_cast_triggers(card, controller)
     }
 
     /// Resolve the top object, a Reckless Handling (`SearchLibraryPutInHand` for an artifact,
-    /// then `Effect::DiscardAtRandomIfArtifactDamageEachOpponent`), in XMage's order: search
+    /// then `Effect::DiscardAtRandomIfArtifactDamageEachOpponent`; or Gamble's tutor for any
+    /// card then `Effect::DiscardAtRandom`, which deals no damage), in XMage's order: search
     /// with `search` (fail to find is legal; the found card is revealed and put into the
     /// hand; the library is shuffled either way), then, if the controller's hand is not
     /// empty, discard `discard` — the caller's stand-in for the random pick, which must be a
@@ -2659,13 +2878,19 @@ impl GameState {
         discard: Option<CardInstanceId>,
     ) -> Result<(), EngineError> {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        // Reckless Handling damages each opponent when the random discard is an artifact;
+        // Gamble (`Effect::DiscardAtRandom`) has no damage.
         let (search_effect, amount) = match object.effects.as_slice() {
             [
                 search @ Effect::SearchLibraryPutInHand { .. },
                 Effect::DiscardAtRandomIfArtifactDamageEachOpponent { amount },
             ] if object.spell_card.is_some() && object.targets.is_empty() => {
-                (search.clone(), *amount)
+                (search.clone(), Some(*amount))
             }
+            [
+                search @ Effect::SearchLibraryPutInHand { .. },
+                Effect::DiscardAtRandom,
+            ] if object.spell_card.is_some() && object.targets.is_empty() => (search.clone(), None),
             _ => return Err(EngineError::UnexpectedRandomChoice),
         };
         let mut next = self.clone();
@@ -2707,7 +2932,7 @@ impl GameState {
                 next.events
                     .push(Event::CardDiscardedAtRandom(controller, card));
                 next.sync_zone_counts()?;
-                if artifact {
+                if let (true, Some(amount)) = (artifact, amount) {
                     // Each opponent still in the game, in turn order (XMage
                     // `game.getOpponents`); life is mirrored into the shared game.
                     let resources_before = next.players.clone();
@@ -2909,6 +3134,7 @@ impl GameState {
                     source_colors: Vec::new(),
                     x_value: None,
                     reference: Some(Box::new(StackReference::Died(died.clone()))),
+                    target_player: None,
                 });
                 self.events.push(Event::AbilityPutOnStack(ability_index));
             }
@@ -3885,6 +4111,7 @@ impl GameState {
                 source_colors,
                 x_value: None,
                 reference: None,
+                target_player: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
             self.queue_activation_triggers(self.stack.len() - 1)?;
@@ -4357,6 +4584,7 @@ impl GameState {
                 source_colors: Vec::new(),
                 x_value: None,
                 reference: None,
+                target_player: None,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -4402,6 +4630,7 @@ impl GameState {
             source_colors,
             x_value: None,
             reference: None,
+            target_player: None,
         });
         self.events.push(Event::ModeChosen(source_id, choice.mode));
         self.queue_ward_triggers(self.stack.len() - 1)
@@ -4523,6 +4752,7 @@ impl GameState {
                         source_colors: Vec::new(),
                         x_value: None,
                         reference: None,
+                        target_player: None,
                     });
                     next.events.push(Event::AbilityPutOnStack(ability_index));
                 }
@@ -4909,6 +5139,7 @@ impl GameState {
             source_colors,
             x_value: None,
             reference: None,
+            target_player: None,
         });
         next.events.push(Event::AbilityPutOnStack(ability_index));
         next.queue_activation_triggers(next.stack.len() - 1)?;
@@ -6030,6 +6261,15 @@ impl GameState {
                 .push(Event::InterveningIfFailed(object.source_id));
             return Ok(());
         }
+        if object.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::AddManaForEachCardInTargetOpponentHand { .. }
+                    | Effect::ExileTopMayPlayThisTurn { .. }
+            )
+        }) {
+            return self.resolve_jeskas_will(object);
+        }
         if let [Effect::CounterTargetingObjectUnlessItsControllerPays { cost }] =
             object.effects.as_slice()
         {
@@ -6352,6 +6592,7 @@ impl GameState {
             source_colors: definition_colors(&definition),
             x_value: None,
             reference: Some(Box::new(StackReference::SourceCard(card))),
+            target_player: None,
         });
         next.events.push(Event::AbilityPutOnStack(ability_index));
         next.queue_activation_triggers(next.stack.len() - 1)?;
@@ -7369,7 +7610,8 @@ impl GameState {
                 // Resolved only with explicit random answers (`resolve_top_with_trickery_choice`,
                 // `resolve_top_with_random_discard`); any other path fails closed.
                 Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
-                | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => {
+                | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. }
+                | Effect::DiscardAtRandom => {
                     return Err(EngineError::MissingRandomChoice);
                 }
                 Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
@@ -7478,6 +7720,12 @@ impl GameState {
                 }
                 // A modal ability resolves only its chosen mode (`push_modal_trigger`).
                 Effect::Modal { .. } => return Err(EngineError::MissingModeChoice),
+                // Resolved only through `resolve_jeskas_will` (its player target is not an
+                // object id); any other path fails closed.
+                Effect::AddManaForEachCardInTargetOpponentHand { .. }
+                | Effect::ExileTopMayPlayThisTurn { .. } => {
+                    return Err(EngineError::UnsupportedTarget);
+                }
                 Effect::AddCountersToSource { counter, amount } => {
                     if !self.permanents.contains_key(&source_id) {
                         continue;
@@ -8186,6 +8434,38 @@ impl GameState {
         land_token: &crate::ir::TokenDefinition,
         nonland_token: &crate::ir::TokenDefinition,
     ) -> Result<(), EngineError> {
+        let exiled = self.exile_top_cards_with_play_permission(controller, count)?;
+        let mut land = false;
+        let mut nonland = false;
+        for card in &exiled {
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if definition.card_types.contains(&CardType::Land) {
+                land = true;
+            } else {
+                nonland = true;
+            }
+        }
+        if land {
+            self.create_tokens(land_token, 1, controller)?;
+        }
+        if nonland {
+            self.create_tokens(nonland_token, 1, controller)?;
+        }
+        Ok(())
+    }
+
+    /// `controller` exiles the top `count` cards of their library (as many as it holds) and
+    /// may play exactly those cards this turn, from exile (XMage `ExileTopXMayPlayUntilEffect`
+    /// with `Duration.EndOfTurn`; the permission ends in cleanup and the cards stay exiled).
+    /// Returns the cards that reached exile, top first.
+    fn exile_top_cards_with_play_permission(
+        &mut self,
+        controller: PlayerId,
+        count: u8,
+    ) -> Result<Vec<CardInstanceId>, EngineError> {
         // Library order needs the shared game; a legacy-only world cannot exile from it.
         if self.definitions.is_empty() {
             return Err(EngineError::MissingDefinition);
@@ -8200,20 +8480,12 @@ impl GameState {
             .copied()
             .collect();
         if exiled.is_empty() {
-            return Ok(());
+            return Ok(exiled);
         }
-        let mut land = false;
-        let mut nonland = false;
         for card in &exiled {
-            let definition = self
-                .definitions
+            self.definitions
                 .get(card)
                 .ok_or(EngineError::MissingDefinition)?;
-            if definition.card_types.contains(&CardType::Land) {
-                land = true;
-            } else {
-                nonland = true;
-            }
         }
         for card in &exiled {
             self.game
@@ -8224,15 +8496,9 @@ impl GameState {
                 .map_err(EngineError::Game)?;
         }
         self.events
-            .push(Event::ExiledWithPlayPermission(exiled, controller));
+            .push(Event::ExiledWithPlayPermission(exiled.clone(), controller));
         self.sync_zone_counts()?;
-        if land {
-            self.create_tokens(land_token, 1, controller)?;
-        }
-        if nonland {
-            self.create_tokens(nonland_token, 1, controller)?;
-        }
-        Ok(())
+        Ok(exiled)
     }
 
     /// Resolve the top stack object, Coercive Portal's will-of-the-council vote, with the
@@ -9016,6 +9282,9 @@ pub enum EngineError {
     /// milled, or exiled cards (command-zone replacement), or a pending ward trigger above the
     /// countered spell that refers to the stack by index.
     UnsupportedRandomSpellShape,
+    /// Jeska's Will's second mode was chosen together with the first without controlling a
+    /// commander as the spell is cast ("choose one" unless you control a commander).
+    BothModesUnavailable,
     /// A permanent with "as this enters, choose a creature type" entered without a queued
     /// answer (`queue_creature_type_choice`), or a chosen-type ability resolved for a source
     /// that never chose one.
@@ -11787,6 +12056,7 @@ mod activated_resolution_tests {
             source_colors: Vec::new(),
             x_value: None,
             reference: None,
+            target_player: None,
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];

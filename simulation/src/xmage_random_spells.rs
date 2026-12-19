@@ -17,7 +17,12 @@
 //!   nonempty hand discard a card at random, and if it is an artifact card deal 2 damage to
 //!   each opponent.
 //!
-//! A source naming neither card-local effect is not claimed (`Ok(None)`).
+//! - Gamble (`ir::is_gamble_card`): no card-local class. `Effect effect = new
+//!   SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false)` (any card, no reveal; the
+//!   `setText` is cosmetic), then `effect = new DiscardControllerEffect(1, true)` (one card at
+//!   random). Claimed by the card class name `Gamble`, so any deviation fails closed.
+//!
+//! A source naming no card-local effect and not Gamble is not claimed (`Ok(None)`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -176,10 +181,28 @@ const RECKLESS_STATEMENTS: &[&str] = &[
     "this.getSpellAbility().addEffect(new RecklessHandlingEffect())",
 ];
 
+const GAMBLE_IMPORTS: &[&str] = &[
+    "mage.abilities.effects.Effect",
+    "mage.abilities.effects.common.discard.DiscardControllerEffect",
+    "mage.abilities.effects.common.search.SearchLibraryPutInHandEffect",
+    "mage.target.common.TargetCardInLibrary",
+];
+
+const GAMBLE_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.SORCERY}, "{R}")"#,
+    "Effect effect = new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false)",
+    r#"effect.setText("Search your library for a card, put that card into your hand")"#,
+    "this.getSpellAbility().addEffect(effect)",
+    "effect = new DiscardControllerEffect(1, true)",
+    r#"effect.setText(", discard a card at random, then shuffle")"#,
+    "this.getSpellAbility().addEffect(effect)",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Trickery,
     Reckless,
+    Gamble,
 }
 
 fn spell(targets: Vec<crate::ir::TargetSpec>, effects: Vec<Effect>) -> Ability {
@@ -204,22 +227,28 @@ pub fn extract_random_spells(
         (TRICKERY_EFFECT_NAME, Shape::Trickery),
         (RECKLESS_EFFECT_NAME, Shape::Reckless),
     ];
-    let claimed: Vec<Shape> = markers
+    let mut claimed: Vec<Shape> = markers
         .iter()
         .filter(|(marker, _)| stripped.contains(marker))
         .map(|(_, shape)| *shape)
         .collect();
+    if card_class(source).is_ok_and(|class| class == "Gamble") {
+        claimed.push(Shape::Gamble);
+    }
     let shape = match claimed.as_slice() {
         [] => return Ok(None),
         [shape] => *shape,
         _ => {
-            bail!("unmapped combination of Tibalt's Trickery's and Reckless Handling's statements")
+            bail!(
+                "unmapped combination of Tibalt's Trickery's, Reckless Handling's, and Gamble's statements"
+            )
         }
     };
     let body = strip_comments(primary_constructor_body(source)?);
     let templates = match shape {
         Shape::Trickery => TRICKERY_STATEMENTS,
         Shape::Reckless => RECKLESS_STATEMENTS,
+        Shape::Gamble => GAMBLE_STATEMENTS,
     };
     let statements = split_statements(&body)?;
     if statements.len() != templates.len() {
@@ -244,26 +273,35 @@ pub fn extract_random_spells(
     }
 
     let class = card_class(source)?;
-    let (imports, local_name, local_class) = match shape {
-        Shape::Trickery => (TRICKERY_IMPORTS, TRICKERY_EFFECT_NAME, TRICKERY_EFFECT),
-        Shape::Reckless => (RECKLESS_IMPORTS, RECKLESS_EFFECT_NAME, RECKLESS_EFFECT),
+    let local = match shape {
+        Shape::Trickery => Some((TRICKERY_EFFECT_NAME, TRICKERY_EFFECT)),
+        Shape::Reckless => Some((RECKLESS_EFFECT_NAME, RECKLESS_EFFECT)),
+        Shape::Gamble => None,
+    };
+    let imports = match shape {
+        Shape::Trickery => TRICKERY_IMPORTS,
+        Shape::Reckless => RECKLESS_IMPORTS,
+        Shape::Gamble => GAMBLE_IMPORTS,
     };
     for import in imports {
         if !source.contains(&format!("import {import};")) {
             bail!("missing import {import}");
         }
     }
+    let expected_classes = if local.is_some() { 2 } else { 1 };
     let declared = java_tokens(&stripped)?
         .iter()
         .filter(|token| *token == "class")
         .count();
-    if declared != 2 {
-        bail!("unmapped class declarations: expected 2, found {declared}");
+    if declared != expected_classes {
+        bail!("unmapped class declarations: expected {expected_classes}, found {declared}");
     }
     if !java_tokens(&members_before_constructor(source, &class)?)?.is_empty() {
         bail!("unmapped {shape:?} class members before its constructor");
     }
-    verify_local_class(source, local_name, local_class)?;
+    if let Some((local_name, local_class)) = local {
+        verify_local_class(source, local_name, local_class)?;
+    }
 
     let mut card = characteristics.clone();
     let mapped: &[&str] = match shape {
@@ -301,6 +339,26 @@ pub fn extract_random_spells(
                 "SearchLibraryPutInHandEffect",
                 "TargetCardInLibrary",
                 RECKLESS_EFFECT_NAME,
+            ]
+        }
+        Shape::Gamble => {
+            card.abilities = vec![spell(
+                vec![],
+                vec![
+                    Effect::SearchLibraryPutInHand {
+                        filter: crate::ir::any_card_search_filter(),
+                        reveal: false,
+                    },
+                    Effect::DiscardAtRandom,
+                ],
+            )];
+            if !crate::ir::is_gamble_card(&card) {
+                bail!("unmapped Gamble card shape");
+            }
+            &[
+                "SearchLibraryPutInHandEffect",
+                "TargetCardInLibrary",
+                "DiscardControllerEffect",
             ]
         }
     };

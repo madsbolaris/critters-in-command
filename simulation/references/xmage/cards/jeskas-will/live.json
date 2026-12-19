@@ -1,0 +1,73 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "66a9ec07b6dc8b7d86127b930ca71689c088da47d1f786956270a1aa6b03bf6a",
+  "adapter_source_sha256": "ad0ee5684663790219b8b5d60a34f495128f42cbd1273d61c49186164d751b91",
+  "prompt_sha256": "7e1bfcbdf81f623dc43575324411762947bb0d929f223602dfe99ca145531db7",
+  "scenarios": {
+    "mana-per-opponent-card": {
+      "method": "firstModeAddsRedPerCardInOpponentsHand",
+      "status": "passed",
+      "semantics": [
+        "choose one: add {R} for each card in target opponent's hand",
+        "the mana is added to the caster's pool and can pay for spells this turn",
+        "the cards in the caster's own hand are not counted"
+      ]
+    },
+    "empty-opponent-hand": {
+      "method": "firstModeWithEmptyOpponentHandAddsNothing",
+      "status": "passed",
+      "semantics": [
+        "an opponent with no cards in hand gives no mana"
+      ]
+    },
+    "exile-three-play": {
+      "method": "secondModeExilesTopThreeAndTheyMayBePlayed",
+      "status": "passed",
+      "semantics": [
+        "exile the top three cards of your library; you may play them this turn",
+        "an exiled land can be played as the land drop and an exiled spell can be cast",
+        "the fourth card from the top is not exiled"
+      ]
+    },
+    "exile-permission-ends": {
+      "method": "exiledCardsCannotBePlayedAfterTheTurnEnds",
+      "status": "passed",
+      "semantics": [
+        "the permission to play the exiled cards lasts only this turn",
+        "an unplayed exiled card stays exiled and can't be cast on a later turn"
+      ]
+    },
+    "only-one-mode-without-commander": {
+      "method": "withoutACommanderOnlyOneModeCanBeChosen",
+      "status": "passed",
+      "semantics": [
+        "without a commander under your control you choose exactly one mode",
+        "a commander in the command zone does not count as controlling a commander"
+      ]
+    },
+    "both-modes-with-commander": {
+      "method": "bothModesWithACommanderYouControl",
+      "status": "passed",
+      "semantics": [
+        "if you control a commander as you cast this spell you may choose both modes",
+        "both the mana and the exile-and-play modes happen"
+      ]
+    },
+    "one-mode-with-commander": {
+      "method": "onlyOneModeWithACommanderIsStillLegal",
+      "status": "passed",
+      "semantics": [
+        "with a commander you may still choose just one mode"
+      ]
+    },
+    "empty-library": {
+      "method": "secondModeWithShortLibraryExilesWhatIsThere",
+      "status": "passed",
+      "semantics": [
+        "with fewer than three cards in the library all of them are exiled and may be played",
+        "an empty library exiles nothing and does not fail"
+      ]
+    }
+  }
+}
