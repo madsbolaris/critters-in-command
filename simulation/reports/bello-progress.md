@@ -6,7 +6,23 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## Cragcrown Pathway + Monster Manual slice finished Dec 19, 2026 (UNCOMMITTED) — Bello 93/100, extraction 143/949
+## PAUSED on Claude 5-hour limit Dec 19, 2026 ~14:56 UTC — Bello 93/100
+
+- "You've hit your 5-hour limit · resets 6:10pm (UTC)". Resume expected
+  Dec 19, 2026 ~18:10 UTC (+~15 min cron). Pause recorded cr.py + runstate.
+- This window (resumed after weekly-limit reset 13:00 UTC): Flail/Fanatic/
+  Vaultborn slice finished and pushed (ae811aa, 89/100 on the NEW DeckCheck
+  list — Gamble/Jeska's Will in, Mana Vault/Mox Diamond out); Gamble +
+  Jeska's Will slice pushed (f4d37e6, 91/100); Cragcrown Pathway + Monster
+  Manual two-faced slice pushed (1f1d3c8, 93/100, extraction 143/949).
+  All gates green each slice; main and branch in sync at 1f1d3c8.
+- Limit hit at the start of The One Ring + Trumpeting Carnosaur slice;
+  no partial work, tree clean. Remaining unsupported (7): Etali, Primal
+  Conqueror (non-land DFC), Hanweir Battlements (meld), The One Ring,
+  Trumpeting Carnosaur (Discover), Urza's Saga, Trading Post + Unwinding
+  Clock (blocked/unwaived, never waive).
+
+## Cragcrown Pathway + Monster Manual slice finished Dec 19, 2026 — Bello 93/100, extraction 143/949
 
 - Resumed after a runtime restart killed the first session ~25 min in. Its
   two-faced IR/engine work was kept as-is (coherent; built and tested clean) and
