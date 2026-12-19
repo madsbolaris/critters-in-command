@@ -6,6 +6,20 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED Dec 19, 2026 — Claude Pro 5-hour limit, resets 23:10 UTC; Bello 95/100
+
+- Codex queueing generalization done first this window (cr.py/runstate
+  provider support, 88 tests, cron body updated; see
+  ~/workspace/claude-resume/README.md §9).
+- Etali + Hanweir Battlements + Urza's Saga slice PARTIAL and UNVERIFIED:
+  runtime restart killed the first Claude session, limit killed the second.
+  Hanweir scaffolding in tree on base f193141 (modified codegen/engine/ir/
+  lib/mutation/scenario/xmage/goldfish, new generated/hanweir_battlements.rs,
+  scenario/hanweir.rs, xmage_hanweir.rs, references bundle). Finish through
+  full gates on resume; never assume partial work correct.
+- Remaining after that slice: only Trading Post + Unwinding Clock,
+  blocked/unwaived — never waive.
+
 ## The One Ring + Trumpeting Carnosaur slice finished Dec 19, 2026 — Bello 95/100, extraction 145/949
 
 - Resumed after the Dec 19 Pro-limit pause. Oracle text taken from the pinned XMage
