@@ -15,6 +15,7 @@
 1 City on Fire
 1 Conqueror's Flail
 1 Constant Mists
+1 Crop Rotation
 1 Crucible of Worlds
 1 Deflecting Swat
 1 Delayed Blast Fireball
@@ -25,9 +26,8 @@
 1 Fiery Emancipation
 1 Finale of Devastation
 1 Firdoch Core
-7 Forest
+9 Forest
 1 From the Ashes
-1 Gaea's Cradle
 1 Gamble
 1 Green Sun's Zenith
 1 Gruul Signet
@@ -41,11 +41,9 @@
 1 Mana Echoes
 1 Manabarbs
 1 Maze of Ith
-1 Mine Collapse
 1 Misty Rainforest
 10 Mountain
 1 Mutable Explorer
-1 Outpost Siege
 1 Party Thrasher
 1 Plaza of Heroes
 1 Price of Glory

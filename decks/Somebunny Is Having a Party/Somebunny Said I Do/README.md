@@ -36,7 +36,7 @@ Everybunny came to celebrate. Everybunny left bankrupt.
 
 ## Deck Resources
 
-* [DeckCheck](https://deckcheck.co/app/decklist/vjAx31t69qBD)
+* [DeckCheck](https://deckcheck.co/app/decklist/62SAyu0eQO8D)
 * [Forge decklist](decklist.dck)
 * [Plain-text decklist](decklist.txt)
 * [Moxfield/Archidekt decklist](decklist_moxfield.txt)

@@ -6,9 +6,7 @@
 1 Arid Mesa
 1 Assemble the Legion
 1 Ballyrush Banneret
-1 Bastion Protector
 1 Battlefield Forge
-1 Blade Historian
 1 Bloodstained Mire
 1 Brimaz, King of Oreskos
 1 Captain of the Watch
@@ -22,48 +20,49 @@
 1 Coppercoat Vanguard
 1 Cosmogrand Zenith
 1 Counterspell
-1 Cyclonic Rift
 1 Daru Warchief
 1 Delney, Streetwise Lookout
 1 Eiganjo, Seat of the Empire
 1 Elspeth, Storm Slayer
-1 Embercleave
 1 Enlightened Tutor
+1 Enlistment Officer
 1 Esper Sentinel
 1 Exalted Sunborn
 1 Exotic Orchard
+1 Fellwar Stone
 1 Firemane Commando
 1 Flawless Maneuver
 1 Flooded Strand
 1 Floodfarm Verge
 1 Force of Negation
-1 Goldnight Commander
 1 Hallowed Fountain
 1 Harbin, Vanguard Aviator
 1 Hengegate Pathway
 1 Herald's Horn
 1 Horn of Gondor
+1 Imperial Recruiter
 2 Island
 1 Keep Watch
 1 Mana Confluence
 1 Mana Drain
+1 Mana Echoes
 1 Marsh Flats
 1 Military Intelligence
 1 Misty Rainforest
 1 Mountain
 1 Myrel, Shield of Argive
-1 Odric, Master Tactician
 1 Oketra's Monument
 1 Otawara, Soaring City
+1 Pearl Medallion
 2 Plains
 1 Plateau
 1 Polluted Delta
 1 Propaganda
 1 Protect the Negotiators
+1 Raise the Palisade
 1 Ranger-Captain of Eos
 1 Reconnaissance Mission
 1 Recruiter of the Guard
-1 Reflecting Pool
 1 Renewed Solidarity
 1 Resolute Reinforcements
 1 Riverpyre Verge
@@ -77,7 +76,6 @@
 1 Skystrike Officer
 1 Smothering Tithe
 1 Sol Ring
-1 SOLDIER Military Program
 1 Spectator Seating
 1 Springleaf Drum
 1 Steam Vents
@@ -88,9 +86,11 @@
 1 Talisman of Progress
 1 Tax Collector
 1 Thalia's Lieutenant
+1 Three Tree City
 1 Tithe Taker
 1 Training Center
 1 Tundra
+1 Urza's Incubator
 1 Volcanic Island
 1 Wakandan Shield Guard
 1 War's Toll

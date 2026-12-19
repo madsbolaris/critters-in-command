@@ -1,6 +1,5 @@
 1 Camellia, the Seedmiser
 
-1 Abrupt Decay
 1 Academy Manufactor
 1 Arcane Signet
 1 Assassin's Trophy
@@ -11,7 +10,7 @@
 1 Bonecache Overseer
 1 Boseiju, Who Endures
 1 Bristlebud Farmer
-1 Cauldron of Souls
+1 Cauldron Familiar
 1 Cavern of Souls
 1 Chord of Calling
 1 City of Brass
@@ -29,8 +28,9 @@
 1 Finale of Devastation
 1 Force of Vigor
 5 Forest
-1 Gaea's Cradle
+1 Fountainport
 1 Gilded Goose
+1 Golgari Charm
 1 Gourmand's Talent
 1 Greta, Sweettooth Scourge
 1 Gyome, Master Chef
@@ -38,17 +38,14 @@
 1 Heaped Harvest
 1 Heroic Intervention
 1 Honored Dreyleader
-1 Insatiable Frugivore
 1 Jaheira, Friend of the Forest
 1 Killer Service
-1 Lembas
 1 Llanowar Wastes
 1 Mana Confluence
-1 Mana Vault
 1 Many Partings
 1 Misty Rainforest
-1 Nature's Claim
 1 Night of the Sweets' Revenge
+1 Ninja Pizza
 1 Nuka-Cola Vending Machine
 1 Nurturing Peatland
 1 Overgrown Tomb
@@ -64,14 +61,16 @@
 1 Savvy Hunter
 1 Scavenger's Talent
 1 Second Harvest
+1 Seedborn Muse
 1 Skullclamp
 1 Sol Ring
 1 Supper for Spiders
 1 Survival of the Fittest
-6 Swamp
+5 Swamp
+1 Swarmyard
 1 Takenuma, Abandoned Mire
 1 Taste of Death
-1 The Odd Acorn Gang
+1 The Cabbage Merchant
 1 The Sackville-Bagginses
 1 The Shire
 1 Thornvault Forager
@@ -79,12 +78,14 @@
 1 Tippy-Toe, Terrific Partner
 1 Tireless Provisioner
 1 Toski, Bearer of Secrets
-1 Tough Cookie
 1 Toxic Deluge
 1 Trail of Crumbs
 1 Twilight Mire
+1 Underground Mortuary
+1 Unlucky Cabbage Merchant
 1 Verdant Catacombs
 1 Vinereap Mentor
+1 Wastewood Verge
 1 Wicked Wolf
 1 Windswept Heath
 1 Witch's Oven

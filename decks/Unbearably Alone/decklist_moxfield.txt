@@ -28,11 +28,12 @@ Commander
 1 Emergence Zone (WAR) 245
 1 Expedition Map (2XM) 359
 1 Exploration (DMR) 159
+1 Explore (WHO) 231
 1 Fabled Passage (FRC) 71
 1 Force of Vigor (MH1) 164
 9 Forest (TRK) 325
 1 Gather the Pack (ORI) 178
-1 Gemstone Caverns (TSR) 280
+1 Glacial Chasm (V12) 7
 1 Greater Good (BLC) 223
 1 Hall of the Bandit Lord (CHK) 277
 1 Harrow (EOC) 98
@@ -44,16 +45,15 @@ Commander
 1 Life from the Loam (TDC) 96
 1 Lotus Field (SOC) 385
 1 Lotus Petal (PLST) TMP-294
-1 Mana Vault (2X2) 308
 1 Manabond (EXO) 113
 1 Midnight Tilling (ECL) 182
 1 Mirrorpool (CMM) 1010
 1 Misty Rainforest (MH2) 250
 1 Momentous Fall (JMP) 411
 1 Mossborn Hydra (FDN) 337
-1 Mox Diamond (STH) 138
 1 Nature's Claim (IMA) 177
 1 Not of This World (CMM) 807
+1 Once Upon a Time (PELD) 169p
 1 Perpetual Timepiece (SOC) 354
 1 Pit of Offerings (LCI) 278
 1 Planar Engineering (SOS) 158

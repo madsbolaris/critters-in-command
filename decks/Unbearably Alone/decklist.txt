@@ -27,11 +27,12 @@
 1 Emergence Zone
 1 Expedition Map
 1 Exploration
+1 Explore
 1 Fabled Passage
 1 Force of Vigor
 9 Forest
 1 Gather the Pack
-1 Gemstone Caverns
+1 Glacial Chasm
 1 Greater Good
 1 Hall of the Bandit Lord
 1 Harrow
@@ -43,16 +44,15 @@
 1 Life from the Loam
 1 Lotus Field
 1 Lotus Petal
-1 Mana Vault
 1 Manabond
 1 Midnight Tilling
 1 Mirrorpool
 1 Misty Rainforest
 1 Momentous Fall
 1 Mossborn Hydra
-1 Mox Diamond
 1 Nature's Claim
 1 Not of This World
+1 Once Upon a Time
 1 Perpetual Timepiece
 1 Pit of Offerings
 1 Planar Engineering

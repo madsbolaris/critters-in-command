@@ -3,93 +3,100 @@ Commander
 
 1 Abrupt Decay (MM3) 146
 1 Arcane Signet (PF25) 10
-1 Assassin's Trophy (SOC) 294
-1 Bayou (SUM) 283
-1 Beseech the Mirror (WOE) 82
+1 Assassin's Trophy (ECC) 119
+1 Bayou (3ED) 283
 1 Bioengineered Future (EOE) 340
-1 Biogenic Ooze (TMC) 49
+1 Biogenic Ooze (RNA) 122
 1 Biophagus (40K) 87
 1 Biowaste Blob (CMR) 219
 1 Birthing Pod (NPH) 104
-1 Birthing Ritual (MH3) 146
+1 Black Market Connections (ACR) 87
 1 Bloodstained Mire (MH3) 216
 1 Blooming Marsh (OTJ) 266
+1 Blossoming Bogbeast (PLST) C21-59
 1 Boseiju, Who Endures (NEO) 266
-1 Bramble Sovereign (CLB) 218
+1 Bramble Sovereign (PLST) BBD-65
 1 Cankerbloom (ONE) 161
-1 Cauldron of Essence (SOS) 179
-1 Chord of Calling (M15) 172
-1 Command Tower (MSC) 233
+1 Chord of Calling (2XM) 158
+1 Command Tower (MOC) 396
 1 Cryptolith Rite (INR) 189
-1 Defense Grid (ULG) 125
+1 Culling the Weak (MB2) 40
+1 Deathcap Glade (VOW) 261
 1 Deserted Temple (MH3) 301
 1 Diabolic Intent (BRO) 89
-1 Doubling Season (FDN) 216
-1 Eldritch Evolution (INR) 195
+1 Eldritch Evolution (PLST) EMN-155
 1 Essenceknit Scholar (SOS) 187
 1 Evolution Witness (MH3) 151
-1 Evolutionary Leap (NCC) 288
-1 Finale of Devastation (CMM) 289
-6 Forest (TRK) 325
-1 Gaea's Cradle (USG) 321
+1 Finale of Devastation (PWAR) 160p
+1 Forest (DFT) 291
+1 Forest (J25) 94
+1 Forest (J25) 95
+1 Forest (MRD) 303
+1 Forest (RTR) 270
+1 Gix's Command (BRO) 97
 1 Golgari Charm (UMA) 201
-1 Greater Good (MSC) 174
 1 Green Slime (CLB) 680
+1 Growing Rites of Itlimoc (LCI) 188
 1 Heroic Intervention (AFC) 161
-1 High Market (SOC) 380
-1 Idol of Oblivion (TDC) 319
+1 High Market (C21) 293
+1 Idol of Oblivion (MKC) 229
 1 Incubation Druid (MOC) 302
 1 Kinetic Ooze (SOC) 39
 1 Kinzu of the Bleak Coven (ONE) 406
-1 Living Death (TDC) 185
+1 Llanowar Wastes (M15) 244
 1 Malakir Rebirth (ZNR) 111
-1 Mana Vault (2X2) 308
+1 Malevolent Rumble (MH3) 161
 1 March of the World Ooze (DFT) 388
 1 Marsh Flats (MH2) 248
+1 Maskwood Nexus (BLC) 279
 1 Mimic Vat (LCC) 115
 1 Misty Rainforest (MH2) 250
 1 Mitotic Slime (NCC) 302
 1 Mutagen Man, Living Ooze (TMT) 124
+1 Natural Order (EMA) 177
 1 Nature's Lore (CLB) 244
-1 Necrotic Ooze (2X2) 83
+1 Nested Shambler (MH2) 95
+1 Night's Whisper (PLST) EMA-100
 1 Nurturing Peatland (MH1) 243
-1 Overgrown Tomb (TRK) 289
-1 Overwhelming Stampede (FDC) 218
+1 Nykthos, Shrine to Nyx (THS) 223
+1 Overgrown Tomb (ECL) 266
+1 Overwhelming Stampede (DSC) 192
 1 Parallel Lives (ISD) 199
-1 Phyrexian Reclamation (TDC) 194
 1 Phyrexian Tower (MH3) 303
-1 Plague Engineer (MH1) 100
 1 Polluted Delta (MH3) 224
 1 Reanimate (DSC) 155
 1 Rootcast Apprenticeship (BLC) 32
 1 Saw in Half (BLC) 113
-1 Scavenging Ooze (FDN) 232
-1 Scute Swarm (DSC) 197
-1 Second Harvest (INR) 213
+1 Scavenging Ooze (FDC) 227
+1 Scute Swarm (ZNR) 203
+1 Second Harvest (SOI) 227
+1 Seedborn Muse (MKC) 186
 1 Shifting Woodland (MH3) 228
 1 Simulacrum Shaper (FRA) 113
-1 Skullclamp (MOC) 379
-1 Sol Ring (MSC) 213
+1 Skullclamp (C16) 271
+1 Sol Ring (40K) 252
 1 South Wind Avatar (TMT) 78
+1 Sporocyst (40K) 98
 1 Springheart Nantuko (MH3) 171
 1 Survival of the Fittest (EXO) 129
-3 Swamp (TRK) 321
+1 Swamp (J25) 87
+1 Swamp (J25) 89
 1 Sylvan Library (DMR) 179
 1 Takenuma, Abandoned Mire (NEO) 278
-1 Terrasymbiosis (EOE) 210
+1 Talisman of Resilience (M3C) 314
+1 Thousand-Year Elixir (C21) 271
 1 Three Tree City (BLB) 260
 1 Three Visits (MSC) 181
-1 Toxic Deluge (SOC) 120
-1 Triumph of the Hordes (NPH) 123
-1 Twilight Mire (SOC) 418
-1 Undergrowth Stadium (TMC) 80
+1 Triumph of the Hordes (PLST) NPH-123
+1 Twilight Mire (EOC) 189
+1 Undergrowth Stadium (CMR) 359
+1 Urban Utopia (GRN) 146
 1 Urborg, Tomb of Yawgmoth (TSR) 287
-1 Urza's Saga (MH2) 259
-1 Utopia Sprawl (RVR) 159
+1 Urza's Saga (MB2) 114
 1 Verdant Catacombs (MH2) 260
 1 Verdant Command (MH2) 182
-1 Volrath's Stronghold (STH) 143
 1 Windswept Heath (MH3) 235
 1 Wooded Foothills (MH3) 236
+1 Woodland Cemetery (TDC) 412
 1 Yavimaya, Cradle of Growth (MH2) 261
-1 Yawgmoth, Thran Physician (DMR) 110
+1 Yawgmoth, Thran Physician (MH1) 116
