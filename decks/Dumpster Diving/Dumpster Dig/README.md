@@ -2,7 +2,7 @@
 
 ## Deck Resources
 
-* [DeckCheck](https://deckcheck.co/app/decklist/bmPG1cjgMSMb)
+* [DeckCheck](https://deckcheck.co/app/decklist/N3RJpS6UXXBX)
 * [Forge decklist](decklist.dck)
 * [Plain-text decklist](decklist.txt)
 * [Moxfield/Archidekt decklist](decklist_moxfield.txt)

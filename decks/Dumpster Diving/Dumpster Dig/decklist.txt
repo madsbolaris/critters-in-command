@@ -34,6 +34,7 @@
 6 Forest
 1 Forsaken Monument
 1 Foundry Inspector
+1 Gamble
 1 Garruk's Uprising
 1 Ghalta, Stampede Tyrant
 1 Grove of the Burnwillows
@@ -42,17 +43,16 @@
 1 Heroic Intervention
 1 Horizon of Progress
 1 Inventors' Fair
+1 Jeska's Will
 1 Karplusan Forest
 1 Krosan Grip
 1 Lotus Petal
 1 Mana Confluence
-1 Mana Vault
 1 Misty Rainforest
 1 Mole Module
 1 Monster Manual
 1 Moonsilver Key
 4 Mountain
-1 Mox Diamond
 1 Mystic Forge
 1 Nature's Lore
 1 Nevinyrral's Disk
