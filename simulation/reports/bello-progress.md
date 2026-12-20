@@ -1,3 +1,22 @@
+## Bello goldfish policy Dec 20, 2026 — median win turn 12 -> 10
+Matthew paused Baylen (38/100, partial ETB slice untouched in main tree)
+and prioritized goldfish speed after dev-tunnel check (blocked: login
+expired, needs Matthew re-login; see QUEUED-TASKS.md).
+Slice 1 (5036d7b): mana_utilization metrics (hash-neutral) + split attacks
+across opponents (overkill 32% of damage), tap would-be attackers last,
+discard policy-dead cards first, cast priority. Median 12->11, mode 10,
+p95 16, 43% by t10 (2k seeds).
+Slice 2 (e3bbbb8): cast held cards — Aggravated Assault extra combat,
+Mystic Forge, Belbe's Portal, The One Ring (protection+upkeep modeled),
+Immortal Sun (+1/+1); mulligan counts only playable lands; deep-mulligan
+bottoming crash fixed. Median 10, mode 10, p95 15, mean 10.52, 61% by
+t10 (2k, hash f01b05b4...); 10k median 10, p95 14, 62.9% by t10, 29.6s.
+Still held: Coercive Portal (needs opponent voting rule — Matthew's
+call), Etali (opponent libraries not wired), Urza's Saga (no Saga model),
+plus Moonsilver Key/Carnosaur/Bonehoard/Forsaken Monument/Rings/Flail/
+Fanatic/Vaultborn/Wild Growth/Utopia Sprawl and held instants/sorceries.
+Work done in worktree ~/workspace/cic-goldfish; pushed main + branch.
+
 ## Baylen compile (started Dec 20, 2026) — PAUSED on Claude limit, resets 16:40 UTC
 
 Matthew's next-deck mandate: Baylen ("Somebunny Brought the Whole Warren")
