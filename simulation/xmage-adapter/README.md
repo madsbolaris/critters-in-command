@@ -39,11 +39,21 @@ credentials.
 
 A scenario manifest may carry a `waived_scenarios` list alongside
 `required_scenarios`. A waived scenario stays in the manifest in full (id,
-method, semantics) plus a `reason` and a `tracker` URL, but it is not
-required to pass and the adapter must not generate a test method for it.
-`check_results.py` enforces this: a waived method appearing in the JUnit
-report fails the run, and a waived entry without a reason or tracker fails
-validation.
+method, semantics) plus a nonempty `reason` and exactly one provenance field:
+
+- `tracker`: an `https://` URL of the upstream issue tracking the divergence;
+  or
+- `waived_by`: a nonempty statement of who directed a trackerless waiver and
+  when, e.g. `"Matthew, Dec 20, 2026 — no upstream tracker"`.
+
+Both present or both absent is a validation error, so a waiver without an
+upstream tracker is always explicit and attributed, never silent. A waived
+scenario is not required to pass and the adapter must not generate a test
+method for it. `check_results.py` enforces this: a waived method appearing in
+the JUnit report fails the run, and a waived entry without a reason or with
+an invalid tracker/waived_by combination fails validation. The Rust verifier
+(`XmageScenarioManifest::validate` in `simulation/src/verifier.rs`) applies
+the same rules.
 
 Waiving exists for one situation only: the pinned XMage engine diverges from
 the Comprehensive Rules on that scenario, so no correct adapter can pass it.
@@ -59,4 +69,19 @@ choice, but the rule removes the entry replacement before it can apply, so
 no choice should be offered. Tracked at
 https://github.com/magefree/mage/issues/4202 (open since Nov 2017, no fix;
 architectural). If upstream ever fixes it, move the scenario back to
+`required_scenarios` and regenerate.
+
+Trackerless waivers (`waived_by`, Matthew's direction, Dec 20, 2026): the
+pinned engine diverges and no upstream issue exists.
+
+- Trading Post `returnIgnoresOpponentGraveyard`: the return mode's target
+  filter (`FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD`) has no owner predicate,
+  so an artifact card in an opponent's graveyard is a legal target.
+- Unwinding Clock `MultipleClocksRemoveOnlyOneStunCounterPerStep`: two Clocks
+  make XMage remove two stun counters in one untap step instead of one.
+- Unwinding Clock `AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn`:
+  XMage does not untap again in Sphinx of the Second Sun's additional
+  beginning phase (the Clock's applied flag resets only at END_TURN).
+
+The same rule applies: if upstream fixes one, move it back to
 `required_scenarios` and regenerate.

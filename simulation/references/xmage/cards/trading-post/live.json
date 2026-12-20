@@ -1,0 +1,110 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d9ed2153bca40d0814589f736f9f804cf8630ec8a2ad10c12b718ad81782a8bf",
+  "adapter_source_sha256": "76b47f2a2bf7328b4523b616b38bb006b19c0f2581d8ae61f4388c1dcffe22e7",
+  "prompt_sha256": "1c78e99f675d13f2946d3cdae5a66d4f7cd10b5eb3ccded64845048d88362c91",
+  "scenarios": {
+    "discard-gain-four": {
+      "method": "discardGainsFourLife",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, discard a card: you gain 4 life",
+        "the chosen card goes to the graveyard and Trading Post taps"
+      ]
+    },
+    "discard-needs-card": {
+      "method": "discardUnavailableWithEmptyHand",
+      "status": "passed",
+      "semantics": [
+        "the discard mode cannot be activated with no card in hand"
+      ]
+    },
+    "pay-life-goat": {
+      "method": "payLifeCreatesGoat",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, pay 1 life: create exactly one token",
+        "the controller's life drops by exactly 1"
+      ]
+    },
+    "goat-characteristics": {
+      "method": "goatTokenCharacteristics",
+      "status": "passed",
+      "semantics": [
+        "the token is a 0/1 white Goat creature named Goat Token",
+        "it is not an artifact or enchantment"
+      ]
+    },
+    "return-artifact": {
+      "method": "sacrificeCreatureReturnsArtifact",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, sacrifice a creature: return target artifact card from your graveyard to your hand",
+        "the sacrificed creature goes to the graveyard"
+      ]
+    },
+    "return-needs-artifact-card": {
+      "method": "returnUnavailableWithoutArtifactCard",
+      "status": "passed",
+      "semantics": [
+        "the mode needs a target artifact card in your graveyard",
+        "a creature card in your graveyard is not a legal target"
+      ]
+    },
+    "return-needs-creature": {
+      "method": "returnUnavailableWithoutCreature",
+      "status": "passed",
+      "semantics": [
+        "the mode needs a creature to sacrifice",
+        "an opponent's creature cannot be sacrificed"
+      ]
+    },
+    "sacrifice-choice": {
+      "method": "sacrificeCreatureChoiceIsHonored",
+      "status": "passed",
+      "semantics": [
+        "the chosen creature (not another) is sacrificed",
+        "the other creature stays on the battlefield"
+      ]
+    },
+    "sacrifice-artifact-draw": {
+      "method": "sacrificeArtifactDrawsCard",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}, sacrifice an artifact: draw a card",
+        "the chosen artifact goes to the graveyard"
+      ]
+    },
+    "sacrifice-artifact-self": {
+      "method": "sacrificeArtifactCanSacrificeItself",
+      "status": "passed",
+      "semantics": [
+        "Trading Post is an artifact and may be sacrificed to its own cost",
+        "the draw still happens"
+      ]
+    },
+    "sacrifice-artifact-own-only": {
+      "method": "sacrificeArtifactIgnoresOpponentArtifacts",
+      "status": "passed",
+      "semantics": [
+        "only artifacts you control can be sacrificed",
+        "an artifact creature counts as an artifact"
+      ]
+    },
+    "needs-mana": {
+      "method": "unavailableWithoutMana",
+      "status": "passed",
+      "semantics": [
+        "every mode costs {1}; with no untapped mana source none can be activated"
+      ]
+    },
+    "tap-once": {
+      "method": "tapCostAllowsOneActivationPerTurn",
+      "status": "passed",
+      "semantics": [
+        "every mode taps Trading Post, so only one activation per turn is possible"
+      ]
+    }
+  }
+}

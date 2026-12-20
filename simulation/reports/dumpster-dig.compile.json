@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 98,
-  "unsupported_cards": 2,
+  "supported_cards": 100,
+  "unsupported_cards": 0,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -5098,9 +5098,209 @@
     {
       "name": "Trading Post",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Trading Post requires verification artifact live.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Trading Post",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                {
+                  "Discard": {
+                    "count": 1,
+                    "filter": {
+                      "controller": null,
+                      "owner": null,
+                      "card_types": [],
+                      "subtypes": [],
+                      "excluded_card_types": [],
+                      "excluded_subtypes": [],
+                      "token": null,
+                      "basic": null,
+                      "minimum_mana_value": null,
+                      "maximum_mana_value": null
+                    }
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "ChangeLife": {
+                  "player": "Controller",
+                  "amount": 4
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                {
+                  "PayLife": 1
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Goat Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Goat"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 0,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                {
+                  "SacrificeTarget": {
+                    "filter": {
+                      "controller": "You",
+                      "token": false,
+                      "untapped": false,
+                      "card_types": [
+                        "Creature"
+                      ],
+                      "excluded_subtypes": [],
+                      "minimum_mana_value": null
+                    }
+                  }
+                }
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Graveyard"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": "You",
+                  "card_types": [
+                    "Artifact"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ReturnFromGraveyardToHandTarget"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 1
+                    }
+                  ]
+                },
+                "TapSource",
+                {
+                  "SacrificeTarget": {
+                    "filter": {
+                      "controller": "You",
+                      "token": false,
+                      "untapped": false,
+                      "card_types": [
+                        "Artifact"
+                      ],
+                      "excluded_subtypes": [],
+                      "minimum_mana_value": null
+                    }
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Trumpeting Carnosaur",
@@ -5447,9 +5647,43 @@
     {
       "name": "Unwinding Clock",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Unwinding Clock requires verification artifact live.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Unwinding Clock",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "UntapDuringUntapStep": {
+                  "condition": "OtherPlayersTurn",
+                  "card_types": [
+                    "Artifact"
+                  ],
+                  "controller": "You"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Urza's Saga",

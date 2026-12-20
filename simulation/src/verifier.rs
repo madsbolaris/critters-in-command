@@ -56,7 +56,8 @@ pub struct XmageScenarioManifest {
     pub required_scenarios: Vec<XmageRequiredScenario>,
     /// Scenarios the pinned XMage engine cannot verify because it diverges
     /// from the Comprehensive Rules. They stay in the manifest in full plus a
-    /// reason and tracker, are never required, and must never appear in the
+    /// reason and provenance (an upstream `tracker` URL or an explicit
+    /// `waived_by` direction), are never required, and must never appear in the
     /// live reference (the adapter must not generate a test for them; see
     /// `xmage-adapter/check_results.py`). Older manifests omit the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -69,14 +70,24 @@ pub struct XmageWaivedScenario {
     pub method: String,
     pub semantics: Vec<String>,
     pub reason: String,
-    pub tracker: String,
+    /// `https://` URL of the upstream issue tracking the divergence. Exactly
+    /// one of `tracker` and `waived_by` must be present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<String>,
+    /// Who directed a trackerless waiver and when, e.g. "Matthew, Dec 20,
+    /// 2026 — no upstream tracker". Makes a trackerless waiver explicit,
+    /// never silent. Exactly one of `tracker` and `waived_by` must be present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waived_by: Option<String>,
 }
 
 impl XmageScenarioManifest {
     /// Fail-closed structural validation of required and waived scenarios.
     ///
     /// Requires at least one required scenario; nonempty IDs, methods, and
-    /// semantics everywhere; nonempty waiver reasons; `https://` trackers; and
+    /// semantics everywhere; nonempty waiver reasons; exactly one of an
+    /// `https://` tracker or a nonempty `waived_by` per waiver (mirrored in
+    /// `xmage-adapter/check_results.py`); and
     /// IDs and methods unique across required and waived scenarios combined
     /// (so a scenario can never be both required and waived).
     pub fn validate(&self) -> Result<(), String> {
@@ -121,13 +132,36 @@ impl XmageScenarioManifest {
                     waived.id
                 ));
             }
-            if !waived.tracker.trim().starts_with("https://")
-                || waived.tracker.trim().len() <= "https://".len()
-            {
-                return Err(format!(
-                    "waived scenario {:?} needs an https:// tracker URL",
-                    waived.id
-                ));
+            match (&waived.tracker, &waived.waived_by) {
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "waived scenario {:?} must carry exactly one of tracker or waived_by, not both",
+                        waived.id
+                    ));
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "waived scenario {:?} must carry exactly one of tracker or waived_by",
+                        waived.id
+                    ));
+                }
+                (Some(tracker), None) => {
+                    let tracker = tracker.trim();
+                    if !tracker.starts_with("https://") || tracker.len() <= "https://".len() {
+                        return Err(format!(
+                            "waived scenario {:?} needs an https:// tracker URL",
+                            waived.id
+                        ));
+                    }
+                }
+                (None, Some(waived_by)) => {
+                    if waived_by.trim().is_empty() {
+                        return Err(format!(
+                            "waived scenario {:?} needs a nonempty waived_by",
+                            waived.id
+                        ));
+                    }
+                }
             }
         }
         Ok(())
@@ -391,7 +425,8 @@ mod tests {
             method: method.into(),
             semantics: vec!["engine divergence".into()],
             reason: "pinned engine diverges from the Comprehensive Rules".into(),
-            tracker: "https://github.com/magefree/mage/issues/4202".into(),
+            tracker: Some("https://github.com/magefree/mage/issues/4202".into()),
+            waived_by: None,
         }
     }
 
@@ -493,13 +528,23 @@ mod tests {
             m.waived_scenarios[0].reason = "  ".into()
         });
         with("missing tracker", &|m| {
-            m.waived_scenarios[0].tracker.clear()
+            m.waived_scenarios[0].tracker = Some(String::new())
         });
         with("non-url tracker", &|m| {
-            m.waived_scenarios[0].tracker = "magefree/mage#4202".into()
+            m.waived_scenarios[0].tracker = Some("magefree/mage#4202".into())
         });
         with("bare scheme tracker", &|m| {
-            m.waived_scenarios[0].tracker = "https://".into()
+            m.waived_scenarios[0].tracker = Some("https://".into())
+        });
+        with("neither tracker nor waived_by", &|m| {
+            m.waived_scenarios[0].tracker = None
+        });
+        with("both tracker and waived_by", &|m| {
+            m.waived_scenarios[0].waived_by = Some("Matthew, Dec 20, 2026".into())
+        });
+        with("blank waived_by", &|m| {
+            m.waived_scenarios[0].tracker = None;
+            m.waived_scenarios[0].waived_by = Some("  ".into())
         });
         with("only waivers", &|m| m.required_scenarios.clear());
         for (label, manifest) in cases {
@@ -508,11 +553,47 @@ mod tests {
             assert!(!ok, "{label}");
             assert_eq!(failures[0].scenario, "xmage-live-coverage", "{label}");
         }
-        // Serde rejects a waiver that omits reason or tracker entirely.
+        // Serde rejects a waiver that omits its reason entirely; one that
+        // omits both tracker and waived_by parses but fails validation.
         let mut value = serde_json::to_value(&manifest).unwrap();
+        value["waived_scenarios"] = serde_json::json!([{
+            "id": "x", "method": "X", "semantics": ["s"],
+            "tracker": "https://github.com/magefree/mage/issues/4202"
+        }]);
+        assert!(serde_json::from_value::<XmageScenarioManifest>(value.clone()).is_err());
         value["waived_scenarios"] = serde_json::json!([{
             "id": "x", "method": "X", "semantics": ["s"], "reason": "r"
         }]);
-        assert!(serde_json::from_value::<XmageScenarioManifest>(value).is_err());
+        let neither: XmageScenarioManifest = serde_json::from_value(value).unwrap();
+        let error = neither.validate().unwrap_err();
+        assert!(
+            error.contains("exactly one of tracker or waived_by"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn trackerless_waiver_with_waived_by_is_accepted_and_round_trips() {
+        let (bundle, metadata, live, manifest, prompt) = baylen_fixture();
+        let mut waived = manifest.clone();
+        waived.waived_scenarios.push(XmageWaivedScenario {
+            tracker: None,
+            waived_by: Some("Matthew, Dec 20, 2026 — no upstream tracker".into()),
+            ..waiver("trackerless", "TrackerlessDivergenceIsWaived")
+        });
+        waived.validate().unwrap();
+        let (ok, failures) = check(bundle, &metadata, &live, &waived, &prompt);
+        assert!(ok, "{failures:?}");
+        let json = serde_json::to_string(&waived).unwrap();
+        assert!(json.contains("\"waived_by\""));
+        assert!(!json.contains("\"tracker\""));
+        let parsed: XmageScenarioManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, waived);
+        // Tracked waivers serialize without waived_by, unchanged from before.
+        let mut tracked = manifest.clone();
+        tracked.waived_scenarios.push(waiver("w", "WaivedMethod"));
+        let json = serde_json::to_string(&tracked).unwrap();
+        assert!(json.contains("\"tracker\""));
+        assert!(!json.contains("\"waived_by\""));
     }
 }

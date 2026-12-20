@@ -620,7 +620,8 @@ fn self_entry_external_metadata_and_manifest_are_pinned_complete_and_unique() {
             assert!(methods.insert(waived.method.clone()), "{}", waived.method);
             assert!(!waived.semantics.is_empty());
             assert!(!waived.reason.trim().is_empty());
-            assert!(waived.tracker.starts_with("https://"));
+            assert!(waived.tracker.as_deref().unwrap().starts_with("https://"));
+            assert!(waived.waived_by.is_none());
         }
         assert_eq!(ids.len(), required_count + waived_count);
         assert_eq!(methods.len(), required_count + waived_count);
@@ -639,7 +640,7 @@ fn self_entry_external_metadata_and_manifest_are_pinned_complete_and_unique() {
     let waived = manifest
         .waived_scenarios
         .iter()
-        .map(|w| (w.id.as_str(), w.tracker.as_str()))
+        .map(|w| (w.id.as_str(), w.tracker.as_deref().unwrap()))
         .collect::<Vec<_>>();
     assert_eq!(
         waived,

@@ -1,6 +1,10 @@
 # Trading Post: {4} artifact. {1}, {T}, Discard a card: You gain 4 life. {1}, {T}, Pay 1 life: Create a 0/1 white Goat creature token. {1}, {T}, Sacrifice a creature: Return target artifact card from your graveyard to your hand. {1}, {T}, Sacrifice an artifact: Draw a card.
 
-Use this exact header, JUnit 4, and all 14 manifest methods (no waivers):
+Use this exact header, JUnit 4, and exactly the 13 required manifest methods.
+Do NOT generate `returnIgnoresOpponentGraveyard`: it is in the manifest's
+`waived_scenarios` (trackerless waiver, Matthew, Dec 20, 2026), and
+`check_results.py` fails the run if a waived method appears in the report.
+See "Waived method" below for why.
 
 ```java
 package org.mage.test.cards.cic;
@@ -53,8 +57,7 @@ that reach turn 3. Stop every method at turn 1 END_TURN unless stated.
    a Grizzly Bears card (a non-artifact card) and a second Grizzly Bears is on
    the battlefield. Check the creature mode is NOT playable. Assert Grizzly
    Bears permanent count 1.
-7. `returnIgnoresOpponentGraveyard`: as 6 but the only artifact card is Sol
-   Ring in B's graveyard. Check the creature mode is NOT playable.
+7. (waived, do NOT generate) `returnIgnoresOpponentGraveyard`; see below.
 8. `returnUnavailableWithoutCreature`: A battlefield Trading Post, Island; A
    graveyard Sol Ring; B battlefield Grizzly Bears. Check the creature mode
    is NOT playable (an opponent's creature cannot be sacrificed).
@@ -81,3 +84,17 @@ that reach turn 3. Stop every method at turn 1 END_TURN unless stated.
     Island. Activate the pay-life mode once turn 1 precombat main; check a
     second pay-life activation is NOT playable. Assert A life 19, Goat Token
     permanent count 1.
+
+## Waived method (do not generate)
+
+`returnIgnoresOpponentGraveyard` stays in the manifest's `waived_scenarios`
+with its full semantics. The correct expectation is unchanged and documented
+here: as 6, but the only artifact card is Sol Ring in B's graveyard; the
+creature mode must NOT be playable, because the oracle says "return target
+artifact card from your graveyard". Pinned XMage diverges: TradingPost uses
+`TargetCardInGraveyard` with `FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD`, a
+plain `FilterArtifactCard` with no owner predicate, and
+`TargetCard.possibleTargets` walks every graveyard, so the opponent's Sol Ring
+is a legal target and the mode is playable. No correct adapter can pass it on
+the pinned engine; there is no upstream tracker. Never rewrite the expectation
+to match XMage. Every other method's expectation stays exact.

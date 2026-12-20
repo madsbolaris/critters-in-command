@@ -6,6 +6,51 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## Trading Post + Unwinding Clock trackerless waivers Dec 20, 2026 — Bello 100/100 compile; goldfish completes but FAILS its 60 s time gate
+
+- **Decision (Matthew, Dec 20, 2026):** waive Trading Post and Unwinding Clock's
+  divergent scenarios WITHOUT an upstream tracker. This supersedes every "never waive"
+  note below for these two cards (those notes stand as the record of the time). Only
+  the three divergent scenarios are waived; every other scenario still verifies live.
+- **Schema:** a waiver now carries a nonempty `reason` plus EXACTLY ONE of `tracker`
+  (https URL, as before) or `waived_by` (who directed a trackerless waiver). Both or
+  neither is an error. Mirrored in `verifier.rs` (`XmageWaivedScenario.tracker` /
+  `waived_by: Option<String>`, `validate()`) and `xmage-adapter/check_results.py`
+  (`waiver_provenance`). Tests cover acceptance plus both/neither/blank rejection.
+  Existing tracked manifests (Stomping Ground + shocklands) validate unchanged.
+- **Waived** (`waived_by: "Matthew, Dec 20, 2026 — no upstream tracker"`, full
+  id/method/semantics kept):
+  - Trading Post `returnIgnoresOpponentGraveyard`: `FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD`
+    has no owner predicate and `possibleTargets` walks every graveyard, so an opponent's
+    artifact card is a legal target (oracle: "from your graveyard").
+  - Unwinding Clock `MultipleClocksRemoveOnlyOneStunCounterPerStep`: two Clocks, one untap
+    step: XMage removes two stun counters (each source treated as an attempt); the
+    correct result is one.
+  - Unwinding Clock `AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn`: Sphinx of
+    the Second Sun's extra untap step must untap again; XMage leaves the artifact tapped.
+- NOT waived: `RealArtifactTokenUntapsOnOpponentStep` (earlier failure was test setup:
+  the Clue never existed). The guidance now spells out the sequencing: real Thraben
+  Inspector, `waitStackResolved` past the Investigate trigger, Twiddle in postcombat
+  main on "Clue Token", tapped check, untapped on B's upkeep. It passes live.
+- **Live XMage** (no AUTO_SERVER warning): Trading Post 13/13 required (attempt 1),
+  Unwinding Clock 29/29 required (attempt 1); neither waived method was generated.
+  `live.json` + adapters written for both.
+- **compile-deck: 100/100 supported, 0 unsupported.**
+- **Goldfish runtime fixes (held-card policy enforcement):** reaching 100/100 let the
+  goldfish run for the first time. Held Bonehoard Dracosaur reached the battlefield and its
+  upkeep trigger hit "unsupported pending ability effect reached runtime". The held policy
+  already says it is "never cast or put onto the battlefield", but three put paths skipped
+  that check: Ghalta's put-all (`put_all_from_hand`), Quicksilver Amulet (excluded only
+  Etali/Saga), and Mole Module's mill-put (`resolve_mole_module_trigger`). All three now
+  skip held cards via `is_castable_card`, and Mole Module also skips Urza's Saga, like
+  `play_available_lands`. One regression test per path. No new holds or stubs.
+- **Goldfish result: BLOCKED on performance, not semantics.** The 10,000-game /
+  100-turn run completes and passes the completion gate, but fails the 60 s gate:
+  "10,000-game goldfish gate exceeded 60 seconds: 433.214s". Diagnostic run of 1,000
+  games (below the gate threshold, NOT the gate): median 39.4 ms/game, p95 76.7 ms; all
+  1000 opponents_defeated; median own turns 12, p95 18; sha256 4d95e612…37eac. The gate
+  needs ≤ 6 ms/game, so an engine/goldfish performance pass is the next step.
+
 ## Etali + Hanweir Battlements + Urza's Saga slice finished Dec 20, 2026 — Bello 98/100, extraction 148/949 (commit df1c938, pushed origin/main + branch)
 
 - Resumed the PARTIAL Hanweir scaffolding from base f193141 (cancelled by the Dec 19

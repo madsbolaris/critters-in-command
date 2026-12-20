@@ -604,7 +604,9 @@ fn goldfish_mode_effects(ability: &Ability) -> Result<Vec<Effect>> {
 
 /// Deterministic goldfish policy for "put any number of <type> cards from your hand onto the
 /// battlefield" (Ghalta's ETB trigger): put EVERY eligible card — each card in the goldfish
-/// player's hand that matches the filter and is a permanent card — at once. Putting a
+/// player's hand that matches the filter, is a permanent card, and is not a held card
+/// (`is_castable_card`: held cards such as Bonehoard Dracosaur and Etali are never cast OR
+/// put onto the battlefield, the same rule the library-put policies apply) — at once. Putting a
 /// permanent for free never costs the goldfish anything it could otherwise use, so all is the
 /// best choice. The cards enter through the shared entry path (entry replacements apply;
 /// untapped unless the effect says tapped) and are summoning sick as usual. Their own ETB
@@ -621,7 +623,9 @@ fn put_all_from_hand(simulation: &mut Simulation, effect: &Effect) -> Result<()>
         .copied()
         .filter(|card| {
             let definition = &simulation.definitions[card];
-            filter.matches(definition) && crate::game::is_permanent_card(definition)
+            filter.matches(definition)
+                && crate::game::is_permanent_card(definition)
+                && is_castable_card(definition)
         })
         .collect();
     simulation.state.put_from_hand_onto_battlefield(
@@ -1421,7 +1425,8 @@ fn is_land_trigger_overload_part(ability: &Ability) -> bool {
 /// - Mole Module's combat-damage trigger (`resolve_mole_module_trigger`): resolved after the
 ///   combat-damage draws, if an opponent is still alive. It mills four (fewer if the library
 ///   is smaller) and always puts the milled permanent card with the highest mana value
-///   (ties: the first milled) onto the battlefield through the shared entry path (first
+///   (ties: the first milled; held cards such as Bonehoard Dracosaur and Urza's Saga are
+///   never put) onto the battlefield through the shared entry path (first
 ///   legal entry choice, like the other put policies); its ETB triggers resolve next.
 fn is_vehicle_historic_part(ability: &Ability) -> bool {
     crate::ir::is_menace_ability(ability)
@@ -3419,7 +3424,9 @@ fn choose_activation(
                 if !filter.matches(definition)
                     || !crate::game::is_permanent_card(definition)
                     || definition.card_types.contains(&CardType::Land)
-                    || is_held_etali_saga_card(definition)
+                    // Held cards (Etali, Bonehoard Dracosaur, ...) are never cast or put
+                    // onto the battlefield; `is_castable_card` covers every held family.
+                    || !is_castable_card(definition)
                 {
                     continue;
                 }
@@ -5762,8 +5769,13 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
     let mut best: Option<(u32, CardInstanceId)> = None;
     for card in milled {
         let definition = &simulation.definitions[&card];
+        // Held cards are never cast or put onto the battlefield: nonland held permanents
+        // (`is_castable_card`, e.g. Bonehoard Dracosaur) and Urza's Saga (never played or
+        // put, like `play_available_lands`) stay in the graveyard.
         if simulation.state.zone_of(card)? != Zone::Graveyard(GOLDFISH_PLAYER)
             || !crate::game::is_permanent_card(definition)
+            || (is_nonland_permanent(definition) && !is_castable_card(definition))
+            || is_held_etali_saga_card(definition)
         {
             continue;
         }
@@ -9866,6 +9878,42 @@ mod tests {
     }
 
     #[test]
+    fn ghalta_never_puts_held_creature_cards_from_hand() {
+        // Held cards are never cast or put onto the battlefield (`is_castable_card`): Ghalta's
+        // put-all must leave Bonehoard Dracosaur and Etali in hand while still putting an
+        // ordinary creature.
+        let mut simulation = activation_game(20);
+        let tyrant = hand_card(&mut simulation, ghalta());
+        let bear = hand_card(&mut simulation, creature("Bear", 2));
+        let held = [
+            crate::generated::bonehoard_dracosaur::definition().clone(),
+            crate::generated::etali_primal_conqueror::definition().clone(),
+        ]
+        .map(|card| {
+            assert!(!is_castable_card(&card), "{}", card.name);
+            hand_card(&mut simulation, card)
+        });
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Green, 8)
+            .unwrap();
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert!(simulation.ability_stack.is_empty());
+        for card in [tyrant, bear] {
+            assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Battlefield);
+        }
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
     fn cards_put_by_ghalta_run_their_own_etb_triggers() {
         let mut simulation = activation_game(20);
         let tyrant = hand_card(&mut simulation, ghalta());
@@ -9896,6 +9944,33 @@ mod tests {
             Zone::Hand(GOLDFISH_PLAYER)
         );
         assert!(simulation.ability_stack.is_empty());
+    }
+
+    #[test]
+    fn quicksilver_amulet_never_puts_held_creature_cards() {
+        // Only held creatures in hand: the Amulet finds nothing to put (Bonehoard Dracosaur
+        // and Trumpeting Carnosaur are never cast or put onto the battlefield).
+        let mut simulation = activation_game(20);
+        register_battlefield(&mut simulation, quicksilver_amulet());
+        for index in 0..4 {
+            register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
+        }
+        let held = [
+            crate::generated::bonehoard_dracosaur::definition().clone(),
+            crate::generated::trumpeting_carnosaur::definition().clone(),
+        ]
+        .map(|card| {
+            assert!(!is_castable_card(&card), "{}", card.name);
+            hand_card(&mut simulation, card)
+        });
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        simulation.state.validate_invariants().unwrap();
     }
 
     #[test]
@@ -11665,6 +11740,52 @@ mod tests {
                 Zone::Graveyard(GOLDFISH_PLAYER)
             );
         }
+    }
+
+    #[test]
+    fn mole_module_never_puts_held_cards() {
+        let mut simulation = uprising_game(0);
+        let mole = register_battlefield(
+            &mut simulation,
+            crate::generated::mole_module::definition().clone(),
+        );
+        simulation.state.object_mut(mole).unwrap().summoning_sick = false;
+        let pilot = register_battlefield(&mut simulation, creature("Pilot", 2));
+        simulation.state.object_mut(pilot).unwrap().summoning_sick = true;
+        // Bonehoard Dracosaur has the highest mana value and Urza's Saga is a permanent card,
+        // but both are held: the lower-value rock is put instead.
+        let held = [
+            crate::generated::bonehoard_dracosaur::definition().clone(),
+            crate::generated::urzas_saga::definition().clone(),
+            crate::generated::trumpeting_carnosaur::definition().clone(),
+        ]
+        .map(|card| {
+            register_zone(
+                &mut simulation,
+                card,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            )
+        });
+        let rock = register_zone(
+            &mut simulation,
+            mana_rock("Milled rock", 3),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+
+        combat_phase(&mut simulation).unwrap();
+
+        assert!(simulation.state.object(mole).unwrap().crewed);
+        assert_eq!(library_size(&simulation), 0);
+        assert_eq!(simulation.state.zone_of(rock).unwrap(), Zone::Battlefield);
+        for card in held {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+        }
+        simulation.state.validate_invariants().unwrap();
     }
 
     #[test]

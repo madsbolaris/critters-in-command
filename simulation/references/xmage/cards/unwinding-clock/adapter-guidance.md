@@ -1,8 +1,14 @@
 # Unwinding Clock verification
 
-Implement all 31 immutable methods with real actions, strict choices, and
-before/after timing assertions. Never weaken the extra-step or multiple-stun
-expectations if the pinned oracle disagrees: report the genuine failure.
+Implement exactly the 29 required manifest methods with real actions, strict
+choices, and before/after timing assertions. Never weaken any required
+expectation. Do NOT generate the two waived methods,
+`MultipleClocksRemoveOnlyOneStunCounterPerStep` and
+`AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn`: they are in the
+manifest's `waived_scenarios` (trackerless waiver, Matthew, Dec 20, 2026,
+because the pinned engine diverges from the oracle on them), and
+`check_results.py` fails the run if a waived method appears in the report.
+Their correct expectations stay documented below and in the manifest.
 Clock is a targetless static rules permission, not a trigger or activation.
 Only its current controller's artifacts untap during other players' actual
 untap steps. Tapped/summoning-sick/stunned sources still grant the permission.
@@ -62,6 +68,22 @@ haste or losing summoning sickness on the wrong player's turn.
 
 A real Thraben Inspector cast creates one Clue token; Twiddle taps the Clue
 and Clock untaps it on B's step. Do not fabricate a token with addCard.
+`RealArtifactTokenUntapsOnOpponentStep` is REQUIRED (an earlier run failed
+only because the Clue never existed at the assertion: a setup error, not a
+divergence). Sequence it so every step resolves before the next starts:
+A hand Thraben Inspector + Twiddle, A battlefield Unwinding Clock and enough
+Islands/Plains for {W} then {U}. Turn 1 PRECOMBAT_MAIN: cast Thraben
+Inspector, then `waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN)` so the
+creature AND its ETB Investigate trigger both resolve (the trigger goes on the
+stack after the creature resolves; wait for the stack to be empty). Cast
+Twiddle in turn 1 POSTCOMBAT_MAIN (a later phase, so the token surely exists),
+targeting the token by its exact pinned name ("Clue Token" in this harness;
+confirm against the pinned token class), and `waitStackResolved(1,
+PhaseStep.POSTCOMBAT_MAIN)`. Before the transition assert the Clue exists
+(`assertPermanentCount`/`checkPermanentCount` for "Clue Token" = 1) and is
+tapped (`checkPermanentTapped(..., "Clue Token", true, 1)` in turn 1
+END_TURN). Stop at turn 2 UPKEEP (B's turn) and assert the Clue is untapped
+and still one token. If Investigate asks no choice, queue none (strict mode).
 Mycosynth Lattice actually makes lands artifacts. Show A's tapped land untaps
 on B's step, but B's land activated during B's main stays tapped on A's step.
 Song of the Dryads really makes Sol Ring a Forest land without artifact type.
@@ -114,8 +136,12 @@ in B turn 2, not a new turn or A's ordinary untap. The target must receive a
 second untap attempt in that actual second step.
 
 Multiple Clock permissions are redundant and the card says EACH other
-player's untap step. If the pinned helper's applied flag (reset only at
-END_TURN) prevents the extra-step result, or separate sources incorrectly
-consume multiple stun counters, retain the correct assertions and expose
-the oracle discrepancy. Do not change the immutable manifest or silently
-declare those cases unsupported/passing.
+player's untap step. The pinned helper's applied flag (reset only at
+END_TURN) prevents the extra-step result, and separate sources incorrectly
+consume multiple stun counters. Those two scenarios are therefore WAIVED
+(Matthew, Dec 20, 2026, no upstream tracker) and must NOT be generated; the
+correct expectations above (extra beginning phase: UNTAPPED before B turn 2
+END_TURN; two Clocks + three stun counters: EXACTLY TWO left, still tapped)
+stay the documented truth and are never rewritten to match XMage. Every
+other scenario, including the one-counter stun case and source stun, remains
+required with its exact expectation.

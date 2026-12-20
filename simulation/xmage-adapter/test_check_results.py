@@ -121,23 +121,79 @@ class CheckResultsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "waived"):
             self.check()
 
+    def write_waived(self, waived):
+        self.manifest.write_text(
+            json.dumps(
+                {
+                    "required_scenarios": [{"id": "one", "method": "testOne"}],
+                    "waived_scenarios": waived,
+                }
+            )
+        )
+
     def test_waived_entry_requires_reason_and_tracker(self):
-        for waived in (
-            [{"id": "two", "method": "testTwo", "tracker": "https://example.invalid/issue"}],
-            [{"id": "two", "method": "testTwo", "reason": "known engine divergence"}],
-            [{"id": "two", "method": "testTwo", "reason": "", "tracker": "https://example.invalid/issue"}],
+        for waived, message in (
+            (
+                [{"id": "two", "method": "testTwo", "tracker": "https://example.invalid/issue"}],
+                "requires a nonempty reason",
+            ),
+            (
+                [{"id": "two", "method": "testTwo", "reason": "", "tracker": "https://example.invalid/issue"}],
+                "requires a nonempty reason",
+            ),
+            (
+                [{"id": "two", "method": "testTwo", "reason": "known engine divergence", "tracker": ""}],
+                "https:// tracker URL",
+            ),
+            (
+                [{"id": "two", "method": "testTwo", "reason": "known engine divergence", "tracker": "magefree/mage#4202"}],
+                "https:// tracker URL",
+            ),
+            (
+                [{"id": "two", "method": "testTwo", "reason": "known engine divergence", "tracker": "https://"}],
+                "https:// tracker URL",
+            ),
         ):
             with self.subTest(waived=waived):
-                self.manifest.write_text(
-                    json.dumps(
-                        {
-                            "required_scenarios": [{"id": "one", "method": "testOne"}],
-                            "waived_scenarios": waived,
-                        }
-                    )
-                )
+                self.write_waived(waived)
                 self.write_report(self.case())
-                with self.assertRaisesRegex(ValueError, "requires a nonempty"):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.check()
+
+    def test_trackerless_waiver_with_waived_by_passes(self):
+        self.write_waived(
+            [
+                {
+                    "id": "two",
+                    "method": "testTwo",
+                    "reason": "known engine divergence",
+                    "waived_by": "Matthew, Dec 20, 2026 — no upstream tracker",
+                }
+            ]
+        )
+        self.write_report(self.case(), failures=0, errors=0, skipped=0)
+        self.check()
+        # The waived method still must not be tested, and the message names
+        # who waived it.
+        self.write_report(self.case() + self.case("testTwo"), count=2)
+        with self.assertRaisesRegex(ValueError, "waived.*waived by Matthew"):
+            self.check()
+
+    def test_waiver_needs_exactly_one_of_tracker_or_waived_by(self):
+        base = {"id": "two", "method": "testTwo", "reason": "known engine divergence"}
+        for extra, message in (
+            ({}, "exactly one of tracker or waived_by"),
+            (
+                {"tracker": "https://example.invalid/issue", "waived_by": "Matthew"},
+                "exactly one of tracker or waived_by, not both",
+            ),
+            ({"waived_by": "   "}, "requires a nonempty waived_by"),
+            ({"waived_by": None}, "requires a nonempty waived_by"),
+        ):
+            with self.subTest(extra=extra):
+                self.write_waived([{**base, **extra}])
+                self.write_report(self.case())
+                with self.assertRaisesRegex(ValueError, message):
                     self.check()
 
     def test_waived_overlap_with_required_fails(self):
