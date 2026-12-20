@@ -1,0 +1,12 @@
+{
+  "name": "Brushland",
+  "slug": "brushland",
+  "xmage_class": "Brushland",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e79b5e12866b93ea8f29dc42b8cacb3407486386acc486cbf4bec8bc9f80a36b",
+  "generated_module": "brushland",
+  "adapter_class": "CicGeneratedBrushlandTest"
+}

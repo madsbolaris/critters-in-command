@@ -1,0 +1,12 @@
+{
+  "name": "Plains",
+  "slug": "plains",
+  "xmage_class": "Plains",
+  "xmage_package": "mage.cards.basiclands",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "da74b1b93697ec78ec2fc7665715f40c60e393e43845b88c8f5c491bc38c8eaf",
+  "generated_module": "plains",
+  "adapter_class": "CicGeneratedPlainsTest"
+}

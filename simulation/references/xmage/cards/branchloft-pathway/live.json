@@ -1,0 +1,67 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "dad97b6bc480f0fadeb6b7a52cefd87d2a8c9f36017bbe34d10f240a1b3cc429",
+  "adapter_source_sha256": "2f96a816d2ba0fad62ef5056cac3db81a723122bc2661f8aa945bca0c5394744",
+  "prompt_sha256": "10052699ea41225e016a0849714ee4c66f84bbd9cf8ba4ccc538d67c46f446f8",
+  "scenarios": {
+    "both-faces-playable": {
+      "method": "bothFacesArePlayableFromHand",
+      "status": "passed",
+      "semantics": [
+        "from hand the modal double-faced card offers exactly two play choices: Branchloft Pathway and Boulderloft Pathway",
+        "the owner chooses which face to play"
+      ]
+    },
+    "front-face-taps-for-green": {
+      "method": "frontFaceEntersUntappedAndTapsForGreen",
+      "status": "passed",
+      "semantics": [
+        "played as the front face (Branchloft Pathway) it is a land that enters untapped",
+        "its {T}: Add {G} pays for a green spell",
+        "the back face does not exist on the battlefield: no Boulderloft Pathway permanent and no white mana"
+      ]
+    },
+    "back-face-taps-for-white": {
+      "method": "backFaceEntersUntappedAndTapsForWhite",
+      "status": "passed",
+      "semantics": [
+        "played as the back face (Boulderloft Pathway) it is a land that enters untapped",
+        "its {T}: Add {W} pays for a white spell",
+        "the front face does not exist on the battlefield: no Branchloft Pathway permanent and no green mana"
+      ]
+    },
+    "one-land-drop": {
+      "method": "eitherFaceUsesTheSingleLandDrop",
+      "status": "passed",
+      "semantics": [
+        "playing either face is the turn's land drop",
+        "a second copy cannot then be played as either face that turn"
+      ]
+    },
+    "main-phase-only": {
+      "method": "neitherFaceIsPlayableDuringCombat",
+      "status": "passed",
+      "semantics": [
+        "neither face can be played during combat",
+        "neither face can be played on an opponent's turn"
+      ]
+    },
+    "regains-both-faces-after-leaving": {
+      "method": "bouncedBackFaceCanReturnAsFrontFace",
+      "status": "passed",
+      "semantics": [
+        "returned to hand after being played as the back face, it is a modal double-faced card again",
+        "on a later turn it can be played as the front face and taps for {G}"
+      ]
+    },
+    "copies-choose-independently": {
+      "method": "twoCopiesChooseDifferentFaces",
+      "status": "passed",
+      "semantics": [
+        "each copy chooses its own face on its own turn",
+        "with one copy as each face, both green and white mana are available"
+      ]
+    }
+  }
+}

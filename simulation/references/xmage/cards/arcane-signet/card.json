@@ -1,0 +1,12 @@
+{
+  "name": "Arcane Signet",
+  "slug": "arcane-signet",
+  "xmage_class": "ArcaneSignet",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0506d25e2a37ec4311b511ba1e86d2cf612c0d7041b09d22aabf44522fa44c6d",
+  "generated_module": "arcane_signet",
+  "adapter_class": "CicGeneratedArcaneSignetTest"
+}

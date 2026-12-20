@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "da74b1b93697ec78ec2fc7665715f40c60e393e43845b88c8f5c491bc38c8eaf",
+  "adapter_source_sha256": "ecfe80ffabccf48cbae9e50843b8eb84ba3a6240a4347ace7a240597b85427ae",
+  "prompt_sha256": "bd3b822697d65a50e26e0026917dbf4c574d7dac9a172c3b269d9742f6d60668",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "one white mana",
+        "no other colors"
+      ]
+    },
+    "tapped": {
+      "method": "tappedPlainsCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two white mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourPlains",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one white mana"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedPlainsCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one white mana"
+      ]
+    }
+  }
+}

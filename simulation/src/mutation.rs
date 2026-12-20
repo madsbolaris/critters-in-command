@@ -1921,6 +1921,42 @@ pub fn upkeep_draw_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     mutations
 }
 
+type DrawEdit = (&'static str, fn(&mut CardDefinition));
+
+fn draw_edits() -> Vec<DrawEdit> {
+    use crate::ir::{Effect as E, ManaSymbol};
+    vec![
+        ("the draw costs nothing", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]);
+        }),
+        ("the draw costs {2}", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                Cost::TapSource,
+                Cost::SacrificeSource,
+            ]);
+        }),
+        ("the draw doesn't sacrifice", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+            ]);
+        }),
+        ("the draw doesn't tap", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::SacrificeSource,
+            ]);
+        }),
+        ("the draw draws two", |card| {
+            card.abilities[2].effects = vec![E::DrawCards { amount: 2 }];
+        }),
+        ("the draw is gone", |card| {
+            card.abilities.pop();
+        }),
+    ]
+}
+
 /// Mutations for Command Beacon (the sacrifice or tap cost gone, a different effect, colorless
 /// mana changed, the activation a mana ability), Horizon of Progress (the life payment, the
 /// mana effect, the put's cost, tapping, optionality, count, and filter, the draw's cost,
@@ -1970,7 +2006,7 @@ pub fn lands_family_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
             }),
         ]
     } else if crate::ir::is_horizon_of_progress_card(card) {
-        vec![
+        let mut edits: Vec<(&'static str, Edit)> = vec![
             ("no life payment", |card| {
                 card.abilities[0].cost = Cost::TapSource;
             }),
@@ -2041,36 +2077,11 @@ pub fn lands_family_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
             ("the put is gone", |card| {
                 card.abilities.remove(1);
             }),
-            ("the draw costs nothing", |card| {
-                card.abilities[2].cost =
-                    Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]);
-            }),
-            ("the draw costs {2}", |card| {
-                card.abilities[2].cost = Cost::Composite(vec![
-                    Cost::Mana(vec![ManaSymbol::Generic(2)]),
-                    Cost::TapSource,
-                    Cost::SacrificeSource,
-                ]);
-            }),
-            ("the draw doesn't sacrifice", |card| {
-                card.abilities[2].cost = Cost::Composite(vec![
-                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
-                    Cost::TapSource,
-                ]);
-            }),
-            ("the draw doesn't tap", |card| {
-                card.abilities[2].cost = Cost::Composite(vec![
-                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
-                    Cost::SacrificeSource,
-                ]);
-            }),
-            ("the draw draws two", |card| {
-                card.abilities[2].effects = vec![E::DrawCards { amount: 2 }];
-            }),
-            ("the draw is gone", |card| {
-                card.abilities.pop();
-            }),
-        ]
+        ];
+        edits.extend(draw_edits());
+        edits
+    } else if crate::ir::is_horizon_canopy_card(card) {
+        draw_edits()
     } else if crate::ir::is_forsaken_monument_card(card) {
         vec![
             ("the anthem is +1/+1", |card| {

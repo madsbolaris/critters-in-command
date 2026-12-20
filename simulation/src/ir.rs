@@ -3537,6 +3537,38 @@ pub fn is_horizon_of_progress_card(card: &CardDefinition) -> bool {
         )
 }
 
+/// Horizon Canopy: a supertype-less, subtype-less land with two separate pay-life mana
+/// abilities (`{T}, Pay 1 life: Add {G}.` and `{T}, Pay 1 life: Add {W}.`) followed by the
+/// shared `{1}, {T}, Sacrifice this: Draw a card.` ability (Horizon of Progress's third).
+pub fn is_horizon_canopy_card(card: &CardDefinition) -> bool {
+    let pay_life_mana = |ability: &Ability, color: ManaSymbol| {
+        ability.kind == AbilityKind::Mana
+            && ability.trigger.is_none()
+            && ability.activation_condition.is_none()
+            && ability.cost == Cost::Composite(vec![Cost::TapSource, Cost::PayLife(1)])
+            && ability.targets.is_empty()
+            && ability.effects
+                == [Effect::AddMana {
+                    mana: color,
+                    amount: 1,
+                }]
+    };
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [green, white, draw]
+                if pay_life_mana(green, ManaSymbol::Green)
+                    && pay_life_mana(white, ManaSymbol::White)
+                    && is_horizon_draw_ability(draw)
+        )
+}
+
 /// Forsaken Monument's anthem: `Colorless creatures you control get +2/+2.`
 pub fn is_forsaken_monument_anthem(ability: &Ability) -> bool {
     is_plain_static_ability(

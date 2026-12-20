@@ -1,0 +1,99 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "0506d25e2a37ec4311b511ba1e86d2cf612c0d7041b09d22aabf44522fa44c6d",
+  "adapter_source_sha256": "c6c0eaed16857f0926d7a6d2d6822b1395a8d7315376f136bb18d92a6d7f3fc8",
+  "prompt_sha256": "573beaca02c7a5bf7bb88e4ab549f1eeeccbd2ab6a299dd403ece24cccde5b63",
+  "scenarios": {
+    "white": {
+      "method": "whiteCommanderProducesWhite",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one white mana",
+        "tap source"
+      ]
+    },
+    "blue": {
+      "method": "blueCommanderProducesBlue",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one blue mana",
+        "tap source"
+      ]
+    },
+    "black": {
+      "method": "blackCommanderProducesBlack",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one black mana",
+        "tap source"
+      ]
+    },
+    "red": {
+      "method": "redCommanderProducesRed",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one red mana",
+        "tap source"
+      ]
+    },
+    "green": {
+      "method": "greenCommanderProducesGreen",
+      "status": "passed",
+      "semantics": [
+        "actual commander identity",
+        "one green mana",
+        "tap source"
+      ]
+    },
+    "multicolor": {
+      "method": "multicolorCommanderAllowsBothIdentityColors",
+      "status": "passed",
+      "semantics": [
+        "union of commander identity colors",
+        "choose red then green",
+        "no off-identity mana"
+      ]
+    },
+    "commander-zone": {
+      "method": "identityRemainsAfterCommanderLeavesCommandZone",
+      "status": "passed",
+      "semantics": [
+        "identity independent of commander current zone",
+        "commander on battlefield",
+        "one allowed mana"
+      ]
+    },
+    "colorless": {
+      "method": "colorlessCommanderDoesNotProduceColoredMana",
+      "status": "passed",
+      "semantics": [
+        "empty colored identity",
+        "no colored mana",
+        "no colorless mana"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopSignet",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "commander identity mana"
+      ]
+    },
+    "new-artifact": {
+      "method": "newlyCastSignetCanProduceCommanderIdentityMana",
+      "status": "passed",
+      "semantics": [
+        "two generic casting cost",
+        "artifact is not a creature",
+        "same-turn tap ability",
+        "actual commander identity"
+      ]
+    }
+  }
+}

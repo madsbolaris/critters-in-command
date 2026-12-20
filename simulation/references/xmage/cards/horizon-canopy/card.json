@@ -1,0 +1,12 @@
+{
+  "name": "Horizon Canopy",
+  "slug": "horizon-canopy",
+  "xmage_class": "HorizonCanopy",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6ae66257f54cc9d77230a73425f92dcf869cdecc8dc72e67df634bd54250c343",
+  "generated_module": "horizon_canopy",
+  "adapter_class": "CicGeneratedHorizonCanopyTest"
+}

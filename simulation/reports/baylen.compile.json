@@ -1,0 +1,2183 @@
+{
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "total_cards": 100,
+  "supported_cards": 32,
+  "unsupported_cards": 68,
+  "cards": [
+    {
+      "name": "Baylen, the Haymaker",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Baylen, the Haymaker",
+        "mana_cost": [
+          "Red",
+          "Green",
+          "White"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          "Warrior"
+        ],
+        "power": 4,
+        "toughness": 3,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "TapPermanents": {
+                "count": 2,
+                "filter": {
+                  "controller": "You",
+                  "token": true,
+                  "untapped": true,
+                  "card_types": [],
+                  "excluded_subtypes": [],
+                  "minimum_mana_value": null
+                }
+              }
+            },
+            "targets": [],
+            "effects": [
+              {
+                "AddManaAnyColor": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "TapPermanents": {
+                "count": 3,
+                "filter": {
+                  "controller": "You",
+                  "token": true,
+                  "untapped": true,
+                  "card_types": [],
+                  "excluded_subtypes": [],
+                  "minimum_mana_value": null
+                }
+              }
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "TapPermanents": {
+                "count": 4,
+                "filter": {
+                  "controller": "You",
+                  "token": true,
+                  "untapped": true,
+                  "card_types": [],
+                  "excluded_subtypes": [],
+                  "minimum_mana_value": null
+                }
+              }
+            },
+            "targets": [],
+            "effects": [
+              {
+                "AddCountersToSource": {
+                  "counter": "PlusOnePlusOne",
+                  "amount": 3
+                }
+              },
+              {
+                "GrantKeywordToSource": {
+                  "keyword": "Trample",
+                  "duration": "EndOfTurn"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Anointed Procession",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Arcane Signet",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Arcane Signet",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaCommanderIdentity": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Arid Mesa",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Arid Mesa",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                },
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [
+                      "Mountain",
+                      {
+                        "Named": "Plains"
+                      }
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Aura Shards",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "addTarget called on unknown ability variable ability",
+      "definition": null
+    },
+    {
+      "name": "Awaken the Woods",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect CreateTokenEffect(new ForestDryadToken(), GetXValue.instance)",
+      "definition": null
+    },
+    {
+      "name": "Birds of Paradise",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Birds of Paradise",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "BIRD"
+          }
+        ],
+        "power": 0,
+        "toughness": 1,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Flying"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaAnyColor": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Boseiju, Who Endures",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Boseiju, Who Endures",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "ManaReducedPerLegendaryCreature": [
+                    {
+                      "Generic": 1
+                    },
+                    "Green"
+                  ]
+                },
+                "DiscardSource"
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "Opponent",
+                  "owner": null,
+                  "card_types": [
+                    "Artifact",
+                    "Enchantment",
+                    "Land"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null,
+                  "land_alternative_nonbasic": true
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget",
+              "TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Bountiful Promenade",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedUnlessAbility\"]",
+      "definition": null
+    },
+    {
+      "name": "Branchloft Pathway",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Branchloft Pathway",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ],
+        "other_face": {
+          "ModalBack": {
+            "name": "Boulderloft Pathway",
+            "mana_cost": [],
+            "supertypes": [],
+            "card_types": [
+              "Land"
+            ],
+            "subtypes": [],
+            "power": 0,
+            "toughness": 0,
+            "abilities": [
+              {
+                "kind": "Mana",
+                "trigger": null,
+                "activation_condition": null,
+                "cost": "TapSource",
+                "targets": [],
+                "effects": [
+                  {
+                    "AddMana": {
+                      "mana": "White",
+                      "amount": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Brushland",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Brushland",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Burrowguard Mentor",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "malformed this.addAbility constructor expression",
+      "definition": null
+    },
+    {
+      "name": "Cabaretti Charm",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped expression after DamageTargetEffect constructor",
+      "definition": null
+    },
+    {
+      "name": "Caretaker's Talent",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "malformed this.addAbility constructor expression",
+      "definition": null
+    },
+    {
+      "name": "Cavern of Souls",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped XMage mana ability constructor ConditionalAnyColorManaAbility",
+      "definition": null
+    },
+    {
+      "name": "Chord of Calling",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
+      "definition": null
+    },
+    {
+      "name": "City of Brass",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "City of Brass",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "PermanentTapped",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaAnyColor": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Claim Jumper",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unsupported library-search card class ClaimJumper",
+      "definition": null
+    },
+    {
+      "name": "Clever Concealment",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
+      "definition": null
+    },
+    {
+      "name": "Command Tower",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Command Tower",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaCommanderIdentity": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Craterhoof Behemoth",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new GainAbilityControlledEffect(\n                TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURES\n        ).setText(\"creatures you control gain trample\"))",
+      "definition": null
+    },
+    {
+      "name": "Crop Rotation",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unsupported library-search card class CropRotation",
+      "definition": null
+    },
+    {
+      "name": "Deflecting Swat",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Deflecting Swat",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AlternativeCost": {
+                  "condition": "CommanderControlled",
+                  "cost": "WithoutPayingManaCost"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ChooseNewTargetsForTargetStackObject"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Delighted Halfling",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped XMage mana ability constructor ConditionalAnyColorManaAbility",
+      "definition": null
+    },
+    {
+      "name": "Eiganjo, Seat of the Empire",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ChannelAbility(\n                \"{2}{W}\", new DamageTargetEffect(4, \"it\")\n        )",
+      "definition": null
+    },
+    {
+      "name": "Eladamri's Call",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true, true)",
+      "definition": null
+    },
+    {
+      "name": "Enduring Vitality",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped GainAbilityControlledEffect ability new AnyColorManaAbility() (only TrampleAbility and HasteAbility are mapped)",
+      "definition": null
+    },
+    {
+      "name": "Farmer Cotton",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HalflingToken(),\n                GetXValue.instance).withAdditionalTokens(new FoodToken())",
+      "definition": null
+    },
+    {
+      "name": "Finale of Devastation",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Finale of Devastation",
+        "mana_cost": [
+          "X",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryOrGraveyardPutWithManaValueAtMostX": {
+                  "card_types": [
+                    "Creature"
+                  ]
+                }
+              },
+              {
+                "IfXAtLeast": {
+                  "threshold": 10,
+                  "effects": [
+                    "BoostControlledCreaturesByXUntilEndOfTurn",
+                    {
+                      "GainKeywordControlledCreaturesUntilEndOfTurn": {
+                        "keyword": "Haste"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Flawless Maneuver",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
+      "definition": null
+    },
+    {
+      "name": "Flooded Strand",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unsupported fetchland card class FloodedStrand",
+      "definition": null
+    },
+    {
+      "name": "For the Common Good",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped mana cost {X}{X}{G}: only one leading {X} is mapped",
+      "definition": null
+    },
+    {
+      "name": "Forest",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Forest",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Forest",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Forest",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Generous Gift",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped XMage token class ElephantToken",
+      "definition": null
+    },
+    {
+      "name": "Grand Crescendo",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect CreateTokenEffect(\n                new CitizenGreenWhiteToken(), GetXValue.instance\n        )",
+      "definition": null
+    },
+    {
+      "name": "Halo Fountain",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage token class CitizenGreenWhiteToken",
+      "definition": null
+    },
+    {
+      "name": "Hare Apparent",
+      "quantity": 12,
+      "status": "unsupported",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .addHint(hint))",
+      "definition": null
+    },
+    {
+      "name": "Harvestrite Host",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "malformed addEffect constructor expression",
+      "definition": null
+    },
+    {
+      "name": "Head of the Homestead",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "invalid digit found in string",
+      "definition": null
+    },
+    {
+      "name": "Heroic Intervention",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Heroic Intervention",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Hexproof"
+                }
+              },
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hop to It",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect CreateTokenEffect(new RabbitToken(), 3)",
+      "definition": null
+    },
+    {
+      "name": "Horizon Canopy",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "Horizon Canopy requires verification artifact live.json",
+      "definition": null
+    },
+    {
+      "name": "Impact Tremors",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Jacked Rabbit",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Jetmir, Nexus of Revels",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Karplusan Forest",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Karplusan Forest",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Mana Confluence",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Mana Confluence",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "AddManaAnyColor": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "March of the Multitudes",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
+      "definition": null
+    },
+    {
+      "name": "Misty Rainforest",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Misty Rainforest",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                },
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [
+                      "Forest",
+                      {
+                        "Named": "Island"
+                      }
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Nykthos, Shrine to Nyx",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped XMage mana ability constructor NykthosShrineToNyxManaAbility",
+      "definition": null
+    },
+    {
+      "name": "Panharmonicon",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Parallel Lives",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Path to Exile",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect ExileTargetEffect()",
+      "definition": null
+    },
+    {
+      "name": "Pawpatch Formation",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell target TargetPermanent(StaticFilters.FILTER_CREATURE_FLYING)",
+      "definition": null
+    },
+    {
+      "name": "Plains",
+      "quantity": 3,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Plains",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Plains"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Plateau",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Plateau",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Pollen-Shield Hare",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "face Pollen-Shield Hare",
+      "definition": null
+    },
+    {
+      "name": "Raise the Past",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect ReturnFromYourGraveyardToBattlefieldAllEffect(filter)",
+      "definition": null
+    },
+    {
+      "name": "Reflecting Pool",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped Horizon constructor: expected exactly 11 statements in order, found 2",
+      "definition": null
+    },
+    {
+      "name": "Regal Bunnicorn",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Sacred Foundry",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Sacred Foundry",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Savannah",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Savannah",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Second Harvest",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect SecondHarvestEffect()",
+      "definition": null
+    },
+    {
+      "name": "Secure the Wastes",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect CreateTokenEffect(new WarriorToken(), GetXValue.instance)",
+      "definition": null
+    },
+    {
+      "name": "Seedborn Muse",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Skullclamp",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Sol Ring",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Sol Ring",
+        "mana_cost": [
+          {
+            "Generic": 1
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Spectator Seating",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedUnlessAbility\"]",
+      "definition": null
+    },
+    {
+      "name": "Spire Garden",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Spire Garden",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnless": {
+                      "condition": {
+                        "ActiveOpponentsAtLeast": 2
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Springleaf Parade",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new ShapeshifterColorlessToken(), GetXValue.instance)\n            .setText(\"create X 1/1 colorless Shapeshifter creature tokens with changeling.\")",
+      "definition": null
+    },
+    {
+      "name": "Stomping Ground",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Stomping Ground",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Sungrass Prairie",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "failed to parse SimpleManaAbility: unmapped arguments for SimpleManaAbility: Zone.BATTLEFIELD, new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>(\"{1}\")",
+      "definition": null
+    },
+    {
+      "name": "Swords to Plowshares",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect ExileAndGainLifeEqualPowerTargetEffect()",
+      "definition": null
+    },
+    {
+      "name": "Sylvan Library",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped BeginningOfDrawTriggeredAbility modifier: ,\n                new SylvanLibraryCardsDrawnThisTurnWatcher())",
+      "definition": null
+    },
+    {
+      "name": "Taiga",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Taiga",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest",
+          "Mountain"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Temple Garden",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Temple Garden",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "The Great Henge",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "malformed this.addAbility constructor expression",
+      "definition": null
+    },
+    {
+      "name": "Three Tree City",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped Portal constructor: expected exactly 7 statements in order, found 5",
+      "definition": null
+    },
+    {
+      "name": "Three Visits",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Three Visits",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [
+                      "Land"
+                    ],
+                    "subtypes_any": [
+                      "Forest"
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Utopia Sprawl",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Utopia Sprawl",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [
+          "Aura"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [
+                    "Forest"
+                  ],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "AttachToTarget"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EnchantForest"
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ChooseColorAsEnters"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EnchantedPermanentTappedForMana",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaOfChosenColorToEnchantedPermanentController": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Valley Questcaller",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "card has no mapped XMage ability constructor",
+      "definition": null
+    },
+    {
+      "name": "Vitalize",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "unmapped spell effect UntapAllControllerEffect(StaticFilters.FILTER_PERMANENT_CREATURE, \"Untap all creatures you control\")",
+      "definition": null
+    },
+    {
+      "name": "Warren Warleader",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: ability.addMode(new Mode(new BoostControlledEffect(\n                1, 1, Duration.EndOfTurn, StaticFilters.FILTER_ATTACKING_CREATURES\n        )))",
+      "definition": null
+    },
+    {
+      "name": "Windswept Heath",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Windswept Heath",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                },
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [
+                      "Forest",
+                      {
+                        "Named": "Plains"
+                      }
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wooded Bastion",
+      "quantity": 1,
+      "status": "unsupported",
+      "detail": "addCost called on unknown ability variable ability",
+      "definition": null
+    },
+    {
+      "name": "Wooded Foothills",
+      "quantity": 1,
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Wooded Foothills",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                "TapSource",
+                {
+                  "PayLife": 1
+                },
+                "SacrificeSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [
+                      "Mountain",
+                      "Forest"
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

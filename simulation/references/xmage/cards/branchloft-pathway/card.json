@@ -1,0 +1,12 @@
+{
+  "name": "Branchloft Pathway",
+  "slug": "branchloft-pathway",
+  "xmage_class": "BranchloftPathway",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "dad97b6bc480f0fadeb6b7a52cefd87d2a8c9f36017bbe34d10f240a1b3cc429",
+  "generated_module": "branchloft_pathway",
+  "adapter_class": "CicGeneratedBranchloftPathwayTest"
+}

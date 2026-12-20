@@ -138,6 +138,7 @@ pub struct LdScenario {
 enum Shape {
     CommandBeacon,
     Horizon,
+    Canopy,
     Monument,
 }
 
@@ -159,6 +160,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_horizon_of_progress_card(card) {
         return Some(Some(Shape::Horizon));
+    }
+    if crate::ir::is_horizon_canopy_card(card) {
+        return Some(Some(Shape::Canopy));
     }
     if crate::ir::is_forsaken_monument_card(card) {
         return Some(Some(Shape::Monument));
@@ -958,13 +962,24 @@ fn horizon_cases() -> Vec<Case> {
             vec!["timing.instant-speed"],
         ),
     ]);
+    cases.extend(draw_cases());
+    cases
+}
+
+/// `{1}, {T}, Sacrifice this: Draw a card.` as ability 2 of the card under test (Horizon of
+/// Progress and Horizon Canopy share it).
+fn draw_cases() -> Vec<Case> {
+    use LdRole::*;
+    use LdStep::*;
+    use LdZone::*;
+    let horizon = || card(UnderTest, 0, Battlefield);
     // {1}, {T}, Sacrifice this: Draw a card.
     let draw = |steps: Vec<LdStep>| {
         let mut case = scenario(vec![horizon()], steps);
         case.library = 3;
         case
     };
-    cases.extend([
+    vec![
         (
             "draw-uses-stack",
             draw(vec![mana(ColoredMana::Colorless, 1), activate(0, 2)]),
@@ -1012,8 +1027,7 @@ fn horizon_cases() -> Vec<Case> {
             ]),
             vec!["timing.instant-speed"],
         ),
-    ]);
-    cases
+    ]
 }
 
 fn monument_cases() -> Vec<Case> {
@@ -1391,6 +1405,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let (name, cases) = match shape {
         Shape::CommandBeacon => ("command-beacon", beacon_cases()),
         Shape::Horizon => ("horizon-of-progress", horizon_cases()),
+        Shape::Canopy => ("horizon-canopy", draw_cases()),
         Shape::Monument => ("forsaken-monument", monument_cases()),
     };
     Some(

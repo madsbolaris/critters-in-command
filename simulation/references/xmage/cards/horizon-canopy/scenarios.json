@@ -1,0 +1,117 @@
+{
+  "card": "Horizon Canopy",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "green",
+      "method": "payLifeProducesExactlyOneGreen",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one green mana"
+      ]
+    },
+    {
+      "id": "white",
+      "method": "payLifeProducesExactlyOneWhite",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one white mana"
+      ]
+    },
+    {
+      "id": "tapped",
+      "method": "alreadyTappedSourceCannotPayCosts",
+      "semantics": [
+        "failed tap cost",
+        "no life payment on failure",
+        "no mana on failure"
+      ]
+    },
+    {
+      "id": "non-mana-tap",
+      "method": "nonManaTapDoesNotLoseLife",
+      "semantics": [
+        "life is an activation cost not a tap trigger",
+        "no damage",
+        "no mana"
+      ]
+    },
+    {
+      "id": "exact-life",
+      "method": "canPayExactlyRemainingLife",
+      "semantics": [
+        "one life can pay one life cost",
+        "life becomes zero",
+        "one mana"
+      ]
+    },
+    {
+      "id": "zero-life",
+      "method": "zeroLifeCannotPayActivationCost",
+      "semantics": [
+        "cannot pay life not available",
+        "source remains untapped",
+        "no additional mana after failed activation"
+      ]
+    },
+    {
+      "id": "control",
+      "method": "opponentCannotActivateYourCanopy",
+      "semantics": [
+        "controller restriction",
+        "no opponent life payment",
+        "no opponent draw"
+      ]
+    },
+    {
+      "id": "needle",
+      "method": "pithingNeedleStopsOnlyTheDrawAbility",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "sacrifice draw ability prohibited",
+        "one allowed mana"
+      ]
+    },
+    {
+      "id": "sacrifice-draw",
+      "method": "sacrificeDrawPaysManaTapAndSacrifice",
+      "semantics": [
+        "pay generic one",
+        "tap source",
+        "sacrifice source as cost",
+        "draw exactly one card",
+        "no life paid"
+      ]
+    },
+    {
+      "id": "draw-needs-mana",
+      "method": "sacrificeDrawRequiresGenericMana",
+      "semantics": [
+        "no mana available",
+        "draw ability unplayable",
+        "source stays on battlefield"
+      ]
+    },
+    {
+      "id": "draw-needs-untapped",
+      "method": "sacrificeDrawRequiresUntappedSource",
+      "semantics": [
+        "tap cost required",
+        "tapped source cannot draw",
+        "source stays on battlefield"
+      ]
+    },
+    {
+      "id": "draw-uses-stack",
+      "method": "sacrificeDrawCanBeCounteredAfterCostsPaid",
+      "semantics": [
+        "draw ability uses the stack",
+        "Stifle counters it",
+        "costs not refunded",
+        "no card drawn"
+      ]
+    }
+  ]
+}
