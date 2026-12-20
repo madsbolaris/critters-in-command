@@ -77,6 +77,12 @@ the same folder):
     preview image must not appear anywhere else in the file.
   Any deviation from this layout is a hard error.
 
+* Card-frequency selection (Matthew, Dec 20, 2026), by how many of the
+  repo's decks run a card: 1 deck = MUST appear in the flavor narrative,
+  2 = SHOULD (warning if missing), 3-4 = MAY, 5+ = NEVER (hard error if
+  linked in the narrative — too common to say anything about this deck).
+  Basic lands are exempt. See ``analysis/card-frequency.md``.
+
 Also reported, as a non-fatal ``INFO`` diagnostic, is the reverse gap: cards
 that are in the decklist but never get a mention in the README at all (basic
 lands excluded). This never fails the run — it's just a coverage list to help
@@ -757,9 +763,88 @@ def check_readme_layout(text: str, deck_dir: Path, cards: DeckCards) -> list[Iss
     return issues
 
 
+BASIC_LAND_NAMES = {"plains", "island", "swamp", "mountain", "forest", "wastes"}
+
+
+def card_frequency_tier(deck_count: int) -> str:
+    """README selection tier by number of decks running the card."""
+    if deck_count <= 1:
+        return "MUST"
+    if deck_count == 2:
+        return "SHOULD"
+    if deck_count <= 4:
+        return "MAY"
+    return "NEVER"
+
+
+def _resolve_narrative_card(link_text: str, url: str, cards: DeckCards) -> str | None:
+    """Deck card a narrative Scryfall link refers to, or None."""
+    printing = scryfall_card_printing(url)
+    if printing is not None and printing in cards.by_printing:
+        return cards.by_printing[printing][0]
+    normalized = normalize_name(link_text)
+    if normalized in cards.by_name:
+        return cards.by_name[normalized][0]
+    matches = {
+        raw for raw, _set, _num in cards.by_name.values()
+        if is_shortened_name_match(link_text, raw)
+        or is_character_name_match(link_text, raw)
+        or is_plural_match(link_text, raw)
+    }
+    return matches.pop() if len(matches) == 1 else None
+
+
+def check_card_frequency(text: str, cards: DeckCards,
+                         global_card_counts: dict[str, int] | None) -> list[Issue]:
+    """Hard MUST/NEVER card-frequency gate for the flavor narrative.
+
+    1 deck: MUST appear. 2: SHOULD (warning). 3-4: MAY. 5+: NEVER.
+    Basic lands exempt. No narrative section -> nothing to check.
+    """
+    if not global_card_counts:
+        return []
+    span = find_narrative_span(text)
+    if span is None:
+        return []
+    start, end = span
+    linked: set[str] = set()
+    issues: list[Issue] = []
+    for match in LINK_RE.finditer(text, start, end):
+        if scryfall_card_printing(match.group(2)) is None:
+            continue
+        raw = _resolve_narrative_card(match.group(1), match.group(2), cards)
+        if raw is None or normalize_name(raw) in BASIC_LAND_NAMES:
+            continue
+        linked.add(normalize_name(raw))
+        count = global_card_counts.get(normalize_name(raw), 1)
+        if card_frequency_tier(count) == "NEVER":
+            issues.append(Issue(
+                "ERROR",
+                f"'{raw}' is linked in the narrative but {count} decks run it "
+                f"(5+ = NEVER: too common to say anything about this deck).",
+            ))
+    for normalized, (raw, _set, _num) in sorted(cards.by_name.items()):
+        if normalized in BASIC_LAND_NAMES or normalized in linked:
+            continue
+        tier = card_frequency_tier(global_card_counts.get(normalized, 1))
+        if tier == "MUST":
+            issues.append(Issue(
+                "ERROR",
+                f"'{raw}' is unique to this deck (1 deck = MUST) but is not "
+                f"linked in the narrative.",
+            ))
+        elif tier == "SHOULD":
+            issues.append(Issue(
+                "WARNING",
+                f"'{raw}' is in 2 decks (SHOULD) but is not linked in the narrative.",
+            ))
+    return issues
+
+
 def check_readme(readme_path: Path, deck_dir: Path, cards: DeckCards,
                   featured_names: list[str] | None = None,
-                  foil_cards: dict[str, tuple] | None = None) -> list[Issue]:
+                  foil_cards: dict[str, tuple] | None = None,
+                  global_card_counts: dict[str, int] | None = None) -> list[Issue]:
     issues: list[Issue] = []
     text = readme_path.read_text(encoding="utf-8")
 
@@ -791,10 +876,10 @@ def check_readme(readme_path: Path, deck_dir: Path, cards: DeckCards,
 
     issues.extend(check_readme_layout(text, deck_dir, cards))
 
+    issues.extend(check_card_frequency(text, cards, global_card_counts))
+
     return issues
 
-
-BASIC_LAND_NAMES = {"plains", "island", "swamp", "mountain", "forest", "wastes"}
 
 
 def build_global_card_counts(deck_dirs: list[Path]) -> dict[str, int]:
@@ -999,7 +1084,7 @@ def main() -> int:
         cards = parse_decklist(deck_dir / "decklist.dck")
         readme_path = deck_dir / "README.md"
         issues = check_readme(readme_path, deck_dir, cards, mosaic_order.get(deck_dir),
-                               foil_cards_by_deck.get(deck_dir))
+                               foil_cards_by_deck.get(deck_dir), global_card_counts)
         uncovered = find_uncovered_cards(readme_path.read_text(encoding="utf-8"), cards, global_card_counts)
 
         errors = [i for i in issues if i.level == "ERROR"]

@@ -1,0 +1,9783 @@
+{
+  "deck_count": 16,
+  "distinct_cards": 949,
+  "rules": {
+    "1": "MUST",
+    "2": "SHOULD",
+    "3-4": "MAY",
+    "5+": "NEVER"
+  },
+  "cards": [
+    {
+      "name": "Sol Ring",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "gev",
+        "hazel",
+        "kastral",
+        "lumra",
+        "mabel",
+        "muerra",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 16,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Arcane Signet",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "finneas",
+        "gev",
+        "hazel",
+        "kastral",
+        "mabel",
+        "muerra",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 14,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Command Tower",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "gev",
+        "hazel",
+        "kastral",
+        "mabel",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 14,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Misty Rainforest",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "kastral",
+        "lumra",
+        "muerra",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 12,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Mana Confluence",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "dumpster-dig",
+        "finneas",
+        "gev",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 11,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Prismatic Vista",
+      "decks": [
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "gev",
+        "kastral",
+        "lumra",
+        "muerra",
+        "vren",
+        "zoraline"
+      ],
+      "count": 11,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Windswept Heath",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "lumra",
+        "mabel",
+        "muerra",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 11,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Boseiju, Who Endures",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "lumra",
+        "muerra"
+      ],
+      "count": 10,
+      "tier": "NEVER"
+    },
+    {
+      "name": "City of Brass",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "dumpster-dig",
+        "gev",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 10,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Forest",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "lumra",
+        "muerra"
+      ],
+      "count": 10,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Heroic Intervention",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "lumra",
+        "muerra"
+      ],
+      "count": 10,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Wooded Foothills",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "dumpster-dig",
+        "gev",
+        "hazel",
+        "lumra",
+        "mabel",
+        "muerra"
+      ],
+      "count": 10,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Bloodstained Mire",
+      "decks": [
+        "chatterfang",
+        "dumpster-dig",
+        "gev",
+        "hazel",
+        "mabel",
+        "muerra",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 9,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Marsh Flats",
+      "decks": [
+        "bumbleflower",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "kastral",
+        "mabel",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 9,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Verdant Catacombs",
+      "decks": [
+        "bumbleflower",
+        "camellia",
+        "chatterfang",
+        "dumpster-dig",
+        "finneas",
+        "gev",
+        "hazel",
+        "lumra",
+        "vren"
+      ],
+      "count": 9,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Arid Mesa",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "dumpster-dig",
+        "finneas",
+        "gev",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 8,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Cavern of Souls",
+      "decks": [
+        "baylen",
+        "camellia",
+        "gev",
+        "kastral",
+        "lumra",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 8,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Finale of Devastation",
+      "decks": [
+        "baylen",
+        "camellia",
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "muerra"
+      ],
+      "count": 8,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Polluted Delta",
+      "decks": [
+        "bumbleflower",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "kastral",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 8,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Three Tree City",
+      "decks": [
+        "baylen",
+        "camellia",
+        "finneas",
+        "hazel",
+        "kastral",
+        "muerra",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 8,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Flooded Strand",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "kastral",
+        "mabel",
+        "vren",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Plains",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Reflecting Pool",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "finneas",
+        "gev",
+        "kastral",
+        "mabel"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Scalding Tarn",
+      "decks": [
+        "bumbleflower",
+        "dumpster-dig",
+        "gev",
+        "kastral",
+        "mabel",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Swords to Plowshares",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Urza's Saga",
+      "decks": [
+        "chatterfang",
+        "clement",
+        "dumpster-dig",
+        "hazel",
+        "kastral",
+        "lumra",
+        "mabel"
+      ],
+      "count": 7,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Chord of Calling",
+      "decks": [
+        "baylen",
+        "camellia",
+        "clement",
+        "finneas",
+        "hazel",
+        "muerra"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Clever Concealment",
+      "decks": [
+        "baylen",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Eiganjo, Seat of the Empire",
+      "decks": [
+        "baylen",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Swamp",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "vren",
+        "zoraline"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Takenuma, Abandoned Mire",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "vren",
+        "zoraline"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Yavimaya, Cradle of Growth",
+      "decks": [
+        "bumbleflower",
+        "chatterfang",
+        "dumpster-dig",
+        "finneas",
+        "hazel",
+        "lumra"
+      ],
+      "count": 6,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Birds of Paradise",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "dumpster-dig",
+        "finneas"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Black Market Connections",
+      "decks": [
+        "chatterfang",
+        "gev",
+        "hazel",
+        "vren",
+        "zoraline"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Deadly Rollick",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "vren",
+        "zoraline"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Deflecting Swat",
+      "decks": [
+        "baylen",
+        "dumpster-dig",
+        "gev",
+        "mabel",
+        "muerra"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Diabolic Intent",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "zoraline"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Flawless Maneuver",
+      "decks": [
+        "baylen",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Island",
+      "decks": [
+        "bumbleflower",
+        "clement",
+        "kastral",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Mountain",
+      "decks": [
+        "dumpster-dig",
+        "gev",
+        "mabel",
+        "muerra",
+        "zinnia-military"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Otawara, Soaring City",
+      "decks": [
+        "bumbleflower",
+        "clement",
+        "kastral",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Phyrexian Tower",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "hazel",
+        "zoraline"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Silence",
+      "decks": [
+        "bumbleflower",
+        "finneas",
+        "kastral",
+        "mabel",
+        "zoraline"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Skullclamp",
+      "decks": [
+        "baylen",
+        "camellia",
+        "chatterfang",
+        "hazel",
+        "zinnia-military"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Utopia Sprawl",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "clement",
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 5,
+      "tier": "NEVER"
+    },
+    {
+      "name": "Beast Within",
+      "decks": [
+        "dumpster-dig",
+        "finneas",
+        "lumra",
+        "muerra"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Conqueror's Flail",
+      "decks": [
+        "dumpster-dig",
+        "gev",
+        "mabel",
+        "muerra"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Delighted Halfling",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "finneas"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Demonic Tutor",
+      "decks": [
+        "chatterfang",
+        "gev",
+        "vren",
+        "zoraline"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Exploration",
+      "decks": [
+        "bumbleflower",
+        "dumpster-dig",
+        "lumra",
+        "muerra"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Force of Vigor",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Lightning Greaves",
+      "decks": [
+        "finneas",
+        "gev",
+        "mabel",
+        "vren"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Nykthos, Shrine to Nyx",
+      "decks": [
+        "baylen",
+        "clement",
+        "finneas",
+        "hazel"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Parallel Lives",
+      "decks": [
+        "baylen",
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Seedborn Muse",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "camellia",
+        "hazel"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Smothering Tithe",
+      "decks": [
+        "bumbleflower",
+        "kastral",
+        "zinnia-military",
+        "zoraline"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Sylvan Library",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas",
+        "hazel"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Three Visits",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "dumpster-dig",
+        "hazel"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Toxic Deluge",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "gev",
+        "vren"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "decks": [
+        "chatterfang",
+        "hazel",
+        "vren",
+        "zoraline"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Wild Growth",
+      "decks": [
+        "bumbleflower",
+        "clement",
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 4,
+      "tier": "MAY"
+    },
+    {
+      "name": "Assassin's Trophy",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Bayou",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Bountiful Promenade",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Burgeoning",
+      "decks": [
+        "bumbleflower",
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Command Beacon",
+      "decks": [
+        "dumpster-dig",
+        "finneas",
+        "lumra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Counterspell",
+      "decks": [
+        "clement",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Crop Rotation",
+      "decks": [
+        "baylen",
+        "lumra",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Dark Ritual",
+      "decks": [
+        "chatterfang",
+        "vren",
+        "zoraline"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Deathcap Glade",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Enduring Vitality",
+      "decks": [
+        "baylen",
+        "camellia",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Exotic Orchard",
+      "decks": [
+        "bumbleflower",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Fellwar Stone",
+      "decks": [
+        "mabel",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Green Sun's Zenith",
+      "decks": [
+        "clement",
+        "finneas",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Hallowed Fountain",
+      "decks": [
+        "bumbleflower",
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "High Market",
+      "decks": [
+        "finneas",
+        "hazel",
+        "lumra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Idyllic Tutor",
+      "decks": [
+        "bumbleflower",
+        "finneas",
+        "kastral"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Inventors' Fair",
+      "decks": [
+        "chatterfang",
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Jeska's Will",
+      "decks": [
+        "dumpster-dig",
+        "mabel",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Llanowar Wastes",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Mana Drain",
+      "decks": [
+        "bumbleflower",
+        "clement",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Mask of Memory",
+      "decks": [
+        "gev",
+        "mabel",
+        "zoraline"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Nature's Lore",
+      "decks": [
+        "dumpster-dig",
+        "finneas",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Nurturing Peatland",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Overgrown Tomb",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Pawpatch Formation",
+      "decks": [
+        "baylen",
+        "camellia",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Plateau",
+      "decks": [
+        "baylen",
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Raise the Palisade",
+      "decks": [
+        "kastral",
+        "vren",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Sacred Foundry",
+      "decks": [
+        "baylen",
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Savannah",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Sea of Clouds",
+      "decks": [
+        "bumbleflower",
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Second Harvest",
+      "decks": [
+        "baylen",
+        "camellia",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Shared Animosity",
+      "decks": [
+        "gev",
+        "muerra",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Sokenzan, Crucible of Defiance",
+      "decks": [
+        "dumpster-dig",
+        "gev",
+        "mabel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Spectator Seating",
+      "decks": [
+        "baylen",
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Stomping Ground",
+      "decks": [
+        "baylen",
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Survival of the Fittest",
+      "decks": [
+        "camellia",
+        "finneas",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Taiga",
+      "decks": [
+        "baylen",
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Temple Garden",
+      "decks": [
+        "baylen",
+        "bumbleflower",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Tireless Provisioner",
+      "decks": [
+        "bumbleflower",
+        "camellia",
+        "finneas"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Tundra",
+      "decks": [
+        "bumbleflower",
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Twilight Mire",
+      "decks": [
+        "camellia",
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Untimely Malfunction",
+      "decks": [
+        "dumpster-dig",
+        "gev",
+        "muerra"
+      ],
+      "count": 3,
+      "tier": "MAY"
+    },
+    {
+      "name": "Abrupt Decay",
+      "decks": [
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Academy Manufactor",
+      "decks": [
+        "camellia",
+        "chatterfang"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Adarkar Wastes",
+      "decks": [
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Anointed Procession",
+      "decks": [
+        "baylen",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Aura Shards",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Battlefield Forge",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Beseech the Mirror",
+      "decks": [
+        "chatterfang",
+        "gev"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Blasting Station",
+      "decks": [
+        "chatterfang",
+        "gev"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Blooming Marsh",
+      "decks": [
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Bolt Bend",
+      "decks": [
+        "gev",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Branchloft Pathway",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Breeding Pool",
+      "decks": [
+        "bumbleflower",
+        "clement"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Brushland",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Caretaker's Talent",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Changeling Outcast",
+      "decks": [
+        "gev",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Constant Mists",
+      "decks": [
+        "lumra",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Cover of Darkness",
+      "decks": [
+        "gev",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Crucible of Worlds",
+      "decks": [
+        "lumra",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Cryptolith Rite",
+      "decks": [
+        "finneas",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Culling the Weak",
+      "decks": [
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Deadly Dispute",
+      "decks": [
+        "chatterfang",
+        "gev"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Defense Grid",
+      "decks": [
+        "chatterfang",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Deserted Temple",
+      "decks": [
+        "bumbleflower",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Eladamri's Call",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Eldritch Evolution",
+      "decks": [
+        "hazel",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Emergence Zone",
+      "decks": [
+        "clement",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Enlightened Tutor",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Esper Sentinel",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Explore",
+      "decks": [
+        "bumbleflower",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Flare of Fortitude",
+      "decks": [
+        "kastral",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Floodfarm Verge",
+      "decks": [
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Force of Negation",
+      "decks": [
+        "bumbleflower",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Foundry Inspector",
+      "decks": [
+        "chatterfang",
+        "dumpster-dig"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Gamble",
+      "decks": [
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Generous Gift",
+      "decks": [
+        "baylen",
+        "mabel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Gilded Goose",
+      "decks": [
+        "camellia",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Golgari Charm",
+      "decks": [
+        "camellia",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Grand Abolisher",
+      "decks": [
+        "finneas",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Grave Pact",
+      "decks": [
+        "chatterfang",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Grim Hireling",
+      "decks": [
+        "gev",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Grim Tutor",
+      "decks": [
+        "chatterfang",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Growth Spiral",
+      "decks": [
+        "bumbleflower",
+        "clement"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Hammer of Purphoros",
+      "decks": [
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Herald's Horn",
+      "decks": [
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Hop to It",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Horizon Canopy",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Idol of Oblivion",
+      "decks": [
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Impact Tremors",
+      "decks": [
+        "baylen",
+        "gev"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Imperial Recruiter",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Incubation Druid",
+      "decks": [
+        "clement",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Jacked Rabbit",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Karplusan Forest",
+      "decks": [
+        "baylen",
+        "dumpster-dig"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Kindred Discovery",
+      "decks": [
+        "kastral",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Kinetic Ooze",
+      "decks": [
+        "clement",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Lizard Blades",
+      "decks": [
+        "gev",
+        "mabel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Lotus Petal",
+      "decks": [
+        "dumpster-dig",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Malakir Rebirth",
+      "decks": [
+        "hazel",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Mana Echoes",
+      "decks": [
+        "muerra",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "March of the Multitudes",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Mystic Forge",
+      "decks": [
+        "chatterfang",
+        "dumpster-dig"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Nature's Claim",
+      "decks": [
+        "chatterfang",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Nuka-Cola Vending Machine",
+      "decks": [
+        "camellia",
+        "chatterfang"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Path to Exile",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Plaza of Heroes",
+      "decks": [
+        "lumra",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Ragavan, Nimble Pilferer",
+      "decks": [
+        "gev",
+        "mabel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Reanimate",
+      "decks": [
+        "hazel",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Reckless Handling",
+      "decks": [
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Reconnaissance Mission",
+      "decks": [
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Rejuvenating Springs",
+      "decks": [
+        "bumbleflower",
+        "clement"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Royal Assassin",
+      "decks": [
+        "gev",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Shifting Woodland",
+      "decks": [
+        "hazel",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Soul's Attendant",
+      "decks": [
+        "finneas",
+        "zoraline"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Spire Garden",
+      "decks": [
+        "baylen",
+        "dumpster-dig"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Sporocyst",
+      "decks": [
+        "clement",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Strip Mine",
+      "decks": [
+        "lumra",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Summer Bloom",
+      "decks": [
+        "bumbleflower",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Sunbillow Verge",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Sungrass Prairie",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Swan Song",
+      "decks": [
+        "bumbleflower",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Swarmyard",
+      "decks": [
+        "camellia",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Swiftfoot Boots",
+      "decks": [
+        "clement",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Talisman of Conviction",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Talisman of Progress",
+      "decks": [
+        "kastral",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "The Great Henge",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "The Mycosynth Gardens",
+      "decks": [
+        "chatterfang",
+        "lumra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "The One Ring",
+      "decks": [
+        "dumpster-dig",
+        "mabel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "The Ozolith",
+      "decks": [
+        "clement",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Tibalt's Trickery",
+      "decks": [
+        "dumpster-dig",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Tropical Island",
+      "decks": [
+        "bumbleflower",
+        "clement"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Trouble in Pairs",
+      "decks": [
+        "bumbleflower",
+        "mabel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Undergrowth Stadium",
+      "decks": [
+        "chatterfang",
+        "hazel"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Vampiric Tutor",
+      "decks": [
+        "gev",
+        "vren"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Warren Warleader",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Wasteland",
+      "decks": [
+        "lumra",
+        "muerra"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Wastewood Verge",
+      "decks": [
+        "camellia",
+        "chatterfang"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Waterlogged Grove",
+      "decks": [
+        "bumbleflower",
+        "clement"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Wear",
+      "decks": [
+        "mabel",
+        "zinnia-military"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Wooded Bastion",
+      "decks": [
+        "baylen",
+        "finneas"
+      ],
+      "count": 2,
+      "tier": "SHOULD"
+    },
+    {
+      "name": "Abrade",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Aerial Extortionist",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Agate Instigator",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Agent of the Iron Throne",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Aggravated Assault",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Akroma's Memorial",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "All That Glitters",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Amalia Benavides Aguirre",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Amulet of Vigor",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "An Offer You Can't Refuse",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Animate Dead",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Approach of the Second Sun",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Arbor Elf",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Arcane Adaptation",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Arcane Denial",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Arcbound Ravager",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Archangel of Thune",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Archangel of Tithes",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Archdruid's Charm",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Archon of Emeria",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Arid Archway",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ashcoat of the Shadow Swarm",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ashnod's Altar",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Assemble the Legion",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Astral Cornucopia",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "At Knifepoint",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Attrition",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Authority of the Consuls",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Aven Interrupter",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Aven Mindcensor",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Awaken the Woods",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ayli, Eternal Pilgrim",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Azure Beastbinder",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Azusa, Lost but Seeking",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Badlands",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bag End Banquet",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bala Ged Recovery",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Baleful Mastery",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ballyrush Banneret",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Barkchannel Pathway",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Basilisk Collar",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bastion of Remembrance",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Battle Screech",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Baylen, the Haymaker",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Belbe's Portal",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bello, Bard of the Brambles",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Benevolent Bodyguard",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Berserk",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Berta, Wise Extrapolator",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Big Mother Mouser",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bilbo, Fellow Conspirator",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bioengineered Future",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Biogenic Ooze",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Biophagus",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Biotransference",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Biowaste Blob",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Birthing Pod",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blackcleave Cliffs",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blacksmith's Talent",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bleachbone Verge",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blightstep Pathway",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blind Obedience",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blinkmoth Urn",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blood Crypt",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blood Hustler",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blood Moon",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bloodletter of Aclazotz",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bloody Betrayal",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bloom Tender",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Blossoming Bogbeast",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bolas's Citadel",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bonecache Overseer",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bonehoard Dracosaur",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bontu's Monument",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Boom",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bootleggers' Stash",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Boros Charm",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Botanical Sanctum",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bramble Familiar",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bramble Sovereign",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Branching Evolution",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Brazen Collector",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Brightclimb Pathway",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Brimaz, King of Oreskos",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bristlebud Farmer",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Brokers Hideout",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Broodguard Elite",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Brotherhood Regalia",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Bruvac the Grandiloquent",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Buried Alive",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Burrowguard Mentor",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Buster Sword",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Byrke, Long Ear of the Law",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Byway Barterer",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cabal Coffers",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cabaretti Charm",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cabaretti Courtyard",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Caduceus, Staff of Hermes",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Camellia, the Seedmiser",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cankerbloom",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Captain of the Watch",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Carpet of Flowers",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Carrot Cake",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cartographer's Hawk",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Case of the Uneaten Feast",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Castle Garenbrig",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cathar Commando",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cauldron Familiar",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Caves of Koilos",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Chaos Warp",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Charred Foyer",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Chatterfang, Squirrel General",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cheeky House-Mouse",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Chittering Witch",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Chivalric Alliance",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Chromatic Star",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "City of Traitors",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "City on Fire",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Claim Jumper",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Claim the Firstborn",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Clearwater Pathway",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Clement, the Worrywort",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Clifftop Retreat",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Clock of Omens",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cloudfin Raptor",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Coat of Arms",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Coercive Portal",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Coin of Mastery",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Collective Resistance",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Colossus Hammer",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Commune with Dinosaurs",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Concordant Crossroads",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Coppercoat Vanguard",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cosmic Cube",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cosmogrand Zenith",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Court of Cunning",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Coveted Jewel",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cragcrown Pathway",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Craterhoof Behemoth",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Crippling Fear",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cryptothrall",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Crystal Vein",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Cyclonic Rift",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dance of the Dead",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Danitha, Sword of Hope",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Darkslick Shores",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Darkstar Augur",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Daru Warchief",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dauntless Scrapbot",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dauthi Voidwalker",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dawn's Truce",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dawnsire, Sunstar Dreadnought",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dazzling Denial",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Deep-Cavern Bat",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Delay",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Delayed Blast Fireball",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Delney, Streetwise Lookout",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Deserted Beach",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Detritivore",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dewdrop Cure",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dimir Signet",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dingus Egg",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Disciple of Griselbrand",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dismember",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Displaced Dinosaurs",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Distant Melody",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Doubling Cube",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Doubling Season",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dovescape",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dragonskull Summit",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dreamroot Cascade",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Drowned Catacomb",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dryad of the Ilysian Grove",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Dust Bowl",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Echoing Deeps",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Eden, Seat of the Sanctum",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Edgewalker",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elanor Gardner",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elas il-Kor, Sadistic Pilgrim",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elegant Parlor",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elemental Teachings",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elementalist's Palette",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Elspeth, Storm Slayer",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Embercleave",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Emberheart Challenger",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Emergent Sequence",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Empyrean Eagle",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Enduring Innocence",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Enduring Tenacity",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Enlistment Officer",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Entomb",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Esior, Wardwing Familiar",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Essence Channeler",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Essence Harvest",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Essenceknit Scholar",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Etali, Primal Conqueror",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Eternal Witness",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Evolution Witness",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Exalted Sunborn",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Expansion Algorithm",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Expedition Map",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Experimental Confectioner",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Exponential Growth",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fabled Passage",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fabricate",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fanatic of Rhonas",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Farmer Cotton",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Farseek",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Feasting Hobbit",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Feed the Cycle",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Feed the Swarm",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fertile Ground",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Field of the Dead",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fiery Emancipation",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fighter Class",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Finneas, Ace Archer",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Firdoch Core",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fire Covenant",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Firemane Commando",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Flamecache Gecko",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fleshbag Marauder",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Flooded Grove",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Flowerfoot Swordmaster",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Flusterstorm",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Folio of Fancies",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "For the Common Good",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Forbidden Orchard",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Forced Fruition",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Forge Anew",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Forsaken Monument",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Fountainport",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Frantic Search",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "From the Ashes",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Frozen Aether",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gadwick, the Wizened",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Garruk's Uprising",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gather the Pack",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gavony Township",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Genesis Chamber",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Genesis Hydra",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Geometer's Arthropod",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Get Lost",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gev, Scaled Scorch",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ghalta, Stampede Tyrant",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Giver of Runes",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gix's Command",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Glacial Chasm",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Glacial Fortress",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gloomlake Verge",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Goblin Bombardment",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Goblin Matron",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Godless Shrine",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Golem's Heart",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gourmand's Talent",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Grand Arbiter Augustin IV",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Grand Crescendo",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Graven Cairns",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Great Train Heist",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Greater Good",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Green Slime",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Grenzo, Havoc Raiser",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Greta, Sweettooth Scourge",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Grove of the Burnwillows",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Growing Rites of Itlimoc",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gruul Signet",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Guide of Souls",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Gyome, Master Chef",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hall of Oracles",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hall of the Bandit Lord",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Halo Fountain",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hangarback Walker",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hanweir Battlements",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Harbin, Vanguard Aviator",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hare Apparent",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Harrier Strix",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Harrow",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Harvestrite Host",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Haunted Ridge",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Havenwood Battleground",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hazel of the Rootbloom",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hazel's Brewmaster",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Head of the Homestead",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Heaped Harvest",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Heartfire Hero",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hearthborn Battler",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Heliod, Sun-Crowned",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hellspur Posse Boss",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hengegate Pathway",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Herd Baloth",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hexing Squelcher",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hickory Woodlot",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hinterland Harbor",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hinterland Sanctifier",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hired Claw",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hissing Iguanar",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Honored Dreyleader",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Horizon of Progress",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Horn of Gondor",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Horn of Greed",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hushwood Verge",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Hydroid Krasis",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Immolation Shaman",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Imp's Mischief",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Impending Disaster",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Infernal Grasp",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Innkeeper's Talent",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Insatiable Avarice",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Inspiring Call",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Inspiring Vantage",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Iridescent Vinelasher",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Jace, Wielder of Mysteries",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Jackdaw Savior",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Jaheira, Friend of the Forest",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Jetmir, Nexus of Revels",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Jubilant Skybonder",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Judge's Familiar",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Junkblade Bruiser",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Junktown",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kami of Whispered Hopes",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kangee's Lieutenant",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kangee, Sky Warden",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kastral, the Windcrested",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kediss, Emberclaw Familiar",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Keep Watch",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Keeper of the Nine Gales",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Keldon Firebombers",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Killer Service",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kinzu of the Bleak Coven",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kitchen Finks",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kitesail Larcenist",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Kodama of the West Tree",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Krosan Grip",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Laboratory Maniac",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lattice Library",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Laughing Jasper Flint",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ledger Shredder",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Legion Leadership",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Leonin Shikari",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Leyline of Hope",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Life from the Loam",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lifecreed Duo",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lightning Bolt",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Liquimetal Torque",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Long-Term Plans",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Loran of the Third Path",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Loran's Escape",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lord Skitter's Butcher",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lord Skitter, Sewer King",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lotus Field",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Love Song of Night and Day",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Lumra, Bellow of the Woods",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Luxury Suite",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mabel, Heir to Cragflame",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Magda, the Hoardmaster",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Magus of the Moat",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Malevolent Rumble",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mana Sculpt",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Manabarbs",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Manabond",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Manifold Mouse",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Many Partings",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "March of the World Ooze",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Marionette Apprentice",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Marionette Master",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Marrow-Gnawer",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Maskwood Nexus",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mathemagics",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Maze of Ith",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Merchant Scroll",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Merciless Executioner",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Metalworker",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Meticulous Archive",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Midnight Tilling",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Migration Path",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Military Intelligence",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mimic Vat",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Minamo, School at Water's Edge",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Minas Tirith",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mind Over Matter",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mind into Matter",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mirari's Wake",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mirrorpool",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mistrise Village",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mitotic Slime",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mockingbird",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mole Module",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Momentous Fall",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Monster Manual",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Moon-Blessed Cleric",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Moonsilver Key",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Morbid Opportunist",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Morphic Pool",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mossborn Hydra",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Most Decrepit Old Bird",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mount Doom",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ms. Bumbleflower",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Muddle the Mixture",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Muerra, Trash Tactician",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Murmuration",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mutable Explorer",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mutagen Man, Living Ooze",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mutavault",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mycoloth",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Myr Battlesphere",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Myr Sire",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Myrel, Shield of Argive",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mystic Gate",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mystic Sanctuary",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Mystical Tutor",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nahiri, Forged in Fury",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nashi, Moon Sage's Scion",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nasty Little Rabbit",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Natural Order",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Necromancy",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Necropotence",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Needleverge Pathway",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Negate",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nested Shambler",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nettlecyst",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nevinyrral's Disk",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nezumi Prowler",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Night of the Sweets' Revenge",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Night's Whisper",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nimble Obstructionist",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Nimbus Maze",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ninja Pizza",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Not of This World",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Oakhollow Village",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ob Nixilis, Captive Kingpin",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ocelot Pride",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Of Herbs and Stewed Rabbit",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Oketra's Monument",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Once Upon a Time",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Open the Armory",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Opposition",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Opposition Agent",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Orcish Bowmasters",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ornithopter of Paradise",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Orzhov Signet",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Overencumbered",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Overflowing Basin",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Oversimplify",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Overwhelming Stampede",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Owlin Spiralmancer",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pact of Negation",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Panharmonicon",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Paradise Mantle",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Party Thrasher",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Patchwork Banner",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pearl Medallion",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pensive Professor",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Peregrin Took",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Perpetual Timepiece",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Perplexing Test",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Persistent Constrictor",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Personal Tutor",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Piper of the Swarm",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pippin, Warden of Isengard",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pit of Offerings",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pitiless Plunderer",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Placid Rottentail",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Plaguecrafter",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Planar Engineering",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Plumecreed Escort",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pollen-Shield Hare",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pollywog Prodigy",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Price of Glory",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Professional Face-Breaker",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Promise of Loyalty",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Propaganda",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Prosperity",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Prosperous Bandit",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Prosperous Innkeeper",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Protect the Negotiators",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Provisions Merchant",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Psychic Corrosion",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Puresteel Paladin",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Putrid Goblin",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Pyre of Heroes",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Quandrix Command",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Quicksilver Amulet",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Quina, Qu Gourmet",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Raise the Past",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rakdos Charm",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rakdos Signet",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rakish Crew",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rally of Wings",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ram Through",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rampant Growth",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ramunap Excavator",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ranger-Captain of Eos",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rapacious Guest",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rapid Hybridization",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Raven of Fell Omens",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Razorverge Thicket",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Reality Shift",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Realms Uncharted",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Reconnaissance",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Recruiter of the Guard",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Regal Bunnicorn",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Reliquary Tower",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Renewed Solidarity",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Repulsive Mutation",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Resolute Reinforcements",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Resourceful Defense",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Retrofitter Foundry",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Return the Favor",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Revel in Riches",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Revive the Shire",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Reyav, Master Smith",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rhystic Study",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ring of Three Wishes",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rings of Brighthearth",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rishkar's Expertise",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rishkar, Peema Renegade",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rites of Flourishing",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Riverchurn Monument",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Riverpyre Verge",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Riveteers Overlook",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Riveteers Requisitioner",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rogue's Passage",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rootcast Apprenticeship",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rose, Cutthroat Raider",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ruby Medallion",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rude Awakening",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rugged Prairie",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ruin-Lurker Bat",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ruination",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Rust-Shield Rampager",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ruthless Knave",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sanctum Weaver",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sanctum of Eternity",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sanguine Bond",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sapphire Medallion",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Savor",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Savor the Moment",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Savvy Hunter",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Saw in Half",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scapeshift",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scavenger's Talent",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scavenging Ooze",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scrappy Bruiser",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scrapshooter",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scrapyard Recombiner",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scrubland",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scurry Oak",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Scute Swarm",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Seaside Haven",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Season of the Burrow",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Secluded Courtyard",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Secret Rendezvous",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Secure the Wastes",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Seedglaive Mentor",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Selesnya Signet",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Selfless Spirit",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sensei's Divining Top",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Serra Ascendant",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Servo Schematic",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shadowspear",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shadowy Backstreet",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shattered Sanctum",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sheoldred's Edict",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shipwreck Marsh",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shivan Reef",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shrike Force",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Shuko",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Siege Veteran",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sigarda's Aid",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Silent Clearing",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Simulacrum Shaper",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sink into Stupor",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Skycoach Conductor",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Skyhunter Strike Force",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Skystrike Officer",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Smoldering Marsh",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Snuff Out",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Solve the Equation",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Song of the Dryads",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Soul Shatter",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Soul Warden",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Soul of Eternity",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "South Wind Avatar",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Species Specialist",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Spell Pierce",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Spelunking",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sphinx's Tutelage",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Spire of Industry",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Splendid Reclamation",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Springheart Nantuko",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Springleaf Drum",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Springleaf Parade",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sram, Senior Edificer",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Starscape Cleric",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Steam Vents",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Steel Overseer",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Steel-Plume Marshal",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Steelshaper's Gift",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stensian Sanguinist",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sterling Grove",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stocking the Pantry",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stone Calendar",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stoneforge Mystic",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stormscape Familiar",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stranglehold",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stridehangar Automaton",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Strix Serenade",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Stumpsquall Hydra",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Subterranean Tremors",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sudden Spoiling",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sulfurous Springs",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sunbaked Canyon",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sundering Growth",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sunken Ruins",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sunpetal Grove",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sunscorched Desert",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Supper for Spiders",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Susurian Voidborn",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Swarmyard Massacre",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sword of Feast and Famine",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sword of Fire and Ice",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Swordsman's Steel",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sylvan Awakening",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sylvan Scavenging",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Sylvan Scrying",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tainted Field",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tainted Sigil",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Creativity",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Curiosity",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Dominance",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Hierarchy",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Impulse",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Indulgence",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talisman of Resilience",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Talon Gates of Madara",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tanazir Quandrix",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tangled Colony",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Taste of Death",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tatyova, Benthic Druid",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tax Collector",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Teapot Slinger",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Teferi's Ageless Insight",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Teferi, Time Raveler",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Terravore",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Test of Talents",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thalia's Lieutenant",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Cabbage Merchant",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Immortal Sun",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Mightstone and Weakstone",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Sackville-Bagginses",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Shire",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "The Wind Crystal",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thornvault Forager",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thought Vessel",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thought-Stalker Warlock",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thousand-Year Elixir",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thran Dynamo",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Three Tree Scribe",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Threefold Thunderhulk",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Thrummingbird",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tippy-Toe, Terrific Partner",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tithe Taker",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tocasia's Welcome",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Topiary Lecturer",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Toski, Bearer of Secrets",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trading Post",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tragic Slip",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trail of Crumbs",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trailtracker Scout",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Training Center",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Traverse the Ulvenwald",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Treasure Vault",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trinket Mage",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Triumph of the Hordes",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trostani, Selesnya's Voice",
+      "decks": [
+        "finneas"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Trumpeting Carnosaur",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Tyrranax Rex",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ultron, Artificial Malevolence",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Unbound Flourishing",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Uncivil Unrest",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Undercity Sewers",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Underground Mortuary",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Underground River",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Underground Sea",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Unlicensed Hearse",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Unlucky Cabbage Merchant",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Unmarked Grave",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Unwinding Clock",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Urban Utopia",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Urza's Cave",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Urza's Incubator",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Valakut Exploration",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Valley Questcaller",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Valley Rotcaller",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vampire Aristocrat",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vandalblast",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vault of Champions",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vault of Whispers",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vault of the Archangel",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vaultborn Tyrant",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Verdant Command",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vesuva",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vial Smasher, Gleeful Grenadier",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vinereap Mentor",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vitalize",
+      "decks": [
+        "baylen"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vito, Thorn of the Dusk Rose",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vizkopa Guildmage",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Voice of Victory",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Volcanic Island",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Volcanic Offering",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Voltaic Key",
+      "decks": [
+        "dumpster-dig"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Voracious Hydra",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Vren, the Relentless",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wakandan Shield Guard",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Waking the Trolls",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wan Shi Tong, Librarian",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wandertale Mentor",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "War's Toll",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Warden of Evos Isle",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Warren Soultrader",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wash Away",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Watcher of the Spheres",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Watery Grave",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Weathered Wayfarer",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wedding Invitation",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wedding Ring",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Weird Harvest",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wheel of Fortune",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Whir of Invention",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Whiskervale Forerunner",
+      "decks": [
+        "mabel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wicked Wolf",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wilderness Reclamation",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Winding Way",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Winged Words",
+      "decks": [
+        "kastral"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Wingrattle Scarecrow",
+      "decks": [
+        "gev"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Witch's Oven",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Withering Torment",
+      "decks": [
+        "vren"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Woodland Cemetery",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Words of Wisdom",
+      "decks": [
+        "bumbleflower"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Yavimaya Coast",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Yavimaya Hollow",
+      "decks": [
+        "muerra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Yawgmoth, Thran Physician",
+      "decks": [
+        "hazel"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Ygra, Eater of All",
+      "decks": [
+        "camellia"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zephyr Sentinel",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zimone, Infinite Analyst",
+      "decks": [
+        "clement"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zinnia, Valley's Voice",
+      "decks": [
+        "zinnia-military"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zoraline, Cosmos Caller",
+      "decks": [
+        "zoraline"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zulaport Cutthroat",
+      "decks": [
+        "chatterfang"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    },
+    {
+      "name": "Zuran Orb",
+      "decks": [
+        "lumra"
+      ],
+      "count": 1,
+      "tier": "MUST"
+    }
+  ],
+  "per_deck": {
+    "baylen": {
+      "MUST": [
+        "Awaken the Woods",
+        "Baylen, the Haymaker",
+        "Burrowguard Mentor",
+        "Cabaretti Charm",
+        "Claim Jumper",
+        "Craterhoof Behemoth",
+        "Farmer Cotton",
+        "For the Common Good",
+        "Grand Crescendo",
+        "Halo Fountain",
+        "Hare Apparent",
+        "Harvestrite Host",
+        "Head of the Homestead",
+        "Jetmir, Nexus of Revels",
+        "Panharmonicon",
+        "Pollen-Shield Hare",
+        "Raise the Past",
+        "Regal Bunnicorn",
+        "Secure the Wastes",
+        "Springleaf Parade",
+        "Valley Questcaller",
+        "Vitalize"
+      ],
+      "SHOULD": [
+        "Anointed Procession",
+        "Aura Shards",
+        "Branchloft Pathway",
+        "Brushland",
+        "Caretaker's Talent",
+        "Eladamri's Call",
+        "Generous Gift",
+        "Hop to It",
+        "Horizon Canopy",
+        "Impact Tremors",
+        "Jacked Rabbit",
+        "Karplusan Forest",
+        "March of the Multitudes",
+        "Path to Exile",
+        "Spire Garden",
+        "Sungrass Prairie",
+        "The Great Henge",
+        "Warren Warleader",
+        "Wooded Bastion"
+      ],
+      "MAY": [
+        "Bountiful Promenade",
+        "Crop Rotation",
+        "Delighted Halfling",
+        "Enduring Vitality",
+        "Nykthos, Shrine to Nyx",
+        "Parallel Lives",
+        "Pawpatch Formation",
+        "Plateau",
+        "Sacred Foundry",
+        "Savannah",
+        "Second Harvest",
+        "Seedborn Muse",
+        "Spectator Seating",
+        "Stomping Ground",
+        "Sylvan Library",
+        "Taiga",
+        "Temple Garden",
+        "Three Visits"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Birds of Paradise",
+        "Boseiju, Who Endures",
+        "Cavern of Souls",
+        "Chord of Calling",
+        "City of Brass",
+        "Clever Concealment",
+        "Command Tower",
+        "Deflecting Swat",
+        "Eiganjo, Seat of the Empire",
+        "Finale of Devastation",
+        "Flawless Maneuver",
+        "Flooded Strand",
+        "Forest",
+        "Heroic Intervention",
+        "Mana Confluence",
+        "Misty Rainforest",
+        "Plains",
+        "Reflecting Pool",
+        "Skullclamp",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Three Tree City",
+        "Utopia Sprawl",
+        "Windswept Heath",
+        "Wooded Foothills"
+      ]
+    },
+    "bumbleflower": {
+      "MUST": [
+        "Approach of the Second Sun",
+        "Arbor Elf",
+        "Azusa, Lost but Seeking",
+        "Bloom Tender",
+        "Bruvac the Grandiloquent",
+        "Carpet of Flowers",
+        "Court of Cunning",
+        "Dryad of the Ilysian Grove",
+        "Eternal Witness",
+        "Fertile Ground",
+        "Flusterstorm",
+        "Folio of Fancies",
+        "Forced Fruition",
+        "Horn of Greed",
+        "Jace, Wielder of Mysteries",
+        "Long-Term Plans",
+        "Love Song of Night and Day",
+        "Merchant Scroll",
+        "Migration Path",
+        "Mind Over Matter",
+        "Mirari's Wake",
+        "Ms. Bumbleflower",
+        "Mystic Sanctuary",
+        "Pact of Negation",
+        "Promise of Loyalty",
+        "Prosperity",
+        "Psychic Corrosion",
+        "Rites of Flourishing",
+        "Riverchurn Monument",
+        "Sanctum Weaver",
+        "Savor the Moment",
+        "Secret Rendezvous",
+        "Sphinx's Tutelage",
+        "Sterling Grove",
+        "Tatyova, Benthic Druid",
+        "Teferi's Ageless Insight",
+        "Teferi, Time Raveler",
+        "Wedding Invitation",
+        "Wedding Ring",
+        "Wilderness Reclamation",
+        "Words of Wisdom"
+      ],
+      "SHOULD": [
+        "Breeding Pool",
+        "Deserted Temple",
+        "Explore",
+        "Force of Negation",
+        "Growth Spiral",
+        "Rejuvenating Springs",
+        "Summer Bloom",
+        "Swan Song",
+        "Tropical Island",
+        "Trouble in Pairs",
+        "Waterlogged Grove"
+      ],
+      "MAY": [
+        "Bountiful Promenade",
+        "Burgeoning",
+        "Delighted Halfling",
+        "Exotic Orchard",
+        "Exploration",
+        "Hallowed Fountain",
+        "Idyllic Tutor",
+        "Mana Drain",
+        "Savannah",
+        "Sea of Clouds",
+        "Seedborn Muse",
+        "Smothering Tithe",
+        "Sylvan Library",
+        "Temple Garden",
+        "Three Visits",
+        "Tireless Provisioner",
+        "Tundra",
+        "Wild Growth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Birds of Paradise",
+        "Boseiju, Who Endures",
+        "City of Brass",
+        "Command Tower",
+        "Flooded Strand",
+        "Forest",
+        "Heroic Intervention",
+        "Island",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Misty Rainforest",
+        "Otawara, Soaring City",
+        "Plains",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Reflecting Pool",
+        "Scalding Tarn",
+        "Silence",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Utopia Sprawl",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "camellia": {
+      "MUST": [
+        "Bag End Banquet",
+        "Bilbo, Fellow Conspirator",
+        "Bonecache Overseer",
+        "Bristlebud Farmer",
+        "Camellia, the Seedmiser",
+        "Cauldron Familiar",
+        "Doubling Season",
+        "Elanor Gardner",
+        "Experimental Confectioner",
+        "Feasting Hobbit",
+        "Feed the Cycle",
+        "Fountainport",
+        "Gourmand's Talent",
+        "Greta, Sweettooth Scourge",
+        "Gyome, Master Chef",
+        "Hazel's Brewmaster",
+        "Heaped Harvest",
+        "Honored Dreyleader",
+        "Jaheira, Friend of the Forest",
+        "Killer Service",
+        "Many Partings",
+        "Night of the Sweets' Revenge",
+        "Ninja Pizza",
+        "Pippin, Warden of Isengard",
+        "Provisions Merchant",
+        "Rapacious Guest",
+        "Revive the Shire",
+        "Savvy Hunter",
+        "Scavenger's Talent",
+        "Supper for Spiders",
+        "Taste of Death",
+        "The Cabbage Merchant",
+        "The Sackville-Bagginses",
+        "The Shire",
+        "Thornvault Forager",
+        "Tippy-Toe, Terrific Partner",
+        "Toski, Bearer of Secrets",
+        "Trail of Crumbs",
+        "Underground Mortuary",
+        "Unlucky Cabbage Merchant",
+        "Vinereap Mentor",
+        "Wicked Wolf",
+        "Witch's Oven",
+        "Ygra, Eater of All"
+      ],
+      "SHOULD": [
+        "Academy Manufactor",
+        "Gilded Goose",
+        "Golgari Charm",
+        "Nuka-Cola Vending Machine",
+        "Swarmyard",
+        "Wastewood Verge"
+      ],
+      "MAY": [
+        "Assassin's Trophy",
+        "Bayou",
+        "Deathcap Glade",
+        "Delighted Halfling",
+        "Enduring Vitality",
+        "Force of Vigor",
+        "Llanowar Wastes",
+        "Nurturing Peatland",
+        "Overgrown Tomb",
+        "Parallel Lives",
+        "Pawpatch Formation",
+        "Second Harvest",
+        "Seedborn Muse",
+        "Survival of the Fittest",
+        "Tireless Provisioner",
+        "Toxic Deluge",
+        "Twilight Mire"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Birds of Paradise",
+        "Boseiju, Who Endures",
+        "Cavern of Souls",
+        "Chord of Calling",
+        "City of Brass",
+        "Command Tower",
+        "Deadly Rollick",
+        "Diabolic Intent",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Mana Confluence",
+        "Misty Rainforest",
+        "Phyrexian Tower",
+        "Prismatic Vista",
+        "Reflecting Pool",
+        "Skullclamp",
+        "Sol Ring",
+        "Swamp",
+        "Takenuma, Abandoned Mire",
+        "Three Tree City",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills"
+      ]
+    },
+    "chatterfang": {
+      "MUST": [
+        "Agent of the Iron Throne",
+        "Arcbound Ravager",
+        "Ashnod's Altar",
+        "Bastion of Remembrance",
+        "Big Mother Mouser",
+        "Biotransference",
+        "Bolas's Citadel",
+        "Chatterfang, Squirrel General",
+        "Clock of Omens",
+        "Coin of Mastery",
+        "Cryptothrall",
+        "Dauntless Scrapbot",
+        "Genesis Chamber",
+        "Golem's Heart",
+        "Hangarback Walker",
+        "Imp's Mischief",
+        "Insatiable Avarice",
+        "Liquimetal Torque",
+        "Marionette Apprentice",
+        "Marionette Master",
+        "Metalworker",
+        "Myr Battlesphere",
+        "Myr Sire",
+        "Necropotence",
+        "Retrofitter Foundry",
+        "Revel in Riches",
+        "Ruthless Knave",
+        "Scrapyard Recombiner",
+        "Sensei's Divining Top",
+        "Servo Schematic",
+        "Spire of Industry",
+        "Steel Overseer",
+        "Stridehangar Automaton",
+        "Susurian Voidborn",
+        "Threefold Thunderhulk",
+        "Treasure Vault",
+        "Ultron, Artificial Malevolence",
+        "Vault of Whispers",
+        "Warren Soultrader",
+        "Zulaport Cutthroat"
+      ],
+      "SHOULD": [
+        "Abrupt Decay",
+        "Academy Manufactor",
+        "Beseech the Mirror",
+        "Blasting Station",
+        "Blooming Marsh",
+        "Culling the Weak",
+        "Deadly Dispute",
+        "Defense Grid",
+        "Foundry Inspector",
+        "Grave Pact",
+        "Grim Tutor",
+        "Idol of Oblivion",
+        "Mystic Forge",
+        "Nature's Claim",
+        "Nuka-Cola Vending Machine",
+        "The Mycosynth Gardens",
+        "Undergrowth Stadium",
+        "Wastewood Verge"
+      ],
+      "MAY": [
+        "Assassin's Trophy",
+        "Bayou",
+        "Dark Ritual",
+        "Deathcap Glade",
+        "Demonic Tutor",
+        "Force of Vigor",
+        "Inventors' Fair",
+        "Llanowar Wastes",
+        "Nurturing Peatland",
+        "Overgrown Tomb",
+        "Parallel Lives",
+        "Toxic Deluge",
+        "Twilight Mire",
+        "Urborg, Tomb of Yawgmoth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Black Market Connections",
+        "Bloodstained Mire",
+        "Boseiju, Who Endures",
+        "City of Brass",
+        "Command Tower",
+        "Deadly Rollick",
+        "Diabolic Intent",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Phyrexian Tower",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Skullclamp",
+        "Sol Ring",
+        "Swamp",
+        "Takenuma, Abandoned Mire",
+        "Urza's Saga",
+        "Verdant Catacombs",
+        "Wooded Foothills",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "clement": {
+      "MUST": [
+        "Arcane Adaptation",
+        "Astral Cornucopia",
+        "Barkchannel Pathway",
+        "Berta, Wise Extrapolator",
+        "Botanical Sanctum",
+        "Broodguard Elite",
+        "Clement, the Worrywort",
+        "Doubling Cube",
+        "Dreamroot Cascade",
+        "Elementalist's Palette",
+        "Emergent Sequence",
+        "Expansion Algorithm",
+        "Exponential Growth",
+        "Fabricate",
+        "Flooded Grove",
+        "Frantic Search",
+        "Gadwick, the Wizened",
+        "Genesis Hydra",
+        "Geometer's Arthropod",
+        "Hall of Oracles",
+        "Hinterland Harbor",
+        "Hydroid Krasis",
+        "Kami of Whispered Hopes",
+        "Laboratory Maniac",
+        "Lattice Library",
+        "Mana Sculpt",
+        "Mathemagics",
+        "Minamo, School at Water's Edge",
+        "Mind into Matter",
+        "Mistrise Village",
+        "Muddle the Mixture",
+        "Mystical Tutor",
+        "Overflowing Basin",
+        "Oversimplify",
+        "Owlin Spiralmancer",
+        "Pensive Professor",
+        "Perplexing Test",
+        "Personal Tutor",
+        "Pollywog Prodigy",
+        "Quandrix Command",
+        "Rapid Hybridization",
+        "Reliquary Tower",
+        "Repulsive Mutation",
+        "Rhystic Study",
+        "Rishkar, Peema Renegade",
+        "Solve the Equation",
+        "Stumpsquall Hydra",
+        "Talisman of Curiosity",
+        "Tanazir Quandrix",
+        "Test of Talents",
+        "Three Tree Scribe",
+        "Topiary Lecturer",
+        "Trinket Mage",
+        "Unbound Flourishing",
+        "Voracious Hydra",
+        "Wan Shi Tong, Librarian",
+        "Whir of Invention",
+        "Yavimaya Coast",
+        "Zimone, Infinite Analyst"
+      ],
+      "SHOULD": [
+        "Breeding Pool",
+        "Emergence Zone",
+        "Growth Spiral",
+        "Incubation Druid",
+        "Kinetic Ooze",
+        "Rejuvenating Springs",
+        "Sporocyst",
+        "Swiftfoot Boots",
+        "The Ozolith",
+        "Tropical Island",
+        "Waterlogged Grove"
+      ],
+      "MAY": [
+        "Counterspell",
+        "Green Sun's Zenith",
+        "Mana Drain",
+        "Nykthos, Shrine to Nyx",
+        "Wild Growth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Boseiju, Who Endures",
+        "Chord of Calling",
+        "Command Tower",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Island",
+        "Misty Rainforest",
+        "Otawara, Soaring City",
+        "Prismatic Vista",
+        "Sol Ring",
+        "Urza's Saga",
+        "Utopia Sprawl"
+      ]
+    },
+    "dumpster-dig": {
+      "MUST": [
+        "Abrade",
+        "Aggravated Assault",
+        "Akroma's Memorial",
+        "Belbe's Portal",
+        "Bello, Bard of the Brambles",
+        "Blinkmoth Urn",
+        "Bonehoard Dracosaur",
+        "Bootleggers' Stash",
+        "Chaos Warp",
+        "Coercive Portal",
+        "Commune with Dinosaurs",
+        "Cosmic Cube",
+        "Coveted Jewel",
+        "Cragcrown Pathway",
+        "Displaced Dinosaurs",
+        "Etali, Primal Conqueror",
+        "Fanatic of Rhonas",
+        "Farseek",
+        "Forsaken Monument",
+        "Garruk's Uprising",
+        "Ghalta, Stampede Tyrant",
+        "Grove of the Burnwillows",
+        "Hanweir Battlements",
+        "Horizon of Progress",
+        "Krosan Grip",
+        "Mole Module",
+        "Monster Manual",
+        "Moonsilver Key",
+        "Nevinyrral's Disk",
+        "Quicksilver Amulet",
+        "Rampant Growth",
+        "Ring of Three Wishes",
+        "Rings of Brighthearth",
+        "Stone Calendar",
+        "Subterranean Tremors",
+        "The Immortal Sun",
+        "The Mightstone and Weakstone",
+        "Thran Dynamo",
+        "Trading Post",
+        "Trumpeting Carnosaur",
+        "Tyrranax Rex",
+        "Unwinding Clock",
+        "Vandalblast",
+        "Vaultborn Tyrant",
+        "Voltaic Key"
+      ],
+      "SHOULD": [
+        "Foundry Inspector",
+        "Gamble",
+        "Hammer of Purphoros",
+        "Karplusan Forest",
+        "Lotus Petal",
+        "Mystic Forge",
+        "Reckless Handling",
+        "Spire Garden",
+        "The One Ring",
+        "Tibalt's Trickery"
+      ],
+      "MAY": [
+        "Beast Within",
+        "Burgeoning",
+        "Command Beacon",
+        "Conqueror's Flail",
+        "Exploration",
+        "Force of Vigor",
+        "Inventors' Fair",
+        "Jeska's Will",
+        "Nature's Lore",
+        "Sokenzan, Crucible of Defiance",
+        "Stomping Ground",
+        "Taiga",
+        "Three Visits",
+        "Untimely Malfunction",
+        "Wild Growth"
+      ],
+      "NEVER": [
+        "Arid Mesa",
+        "Birds of Paradise",
+        "Bloodstained Mire",
+        "Boseiju, Who Endures",
+        "City of Brass",
+        "Command Tower",
+        "Deflecting Swat",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Mana Confluence",
+        "Misty Rainforest",
+        "Mountain",
+        "Prismatic Vista",
+        "Scalding Tarn",
+        "Sol Ring",
+        "Urza's Saga",
+        "Utopia Sprawl",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "finneas": {
+      "MUST": [
+        "Archangel of Thune",
+        "Basilisk Collar",
+        "Branching Evolution",
+        "Byrke, Long Ear of the Law",
+        "Carrot Cake",
+        "Case of the Uneaten Feast",
+        "Field of the Dead",
+        "Finneas, Ace Archer",
+        "Gavony Township",
+        "Heliod, Sun-Crowned",
+        "Herd Baloth",
+        "Hinterland Sanctifier",
+        "Hushwood Verge",
+        "Innkeeper's Talent",
+        "Inspiring Call",
+        "Kitchen Finks",
+        "Kodama of the West Tree",
+        "Mycoloth",
+        "Nasty Little Rabbit",
+        "Oakhollow Village",
+        "Ocelot Pride",
+        "Of Herbs and Stewed Rabbit",
+        "Peregrin Took",
+        "Placid Rottentail",
+        "Prosperous Innkeeper",
+        "Quina, Qu Gourmet",
+        "Razorverge Thicket",
+        "Resourceful Defense",
+        "Scurry Oak",
+        "Season of the Burrow",
+        "Selesnya Signet",
+        "Stocking the Pantry",
+        "Sundering Growth",
+        "Sunpetal Grove",
+        "Trostani, Selesnya's Voice"
+      ],
+      "SHOULD": [
+        "Aura Shards",
+        "Branchloft Pathway",
+        "Brushland",
+        "Caretaker's Talent",
+        "Cryptolith Rite",
+        "Eladamri's Call",
+        "Gilded Goose",
+        "Grand Abolisher",
+        "Hop to It",
+        "Horizon Canopy",
+        "Jacked Rabbit",
+        "March of the Multitudes",
+        "Path to Exile",
+        "Soul's Attendant",
+        "Sungrass Prairie",
+        "The Great Henge",
+        "The Ozolith",
+        "Warren Warleader",
+        "Wooded Bastion"
+      ],
+      "MAY": [
+        "Beast Within",
+        "Bountiful Promenade",
+        "Command Beacon",
+        "Delighted Halfling",
+        "Enduring Vitality",
+        "Green Sun's Zenith",
+        "High Market",
+        "Idyllic Tutor",
+        "Lightning Greaves",
+        "Nature's Lore",
+        "Nykthos, Shrine to Nyx",
+        "Pawpatch Formation",
+        "Savannah",
+        "Survival of the Fittest",
+        "Sylvan Library",
+        "Temple Garden",
+        "Tireless Provisioner"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Birds of Paradise",
+        "Boseiju, Who Endures",
+        "Chord of Calling",
+        "Clever Concealment",
+        "Command Tower",
+        "Eiganjo, Seat of the Empire",
+        "Finale of Devastation",
+        "Flawless Maneuver",
+        "Forest",
+        "Heroic Intervention",
+        "Mana Confluence",
+        "Misty Rainforest",
+        "Plains",
+        "Reflecting Pool",
+        "Silence",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Three Tree City",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "gev": {
+      "MUST": [
+        "Agate Instigator",
+        "At Knifepoint",
+        "Badlands",
+        "Blackcleave Cliffs",
+        "Blightstep Pathway",
+        "Blood Crypt",
+        "Blood Hustler",
+        "Bloody Betrayal",
+        "Dragonskull Summit",
+        "Fire Covenant",
+        "Flamecache Gecko",
+        "Gev, Scaled Scorch",
+        "Goblin Bombardment",
+        "Goblin Matron",
+        "Graven Cairns",
+        "Great Train Heist",
+        "Grenzo, Havoc Raiser",
+        "Haunted Ridge",
+        "Hearthborn Battler",
+        "Hellspur Posse Boss",
+        "Hexing Squelcher",
+        "Hired Claw",
+        "Hissing Iguanar",
+        "Immolation Shaman",
+        "Iridescent Vinelasher",
+        "Laughing Jasper Flint",
+        "Luxury Suite",
+        "Magda, the Hoardmaster",
+        "Morbid Opportunist",
+        "Mount Doom",
+        "Ob Nixilis, Captive Kingpin",
+        "Opposition Agent",
+        "Persistent Constrictor",
+        "Pitiless Plunderer",
+        "Professional Face-Breaker",
+        "Putrid Goblin",
+        "Rakdos Charm",
+        "Rakdos Signet",
+        "Rakish Crew",
+        "Raven of Fell Omens",
+        "Riveteers Requisitioner",
+        "Smoldering Marsh",
+        "Sulfurous Springs",
+        "Talisman of Indulgence",
+        "Thought-Stalker Warlock",
+        "Tragic Slip",
+        "Uncivil Unrest",
+        "Unlicensed Hearse",
+        "Vampire Aristocrat",
+        "Vial Smasher, Gleeful Grenadier",
+        "Wingrattle Scarecrow"
+      ],
+      "SHOULD": [
+        "Beseech the Mirror",
+        "Blasting Station",
+        "Bolt Bend",
+        "Changeling Outcast",
+        "Cover of Darkness",
+        "Deadly Dispute",
+        "Grim Hireling",
+        "Impact Tremors",
+        "Lizard Blades",
+        "Ragavan, Nimble Pilferer",
+        "Royal Assassin",
+        "Vampiric Tutor"
+      ],
+      "MAY": [
+        "Conqueror's Flail",
+        "Demonic Tutor",
+        "Lightning Greaves",
+        "Mask of Memory",
+        "Shared Animosity",
+        "Sokenzan, Crucible of Defiance",
+        "Toxic Deluge",
+        "Untimely Malfunction"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Black Market Connections",
+        "Bloodstained Mire",
+        "Cavern of Souls",
+        "City of Brass",
+        "Command Tower",
+        "Deadly Rollick",
+        "Deflecting Swat",
+        "Diabolic Intent",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Mountain",
+        "Phyrexian Tower",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Reflecting Pool",
+        "Scalding Tarn",
+        "Sol Ring",
+        "Swamp",
+        "Takenuma, Abandoned Mire",
+        "Verdant Catacombs",
+        "Wooded Foothills"
+      ]
+    },
+    "hazel": {
+      "MUST": [
+        "Bioengineered Future",
+        "Biogenic Ooze",
+        "Biophagus",
+        "Biowaste Blob",
+        "Birthing Pod",
+        "Blossoming Bogbeast",
+        "Bramble Sovereign",
+        "Cankerbloom",
+        "Essenceknit Scholar",
+        "Evolution Witness",
+        "Gix's Command",
+        "Green Slime",
+        "Growing Rites of Itlimoc",
+        "Hazel of the Rootbloom",
+        "Kinzu of the Bleak Coven",
+        "Malevolent Rumble",
+        "March of the World Ooze",
+        "Maskwood Nexus",
+        "Mimic Vat",
+        "Mitotic Slime",
+        "Mutagen Man, Living Ooze",
+        "Natural Order",
+        "Nested Shambler",
+        "Night's Whisper",
+        "Overwhelming Stampede",
+        "Rootcast Apprenticeship",
+        "Saw in Half",
+        "Scavenging Ooze",
+        "Scute Swarm",
+        "Simulacrum Shaper",
+        "South Wind Avatar",
+        "Springheart Nantuko",
+        "Talisman of Resilience",
+        "Thousand-Year Elixir",
+        "Triumph of the Hordes",
+        "Urban Utopia",
+        "Verdant Command",
+        "Woodland Cemetery",
+        "Yawgmoth, Thran Physician"
+      ],
+      "SHOULD": [
+        "Abrupt Decay",
+        "Blooming Marsh",
+        "Cryptolith Rite",
+        "Culling the Weak",
+        "Deserted Temple",
+        "Eldritch Evolution",
+        "Golgari Charm",
+        "Idol of Oblivion",
+        "Incubation Druid",
+        "Kinetic Ooze",
+        "Malakir Rebirth",
+        "Reanimate",
+        "Shifting Woodland",
+        "Sporocyst",
+        "Undergrowth Stadium"
+      ],
+      "MAY": [
+        "Assassin's Trophy",
+        "Bayou",
+        "Deathcap Glade",
+        "High Market",
+        "Llanowar Wastes",
+        "Nature's Lore",
+        "Nurturing Peatland",
+        "Nykthos, Shrine to Nyx",
+        "Overgrown Tomb",
+        "Parallel Lives",
+        "Second Harvest",
+        "Seedborn Muse",
+        "Survival of the Fittest",
+        "Sylvan Library",
+        "Three Visits",
+        "Twilight Mire",
+        "Urborg, Tomb of Yawgmoth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Black Market Connections",
+        "Bloodstained Mire",
+        "Boseiju, Who Endures",
+        "Chord of Calling",
+        "Command Tower",
+        "Diabolic Intent",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Marsh Flats",
+        "Misty Rainforest",
+        "Phyrexian Tower",
+        "Polluted Delta",
+        "Skullclamp",
+        "Sol Ring",
+        "Swamp",
+        "Takenuma, Abandoned Mire",
+        "Three Tree City",
+        "Urza's Saga",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "kastral": {
+      "MUST": [
+        "Aerial Extortionist",
+        "Archangel of Tithes",
+        "Archon of Emeria",
+        "Authority of the Consuls",
+        "Aven Interrupter",
+        "Aven Mindcensor",
+        "Battle Screech",
+        "Blind Obedience",
+        "Cartographer's Hawk",
+        "Cloudfin Raptor",
+        "Cyclonic Rift",
+        "Dawnsire, Sunstar Dreadnought",
+        "Dazzling Denial",
+        "Delay",
+        "Deserted Beach",
+        "Dovescape",
+        "Empyrean Eagle",
+        "Esior, Wardwing Familiar",
+        "Get Lost",
+        "Glacial Fortress",
+        "Grand Arbiter Augustin IV",
+        "Harrier Strix",
+        "Jackdaw Savior",
+        "Jubilant Skybonder",
+        "Judge's Familiar",
+        "Kangee's Lieutenant",
+        "Kangee, Sky Warden",
+        "Kastral, the Windcrested",
+        "Keeper of the Nine Gales",
+        "Kitesail Larcenist",
+        "Ledger Shredder",
+        "Magus of the Moat",
+        "Meticulous Archive",
+        "Minas Tirith",
+        "Mockingbird",
+        "Most Decrepit Old Bird",
+        "Murmuration",
+        "Mutavault",
+        "Mystic Gate",
+        "Nimble Obstructionist",
+        "Nimbus Maze",
+        "Opposition",
+        "Ornithopter of Paradise",
+        "Overencumbered",
+        "Plumecreed Escort",
+        "Rally of Wings",
+        "Reconnaissance",
+        "Sapphire Medallion",
+        "Seaside Haven",
+        "Secluded Courtyard",
+        "Shrike Force",
+        "Skycoach Conductor",
+        "Skyhunter Strike Force",
+        "Steel-Plume Marshal",
+        "Stormscape Familiar",
+        "Strix Serenade",
+        "Thrummingbird",
+        "Warden of Evos Isle",
+        "Watcher of the Spheres",
+        "Winged Words"
+      ],
+      "SHOULD": [
+        "Adarkar Wastes",
+        "Flare of Fortitude",
+        "Floodfarm Verge",
+        "Herald's Horn",
+        "Kindred Discovery",
+        "Reconnaissance Mission",
+        "Talisman of Progress"
+      ],
+      "MAY": [
+        "Hallowed Fountain",
+        "Idyllic Tutor",
+        "Raise the Palisade",
+        "Sea of Clouds",
+        "Smothering Tithe",
+        "Tundra"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Cavern of Souls",
+        "City of Brass",
+        "Clever Concealment",
+        "Command Tower",
+        "Eiganjo, Seat of the Empire",
+        "Flawless Maneuver",
+        "Flooded Strand",
+        "Island",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Misty Rainforest",
+        "Otawara, Soaring City",
+        "Plains",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Reflecting Pool",
+        "Scalding Tarn",
+        "Silence",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Three Tree City",
+        "Urza's Saga"
+      ]
+    },
+    "lumra": {
+      "MUST": [
+        "Amulet of Vigor",
+        "Archdruid's Charm",
+        "Arid Archway",
+        "Bala Ged Recovery",
+        "Berserk",
+        "Brokers Hideout",
+        "Cabaretti Courtyard",
+        "Castle Garenbrig",
+        "City of Traitors",
+        "Collective Resistance",
+        "Concordant Crossroads",
+        "Crystal Vein",
+        "Dust Bowl",
+        "Echoing Deeps",
+        "Eden, Seat of the Sanctum",
+        "Elemental Teachings",
+        "Expedition Map",
+        "Fabled Passage",
+        "Gather the Pack",
+        "Glacial Chasm",
+        "Greater Good",
+        "Hall of the Bandit Lord",
+        "Harrow",
+        "Havenwood Battleground",
+        "Hickory Woodlot",
+        "Life from the Loam",
+        "Lotus Field",
+        "Lumra, Bellow of the Woods",
+        "Manabond",
+        "Midnight Tilling",
+        "Mirrorpool",
+        "Momentous Fall",
+        "Mossborn Hydra",
+        "Not of This World",
+        "Once Upon a Time",
+        "Perpetual Timepiece",
+        "Pit of Offerings",
+        "Planar Engineering",
+        "Ram Through",
+        "Realms Uncharted",
+        "Rishkar's Expertise",
+        "Riveteers Overlook",
+        "Rogue's Passage",
+        "Rude Awakening",
+        "Sanctum of Eternity",
+        "Scapeshift",
+        "Song of the Dryads",
+        "Spelunking",
+        "Sunscorched Desert",
+        "Sylvan Awakening",
+        "Sylvan Scrying",
+        "Talon Gates of Madara",
+        "Traverse the Ulvenwald",
+        "Urza's Cave",
+        "Vesuva",
+        "Winding Way",
+        "Zuran Orb"
+      ],
+      "SHOULD": [
+        "Constant Mists",
+        "Crucible of Worlds",
+        "Emergence Zone",
+        "Explore",
+        "Lotus Petal",
+        "Nature's Claim",
+        "Plaza of Heroes",
+        "Shifting Woodland",
+        "Strip Mine",
+        "Summer Bloom",
+        "Swiftfoot Boots",
+        "The Mycosynth Gardens",
+        "Wasteland"
+      ],
+      "MAY": [
+        "Beast Within",
+        "Burgeoning",
+        "Command Beacon",
+        "Crop Rotation",
+        "Exploration",
+        "Force of Vigor",
+        "High Market",
+        "Inventors' Fair",
+        "Wild Growth"
+      ],
+      "NEVER": [
+        "Boseiju, Who Endures",
+        "Cavern of Souls",
+        "Forest",
+        "Heroic Intervention",
+        "Misty Rainforest",
+        "Prismatic Vista",
+        "Sol Ring",
+        "Urza's Saga",
+        "Utopia Sprawl",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills",
+        "Yavimaya, Cradle of Growth"
+      ]
+    },
+    "mabel": {
+      "MUST": [
+        "All That Glitters",
+        "Blacksmith's Talent",
+        "Boros Charm",
+        "Brotherhood Regalia",
+        "Buster Sword",
+        "Cheeky House-Mouse",
+        "Chromatic Star",
+        "Clifftop Retreat",
+        "Colossus Hammer",
+        "Danitha, Sword of Hope",
+        "Dewdrop Cure",
+        "Elegant Parlor",
+        "Embercleave",
+        "Emberheart Challenger",
+        "Enduring Innocence",
+        "Fighter Class",
+        "Flowerfoot Swordmaster",
+        "Forge Anew",
+        "Heartfire Hero",
+        "Inspiring Vantage",
+        "Kediss, Emberclaw Familiar",
+        "Legion Leadership",
+        "Leonin Shikari",
+        "Lightning Bolt",
+        "Loran's Escape",
+        "Mabel, Heir to Cragflame",
+        "Manifold Mouse",
+        "Nahiri, Forged in Fury",
+        "Needleverge Pathway",
+        "Nettlecyst",
+        "Open the Armory",
+        "Paradise Mantle",
+        "Puresteel Paladin",
+        "Reyav, Master Smith",
+        "Rugged Prairie",
+        "Seedglaive Mentor",
+        "Shadowspear",
+        "Shuko",
+        "Sigarda's Aid",
+        "Sram, Senior Edificer",
+        "Steelshaper's Gift",
+        "Stoneforge Mystic",
+        "Sunbaked Canyon",
+        "Sword of Feast and Famine",
+        "Sword of Fire and Ice",
+        "Swordsman's Steel",
+        "Voice of Victory",
+        "Wheel of Fortune",
+        "Whiskervale Forerunner"
+      ],
+      "SHOULD": [
+        "Battlefield Forge",
+        "Enlightened Tutor",
+        "Esper Sentinel",
+        "Generous Gift",
+        "Imperial Recruiter",
+        "Lizard Blades",
+        "Ragavan, Nimble Pilferer",
+        "Sunbillow Verge",
+        "Talisman of Conviction",
+        "The One Ring",
+        "Trouble in Pairs",
+        "Wear"
+      ],
+      "MAY": [
+        "Conqueror's Flail",
+        "Fellwar Stone",
+        "Jeska's Will",
+        "Lightning Greaves",
+        "Mask of Memory",
+        "Plateau",
+        "Sacred Foundry",
+        "Sokenzan, Crucible of Defiance",
+        "Spectator Seating"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Bloodstained Mire",
+        "City of Brass",
+        "Clever Concealment",
+        "Command Tower",
+        "Deflecting Swat",
+        "Eiganjo, Seat of the Empire",
+        "Flawless Maneuver",
+        "Flooded Strand",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Mountain",
+        "Plains",
+        "Reflecting Pool",
+        "Scalding Tarn",
+        "Silence",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Urza's Saga",
+        "Windswept Heath",
+        "Wooded Foothills"
+      ]
+    },
+    "muerra": {
+      "MUST": [
+        "Blood Moon",
+        "Boom",
+        "Bramble Familiar",
+        "Brazen Collector",
+        "Byway Barterer",
+        "Charred Foyer",
+        "City on Fire",
+        "Delayed Blast Fireball",
+        "Detritivore",
+        "Dingus Egg",
+        "Fiery Emancipation",
+        "Firdoch Core",
+        "From the Ashes",
+        "Gruul Signet",
+        "Impending Disaster",
+        "Junkblade Bruiser",
+        "Junktown",
+        "Keldon Firebombers",
+        "Manabarbs",
+        "Maze of Ith",
+        "Muerra, Trash Tactician",
+        "Mutable Explorer",
+        "Party Thrasher",
+        "Price of Glory",
+        "Prosperous Bandit",
+        "Ramunap Excavator",
+        "Return the Favor",
+        "Rose, Cutthroat Raider",
+        "Ruby Medallion",
+        "Ruination",
+        "Rust-Shield Rampager",
+        "Scrappy Bruiser",
+        "Scrapshooter",
+        "Splendid Reclamation",
+        "Stranglehold",
+        "Sylvan Scavenging",
+        "Talisman of Impulse",
+        "Teapot Slinger",
+        "Terravore",
+        "Trailtracker Scout",
+        "Valakut Exploration",
+        "Volcanic Offering",
+        "Waking the Trolls",
+        "Wandertale Mentor",
+        "Weird Harvest",
+        "Yavimaya Hollow"
+      ],
+      "SHOULD": [
+        "Bolt Bend",
+        "Constant Mists",
+        "Crucible of Worlds",
+        "Eldritch Evolution",
+        "Gamble",
+        "Hammer of Purphoros",
+        "Mana Echoes",
+        "Plaza of Heroes",
+        "Reckless Handling",
+        "Strip Mine",
+        "Tibalt's Trickery",
+        "Wasteland"
+      ],
+      "MAY": [
+        "Beast Within",
+        "Conqueror's Flail",
+        "Crop Rotation",
+        "Exploration",
+        "Green Sun's Zenith",
+        "Jeska's Will",
+        "Shared Animosity",
+        "Stomping Ground",
+        "Taiga",
+        "Untimely Malfunction"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Bloodstained Mire",
+        "Boseiju, Who Endures",
+        "Chord of Calling",
+        "Deflecting Swat",
+        "Finale of Devastation",
+        "Forest",
+        "Heroic Intervention",
+        "Misty Rainforest",
+        "Mountain",
+        "Prismatic Vista",
+        "Sol Ring",
+        "Three Tree City",
+        "Windswept Heath",
+        "Wooded Foothills"
+      ]
+    },
+    "vren": {
+      "MUST": [
+        "An Offer You Can't Refuse",
+        "Arcane Denial",
+        "Ashcoat of the Shadow Swarm",
+        "Attrition",
+        "Azure Beastbinder",
+        "Baleful Mastery",
+        "Chittering Witch",
+        "Clearwater Pathway",
+        "Coat of Arms",
+        "Crippling Fear",
+        "Darkslick Shores",
+        "Dauthi Voidwalker",
+        "Dimir Signet",
+        "Dismember",
+        "Distant Melody",
+        "Drowned Catacomb",
+        "Feed the Swarm",
+        "Fleshbag Marauder",
+        "Forbidden Orchard",
+        "Frozen Aether",
+        "Gloomlake Verge",
+        "Infernal Grasp",
+        "Lord Skitter's Butcher",
+        "Lord Skitter, Sewer King",
+        "Marrow-Gnawer",
+        "Merciless Executioner",
+        "Morphic Pool",
+        "Nashi, Moon Sage's Scion",
+        "Negate",
+        "Nezumi Prowler",
+        "Orcish Bowmasters",
+        "Patchwork Banner",
+        "Piper of the Swarm",
+        "Plaguecrafter",
+        "Reality Shift",
+        "Savor",
+        "Sheoldred's Edict",
+        "Shipwreck Marsh",
+        "Sink into Stupor",
+        "Snuff Out",
+        "Soul Shatter",
+        "Species Specialist",
+        "Spell Pierce",
+        "Sudden Spoiling",
+        "Sunken Ruins",
+        "Swarmyard Massacre",
+        "Talisman of Dominance",
+        "Tangled Colony",
+        "Thought Vessel",
+        "Undercity Sewers",
+        "Underground River",
+        "Underground Sea",
+        "Valley Rotcaller",
+        "Vren, the Relentless",
+        "Wash Away",
+        "Watery Grave",
+        "Withering Torment"
+      ],
+      "SHOULD": [
+        "Changeling Outcast",
+        "Cover of Darkness",
+        "Grave Pact",
+        "Grim Hireling",
+        "Kindred Discovery",
+        "Royal Assassin",
+        "Swan Song",
+        "Swarmyard",
+        "Vampiric Tutor"
+      ],
+      "MAY": [
+        "Counterspell",
+        "Dark Ritual",
+        "Demonic Tutor",
+        "Exotic Orchard",
+        "Fellwar Stone",
+        "Lightning Greaves",
+        "Raise the Palisade",
+        "Toxic Deluge",
+        "Urborg, Tomb of Yawgmoth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Black Market Connections",
+        "Bloodstained Mire",
+        "Cavern of Souls",
+        "Command Tower",
+        "Deadly Rollick",
+        "Flooded Strand",
+        "Island",
+        "Marsh Flats",
+        "Misty Rainforest",
+        "Otawara, Soaring City",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Scalding Tarn",
+        "Sol Ring",
+        "Swamp",
+        "Takenuma, Abandoned Mire",
+        "Three Tree City",
+        "Verdant Catacombs"
+      ]
+    },
+    "zinnia-military": {
+      "MUST": [
+        "Assemble the Legion",
+        "Ballyrush Banneret",
+        "Brimaz, King of Oreskos",
+        "Captain of the Watch",
+        "Cathar Commando",
+        "Chivalric Alliance",
+        "Claim the Firstborn",
+        "Coppercoat Vanguard",
+        "Cosmogrand Zenith",
+        "Daru Warchief",
+        "Delney, Streetwise Lookout",
+        "Elspeth, Storm Slayer",
+        "Enlistment Officer",
+        "Exalted Sunborn",
+        "Firemane Commando",
+        "Harbin, Vanguard Aviator",
+        "Hengegate Pathway",
+        "Horn of Gondor",
+        "Keep Watch",
+        "Military Intelligence",
+        "Myrel, Shield of Argive",
+        "Oketra's Monument",
+        "Pearl Medallion",
+        "Propaganda",
+        "Protect the Negotiators",
+        "Ranger-Captain of Eos",
+        "Recruiter of the Guard",
+        "Renewed Solidarity",
+        "Resolute Reinforcements",
+        "Riverpyre Verge",
+        "Shivan Reef",
+        "Siege Veteran",
+        "Skystrike Officer",
+        "Springleaf Drum",
+        "Steam Vents",
+        "Talisman of Creativity",
+        "Tax Collector",
+        "Thalia's Lieutenant",
+        "Tithe Taker",
+        "Training Center",
+        "Urza's Incubator",
+        "Volcanic Island",
+        "Wakandan Shield Guard",
+        "War's Toll",
+        "Zephyr Sentinel",
+        "Zinnia, Valley's Voice"
+      ],
+      "SHOULD": [
+        "Adarkar Wastes",
+        "Anointed Procession",
+        "Battlefield Forge",
+        "Enlightened Tutor",
+        "Esper Sentinel",
+        "Floodfarm Verge",
+        "Force of Negation",
+        "Herald's Horn",
+        "Imperial Recruiter",
+        "Mana Echoes",
+        "Reconnaissance Mission",
+        "Sunbillow Verge",
+        "Talisman of Conviction",
+        "Talisman of Progress",
+        "Wear"
+      ],
+      "MAY": [
+        "Counterspell",
+        "Exotic Orchard",
+        "Fellwar Stone",
+        "Hallowed Fountain",
+        "Mana Drain",
+        "Plateau",
+        "Raise the Palisade",
+        "Sacred Foundry",
+        "Sea of Clouds",
+        "Shared Animosity",
+        "Smothering Tithe",
+        "Spectator Seating",
+        "Tundra"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Bloodstained Mire",
+        "Cavern of Souls",
+        "City of Brass",
+        "Clever Concealment",
+        "Command Tower",
+        "Eiganjo, Seat of the Empire",
+        "Flawless Maneuver",
+        "Flooded Strand",
+        "Island",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Misty Rainforest",
+        "Mountain",
+        "Otawara, Soaring City",
+        "Plains",
+        "Polluted Delta",
+        "Scalding Tarn",
+        "Skullclamp",
+        "Sol Ring",
+        "Swords to Plowshares",
+        "Three Tree City",
+        "Windswept Heath"
+      ]
+    },
+    "zoraline": {
+      "MUST": [
+        "Amalia Benavides Aguirre",
+        "Animate Dead",
+        "Ayli, Eternal Pilgrim",
+        "Benevolent Bodyguard",
+        "Bleachbone Verge",
+        "Bloodletter of Aclazotz",
+        "Bontu's Monument",
+        "Brightclimb Pathway",
+        "Buried Alive",
+        "Cabal Coffers",
+        "Caduceus, Staff of Hermes",
+        "Caves of Koilos",
+        "Dance of the Dead",
+        "Darkstar Augur",
+        "Dawn's Truce",
+        "Deep-Cavern Bat",
+        "Disciple of Griselbrand",
+        "Edgewalker",
+        "Elas il-Kor, Sadistic Pilgrim",
+        "Enduring Tenacity",
+        "Entomb",
+        "Essence Channeler",
+        "Essence Harvest",
+        "Giver of Runes",
+        "Godless Shrine",
+        "Guide of Souls",
+        "Leyline of Hope",
+        "Lifecreed Duo",
+        "Loran of the Third Path",
+        "Moon-Blessed Cleric",
+        "Necromancy",
+        "Orzhov Signet",
+        "Pyre of Heroes",
+        "Ruin-Lurker Bat",
+        "Sanguine Bond",
+        "Scrubland",
+        "Selfless Spirit",
+        "Serra Ascendant",
+        "Shadowy Backstreet",
+        "Shattered Sanctum",
+        "Silent Clearing",
+        "Soul Warden",
+        "Soul of Eternity",
+        "Starscape Cleric",
+        "Stensian Sanguinist",
+        "Tainted Field",
+        "Tainted Sigil",
+        "Talisman of Hierarchy",
+        "The Wind Crystal",
+        "Tocasia's Welcome",
+        "Unmarked Grave",
+        "Vault of Champions",
+        "Vault of the Archangel",
+        "Vito, Thorn of the Dusk Rose",
+        "Vizkopa Guildmage",
+        "Weathered Wayfarer",
+        "Zoraline, Cosmos Caller"
+      ],
+      "SHOULD": [
+        "Defense Grid",
+        "Flare of Fortitude",
+        "Grand Abolisher",
+        "Grim Tutor",
+        "Malakir Rebirth",
+        "Reanimate",
+        "Soul's Attendant"
+      ],
+      "MAY": [
+        "Dark Ritual",
+        "Demonic Tutor",
+        "Mask of Memory",
+        "Smothering Tithe",
+        "Urborg, Tomb of Yawgmoth"
+      ],
+      "NEVER": [
+        "Arcane Signet",
+        "Arid Mesa",
+        "Black Market Connections",
+        "Bloodstained Mire",
+        "Cavern of Souls",
+        "City of Brass",
+        "Clever Concealment",
+        "Command Tower",
+        "Deadly Rollick",
+        "Diabolic Intent",
+        "Eiganjo, Seat of the Empire",
+        "Flooded Strand",
+        "Mana Confluence",
+        "Marsh Flats",
+        "Phyrexian Tower",
+        "Plains",
+        "Polluted Delta",
+        "Prismatic Vista",
+        "Silence",
+        "Sol Ring",
+        "Swamp",
+        "Swords to Plowshares",
+        "Takenuma, Abandoned Mire",
+        "Windswept Heath"
+      ]
+    }
+  }
+}
