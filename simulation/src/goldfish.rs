@@ -23,6 +23,10 @@ use crate::{
     },
 };
 
+mod metrics;
+
+pub use metrics::{ManaUtilization, TurnUtilization};
+
 const GOLDFISH_PLAYER: PlayerId = PlayerId::new(0);
 const OPPONENTS: [PlayerId; 3] = [PlayerId::new(1), PlayerId::new(2), PlayerId::new(3)];
 const OPENING_HAND_SIZE: usize = 7;
@@ -115,6 +119,8 @@ pub struct GoldfishBenchmark {
     pub median_own_turns: u8,
     pub p95_own_turns: u8,
     pub result_sha256: String,
+    /// Diagnostic per-turn instrumentation (`metrics`); not part of the result hash.
+    pub mana_utilization: ManaUtilization,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -151,9 +157,10 @@ pub fn benchmark_compiled_deck(
     let mut durations = Vec::with_capacity(games);
     let mut hasher = Sha256::new();
     let mut results = Vec::with_capacity(games);
+    let mut game_metrics = Vec::with_capacity(games);
     for game_number in 0..games {
         let game_started = Instant::now();
-        let result = simulate(
+        let (result, metrics) = simulate_with_metrics(
             &definitions,
             commander_index,
             game_number as u64 + 1,
@@ -162,6 +169,7 @@ pub fn benchmark_compiled_deck(
         durations.push(game_started.elapsed());
         hasher.update(serde_json::to_vec(&result)?);
         results.push(result);
+        game_metrics.push(metrics);
     }
     let elapsed = started.elapsed();
     durations.sort_unstable();
@@ -180,6 +188,7 @@ pub fn benchmark_compiled_deck(
         median_own_turns: aggregation.median_own_turns,
         p95_own_turns: aggregation.p95_own_turns,
         result_sha256: format!("{:x}", hasher.finalize()),
+        mana_utilization: metrics::aggregate(&game_metrics),
     };
     if games >= 10_000 && elapsed > Duration::from_secs(60) {
         bail!(
@@ -262,6 +271,8 @@ struct Simulation {
     living_opponents: BTreeSet<PlayerId>,
     commander_damage: BTreeMap<PlayerId, u32>,
     ability_stack: Vec<PendingAbility>,
+    /// Observation-only instrumentation (`metrics`); never read by a policy decision.
+    metrics: metrics::GameMetrics,
     #[cfg(test)]
     mulligans_taken: usize,
     #[cfg(test)]
@@ -914,15 +925,26 @@ impl Simulation {
     }
 }
 
+#[cfg(test)]
 fn simulate(
     deck: &[CardDefinition],
     commander_index: usize,
     seed: u64,
     max_turns: u8,
 ) -> Result<GoldfishResult> {
+    Ok(simulate_with_metrics(deck, commander_index, seed, max_turns)?.0)
+}
+
+fn simulate_with_metrics(
+    deck: &[CardDefinition],
+    commander_index: usize,
+    seed: u64,
+    max_turns: u8,
+) -> Result<(GoldfishResult, metrics::GameMetrics)> {
     let mut simulation = prepare_game(deck, commander_index, seed)?;
     play_turns(&mut simulation, max_turns)?;
-    Ok(simulation.result())
+    let result = simulation.result();
+    Ok((result, simulation.metrics))
 }
 
 fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> Result<Simulation> {
@@ -969,6 +991,10 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         living_opponents: OPPONENTS.into_iter().collect(),
         commander_damage: BTreeMap::new(),
         ability_stack: Vec::new(),
+        metrics: metrics::GameMetrics {
+            mulligans: opening_hand.mulligans_taken,
+            ..metrics::GameMetrics::default()
+        },
         #[cfg(test)]
         mulligans_taken: opening_hand.mulligans_taken,
         #[cfg(test)]
@@ -3519,6 +3545,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         let ability = &definition.abilities[index];
         {
             let kind = goldfish_activation_kind(ability, "runtime activation")?;
+            if attack_outvalues_tap_activation(simulation, source, &ability.cost)? {
+                continue;
+            }
             if kind == GoldfishActivation::MetalcraftTutor {
                 if let Some(chosen) = choose_metalcraft_tutor(simulation, source, ability)? {
                     activate_metalcraft_tutor(simulation, source, index, chosen)?;
@@ -3691,7 +3720,6 @@ fn activate_goldfish_ability(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OpeningHand {
     cards_drawn: usize,
-    #[cfg(test)]
     mulligans_taken: usize,
 }
 
@@ -3711,7 +3739,6 @@ fn london_mulligan(
             bottom_after_mulligan(state, definitions, mulligans_taken.saturating_sub(1))?;
             return Ok(OpeningHand {
                 cards_drawn: draw_count,
-                #[cfg(test)]
                 mulligans_taken,
             });
         }
@@ -3769,27 +3796,35 @@ fn bottom_after_mulligan(
 fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
     for _ in 0..max_turns {
         simulation.turns_played += 1;
+        simulation
+            .metrics
+            .turns
+            .push(metrics::TurnMetrics::default());
         if !beginning_phase(simulation)? {
             simulation.outcome = GoldfishOutcome::EmptyLibrary;
             return Ok(());
         }
+        let tapped_at_start = tapped_controlled_permanents(simulation)?;
         precombat_main_phase(simulation)?;
         if simulation.state.player(GOLDFISH_PLAYER)?.life <= 0 {
             simulation.outcome = GoldfishOutcome::DeckPlayerDefeated;
             return Ok(());
         }
+        record_tapped_potential_attackers(simulation, &tapped_at_start)?;
         combat_phase(simulation)?;
         if simulation.outcome == GoldfishOutcome::EmptyLibrary {
             return Ok(());
         }
         if simulation.living_opponents.is_empty() {
             simulation.outcome = GoldfishOutcome::OpponentsDefeated;
+            record_turn_end(simulation)?;
             return Ok(());
         }
         main_phase(simulation, Phase::PostcombatMain)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             return Ok(());
         }
+        record_turn_end(simulation)?;
         bank_idle_lands_as_treasure(simulation)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             return Ok(());
@@ -3819,6 +3854,128 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
     Ok(())
 }
 
+/// Total mana (restricted included) in a player's pool.
+fn pool_total(state: &GameState, player: PlayerId) -> Result<u32> {
+    let player = state.player(player)?;
+    Ok(player.mana_pool.values().sum::<u32>() + player.restricted_colorless)
+}
+
+/// Goldfish-controlled permanents tapped right after the untap step (instrumentation only).
+fn tapped_controlled_permanents(simulation: &Simulation) -> Result<BTreeSet<CardInstanceId>> {
+    let mut tapped = BTreeSet::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller == GOLDFISH_PLAYER && object.tapped {
+            tapped.insert(*card);
+        }
+    }
+    Ok(tapped)
+}
+
+/// Instrumentation: creatures with positive power that could have attacked but were tapped
+/// during the precombat main phase (for mana or a cost). Observes state only.
+fn record_tapped_potential_attackers(
+    simulation: &mut Simulation,
+    tapped_at_start: &BTreeSet<CardInstanceId>,
+) -> Result<()> {
+    let mut count = 0u32;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER || !object.tapped || tapped_at_start.contains(card)
+        {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if characteristics.card_types.contains(&CardType::Creature)
+            && characteristics.power > 0
+            && (!object.summoning_sick || characteristics.haste)
+        {
+            count += 1;
+        }
+    }
+    if let Some(turn) = simulation.metrics.current() {
+        turn.potential_attackers_tapped = count;
+    }
+    Ok(())
+}
+
+/// Instrumentation: mana value (plus additional generic, e.g. commander tax) of a cast spell.
+fn record_spell_cast(
+    simulation: &mut Simulation,
+    symbols: &[ManaSymbol],
+    additional_generic: u32,
+) -> Result<()> {
+    let spent = mana_value(symbols)? + additional_generic;
+    if let Some(turn) = simulation.metrics.current() {
+        turn.mana_spent_on_spells += spent;
+        turn.spells_cast += 1;
+    }
+    Ok(())
+}
+
+/// Instrumentation snapshot at the end of the goldfish player's turn (before Treasure banking
+/// and cleanup). Observes state only; never changes a decision.
+fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
+    let mut unspent = 0u32;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if tap_symbol_available(simulation, *card, GOLDFISH_PLAYER)? {
+            unspent += plain_tap_mana_yield(simulation, *card)?;
+        }
+    }
+    let hand = simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .to_vec();
+    let mut lands = 0u32;
+    let mut land_playable = false;
+    let mut dead = 0u32;
+    let mut unaffordable = 0u32;
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
+        candidates.push(simulation.commander);
+    }
+    for card in &hand {
+        let definition = &simulation.definitions[card];
+        if definition.card_types.contains(&CardType::Land) {
+            lands += 1;
+            land_playable |= !is_held_etali_saga_card(definition);
+        } else if is_castable_card(definition) {
+            candidates.push(*card);
+        } else {
+            dead += 1;
+        }
+    }
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        if plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+            .is_none()
+        {
+            unaffordable += 1;
+        }
+    }
+    let land_played = simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used > 0;
+    let commander_on_battlefield =
+        simulation.state.zone_of(simulation.commander)? == Zone::Battlefield;
+    let living = u32::try_from(simulation.living_opponents.len()).unwrap_or(u32::MAX);
+    if let Some(turn) = simulation.metrics.current() {
+        turn.mana_unspent_sources = unspent;
+        turn.land_played = land_played;
+        turn.land_in_hand_unplayed = !land_played && land_playable;
+        turn.hand_end = u32::try_from(hand.len()).unwrap_or(u32::MAX);
+        turn.lands_in_hand_end = lands;
+        turn.policy_dead_in_hand_end = dead;
+        turn.castable_unaffordable_end = unaffordable;
+        turn.opponents_alive_end = living;
+        turn.commander_on_battlefield = commander_on_battlefield;
+    }
+    Ok(())
+}
+
 fn finish_active_turn(simulation: &mut Simulation) -> Result<()> {
     transition_to(simulation, Phase::Ending, Step::End)?;
     transition_to(simulation, Phase::Ending, Step::Cleanup)?;
@@ -3833,6 +3990,12 @@ fn transition_to(simulation: &mut Simulation, phase: Phase, step: Step) -> Resul
     if phase == Phase::Beginning && step == Step::Untap {
         return Ok(simulation.state.start_untap_step()?);
     }
+    if simulation.state.turn.active_player == GOLDFISH_PLAYER {
+        let floating = pool_total(&simulation.state, GOLDFISH_PLAYER)?;
+        if let Some(turn) = simulation.metrics.current() {
+            turn.mana_floating_lost += floating;
+        }
+    }
     for player in [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]] {
         let pool = simulation.state.player_mut(player)?;
         pool.mana_pool.clear();
@@ -3843,9 +4006,25 @@ fn transition_to(simulation: &mut Simulation, phase: Phase, step: Step) -> Resul
     Ok(())
 }
 
+/// Cleanup discard policy: discard cards the goldfish never plays first (held nonland cards and
+/// held lands such as Urza's Saga, `is_castable_card` / `is_held_etali_saga_card`), then the
+/// oldest card in hand. Discarding is a free choice of the player (CR 514.1); no held card is
+/// ever cast, tutored, or otherwise used, so discarding one never loses an option.
 fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
     while simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len() > 7 {
-        let card = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+        let card = hand
+            .iter()
+            .find(|card| {
+                let definition = &simulation.definitions[*card];
+                if definition.card_types.contains(&CardType::Land) {
+                    is_held_etali_saga_card(definition)
+                } else {
+                    !is_castable_card(definition)
+                }
+            })
+            .copied()
+            .unwrap_or(hand[0]);
         let is_commander = simulation.state.card(card)?.commander;
         simulation.state.move_card_with(
             card,
@@ -4129,17 +4308,14 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         )?;
         candidates.push((simulation.commander, cost.symbols, cost.additional_generic));
     }
-    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
-        let definition = &simulation.definitions[card];
-        if is_castable_card(definition) {
-            let cost = simulation.state.casting_cost(
-                *card,
-                GOLDFISH_PLAYER,
-                &simulation.definitions,
-                &crate::game::CostReductionChoice::Maximum,
-            )?;
-            candidates.push((*card, cost.symbols, cost.additional_generic));
-        }
+    for card in cast_priority_order(simulation)? {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        candidates.push((card, cost.symbols, cost.additional_generic));
     }
     for (candidate, cost, tax) in candidates {
         let Some(plan) = plan_spell_mana_sources(simulation, candidate, &cost, tax)? else {
@@ -4202,10 +4378,23 @@ fn plan_mana_sources_excluding(
     }
     let mut remaining_life = simulation.state.player(GOLDFISH_PLAYER)?.life;
     let mut plan = Vec::new();
-    // Treasures are used up when they make mana, so every renewable source is planned first
-    // (a stable sort keeps battlefield order otherwise).
+    // Treasures are used up when they make mana, so every renewable source is planned first;
+    // before combat, creatures that could still attack this turn (Bello's animated mana rocks)
+    // are planned after everything else, so a land or Treasure pays before an attacker loses
+    // its attack (a stable sort keeps battlefield order otherwise).
     let mut cards = simulation.state.cards_in(Zone::Battlefield).to_vec();
-    cards.sort_by_key(|card| is_treasure(simulation, *card));
+    let mut attack_capable = BTreeSet::new();
+    for card in &cards {
+        if could_still_attack(simulation, *card)? {
+            attack_capable.insert(*card);
+        }
+    }
+    cards.sort_by_key(|card| {
+        (
+            attack_capable.contains(card),
+            is_treasure(simulation, *card),
+        )
+    });
     for card in cards {
         if Some(card) == excluded || !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
             continue;
@@ -4272,6 +4461,44 @@ fn plan_mana_sources_excluding(
         }
     }
     Ok(None)
+}
+
+/// Activation policy: before combat, a non-mana `{T}` ability is not activated on a source that
+/// could still attack and draws a card when it deals combat damage (Bello's animated
+/// artifacts). Attacking yields that card plus its damage, which dominates every `{T}` mode the
+/// goldfish uses (a Goat token, an expendable-token draw or return, an untap, a tutor), so
+/// the source attacks instead. Mana abilities are unaffected (mana planning only taps such
+/// sources last, `plan_mana_sources_excluding`).
+fn attack_outvalues_tap_activation(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    cost: &Cost,
+) -> Result<bool> {
+    fn taps_source(cost: &Cost) -> bool {
+        matches!(cost, Cost::TapSource)
+            || matches!(cost, Cost::Composite(costs) if costs.iter().any(taps_source))
+    }
+    Ok(taps_source(cost)
+        && could_still_attack(simulation, source)?
+        && dynamic_characteristics(simulation, source)?.combat_damage_draw > 0)
+}
+
+/// Whether `card` is an untapped goldfish creature with positive power that could still be
+/// declared as an attacker this turn (the goldfish's precombat main phase only).
+fn could_still_attack(simulation: &Simulation, card: CardInstanceId) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || simulation.state.turn.phase != Phase::PrecombatMain
+    {
+        return Ok(false);
+    }
+    let object = simulation.state.object(card)?;
+    if object.controller != GOLDFISH_PLAYER || object.tapped {
+        return Ok(false);
+    }
+    let characteristics = dynamic_characteristics(simulation, card)?;
+    Ok(characteristics.card_types.contains(&CardType::Creature)
+        && characteristics.power > 0
+        && (!object.summoning_sick || characteristics.haste))
 }
 
 /// The abilities a battlefield card has for the goldfish's mana planning: its own, then the
@@ -4723,6 +4950,21 @@ fn execute_mana_ability(
     ability: &Ability,
     desired_cost: Option<&[ManaSymbol]>,
 ) -> Result<()> {
+    let before = pool_total(&simulation.state, GOLDFISH_PLAYER)?;
+    execute_mana_ability_effects(simulation, source, ability, desired_cost)?;
+    let after = pool_total(&simulation.state, GOLDFISH_PLAYER)?;
+    if let Some(turn) = simulation.metrics.current() {
+        turn.mana_produced += after.saturating_sub(before);
+    }
+    Ok(())
+}
+
+fn execute_mana_ability_effects(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability: &Ability,
+    desired_cost: Option<&[ManaSymbol]>,
+) -> Result<()> {
     for effect in &ability.effects {
         match effect {
             Effect::AddMana { mana, amount } => {
@@ -4932,6 +5174,10 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
             simulation
                 .state
                 .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
+            record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
+            if simulation.metrics.commander_first_cast_turn.is_none() {
+                simulation.metrics.commander_first_cast_turn = Some(simulation.turns_played);
+            }
             let before = battlefield_objects(simulation)?;
             simulation.state.enter_battlefield(
                 simulation.commander,
@@ -4948,13 +5194,9 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     }
 
     let mut selected = None;
-    for card in simulation
-        .state
-        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
-        .to_vec()
-    {
+    for card in cast_priority_order(simulation)? {
         let definition = &simulation.definitions[&card];
-        if is_castable_card(definition) {
+        {
             let cost = simulation.state.casting_cost(
                 card,
                 GOLDFISH_PLAYER,
@@ -4982,6 +5224,8 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
         cost.additional_generic,
         spell_may_spend_restricted_mana(definition),
     )?;
+    record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
+    let definition = &simulation.definitions[&card];
     let is_spell = definition.card_types.contains(&CardType::Sorcery);
     let effects = if is_spell {
         definition.abilities[0].effects.clone()
@@ -5041,6 +5285,33 @@ fn resolve_search_spell(
     }
     simulation.state.validate_invariants()?;
     Ok(())
+}
+
+/// Castable hand cards in the order the goldfish tries to cast them (the commander, when in the
+/// command zone, is always tried first by its callers: Bello enables every other threat).
+/// Ramp first — permanents with a mana ability and the castable sorceries (all land searches) —
+/// because mana made now is spendable this turn and every later turn; then higher mana value
+/// first, so the turn's mana goes to the biggest play (with Bello, mana value 4+ artifacts and
+/// enchantments are hasty 4/4 attackers) rather than whichever card was drawn first.
+/// Ties keep hand order. Policy only: which castable card to cast is the player's choice.
+fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
+    let mut cards = Vec::new();
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if !is_castable_card(definition) {
+            continue;
+        }
+        let ramp = definition.card_types.contains(&CardType::Sorcery)
+            || definition
+                .abilities
+                .iter()
+                .any(|ability| ability.kind == AbilityKind::Mana);
+        let value = mana_value(&definition.mana_cost)?;
+        cards.push((std::cmp::Reverse((ramp, value)), *card));
+    }
+    // A stable sort keeps hand order among equal priorities.
+    cards.sort_by_key(|(priority, _)| *priority);
+    Ok(cards.into_iter().map(|(_, card)| card).collect())
 }
 
 fn is_castable_card(card: &CardDefinition) -> bool {
@@ -5491,9 +5762,9 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         return Ok(());
     }
     transition_to(simulation, Phase::Combat, Step::DeclareAttackers)?;
-    let Some(target) = simulation.living_opponents.iter().next().copied() else {
+    if simulation.living_opponents.is_empty() {
         return Ok(());
-    };
+    }
     let mut attackers = Vec::new();
     for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
         let object = simulation.state.object(card)?;
@@ -5511,6 +5782,10 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         }
     }
 
+    let targets = assign_attack_targets(simulation, &attackers)?;
+    if let Some(turn) = simulation.metrics.current() {
+        turn.attackers = u32::try_from(attackers.len()).context("attacker count overflow")?;
+    }
     resolve_pending_abilities(simulation)?;
     if simulation.outcome != GoldfishOutcome::TurnLimit {
         return Ok(());
@@ -5536,9 +5811,14 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         }
     }
     transition_to(simulation, Phase::Combat, Step::CombatDamage)?;
+    let defenders: BTreeSet<PlayerId> = targets.iter().copied().collect();
+    let mut life_before_damage = BTreeMap::new();
+    for defender in &defenders {
+        life_before_damage.insert(*defender, simulation.state.player(*defender)?.life);
+    }
     let mut draw_count = 0u32;
     let mut mole_triggers = Vec::new();
-    for (card, _declared) in attackers {
+    for ((card, _declared), target) in attackers.into_iter().zip(targets) {
         // Combat damage uses the attacker's characteristics now (CR 510.1): triggers that
         // resolved after attackers were declared (tap triggers, Cosmic Cube's free cast) may
         // have changed them, and an attacker that left the battlefield or stopped being a
@@ -5578,16 +5858,29 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             .checked_add(characteristics.combat_damage_draw)
             .context("combat draw overflow")?;
     }
-    let life_lost = simulation.state.player(target)?.life <= 0;
-    let commander_lost = simulation
-        .commander_damage
-        .get(&target)
-        .copied()
-        .unwrap_or_default()
-        >= 21;
-    if life_lost || commander_lost {
-        simulation.living_opponents.remove(&target);
-        simulation.state.player_mut(target)?.eliminated = true;
+    let mut dealt = 0i32;
+    let mut overkill = 0i32;
+    for (defender, before) in life_before_damage {
+        let after = simulation.state.player(defender)?.life;
+        dealt = dealt.saturating_add(before.saturating_sub(after).max(0));
+        overkill = overkill.saturating_add((-after).max(0));
+        let life_lost = after <= 0;
+        let commander_lost = simulation
+            .commander_damage
+            .get(&defender)
+            .copied()
+            .unwrap_or_default()
+            >= 21;
+        if life_lost || commander_lost {
+            simulation.living_opponents.remove(&defender);
+            simulation.state.player_mut(defender)?.eliminated = true;
+        }
+    }
+    let living_after = simulation.living_opponents.len();
+    if let Some(turn) = simulation.metrics.current() {
+        turn.combat_damage = u32::try_from(dealt).unwrap_or(u32::MAX);
+        turn.overkill = u32::try_from(overkill).unwrap_or(u32::MAX);
+        turn.opponents_alive_end = u32::try_from(living_after).unwrap_or(u32::MAX);
     }
     if simulation.living_opponents.is_empty() {
         simulation.outcome = GoldfishOutcome::OpponentsDefeated;
@@ -5617,6 +5910,91 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     }
     simulation.state.validate_invariants()?;
     Ok(())
+}
+
+/// Goldfish attack-assignment policy (CR 508.1b: each attacker chooses which defending player
+/// it attacks). Goldfish opponents never block, so the declared power of each attacker is the
+/// damage it is expected to deal. Opponents are considered from the lowest life total up (ties:
+/// player order); for each, if the still-unassigned attackers can kill it, the subset with the
+/// smallest total power that is still lethal is assigned to it (minimal overkill, ties broken
+/// deterministically by the subset-sum table). Attackers that cannot finish another opponent all
+/// attack the lowest-life opponent still standing, so the leftover damage sets up the next kill.
+/// Commander damage is tracked per defender as before; the 21-point rule is not planned for
+/// (it can only make an opponent die sooner than planned). This replaces "everyone attacks the
+/// first living opponent", which wasted lethal overkill on an opponent who was already dead.
+fn assign_attack_targets(
+    simulation: &Simulation,
+    attackers: &[(CardInstanceId, DynamicCharacteristics)],
+) -> Result<Vec<PlayerId>> {
+    let mut opponents = Vec::new();
+    for opponent in &simulation.living_opponents {
+        opponents.push((simulation.state.player(*opponent)?.life, *opponent));
+    }
+    opponents.sort();
+    let Some(&(_, fallback)) = opponents.first() else {
+        return Ok(Vec::new());
+    };
+    let powers: Vec<u32> = attackers
+        .iter()
+        .map(|(_, characteristics)| u32::try_from(characteristics.power.max(0)).unwrap_or(0))
+        .collect();
+    let mut assigned: Vec<Option<PlayerId>> = vec![None; attackers.len()];
+    let mut next_standing = None;
+    for (life, opponent) in opponents {
+        let unassigned: Vec<usize> = (0..attackers.len())
+            .filter(|index| assigned[*index].is_none() && powers[*index] > 0)
+            .collect();
+        let needed = u32::try_from(life.max(1)).unwrap_or(u32::MAX);
+        match minimal_lethal_subset(&unassigned, &powers, needed) {
+            Some(subset) => {
+                for index in subset {
+                    assigned[index] = Some(opponent);
+                }
+            }
+            None => {
+                next_standing.get_or_insert(opponent);
+            }
+        }
+    }
+    let leftover = next_standing.unwrap_or(fallback);
+    Ok(assigned
+        .into_iter()
+        .map(|target| target.unwrap_or(leftover))
+        .collect())
+}
+
+/// Among `candidates` (indexes into `powers`), the subset whose total power is the smallest
+/// value at least `needed`; `None` if even all of them fall short. Deterministic: a 0/1
+/// subset-sum table over candidates in order, each reachable sum remembering the first way
+/// it was reached.
+fn minimal_lethal_subset(candidates: &[usize], powers: &[u32], needed: u32) -> Option<Vec<usize>> {
+    let total: u32 = candidates.iter().map(|index| powers[*index]).sum();
+    if total < needed {
+        return None;
+    }
+    let size = usize::try_from(total).ok()? + 1;
+    // reached[sum] = Some((candidate position that first reached it, previous sum)).
+    let mut reached: Vec<Option<(usize, usize)>> = vec![None; size];
+    let mut reachable = vec![false; size];
+    reachable[0] = true;
+    for (position, index) in candidates.iter().enumerate() {
+        let power = usize::try_from(powers[*index]).ok()?;
+        for sum in (power..size).rev() {
+            if !reachable[sum] && reachable[sum - power] {
+                reachable[sum] = true;
+                reached[sum] = Some((position, sum - power));
+            }
+        }
+    }
+    let needed = usize::try_from(needed).ok()?;
+    let mut sum = (needed..size).find(|sum| reachable[*sum])?;
+    let mut subset = Vec::new();
+    while sum > 0 {
+        let (position, previous) = reached[sum]?;
+        subset.push(candidates[position]);
+        sum = previous;
+    }
+    Some(subset)
 }
 
 /// The beginning-of-combat crew policy (see `is_vehicle_historic_part`): crew each eligible
@@ -7938,6 +8316,88 @@ mod tests {
                 .len(),
             before_library - 1
         );
+    }
+
+    #[test]
+    fn minimal_lethal_subset_picks_least_overkill_or_none() {
+        let powers = [4, 4, 4, 3, 7];
+        let candidates: Vec<usize> = (0..powers.len()).collect();
+        let subset = minimal_lethal_subset(&candidates, &powers, 7).unwrap();
+        assert_eq!(subset.iter().map(|index| powers[*index]).sum::<u32>(), 7);
+        let subset = minimal_lethal_subset(&candidates, &powers, 9).unwrap();
+        assert_eq!(subset.iter().map(|index| powers[*index]).sum::<u32>(), 10);
+        let mut unique = subset.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), subset.len());
+        assert!(minimal_lethal_subset(&candidates, &powers, 23).is_none());
+    }
+
+    #[test]
+    fn attackers_split_to_kill_the_lowest_opponent_without_overkill() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        register_battlefield(&mut simulation, bello());
+        for index in 0..3 {
+            register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 4));
+        }
+        simulation.state.player_mut(OPPONENTS[1]).unwrap().life = 5;
+
+        combat_phase(&mut simulation).unwrap();
+
+        // Two 4/4s finish the 5-life opponent; the third hits the lowest remaining one.
+        assert!(simulation.state.player(OPPONENTS[1]).unwrap().eliminated);
+        assert_eq!(simulation.state.player(OPPONENTS[1]).unwrap().life, -3);
+        assert_eq!(simulation.state.player(OPPONENTS[0]).unwrap().life, 36);
+        assert_eq!(simulation.state.player(OPPONENTS[2]).unwrap().life, 40);
+        assert!(!simulation.living_opponents.contains(&OPPONENTS[1]));
+        assert_eq!(simulation.living_opponents.len(), 2);
+    }
+
+    #[test]
+    fn attackers_tap_last_for_mana_and_skip_tap_activations_before_combat() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        simulation.state.turn.phase = Phase::PrecombatMain;
+        register_battlefield(&mut simulation, bello());
+        let rock = register_battlefield(&mut simulation, mana_rock("Animated rock", 4));
+        let land = register_battlefield(&mut simulation, forest());
+        assert!(could_still_attack(&simulation, rock).unwrap());
+        assert!(!could_still_attack(&simulation, land).unwrap());
+        let plan = plan_mana_sources(&simulation, &[ManaSymbol::Generic(1)], 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].0, land);
+        assert!(attack_outvalues_tap_activation(&simulation, rock, &Cost::TapSource).unwrap());
+        assert!(!attack_outvalues_tap_activation(&simulation, land, &Cost::TapSource).unwrap());
+        simulation.state.turn.phase = Phase::PostcombatMain;
+        assert!(!attack_outvalues_tap_activation(&simulation, rock, &Cost::TapSource).unwrap());
+    }
+
+    #[test]
+    fn cleanup_discards_never_played_cards_before_the_oldest_card() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 73).unwrap();
+        while simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len() < 7 {
+            let card = simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER))[0];
+            simulation
+                .state
+                .move_card(card, Zone::Hand(GOLDFISH_PLAYER))
+                .unwrap();
+        }
+        let oldest = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
+        let [assault, _, _] = phase_channel_aura_cards();
+        let held = hand_card(&mut simulation, assault);
+
+        cleanup_hand(&mut simulation).unwrap();
+
+        assert_eq!(
+            simulation.state.zone_of(held).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(oldest).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        simulation.state.validate_invariants().unwrap();
     }
 
     #[test]
