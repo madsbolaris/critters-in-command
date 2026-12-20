@@ -6,6 +6,17 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
+## PAUSED Dec 20, 2026 — Pro 5-hour limit, resets 04:10 UTC; Bello 100/100 compile, goldfish time gate open
+
+- Waiver slice committed + pushed (`0c57cd0`, origin/main + branch): compile 100/100.
+- Goldfish completes 10,000 games but fails the 60 s gate (433.214 s). Performance slice
+  started (base `0c57cd0`); Claude hit the Pro limit ~13 min in. PARTIAL unverified work
+  in tree: `simulation/src/game.rs` only (+14/-10, eager `format!` in `ok_or` ->
+  `ok_or_else` in object accessors). Inspect/keep/finish through gates on resume; do not
+  assume correct. Brief was /tmp/goldfish-perf-brief-0c57cd0.md (recreate if /tmp wiped):
+  profile first, no semantic/policy/gate changes, 1,000-game hash
+  4d95e6127deac5b1f26b5d310a415d6456bf2bdfb1be6abc2068084637837eac must reproduce exactly.
+
 ## Trading Post + Unwinding Clock trackerless waivers Dec 20, 2026 — Bello 100/100 compile; goldfish completes but FAILS its 60 s time gate
 
 - **Decision (Matthew, Dec 20, 2026):** waive Trading Post and Unwinding Clock's
