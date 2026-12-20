@@ -6,6 +6,35 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+mod id_map;
+pub(crate) use id_map::IdMap;
+use id_map::{DenseKey, Inline};
+
+/// Read access to card definitions by instance, for `GameState` methods that need them.
+/// Implemented for the plain map the engine keeps and for the shared, copy-on-write maps the
+/// goldfish simulation clones on every transaction.
+pub trait CardDefinitions {
+    fn definition(&self, card: &CardInstanceId) -> Option<&crate::ir::CardDefinition>;
+}
+
+impl CardDefinitions for BTreeMap<CardInstanceId, crate::ir::CardDefinition> {
+    fn definition(&self, card: &CardInstanceId) -> Option<&crate::ir::CardDefinition> {
+        self.get(card)
+    }
+}
+
+impl CardDefinitions for IdMap<CardInstanceId, crate::ir::CardDefinition> {
+    fn definition(&self, card: &CardInstanceId) -> Option<&crate::ir::CardDefinition> {
+        self.get(card)
+    }
+}
+
+impl<T: CardDefinitions> CardDefinitions for std::sync::Arc<T> {
+    fn definition(&self, card: &CardInstanceId) -> Option<&crate::ir::CardDefinition> {
+        (**self).definition(card)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PlayerId(u32);
 
@@ -28,12 +57,30 @@ impl CardInstanceId {
     }
 }
 
+impl DenseKey for CardInstanceId {
+    fn index(self) -> u64 {
+        self.0
+    }
+    fn from_index(index: u64) -> Self {
+        Self(index)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ObjectId(u64);
 
 impl ObjectId {
     pub const fn get(self) -> u64 {
         self.0
+    }
+}
+
+impl DenseKey for ObjectId {
+    fn index(self) -> u64 {
+        self.0
+    }
+    fn from_index(index: u64) -> Self {
+        Self(index)
     }
 }
 
@@ -438,9 +485,9 @@ impl Default for DeterministicRng {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameState {
     players: BTreeMap<PlayerId, PlayerState>,
-    cards: BTreeMap<CardInstanceId, CardInstance>,
-    objects: BTreeMap<ObjectId, ObjectState>,
-    locations: BTreeMap<CardInstanceId, Zone>,
+    cards: IdMap<CardInstanceId, CardInstance>,
+    objects: IdMap<ObjectId, ObjectState>,
+    locations: IdMap<CardInstanceId, Zone, Inline<Zone>>,
     zones: BTreeMap<Zone, Vec<CardInstanceId>>,
     next_card_id: u64,
     next_object_id: u64,
@@ -463,6 +510,75 @@ pub struct GameState {
     /// exile is a new object, CR 400.7) and ends in the cleanup step (`finish_turn`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     play_from_exile: BTreeMap<CardInstanceId, (PlayerId, ObjectId)>,
+}
+
+/// Set of identifiers used by `GameState::validate_invariants`. Identifiers are allocated
+/// sequentially from 1, so dense ones live in a bitset, the first `INLINE_WORDS * 64` of them
+/// without allocating (the check runs after every transaction and dominated goldfish runtime
+/// with a `BTreeSet`); any identifier too large for the bitset (e.g. from a hand-written
+/// serialized state) falls back to a `BTreeSet`.
+struct IdSet {
+    inline: [u64; Self::INLINE_WORDS],
+    spill: Vec<u64>,
+    overflow: BTreeSet<u64>,
+    len: usize,
+}
+
+impl Default for IdSet {
+    fn default() -> Self {
+        Self {
+            inline: [0; Self::INLINE_WORDS],
+            spill: Vec::new(),
+            overflow: BTreeSet::new(),
+            len: 0,
+        }
+    }
+}
+
+impl IdSet {
+    const INLINE_WORDS: usize = 32;
+    const MAX_DENSE: u64 = 1 << 16;
+
+    /// Returns whether `id` was newly inserted, like `BTreeSet::insert`.
+    fn insert(&mut self, id: u64) -> bool {
+        let inserted = if id < Self::MAX_DENSE {
+            let (word, bit) = ((id / 64) as usize, 1u64 << (id % 64));
+            let word = if word < Self::INLINE_WORDS {
+                &mut self.inline[word]
+            } else {
+                let spilled = word - Self::INLINE_WORDS;
+                if spilled >= self.spill.len() {
+                    self.spill.resize(spilled + 1, 0);
+                }
+                &mut self.spill[spilled]
+            };
+            let fresh = *word & bit == 0;
+            *word |= bit;
+            fresh
+        } else {
+            self.overflow.insert(id)
+        };
+        self.len += usize::from(inserted);
+        inserted
+    }
+
+    fn contains(&self, id: u64) -> bool {
+        if id < Self::MAX_DENSE {
+            let (word, bit) = ((id / 64) as usize, 1u64 << (id % 64));
+            let word = if word < Self::INLINE_WORDS {
+                Some(&self.inline[word])
+            } else {
+                self.spill.get(word - Self::INLINE_WORDS)
+            };
+            word.is_some_and(|word| word & bit != 0)
+        } else {
+            self.overflow.contains(&id)
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -570,7 +686,7 @@ impl GameState {
 
     pub fn perform_untap_step(
         &mut self,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
     ) -> Result<Vec<CardInstanceId>, GameError> {
         use crate::ir::{AbilityKind, ControllerPredicate, Cost, Effect, TurnCondition};
         let active = self.turn.active_player;
@@ -593,7 +709,7 @@ impl GameState {
             if object.abilities_removed || self.player(object.controller)?.eliminated {
                 continue;
             }
-            let definition = definitions.get(source).ok_or_else(|| {
+            let definition = definitions.definition(source).ok_or_else(|| {
                 GameError::InvariantViolation("untap-step source has no definition".into())
             })?;
             for ability in &definition.abilities {
@@ -643,7 +759,7 @@ impl GameState {
             {
                 continue;
             }
-            let definition = definitions.get(card).ok_or_else(|| {
+            let definition = definitions.definition(card).ok_or_else(|| {
                 GameError::InvariantViolation("untap candidate has no definition".into())
             })?;
             // "This doesn't untap during your untap step" (Mana Vault): only the
@@ -730,13 +846,13 @@ impl GameState {
         &self,
         card: CardInstanceId,
         caster: PlayerId,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: &CostReductionChoice,
     ) -> Result<CastingCost, GameError> {
         use crate::ir::{AbilityKind, CardType, Cost, Effect, ManaSymbol};
         self.require_player(caster)?;
         let definition = definitions
-            .get(&card)
+            .definition(&card)
             .ok_or_else(|| GameError::InvariantViolation("spell has no definition".into()))?;
         if definition.card_types.contains(&CardType::Land) {
             return Err(GameError::InvariantViolation(
@@ -759,7 +875,7 @@ impl GameState {
             if object.controller != caster || object.abilities_removed {
                 continue;
             }
-            let source_definition = definitions.get(source).ok_or_else(|| {
+            let source_definition = definitions.definition(source).ok_or_else(|| {
                 GameError::InvariantViolation("cost-modifying source has no definition".into())
             })?;
             for (index, ability) in source_definition.abilities.iter().enumerate() {
@@ -854,7 +970,7 @@ impl GameState {
     pub fn land_play_limit(
         &self,
         player: PlayerId,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
     ) -> Result<u32, GameError> {
         let mut limit = self.player(player)?.land_plays_allowed;
         for source in self.cards_in(Zone::Battlefield) {
@@ -862,7 +978,7 @@ impl GameState {
             if object.controller != player || object.abilities_removed {
                 continue;
             }
-            let definition = definitions.get(source).ok_or_else(|| {
+            let definition = definitions.definition(source).ok_or_else(|| {
                 GameError::InvariantViolation("battlefield source has no definition".into())
             })?;
             for ability in &definition.abilities {
@@ -896,12 +1012,12 @@ impl GameState {
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: EntryChoice,
         ability_stack_empty: bool,
     ) -> Result<EntryResult, GameError> {
         let definition = definitions
-            .get(&card)
+            .definition(&card)
             .ok_or_else(|| GameError::InvariantViolation("played land has no definition".into()))?;
         if self.turn.active_player != controller
             || !matches!(
@@ -1006,13 +1122,13 @@ impl GameState {
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: EntryChoice,
         tapped: bool,
     ) -> Result<EntryResult, GameError> {
         use crate::ir::{AbilityKind, Effect, EntryFailureDestination, EntryReplacement};
         self.require_player(controller)?;
-        let definition = definitions.get(&card).ok_or_else(|| {
+        let definition = definitions.definition(&card).ok_or_else(|| {
             GameError::InvariantViolation("entering card has no definition".into())
         })?;
         if self.zone_of(card)? == Zone::Battlefield {
@@ -1110,7 +1226,7 @@ impl GameState {
                         let mut legal = Vec::new();
                         for candidate in self.cards_in(Zone::Hand(controller)) {
                             let candidate_definition =
-                                definitions.get(candidate).ok_or_else(|| {
+                                definitions.definition(candidate).ok_or_else(|| {
                                     GameError::InvariantViolation(
                                         "hand card has no definition".into(),
                                     )
@@ -1220,9 +1336,9 @@ impl GameState {
             .ok_or(GameError::NoPlayers)?;
         Ok(Self {
             players: player_states,
-            cards: BTreeMap::new(),
-            objects: BTreeMap::new(),
-            locations: BTreeMap::new(),
+            cards: IdMap::new(),
+            objects: IdMap::new(),
+            locations: IdMap::new(),
             zones: BTreeMap::new(),
             next_card_id: 1,
             next_object_id: 1,
@@ -1254,24 +1370,24 @@ impl GameState {
 
     pub fn object(&self, card: CardInstanceId) -> Result<&ObjectState, GameError> {
         let object = self.card(card)?.object_id;
-        self.objects
-            .get(&object)
-            .ok_or(GameError::InvariantViolation(format!(
+        self.objects.get(&object).ok_or_else(|| {
+            GameError::InvariantViolation(format!(
                 "card {} references missing object {}",
                 card.get(),
                 object.get()
-            )))
+            ))
+        })
     }
 
     pub fn object_mut(&mut self, card: CardInstanceId) -> Result<&mut ObjectState, GameError> {
         let object = self.card(card)?.object_id;
-        self.objects
-            .get_mut(&object)
-            .ok_or(GameError::InvariantViolation(format!(
+        self.objects.get_mut(&object).ok_or_else(|| {
+            GameError::InvariantViolation(format!(
                 "card {} references missing object {}",
                 card.get(),
                 object.get()
-            )))
+            ))
+        })
     }
 
     pub fn zone_of(&self, card: CardInstanceId) -> Result<Zone, GameError> {
@@ -1328,7 +1444,7 @@ impl GameState {
             &[crate::ir::Supertype],
             &[crate::ir::Subtype],
         ),
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
     ) -> Result<Vec<EntryAnimation>, GameError> {
         use crate::ir::{AbilityKind, Effect};
         if !crate::ir::is_historic(card_types, supertypes, subtypes) {
@@ -1339,7 +1455,7 @@ impl GameState {
             if *source == entering {
                 continue;
             }
-            let Some(definition) = definitions.get(source) else {
+            let Some(definition) = definitions.definition(source) else {
                 continue;
             };
             let object = self.object(*source)?;
@@ -1376,7 +1492,7 @@ impl GameState {
         &mut self,
         token: CardInstanceId,
         definition: &crate::ir::CardDefinition,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
     ) -> Result<(), GameError> {
         if !self.is_token(token) || self.zone_of(token)? != Zone::Battlefield {
             return Err(GameError::InvariantViolation(
@@ -1630,7 +1746,7 @@ impl GameState {
         &mut self,
         controller: PlayerId,
         effect: &crate::ir::Effect,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: LibrarySearchChoice,
     ) -> Result<LibrarySearchResult, GameError> {
         self.resolve_library_search_with_entry_choice(
@@ -1646,7 +1762,7 @@ impl GameState {
         &mut self,
         controller: PlayerId,
         effect: &crate::ir::Effect,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: LibrarySearchChoice,
         entry_choice: EntryChoice,
     ) -> Result<LibrarySearchResult, GameError> {
@@ -1695,7 +1811,7 @@ impl GameState {
         let library = self.cards_in(Zone::Library(controller));
         let mut legal = Vec::new();
         for card in library {
-            let definition = definitions.get(card).ok_or_else(|| {
+            let definition = definitions.definition(card).ok_or_else(|| {
                 GameError::InvalidLibrarySearch(format!(
                     "missing definition for card {}",
                     card.get()
@@ -1722,7 +1838,7 @@ impl GameState {
         }
         for card in &selected {
             if !library.contains(card)
-                || !filter.matches(definitions.get(card).ok_or_else(|| {
+                || !filter.matches(definitions.definition(card).ok_or_else(|| {
                     GameError::InvalidLibrarySearch("selected card has no definition".into())
                 })?)
             {
@@ -1853,7 +1969,7 @@ impl GameState {
         &mut self,
         controller: PlayerId,
         effect: &crate::ir::Effect,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: LibrarySearchChoice,
         entry_choice: EntryChoice,
     ) -> Result<Vec<CardInstanceId>, GameError> {
@@ -1871,7 +1987,7 @@ impl GameState {
         };
         let mut legal = Vec::new();
         for card in self.cards_in(Zone::Hand(controller)) {
-            let definition = definitions.get(card).ok_or_else(|| {
+            let definition = definitions.definition(card).ok_or_else(|| {
                 GameError::InvalidEffectChoice(format!(
                     "missing definition for hand card {}",
                     card.get()
@@ -1934,7 +2050,7 @@ impl GameState {
         &mut self,
         controller: PlayerId,
         effect: &crate::ir::Effect,
-        definitions: &BTreeMap<CardInstanceId, crate::ir::CardDefinition>,
+        definitions: &impl CardDefinitions,
         choice: LibrarySearchChoice,
     ) -> Result<LibrarySearchResult, GameError> {
         self.require_player(controller)?;
@@ -1946,7 +2062,7 @@ impl GameState {
         let library = self.cards_in(Zone::Library(controller));
         let mut legal = Vec::new();
         for card in library {
-            let definition = definitions.get(card).ok_or_else(|| {
+            let definition = definitions.definition(card).ok_or_else(|| {
                 GameError::InvalidLibrarySearch(format!(
                     "missing definition for card {}",
                     card.get()
@@ -2060,7 +2176,7 @@ impl GameState {
     pub fn card_for_object(&self, object: ObjectId) -> Option<CardInstanceId> {
         self.cards
             .iter()
-            .find_map(|(id, card)| (card.object_id == object).then_some(*id))
+            .find_map(|(id, card)| (card.object_id == object).then_some(id))
     }
 
     /// Attach the Aura permanent `aura` to the permanent `target` (both on the battlefield).
@@ -2209,10 +2325,10 @@ impl GameState {
             ));
         }
 
-        let mut seen_cards = BTreeSet::new();
+        let mut seen_cards = IdSet::default();
         for (zone, cards) in &self.zones {
             for card in cards {
-                if !seen_cards.insert(*card) {
+                if !seen_cards.insert(card.get()) {
                     return Err(GameError::InvariantViolation(format!(
                         "card {} exists in multiple zone entries",
                         card.get()
@@ -2227,15 +2343,15 @@ impl GameState {
             }
         }
 
-        let mut seen_objects = BTreeSet::new();
-        for (card_id, card) in &self.cards {
-            if !seen_cards.contains(card_id) {
+        let mut seen_objects = IdSet::default();
+        for (card_id, card) in self.cards.iter() {
+            if !seen_cards.contains(card_id.get()) {
                 return Err(GameError::InvariantViolation(format!(
                     "card {} has no zone entry",
                     card_id.get()
                 )));
             }
-            if !seen_objects.insert(card.object_id) {
+            if !seen_objects.insert(card.object_id.get()) {
                 return Err(GameError::InvariantViolation(format!(
                     "object {} is shared by multiple cards",
                     card.object_id.get()
@@ -2248,7 +2364,7 @@ impl GameState {
                     card.object_id.get()
                 )));
             }
-            self.validate_owned_zone(card.owner, self.locations[card_id])?;
+            self.validate_owned_zone(card.owner, self.locations[&card_id])?;
         }
         if seen_objects.len() != self.objects.len() {
             return Err(GameError::InvariantViolation(

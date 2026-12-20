@@ -6,7 +6,30 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED Dec 20, 2026 — Pro 5-hour limit, resets 04:10 UTC; Bello 100/100 compile, goldfish time gate open
+## DONE Dec 20, 2026 — Bello 100/100 compile, goldfish 10,000 games in 29.2 s (60 s gate passes)
+
+- Goldfish performance slice verified and committed. Profile (ptrace stack sampling,
+  300 games): `validate_invariants` BTreeSet construction 35%, `Simulation::clone`
+  deep-cloning card definitions 16.4%, allocator ~29%. Fixes, each hash-checked:
+  bitset in `validate_invariants` (same check order/errors) + `Arc`-shared
+  definitions; new copy-on-write `IdMap` (`simulation/src/game/id_map.rs`, vector
+  indexed by id, BTreeMap-identical iteration/Debug/Eq/serde, unit-tested) replacing
+  GameState card/object/location maps and `Simulation.definitions`; `Arc` definition
+  values so token creation no longer deep-clones; Treasure token definition built
+  once. No semantic/policy/gate changes; 60 s gate untouched.
+- Results (coordinator re-ran independently): 1,000 games 2.996 s, sha256
+  `4d95e6127deac5b1f26b5d310a415d6456bf2bdfb1be6abc2068084637837eac` (unchanged);
+  10,000 games 29.175 s elapsed, all completed (9,990 opponents_defeated,
+  10 empty_library — correcting the earlier "all opponents_defeated" note; unchanged
+  HEAD produces identical counts and 10k hash `65d2ddbd…433f` in 206 s), median
+  12 own turns. ~7.3x faster than same-day baseline (21.5 s/1,000 games).
+- Gates all green: fmt, clippy `-D warnings`, cargo test (606 lib + integration
+  suites), Python adapter 35/35, verify-phase1, compile-deck 100/100. No live XMage
+  bundle (no card behaviour changed).
+- Margin note: the original 433 s recording was on a ~2x slower VM state; at that
+  load this build would land near ~58 s, still under the gate but tight.
+
+## PAUSED Dec 20, 2026 — Pro 5-hour limit, resets 04:10 UTC; Bello 100/100 compile, goldfish time gate open (superseded by DONE above)
 
 - Waiver slice committed + pushed (`0c57cd0`, origin/main + branch): compile 100/100.
 - Goldfish completes 10,000 games but fails the 60 s gate (433.214 s). Performance slice

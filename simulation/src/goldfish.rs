@@ -2,6 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -10,7 +11,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::game::{
-    CardInstanceId, EntryChoice, GameState, LibrarySearchChoice, Mana, MoveOptions, Phase,
+    CardInstanceId, EntryChoice, GameState, IdMap, LibrarySearchChoice, Mana, MoveOptions, Phase,
     PlayerId, Step, Zone, ZonePosition,
 };
 use crate::{
@@ -249,7 +250,9 @@ fn validate_completion_gate(games: usize, counts: &GoldfishOutcomeCounts) -> Res
 #[derive(Clone, Debug)]
 struct Simulation {
     state: GameState,
-    definitions: BTreeMap<CardInstanceId, CardDefinition>,
+    /// Shared copy-on-write: every transaction clones the `Simulation`, and the definitions
+    /// change only when a token is created.
+    definitions: Arc<IdMap<CardInstanceId, CardDefinition>>,
     commander: CardInstanceId,
     seed: u64,
     cards_drawn: usize,
@@ -956,7 +959,7 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
     state.validate_invariants()?;
     Ok(Simulation {
         state,
-        definitions,
+        definitions: Arc::new(definitions.into_iter().collect()),
         commander: commander.context("commander disappeared during setup")?,
         seed,
         cards_drawn: opening_hand.cards_drawn,
@@ -2820,7 +2823,7 @@ fn activate_costed(
                     let created = next
                         .state
                         .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
-                    next.definitions.insert(created, token.card_definition());
+                    Arc::make_mut(&mut next.definitions).insert(created, token.card_definition());
                     next.state.apply_token_entry_animations(
                         created,
                         &token.card_definition(),
@@ -4311,11 +4314,18 @@ fn all_lands_are_forests(simulation: &Simulation) -> Result<bool> {
     Ok(false)
 }
 
+/// `TokenDefinition::treasure().card_definition()`, built once: `is_treasure` runs as a sort
+/// key inside mana planning, and building the definition allocates.
+fn treasure_definition() -> &'static CardDefinition {
+    static TREASURE: std::sync::LazyLock<CardDefinition> =
+        std::sync::LazyLock::new(|| crate::ir::TokenDefinition::treasure().card_definition());
+    &TREASURE
+}
+
 /// Whether a battlefield object is a Treasure token (`TokenDefinition::treasure`).
 fn is_treasure(simulation: &Simulation, card: CardInstanceId) -> bool {
     simulation.state.is_token(card)
-        && simulation.definitions.get(&card)
-            == Some(&crate::ir::TokenDefinition::treasure().card_definition())
+        && simulation.definitions.get(&card) == Some(treasure_definition())
 }
 
 /// Whether a permanent the goldfish controls grants its lands "{T}: Create a Treasure token"
@@ -4385,7 +4395,7 @@ fn bank_idle_lands_as_treasure(simulation: &mut Simulation) -> Result<()> {
             let created = next
                 .state
                 .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
-            next.definitions.insert(created, token.card_definition());
+            Arc::make_mut(&mut next.definitions).insert(created, token.card_definition());
             next.state.apply_token_entry_animations(
                 created,
                 &token.card_definition(),
@@ -6119,7 +6129,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation.definitions.insert(card, definition);
+        Arc::make_mut(&mut simulation.definitions).insert(card, definition);
         card
     }
 
@@ -6142,7 +6152,7 @@ mod tests {
             .state
             .register_card(&definition.name, owner, zone, false)
             .unwrap();
-        simulation.definitions.insert(card, definition);
+        Arc::make_mut(&mut simulation.definitions).insert(card, definition);
         card
     }
 
@@ -6335,8 +6345,7 @@ mod tests {
                             .insert(fetch.name.clone());
                     }
                     7 => {
-                        simulation
-                            .definitions
+                        Arc::make_mut(&mut simulation.definitions)
                             .get_mut(&source)
                             .unwrap()
                             .card_types
@@ -7582,7 +7591,12 @@ mod tests {
         let second = prepare_game(&deck, 0, 42).unwrap();
 
         assert_eq!(hand_names(&first), hand_names(&second));
-        assert!((2..=5).contains(&count_lands_in_hand(&first.state, &first.definitions)));
+        let first_definitions: BTreeMap<_, _> = first
+            .definitions
+            .iter()
+            .map(|(card, definition)| (card, definition.clone()))
+            .collect();
+        assert!((2..=5).contains(&count_lands_in_hand(&first.state, &first_definitions)));
         assert_eq!(
             first.state.cards_in(Zone::Command(GOLDFISH_PLAYER)),
             &[first.commander]
@@ -7780,7 +7794,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation.definitions.insert(bird, bird_definition);
+        Arc::make_mut(&mut simulation.definitions).insert(bird, bird_definition);
         let forest = register_battlefield(
             &mut simulation,
             basic_land("Casting Forest", Subtype::Forest, ManaSymbol::Green),
@@ -7939,7 +7953,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation.definitions.insert(drawn, drawn_definition);
+        Arc::make_mut(&mut simulation.definitions).insert(drawn, drawn_definition);
 
         combat_phase(&mut simulation).unwrap();
         assert_eq!(
@@ -8097,9 +8111,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation
-            .definitions
-            .insert(final_draw, final_draw_definition);
+        Arc::make_mut(&mut simulation.definitions).insert(final_draw, final_draw_definition);
         let candidate_definition = mana_rock("One mana candidate", 1);
         let candidate = simulation
             .state
@@ -8110,9 +8122,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation
-            .definitions
-            .insert(candidate, candidate_definition);
+        Arc::make_mut(&mut simulation.definitions).insert(candidate, candidate_definition);
         let mut source_definition = basic_land("Draw land", Subtype::Forest, ManaSymbol::Green);
         source_definition.abilities[0]
             .effects
@@ -8223,8 +8233,7 @@ mod tests {
             .state
             .move_card(commander_simulation.commander, Zone::Battlefield)
             .unwrap();
-        commander_simulation
-            .definitions
+        Arc::make_mut(&mut commander_simulation.definitions)
             .get_mut(&commander_simulation.commander)
             .unwrap()
             .power = 21;
@@ -8540,9 +8549,7 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation
-            .definitions
-            .insert(candidate, candidate_definition);
+        Arc::make_mut(&mut simulation.definitions).insert(candidate, candidate_definition);
         transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
         main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
 
@@ -8680,8 +8687,8 @@ mod tests {
                 false,
             )
             .unwrap();
-        simulation.definitions.insert(conditional_id, conditional);
-        simulation.definitions.insert(tower_id, command_tower);
+        Arc::make_mut(&mut simulation.definitions).insert(conditional_id, conditional);
+        Arc::make_mut(&mut simulation.definitions).insert(tower_id, command_tower);
 
         activate_available_mana(&mut simulation).unwrap();
 
