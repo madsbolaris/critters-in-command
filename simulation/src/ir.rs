@@ -329,6 +329,14 @@ pub enum Cost {
     SacrificeTarget {
         filter: PermanentFilter,
     },
+    /// "Untap N tapped creatures you control" (XMage `UntapTargetCost(new
+    /// TargetControlledPermanent(N, filter))` with the filter "tapped creature you control",
+    /// `TappedPredicate.TAPPED`): the activating player chooses exactly `count` distinct tapped
+    /// creatures they control as the cost is paid (the choice does not target) and untaps
+    /// them. Only valid in Halo Fountain (`is_halo_fountain_card`).
+    UntapTappedCreatures {
+        count: usize,
+    },
     /// Crew N's cost (CR 702.122a, XMage `CrewCost`): "Tap any number of other untapped
     /// creatures you control with total power N or greater." The activating player chooses the
     /// creatures (summoning sickness doesn't matter: this is not a {T} cost of theirs); each
@@ -608,6 +616,17 @@ pub enum Effect {
         token: TokenDefinition,
         amount: u8,
     },
+    /// "Create X <token>" (XMage `CreateTokenEffect(new <Token>(), GetXValue.instance)`): the
+    /// resolving spell's controller creates as many of the token as the X announced on cast
+    /// (none for X = 0), each entering under their control and owned by them (CR 111.2).
+    /// Only valid as the first effect of the X-token spell shape (`is_x_token_spell`).
+    CreateTokensByX {
+        token: TokenDefinition,
+    },
+    /// "You win the game" (XMage `WinGameSourceControllerEffect`, `Player.won`): every other
+    /// player loses (CR 104.2b, 800.4); nothing happens if the controller has already lost.
+    /// Only valid in Halo Fountain's third ability (`is_halo_fountain_card`).
+    WinGame,
     /// Destroy the single target permanent (XMage `DestroyTargetEffect()`, CR 701.8): it moves
     /// to its owner's graveyard unless it is indestructible (regeneration is not represented).
     /// A commander target fails closed (its command-zone replacement is not modeled). Only
@@ -1360,6 +1379,75 @@ impl TokenDefinition {
         }
     }
 
+    /// XMage's `ForestDryadToken`: "Forest Dryad Token", a 1/1 green Forest Dryad land
+    /// creature token (`CardType.LAND` then `CardType.CREATURE`, `SubType.FOREST` then
+    /// `SubType.DRYAD`) with `GreenManaAbility` = "{T}: Add {G}." (the same IR as a Forest's
+    /// mana ability). It is a creature, so its `{T}` ability is subject to summoning sickness.
+    pub fn forest_dryad() -> Self {
+        Self {
+            name: "Forest Dryad Token".into(),
+            card_types: vec![CardType::Land, CardType::Creature],
+            subtypes: vec![
+                Subtype::Named("Forest".into()),
+                Subtype::Named("Dryad".into()),
+            ],
+            colors: vec![Color::Green],
+            power: 1,
+            toughness: 1,
+            keywords: vec![],
+            abilities: vec![Ability {
+                kind: AbilityKind::Mana,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::TapSource,
+                targets: vec![],
+                effects: vec![Effect::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }],
+            }],
+        }
+    }
+
+    fn plain_creature(name: &str, subtype: &str, colors: Vec<Color>, size: i32) -> Self {
+        Self {
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named(subtype.into())],
+            colors,
+            power: size,
+            toughness: size,
+            keywords: vec![],
+            abilities: vec![],
+        }
+    }
+
+    /// XMage's `ElephantToken`: "Elephant Token", a 3/3 green Elephant creature token.
+    pub fn elephant() -> Self {
+        Self::plain_creature("Elephant Token", "Elephant", vec![Color::Green], 3)
+    }
+
+    /// XMage's `RabbitToken`: "Rabbit Token", a 1/1 white Rabbit creature token.
+    pub fn rabbit() -> Self {
+        Self::plain_creature("Rabbit Token", "Rabbit", vec![Color::White], 1)
+    }
+
+    /// XMage's `WarriorToken`: "Warrior Token", a 1/1 white Warrior creature token.
+    pub fn warrior() -> Self {
+        Self::plain_creature("Warrior Token", "Warrior", vec![Color::White], 1)
+    }
+
+    /// XMage's `CitizenGreenWhiteToken`: "Citizen Token", a 1/1 green and white Citizen
+    /// creature token (`color.setGreen(true)` then `color.setWhite(true)`).
+    pub fn citizen_green_white() -> Self {
+        Self::plain_creature(
+            "Citizen Token",
+            "Citizen",
+            vec![Color::Green, Color::White],
+            1,
+        )
+    }
+
     /// XMage's `SubterraneanTremorsLizardToken`: "Lizard Token", an 8/8 red Lizard creature
     /// token.
     pub fn subterranean_tremors_lizard() -> Self {
@@ -1378,10 +1466,14 @@ impl TokenDefinition {
     /// The token is a well-formed creature token: a name ending in " Token", the creature
     /// type, no duplicate types, subtypes, colors, or keywords, nonnegative power and
     /// toughness, and no non-keyword abilities; or it is exactly XMage's Treasure
-    /// (`TokenDefinition::treasure`, the only supported noncreature token) or Construct
-    /// (`TokenDefinition::karn_construct`, whose static boost is its only non-keyword ability).
+    /// (`TokenDefinition::treasure`, the only supported noncreature token), Construct
+    /// (`TokenDefinition::karn_construct`, whose static boost is its only non-keyword ability),
+    /// or Forest Dryad (`TokenDefinition::forest_dryad`, the only supported land token).
     pub fn validate(&self) -> Result<(), String> {
-        if *self == Self::treasure() || *self == Self::karn_construct() {
+        if *self == Self::treasure()
+            || *self == Self::karn_construct()
+            || *self == Self::forest_dryad()
+        {
             return Ok(());
         }
         if !self.abilities.is_empty() {
@@ -1582,6 +1674,7 @@ impl CardDefinition {
             .filter(|symbol| **symbol == ManaSymbol::X)
             .count();
         let x_spell = self.abilities.iter().any(is_x_spell);
+        let x_token_spell = self.abilities.iter().any(is_x_token_spell);
         if x_spell
             && (self.card_types != [CardType::Sorcery]
                 || self.abilities.len() != 1
@@ -1589,16 +1682,36 @@ impl CardDefinition {
         {
             return Err("X-spell shapes are only valid as the single ability of a sorcery whose mana cost has exactly one {X}".into());
         }
-        if x_symbols > 0 && !x_spell {
-            return Err("{X} mana costs require exactly Finale of Devastation's or Subterranean Tremors' spell shape".into());
+        if x_token_spell
+            && (!matches!(
+                self.card_types.as_slice(),
+                [CardType::Instant] | [CardType::Sorcery]
+            ) || self.abilities.len() != 1
+                || x_symbols != 1)
+        {
+            return Err("the X-token spell shape is only valid as the single ability of an instant or sorcery whose mana cost has exactly one {X}".into());
+        }
+        if x_symbols > 0 && !x_spell && !x_token_spell {
+            return Err("{X} mana costs require exactly Finale of Devastation's, Subterranean Tremors', or the X-token spell shape".into());
+        }
+        let token_spell = self.abilities.iter().any(is_token_spell);
+        if token_spell
+            && (!matches!(
+                self.card_types.as_slice(),
+                [CardType::Instant] | [CardType::Sorcery]
+            ) || self.abilities.len() != 1)
+        {
+            return Err("the token spell shape is only valid as the single ability of an instant or sorcery".into());
         }
         for ability in &self.abilities {
             let mentions_x = cost_mentions_x(&ability.cost)
                 || ability.effects.iter().any(|effect| {
-                    effect_mentions_x(effect) && !(is_x_spell(ability) && is_x_spell_effect(effect))
+                    effect_mentions_x(effect)
+                        && !((is_x_spell(ability) || is_x_token_spell(ability))
+                            && is_x_spell_effect(effect))
                 });
             if mentions_x {
-                return Err("{X} and X-dependent effects are only valid inside Finale of Devastation's or Subterranean Tremors' spell shape".into());
+                return Err("{X} and X-dependent effects are only valid inside Finale of Devastation's, Subterranean Tremors', or the X-token spell shape".into());
             }
         }
         for ability in &self.abilities {
@@ -1778,6 +1891,7 @@ impl CardDefinition {
             validate_urzas_saga_parts(self, ability)?;
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
+            validate_halo_fountain_parts(self, ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
@@ -1877,7 +1991,10 @@ impl CardDefinition {
                 Effect::CreateToken { token, .. } => Some(token),
                 _ => None,
             }) {
-                if !is_costed_token_activation(ability) {
+                if !is_costed_token_activation(ability)
+                    && !is_token_spell(ability)
+                    && !is_halo_fountain_card(self)
+                {
                     return Err("token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token".into());
                 }
                 token.validate()?;
@@ -2374,6 +2491,7 @@ pub fn is_x_spell_effect(effect: &Effect) -> bool {
             | Effect::BoostControlledCreaturesByXUntilEndOfTurn
             | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
             | Effect::DamageEachCreatureX { .. }
+            | Effect::CreateTokensByX { .. }
     )
 }
 
@@ -2454,9 +2572,47 @@ pub fn is_subterranean_tremors_spell(ability: &Ability) -> bool {
         )
 }
 
-/// One of the two X-spell shapes.
+/// One of the two X-sorcery shapes.
 pub fn is_x_spell(ability: &Ability) -> bool {
     is_finale_of_devastation_spell(ability) || is_subterranean_tremors_spell(ability)
+}
+
+/// A token a spell may create: a valid creature token without non-keyword abilities, or
+/// exactly the Forest Dryad land creature (whose only ability is its Forest mana ability).
+fn is_plain_creature_token(token: &TokenDefinition) -> bool {
+    token.validate().is_ok()
+        && (token.abilities.is_empty() || *token == TokenDefinition::forest_dryad())
+}
+
+/// "Create <N> <token>." as a whole spell (Hop to It's three Rabbits): a targetless plain
+/// spell whose single effect is `CreateToken` of one to many valid creature tokens.
+pub fn is_token_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::CreateToken { token, amount }] if *amount > 0 && is_plain_creature_token(token)
+        )
+}
+
+/// "Create X <token>." optionally followed by "Creatures you control gain indestructible until
+/// end of turn." (Secure the Wastes, Awaken the Woods' creature tokens, Grand Crescendo): a
+/// targetless plain spell whose effects are `CreateTokensByX` of a valid token, then
+/// optionally the indestructible grant to creatures the controller controls (which includes
+/// the tokens just created).
+pub fn is_x_token_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && match ability.effects.as_slice() {
+            [Effect::CreateTokensByX { token }] => is_plain_creature_token(token),
+            [
+                Effect::CreateTokensByX { token },
+                Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                    keyword: Keyword::Indestructible,
+                },
+            ] => is_plain_creature_token(token),
+            _ => false,
+        }
 }
 
 /// The cost mentions `{X}` anywhere (it never may: X is only announced for spells).
@@ -5211,6 +5367,88 @@ pub fn is_portal_key_forge_family_part(ability: &Ability) -> bool {
 fn validate_portal_key_forge_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
     if is_portal_key_forge_family_part(ability) && !is_portal_key_forge_card(card) {
         return Err("chosen-creature-type, mana-artifact-or-basic-land search, look-at-top, cast-from-top, and exile-top effects require exactly Belbe's Portal's, Moonsilver Key's, or Mystic Forge's card shape".into());
+    }
+    Ok(())
+}
+
+/// One of Halo Fountain's activated abilities: an untargeted, unconditional activated ability
+/// costing exactly `mana`, `{T}`, then untapping `count` tapped creatures, with exactly
+/// `effects`.
+fn is_halo_activation(
+    ability: &Ability,
+    mana: &[ManaSymbol],
+    count: usize,
+    effects: &[Effect],
+) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(mana.to_vec()),
+                Cost::TapSource,
+                Cost::UntapTappedCreatures { count },
+            ])
+        && ability.effects == effects
+}
+
+/// Halo Fountain: a nonlegendary {2}{W} artifact whose abilities are exactly, in XMage's
+/// order, `{W}, {T}, untap a tapped creature you control: create a Citizen token`, `{W}{W},
+/// {T}, untap two: draw a card`, and `{W}{W}{W}{W}{W}, {T}, untap fifteen: you win the game`.
+pub fn is_halo_fountain_card(card: &CardDefinition) -> bool {
+    use ManaSymbol::White;
+    card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), White]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [token, draw, win]
+                if is_halo_activation(
+                    token,
+                    &[White],
+                    1,
+                    &[Effect::CreateToken {
+                        token: TokenDefinition::citizen_green_white(),
+                        amount: 1,
+                    }],
+                ) && is_halo_activation(
+                    draw,
+                    &[White, White],
+                    2,
+                    &[Effect::DrawCards { amount: 1 }],
+                ) && is_halo_activation(
+                    win,
+                    &[White, White, White, White, White],
+                    15,
+                    &[Effect::WinGame],
+                )
+        )
+}
+
+/// An ability that uses a Halo Fountain-only cost or effect.
+pub fn is_halo_fountain_part(ability: &Ability) -> bool {
+    fn mentions(cost: &Cost) -> bool {
+        match cost {
+            Cost::UntapTappedCreatures { .. } => true,
+            Cost::Composite(costs) => costs.iter().any(mentions),
+            _ => false,
+        }
+    }
+    mentions(&ability.cost)
+        || ability
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::WinGame))
+}
+
+fn validate_halo_fountain_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_halo_fountain_part(ability) && !is_halo_fountain_card(card) {
+        return Err("untapping tapped creatures as a cost and winning the game require exactly Halo Fountain's card shape".into());
     }
     Ok(())
 }

@@ -1,0 +1,46 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "aa1fbb36a5676a548fd4534a5363b1ec55c6978bfcbe7164be63c315ecf56bfb",
+  "adapter_source_sha256": "57f74445d457e9903c31bb093ea72f00ffbf4d5001c930a0aac52d83f7d9b183",
+  "prompt_sha256": "6992385d106fd9341caf76ae224088175c77fd34274970c481b5c87dda186f97",
+  "scenarios": {
+    "x0-no-tokens": {
+      "method": "xZeroCreatesNoTokens",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {W}",
+        "no tokens are created"
+      ]
+    },
+    "x3-warriors": {
+      "method": "xThreeCreatesThreeWarriors",
+      "status": "passed",
+      "semantics": [
+        "create X Warrior tokens",
+        "the token is a 1/1 white Warrior creature"
+      ]
+    },
+    "x5-caster-only": {
+      "method": "xFiveTokensGoToTheCasterOnly",
+      "status": "passed",
+      "semantics": [
+        "the caster creates and controls the tokens"
+      ]
+    },
+    "instant-speed": {
+      "method": "castOnOpponentTurnAtInstantSpeed",
+      "status": "passed",
+      "semantics": [
+        "the spell is an instant castable on the opponent's turn"
+      ]
+    },
+    "countered": {
+      "method": "counteredCreatesNoTokens",
+      "status": "passed",
+      "semantics": [
+        "a countered spell creates no tokens"
+      ]
+    }
+  }
+}

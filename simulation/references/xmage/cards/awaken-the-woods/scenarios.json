@@ -1,0 +1,43 @@
+{
+  "card": "Awaken the Woods",
+  "required_scenarios": [
+    {
+      "id": "x0-no-tokens",
+      "method": "xZeroCreatesNoTokens",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{G}",
+        "no tokens are created"
+      ]
+    },
+    {
+      "id": "x2-dryads",
+      "method": "xTwoCreatesTwoForestDryadLandCreatures",
+      "semantics": [
+        "create X Forest Dryad tokens",
+        "the token is a 1/1 green Forest Dryad land creature"
+      ]
+    },
+    {
+      "id": "mana-ability",
+      "method": "tokenHasGreenManaAbility",
+      "semantics": [
+        "the token has {T}: Add {G}"
+      ]
+    },
+    {
+      "id": "summoning-sick",
+      "method": "summoningSickDryadCannotPayForSpells",
+      "semantics": [
+        "the land creature token is summoning sick and cannot use its {T} ability the turn it enters"
+      ]
+    },
+    {
+      "id": "caster-only",
+      "method": "tokensGoToTheCasterOnly",
+      "semantics": [
+        "the caster creates and controls the tokens"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

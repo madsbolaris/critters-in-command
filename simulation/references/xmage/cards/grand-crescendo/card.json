@@ -1,0 +1,12 @@
+{
+  "name": "Grand Crescendo",
+  "slug": "grand-crescendo",
+  "xmage_class": "GrandCrescendo",
+  "xmage_package": "mage.cards.g",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ccc6d1adf9caf6e3cc5b7e5e4560ba92156c02dd0a3d37e3943f550d42a21e7b",
+  "generated_module": "grand_crescendo",
+  "adapter_class": "CicGeneratedGrandCrescendoTest"
+}

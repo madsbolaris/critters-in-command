@@ -1,0 +1,43 @@
+{
+  "card": "Secure the Wastes",
+  "required_scenarios": [
+    {
+      "id": "x0-no-tokens",
+      "method": "xZeroCreatesNoTokens",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {W}",
+        "no tokens are created"
+      ]
+    },
+    {
+      "id": "x3-warriors",
+      "method": "xThreeCreatesThreeWarriors",
+      "semantics": [
+        "create X Warrior tokens",
+        "the token is a 1/1 white Warrior creature"
+      ]
+    },
+    {
+      "id": "x5-caster-only",
+      "method": "xFiveTokensGoToTheCasterOnly",
+      "semantics": [
+        "the caster creates and controls the tokens"
+      ]
+    },
+    {
+      "id": "instant-speed",
+      "method": "castOnOpponentTurnAtInstantSpeed",
+      "semantics": [
+        "the spell is an instant castable on the opponent's turn"
+      ]
+    },
+    {
+      "id": "countered",
+      "method": "counteredCreatesNoTokens",
+      "semantics": [
+        "a countered spell creates no tokens"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

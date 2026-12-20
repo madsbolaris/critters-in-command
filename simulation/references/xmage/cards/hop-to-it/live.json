@@ -1,0 +1,39 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "bd25c2d1a3b26a37da200269e823c7ec45b9738ca632bb85029f644a2a7cf801",
+  "adapter_source_sha256": "86965da437e47efe6d83537c43cc676b296da0a23c3f898537f37bd10dc67255",
+  "prompt_sha256": "8f86b433ec36a8e5cbeec4bccb7befddd26cc1d732ad90f574095b3b160c1486",
+  "scenarios": {
+    "creates-three-rabbits": {
+      "method": "createsThreeRabbits",
+      "status": "passed",
+      "semantics": [
+        "create three Rabbit tokens",
+        "the spell is a sorcery that uses the stack"
+      ]
+    },
+    "rabbit-token": {
+      "method": "rabbitTokenIsOneOneWhiteRabbit",
+      "status": "passed",
+      "semantics": [
+        "the token is a 1/1 white Rabbit creature"
+      ]
+    },
+    "caster-only": {
+      "method": "tokensGoToTheCasterOnly",
+      "status": "passed",
+      "semantics": [
+        "the caster creates and controls the tokens",
+        "other permanents are untouched"
+      ]
+    },
+    "countered": {
+      "method": "counteredCreatesNoRabbits",
+      "status": "passed",
+      "semantics": [
+        "a countered spell creates no tokens"
+      ]
+    }
+  }
+}

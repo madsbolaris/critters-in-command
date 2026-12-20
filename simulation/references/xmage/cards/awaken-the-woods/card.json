@@ -1,0 +1,12 @@
+{
+  "name": "Awaken the Woods",
+  "slug": "awaken-the-woods",
+  "xmage_class": "AwakenTheWoods",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e0f51c07c2db6f436658cc0314cf2682a1059052ae5ee8375f67c6d6cf5a2f8e",
+  "generated_module": "awaken_the_woods",
+  "adapter_class": "CicGeneratedAwakenTheWoodsTest"
+}

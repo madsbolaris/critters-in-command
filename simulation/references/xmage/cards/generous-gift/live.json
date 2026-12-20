@@ -1,0 +1,56 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2c4b81906d515495b1dc8640992899c68aa56fc9a47c51aef1143b66865b1a57",
+  "adapter_source_sha256": "e5e14c12981b5c1fd55e6ed345d195fba0d6de1c6a95005b2cb4ab3d6452242e",
+  "prompt_sha256": "7cf71e1b8fa922eb69e093cb2a212e9c8dfdec10edf0e2d7b74c4925e2dc88bf",
+  "scenarios": {
+    "destroy-opponent-creature": {
+      "method": "destroyOpponentCreatureGivesElephant",
+      "status": "passed",
+      "semantics": [
+        "destroy target permanent",
+        "its controller creates a Elephant token",
+        "the caster does not get the token"
+      ]
+    },
+    "elephant-token": {
+      "method": "elephantTokenIsThreeThreeGreenElephant",
+      "status": "passed",
+      "semantics": [
+        "the token is a 3/3 green Elephant creature"
+      ]
+    },
+    "destroy-own-land": {
+      "method": "destroyOwnLandGivesYouElephant",
+      "status": "passed",
+      "semantics": [
+        "target permanent may be your own noncreature permanent",
+        "the target's controller (you) creates the token"
+      ]
+    },
+    "indestructible": {
+      "method": "indestructibleSurvivesTokenStillCreated",
+      "status": "passed",
+      "semantics": [
+        "an indestructible target is not destroyed",
+        "its controller still creates the token"
+      ]
+    },
+    "destroy-artifact": {
+      "method": "destroyOpponentArtifactGivesElephant",
+      "status": "passed",
+      "semantics": [
+        "target permanent may be an artifact"
+      ]
+    },
+    "fizzle": {
+      "method": "targetGoneSpellDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "if the target is illegal on resolution the spell does nothing",
+        "no token is created"
+      ]
+    }
+  }
+}

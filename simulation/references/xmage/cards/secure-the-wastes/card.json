@@ -1,0 +1,12 @@
+{
+  "name": "Secure the Wastes",
+  "slug": "secure-the-wastes",
+  "xmage_class": "SecureTheWastes",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "aa1fbb36a5676a548fd4534a5363b1ec55c6978bfcbe7164be63c315ecf56bfb",
+  "generated_module": "secure_the_wastes",
+  "adapter_class": "CicGeneratedSecureTheWastesTest"
+}

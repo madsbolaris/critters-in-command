@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "ccc6d1adf9caf6e3cc5b7e5e4560ba92156c02dd0a3d37e3943f550d42a21e7b",
+  "adapter_source_sha256": "51ddf88ff94093eb5a8233ea0d8c565c17b3d731717a5a6ac54e894d4fb69fe6",
+  "prompt_sha256": "1be307a81b32fa81a429756de8abf699156d2bc88e4332fd578d1a05e39ded8b",
+  "scenarios": {
+    "x0-grant-only": {
+      "method": "xZeroStillGrantsIndestructible",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {W}{W}",
+        "no tokens at X = 0",
+        "creatures you control gain indestructible until end of turn"
+      ]
+    },
+    "x2-citizens-indestructible": {
+      "method": "xTwoCreatesCitizensThatAreIndestructible",
+      "status": "passed",
+      "semantics": [
+        "create X Citizen tokens",
+        "the token is a 1/1 green and white Citizen creature",
+        "the tokens just created gain indestructible"
+      ]
+    },
+    "opponent-unaffected": {
+      "method": "opponentCreaturesUnaffected",
+      "status": "passed",
+      "semantics": [
+        "only creatures you control gain indestructible",
+        "the caster creates and controls the tokens"
+      ]
+    },
+    "survives-lethal": {
+      "method": "indestructibleSurvivesLethalDamage",
+      "status": "passed",
+      "semantics": [
+        "an indestructible creature survives lethal damage",
+        "the spell is an instant castable in response on the opponent's turn"
+      ]
+    },
+    "ends-at-cleanup": {
+      "method": "grantEndsAtCleanup",
+      "status": "passed",
+      "semantics": [
+        "the grant lasts until end of turn"
+      ]
+    },
+    "fixed-set": {
+      "method": "laterEnteringCreatureUnaffected",
+      "status": "passed",
+      "semantics": [
+        "a creature entering after resolution is not affected"
+      ]
+    }
+  }
+}

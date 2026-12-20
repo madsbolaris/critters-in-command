@@ -155,6 +155,10 @@ enum Shape {
     KrosanGrip,
     HeroicIntervention,
     CommuneWithDinosaurs,
+    /// "Create N <token>." (Hop to It).
+    TokenSpell,
+    /// "Create X <token>." with an optional indestructible grant (`ir::is_x_token_spell`).
+    XTokenSpell,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -175,6 +179,7 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
             || ability.effects.iter().any(|effect| {
                 crate::ir::is_removal_spell_effect(effect) || matches!(effect, Effect::Modal { .. })
             }))
+        || crate::ir::is_token_spell(ability)
         || ability.effects.iter().any(|effect| {
             crate::ir::is_removal_spell_effect(effect)
                 || crate::ir::is_x_spell_effect(effect)
@@ -213,6 +218,26 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
             Shape::HeroicIntervention
         } else {
             Shape::CommuneWithDinosaurs
+        }));
+    }
+    let x_token = crate::ir::is_x_token_spell(ability);
+    if x_token || crate::ir::is_token_spell(ability) {
+        let x_symbols = card
+            .mana_cost
+            .iter()
+            .filter(|symbol| **symbol == ManaSymbol::X)
+            .count();
+        if !matches!(
+            card.card_types.as_slice(),
+            [CardType::Instant] | [CardType::Sorcery]
+        ) || x_symbols != usize::from(x_token)
+        {
+            return None;
+        }
+        return Some(Some(if x_token {
+            Shape::XTokenSpell
+        } else {
+            Shape::TokenSpell
         }));
     }
     if crate::ir::is_x_spell(ability) {
@@ -1093,6 +1118,190 @@ fn tremors_cases() -> Vec<Case> {
     ]
 }
 
+/// Cases shared by the token spells: the caster gets the tokens (not the opponent or a third
+/// player), the spell uses the stack, a countered spell makes none, and a spell with no
+/// modes or targets rejects both.
+fn token_spell_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        creature("Bear", 2, 1),                                 // 0
+        creature("Own Bear", 2, 0),                             // 1
+        with_role(creature("Soldier", 1, 0), SpellRole::Token), // 2
+    ]
+}
+
+fn token_spell_shared_cases(cast_step: fn() -> SpellStep) -> Vec<Case> {
+    use SpellStep::*;
+    let three_players = || {
+        let mut case = scenario(
+            {
+                let mut world = token_spell_world();
+                world.push(creature("Far Bear", 2, 2));
+                world
+            },
+            vec![cast_step(), ResolveAll],
+        );
+        case.players = 3;
+        case
+    };
+    vec![
+        (
+            "token-spell-uses-stack",
+            scenario(token_spell_world(), vec![cast_step()]),
+            vec!["spell.stack"],
+        ),
+        (
+            "tokens-for-the-caster",
+            scenario(token_spell_world(), vec![cast_step(), ResolveAll]),
+            vec!["effect.token", "effect.controller"],
+        ),
+        (
+            "tokens-for-the-caster-with-three-players",
+            three_players(),
+            vec!["effect.token", "effect.controller"],
+        ),
+        (
+            "countered-creates-nothing",
+            scenario(token_spell_world(), vec![cast_step(), CounterTop]),
+            vec!["spell.counter"],
+        ),
+        (
+            "tokens-persist-through-end-of-turn",
+            scenario(token_spell_world(), vec![cast_step(), ResolveAll, EndTurn]),
+            vec!["effect.token"],
+        ),
+    ]
+}
+
+fn token_spell_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let mut cases = token_spell_shared_cases(|| cast(0, vec![]));
+    cases.extend([
+        (
+            "target-illegal",
+            scenario(token_spell_world(), vec![cast(0, vec![0]), ResolveAll]),
+            vec!["target.count"],
+        ),
+        (
+            "second-mode-illegal",
+            scenario(token_spell_world(), vec![cast(1, vec![]), ResolveAll]),
+            vec!["spell.modes"],
+        ),
+        (
+            "cast-with-an-x-illegal",
+            scenario(token_spell_world(), vec![cast_x(2), ResolveAll]),
+            vec!["spell.x"],
+        ),
+    ]);
+    cases
+}
+
+fn x_token_spell_cases(card: &CardDefinition) -> Vec<Case> {
+    use SpellStep::*;
+    let mut cases = vec![
+        (
+            "x0-creates-no-tokens",
+            scenario(token_spell_world(), vec![cast_x(0), ResolveAll]),
+            vec!["spell.x", "effect.token-x"],
+        ),
+        (
+            "x1-creates-one-token",
+            scenario(token_spell_world(), vec![cast_x(1), ResolveAll]),
+            vec!["spell.x", "effect.token-x"],
+        ),
+        (
+            "x2-creates-two-tokens",
+            scenario(token_spell_world(), vec![cast_x(2), ResolveAll]),
+            vec!["spell.x", "effect.token-x"],
+        ),
+        (
+            "x5-creates-five-tokens",
+            scenario(token_spell_world(), vec![cast_x(5), ResolveAll]),
+            vec!["spell.x", "effect.token-x"],
+        ),
+        (
+            "x300-creates-three-hundred-tokens",
+            scenario(token_spell_world(), vec![cast_x(300), ResolveAll]),
+            vec!["spell.x", "effect.token-x"],
+        ),
+    ];
+    cases.extend(token_spell_shared_cases(|| cast_x(3)));
+    if card.abilities[0].effects.len() == 2 {
+        // Creatures you control gain indestructible until end of turn (fixed on resolution,
+        // tokens just created included).
+        let grant = |probe: usize| {
+            probed(
+                scenario(token_spell_world(), vec![cast_x(2), ResolveAll]),
+                probe,
+            )
+        };
+        cases.extend([
+            (
+                "own-creature-gains-indestructible",
+                grant(1),
+                vec!["effect.indestructible", "filter.controlled-creature"],
+            ),
+            (
+                "own-token-gains-indestructible",
+                grant(2),
+                vec!["effect.indestructible", "filter.controlled-creature"],
+            ),
+            (
+                "opponent-creature-unaffected",
+                grant(0),
+                vec!["effect.controller"],
+            ),
+            (
+                "own-noncreature-unaffected",
+                {
+                    let mut world = token_spell_world();
+                    world.push(permanent("Own Relic", vec![CardType::Artifact], 0));
+                    probed(scenario(world, vec![cast_x(2), ResolveAll]), 3)
+                },
+                vec!["filter.controlled-creature"],
+            ),
+            (
+                "x0-still-grants-indestructible",
+                probed(
+                    scenario(token_spell_world(), vec![cast_x(0), ResolveAll]),
+                    1,
+                ),
+                vec!["effect.indestructible", "effect.order"],
+            ),
+            (
+                "lethal-damage-survives",
+                probed(
+                    scenario(
+                        token_spell_world(),
+                        vec![Damage(1, 2), cast_x(1), ResolveAll, Sba],
+                    ),
+                    1,
+                ),
+                vec!["effect.indestructible", "sba.damage"],
+            ),
+            (
+                "grant-ends-at-cleanup",
+                probed(
+                    scenario(token_spell_world(), vec![cast_x(1), ResolveAll, EndTurn]),
+                    1,
+                ),
+                vec!["effect.duration"],
+            ),
+            (
+                "creature-controlled-later-unaffected",
+                probed(
+                    scenario(
+                        token_spell_world(),
+                        vec![cast_x(1), ResolveAll, GainControl(0, 0)],
+                    ),
+                    0,
+                ),
+                vec!["effect.fixed-set"],
+            ),
+        ]);
+    }
+    cases
+}
+
 fn with_subtype(entry: (WorldCard, SpellRole), subtype: &str) -> (WorldCard, SpellRole) {
     let (mut card, role) = entry;
     card.subtypes.push(Subtype::Named(subtype.into()));
@@ -1773,13 +1982,15 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::KrosanGrip => ("krosan-grip", grip_cases()),
         Shape::HeroicIntervention => ("heroic-intervention", heroic_cases()),
         Shape::CommuneWithDinosaurs => ("commune-with-dinosaurs", commune_cases()),
+        Shape::TokenSpell => ("token-spell", token_spell_cases()),
+        Shape::XTokenSpell => ("x-token-spell", x_token_spell_cases(card)),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
     }
     if matches!(
         shape,
-        Shape::FinaleOfDevastation | Shape::SubterraneanTremors
+        Shape::FinaleOfDevastation | Shape::SubterraneanTremors | Shape::XTokenSpell
     ) {
         cases.extend(x_announcement_cases());
     }

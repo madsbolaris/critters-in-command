@@ -1273,6 +1273,8 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
         Cost::SacrificeTarget { .. } => None,
         // Crew selections are scripted by the `vehicle_historic` family.
         Cost::CrewPower(_) => None,
+        // Untap selections are scripted by the `halo_fountain` family.
+        Cost::UntapTappedCreatures { .. } => None,
         // Graveyard activations are scripted by the `flail_fanatic_vaultborn` family.
         Cost::ExileSourceFromGraveyard => None,
     }

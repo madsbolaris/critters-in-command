@@ -1,0 +1,69 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b4268f3ed12d7e4e21712e14844d63d954da1aaac7753e00f4245eefd33aae3e",
+  "adapter_source_sha256": "554146b16fcff1d4f66677e2b406ee0600e53f5534cab1b6496e33006aa4977e",
+  "prompt_sha256": "d886f4319005f104055f8bd4499eecb53a0a5d7c6130f79fa9e7a53539c9e387",
+  "scenarios": {
+    "one-citizen": {
+      "method": "untapOneCreatureCreatesCitizen",
+      "status": "passed",
+      "semantics": [
+        "{W}, {T}, untap a tapped creature you control: create a Citizen token",
+        "the token is a 1/1 green and white Citizen creature",
+        "the chosen creature is untapped and the source stays tapped"
+      ]
+    },
+    "two-draw": {
+      "method": "untapTwoCreaturesDrawsACard",
+      "status": "passed",
+      "semantics": [
+        "untap two tapped creatures you control as a cost to draw a card",
+        "the source stays tapped"
+      ]
+    },
+    "untapped-illegal": {
+      "method": "untappedCreatureCannotPayTheCost",
+      "status": "passed",
+      "semantics": [
+        "only tapped creatures can be chosen for the untap cost"
+      ]
+    },
+    "opponent-illegal": {
+      "method": "opponentCreatureCannotPayTheCost",
+      "status": "passed",
+      "semantics": [
+        "only creatures you control can be chosen for the untap cost"
+      ]
+    },
+    "fifteen-win": {
+      "method": "fifteenTappedCreaturesWinTheGame",
+      "status": "passed",
+      "semantics": [
+        "untap fifteen tapped creatures you control as a cost",
+        "you win the game and each opponent loses"
+      ]
+    },
+    "fourteen-not-enough": {
+      "method": "fourteenTappedCreaturesCannotWin",
+      "status": "passed",
+      "semantics": [
+        "fewer than fifteen tapped creatures cannot pay the win cost"
+      ]
+    },
+    "artifact-creature": {
+      "method": "tappedArtifactCreatureCanBeUntapped",
+      "status": "passed",
+      "semantics": [
+        "a tapped artifact creature is a creature you control"
+      ]
+    },
+    "noncreature-illegal": {
+      "method": "tappedNonCreatureCannotPayTheCost",
+      "status": "passed",
+      "semantics": [
+        "a tapped noncreature permanent cannot be chosen"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Hop to It",
+  "slug": "hop-to-it",
+  "xmage_class": "HopToIt",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "bd25c2d1a3b26a37da200269e823c7ec45b9738ca632bb85029f644a2a7cf801",
+  "generated_module": "hop_to_it",
+  "adapter_class": "CicGeneratedHopToItTest"
+}

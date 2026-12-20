@@ -1,0 +1,53 @@
+{
+  "card": "Generous Gift",
+  "required_scenarios": [
+    {
+      "id": "destroy-opponent-creature",
+      "method": "destroyOpponentCreatureGivesElephant",
+      "semantics": [
+        "destroy target permanent",
+        "its controller creates a Elephant token",
+        "the caster does not get the token"
+      ]
+    },
+    {
+      "id": "elephant-token",
+      "method": "elephantTokenIsThreeThreeGreenElephant",
+      "semantics": [
+        "the token is a 3/3 green Elephant creature"
+      ]
+    },
+    {
+      "id": "destroy-own-land",
+      "method": "destroyOwnLandGivesYouElephant",
+      "semantics": [
+        "target permanent may be your own noncreature permanent",
+        "the target's controller (you) creates the token"
+      ]
+    },
+    {
+      "id": "indestructible",
+      "method": "indestructibleSurvivesTokenStillCreated",
+      "semantics": [
+        "an indestructible target is not destroyed",
+        "its controller still creates the token"
+      ]
+    },
+    {
+      "id": "destroy-artifact",
+      "method": "destroyOpponentArtifactGivesElephant",
+      "semantics": [
+        "target permanent may be an artifact"
+      ]
+    },
+    {
+      "id": "fizzle",
+      "method": "targetGoneSpellDoesNothing",
+      "semantics": [
+        "if the target is illegal on resolution the spell does nothing",
+        "no token is created"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

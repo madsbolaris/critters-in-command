@@ -294,6 +294,10 @@ pub enum Event {
     DamageToPlayerPrevented(PlayerId, u16),
     /// This player lost this much life (not damage).
     LifeLost(PlayerId, u32),
+    /// This player lost the game because another player won it (`Effect::WinGame`).
+    PlayerLostGame(PlayerId),
+    /// This player won the game (`Effect::WinGame`).
+    PlayerWonGame(PlayerId),
     /// Discover: this player put the discovered card into their hand instead of casting it.
     DiscoveredCardPutIntoHand(PlayerId, CardInstanceId),
     PermanentTapped(ObjectId),
@@ -4290,6 +4294,45 @@ impl GameState {
                     return Err(EngineError::IllegalSelection);
                 }
             }
+            Cost::UntapTappedCreatures { count } => {
+                if selected.len() != *count {
+                    return Err(EngineError::WrongSelectionCount);
+                }
+                let mut distinct = selected.to_vec();
+                distinct.sort_unstable();
+                distinct.dedup();
+                if distinct.len() != selected.len() {
+                    return Err(EngineError::DuplicateSelection);
+                }
+                let sources = self.registered_sources();
+                for id in selected {
+                    let card = self
+                        .registered_card_on_battlefield(*id)
+                        .ok_or(EngineError::IllegalSelection)?;
+                    let permanent = self
+                        .permanents
+                        .get(id)
+                        .ok_or(EngineError::UnknownPermanent)?;
+                    let object = self.game.object(card).map_err(EngineError::Game)?;
+                    if permanent.controller != controller
+                        || !object.tapped
+                        || !self
+                            .characteristics_for(&sources, *id)?
+                            .card_types
+                            .contains(&CardType::Creature)
+                    {
+                        return Err(EngineError::IllegalSelection);
+                    }
+                    // A stun counter replaces the untap and an untap restriction prevents it
+                    // (XMage `UntapTargetCost` rules for both); neither is modeled, so fail
+                    // closed instead of approximating.
+                    if object.counters.get("stun").is_some_and(|count| *count > 0)
+                        || !object.untap_restrictions.is_empty()
+                    {
+                        return Err(EngineError::UnsupportedCost);
+                    }
+                }
+            }
             // The crew creatures are checked against the source in `validate_crew`.
             Cost::CrewPower(_) => {}
         }
@@ -4725,6 +4768,8 @@ impl GameState {
             }
             // Checked with the selection by `validate_crew`.
             Cost::TapPermanents { .. } | Cost::CrewPower(_) => {}
+            // Checked with the selection by `validate_cost_selection`.
+            Cost::UntapTappedCreatures { .. } => {}
             Cost::None => return Err(EngineError::StaticAbility),
             Cost::Mana(symbols) => {
                 self.mana_payment_plan(controller, symbols)?;
@@ -4873,6 +4918,21 @@ impl GameState {
                         .ok_or(EngineError::UnknownPermanent)?
                         .tapped = true;
                     self.events.push(Event::PermanentTapped(*id));
+                }
+            }
+            Cost::UntapTappedCreatures { .. } => {
+                for id in selected {
+                    let card = self
+                        .registered_card_on_battlefield(*id)
+                        .ok_or(EngineError::IllegalSelection)?;
+                    if !self.game.untap(card).map_err(EngineError::Game)? {
+                        return Err(EngineError::UnsupportedCost);
+                    }
+                    self.permanents
+                        .get_mut(id)
+                        .ok_or(EngineError::UnknownPermanent)?
+                        .tapped = false;
+                    self.events.push(Event::PermanentUntapped(*id));
                 }
             }
             Cost::None => return Err(EngineError::StaticAbility),
@@ -7642,6 +7702,9 @@ impl GameState {
                         self.events.push(Event::DamageDealt(id, x));
                     }
                 }
+                Effect::CreateTokensByX { token } => {
+                    self.create_tokens(token, x, controller)?;
+                }
                 Effect::DestroyAll { .. } | Effect::CreateToken { .. } => self
                     .apply_effects_inner(
                         controller,
@@ -8042,6 +8105,7 @@ impl GameState {
         };
         for effect in effects {
             match effect {
+                Effect::WinGame => self.win_game(controller)?,
                 Effect::UntapAllControlledCreatures => {
                     self.untap_all_controlled_creatures(controller)?
                 }
@@ -8088,7 +8152,8 @@ impl GameState {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokensWithHasteUntilEndOfTurn { token, amount } => {
-                    let created = self.create_tokens_returning(token, *amount, controller)?;
+                    let created =
+                        self.create_tokens_returning(token, u16::from(*amount), controller)?;
                     // `GainAbilityTargetEffect(HasteAbility)` fixed to exactly these tokens,
                     // until end of turn.
                     for card in created {
@@ -8140,7 +8205,7 @@ impl GameState {
                     } else {
                         lki_controller
                     };
-                    self.create_tokens(token, *amount, receiver)?;
+                    self.create_tokens(token, u16::from(*amount), receiver)?;
                 }
                 Effect::ShuffleTargetIntoOwnersLibrary => {
                     let (card, id) = self.registered_target(targets)?;
@@ -8881,7 +8946,7 @@ impl GameState {
                     });
                 }
                 Effect::CreateToken { token, amount } => {
-                    self.create_tokens(token, *amount, controller)?;
+                    self.create_tokens(token, u16::from(*amount), controller)?;
                 }
                 // Resolved with an explicit pay/decline choice by `resolve_do_if_cost_paid`;
                 // reaching it here (e.g. as a mana-ability effect) fails closed.
@@ -8918,7 +8983,8 @@ impl GameState {
                 | Effect::IfXAtLeast { .. }
                 | Effect::BoostControlledCreaturesByXUntilEndOfTurn
                 | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
-                | Effect::DamageEachCreatureX { .. } => {
+                | Effect::DamageEachCreatureX { .. }
+                | Effect::CreateTokensByX { .. } => {
                     return Err(EngineError::MissingXChoice);
                 }
             }
@@ -8931,7 +8997,7 @@ impl GameState {
     fn create_tokens(
         &mut self,
         token: &crate::ir::TokenDefinition,
-        amount: u8,
+        amount: u16,
         receiver: PlayerId,
     ) -> Result<(), EngineError> {
         self.create_tokens_returning(token, amount, receiver)
@@ -8941,7 +9007,7 @@ impl GameState {
     fn create_tokens_returning(
         &mut self,
         token: &crate::ir::TokenDefinition,
-        amount: u8,
+        amount: u16,
         receiver: PlayerId,
     ) -> Result<Vec<CardInstanceId>, EngineError> {
         // Tokens need the shared game; a legacy-only world cannot host them.
@@ -9787,6 +9853,28 @@ impl GameState {
         Ok(())
     }
 
+    /// `controller` wins the game (XMage `Player.won`): unless they have already lost, every
+    /// other player still in the game loses it (CR 104.2b, 800.4), even a player who can't
+    /// lose (`lostForced`). Winning events are not replaceable here: no supported card
+    /// replaces them.
+    fn win_game(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        if self.player_eliminated(controller)? {
+            return Ok(());
+        }
+        for player in 0..self.players.len() {
+            if player == controller || self.player_eliminated(player)? {
+                continue;
+            }
+            self.game
+                .player_mut(game::PlayerId::new(player as u32))
+                .map_err(EngineError::Game)?
+                .eliminated = true;
+            self.events.push(Event::PlayerLostGame(player));
+        }
+        self.events.push(Event::PlayerWonGame(controller));
+        Ok(())
+    }
+
     fn player_eliminated(&self, player: PlayerId) -> Result<bool, EngineError> {
         if player >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
@@ -10055,6 +10143,7 @@ fn cost_mentions_crew(cost: &Cost) -> bool {
 fn cost_uses_selection(cost: &Cost) -> bool {
     match cost {
         Cost::TapPermanents { .. }
+        | Cost::UntapTappedCreatures { .. }
         | Cost::Discard { .. }
         | Cost::SacrificeTarget { .. }
         | Cost::CrewPower(_) => true,

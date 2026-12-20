@@ -429,7 +429,15 @@ pub fn extract_mana_permanent(
                 format!("addCost called on unknown ability variable {variable}")
             })?;
             recognized_family = true;
-            let cost = parse_cost(&cost_constructor, &arguments)?;
+            let cost = if cost_constructor == "UntapTargetCost" {
+                crate::xmage_halo_fountain::parse_untap_target_cost(
+                    &arguments,
+                    source,
+                    &mut mapped_constructors,
+                )?
+            } else {
+                parse_cost(&cost_constructor, &arguments)?
+            };
             if ability.ability.kind == AbilityKind::Mana {
                 ensure_mana_ability_cost(&cost_constructor, &cost)?;
             }
@@ -2229,6 +2237,13 @@ fn parse_activated_effect(
         "DrawCardSourceControllerEffect" => Ok(Effect::DrawCards {
             amount: parse_u8(arguments, constructor)?,
         }),
+        "WinGameSourceControllerEffect" if parts.is_empty() => {
+            crate::xmage_spell::require_imports(
+                source,
+                &["mage.abilities.effects.common.WinGameSourceControllerEffect"],
+            )?;
+            Ok(Effect::WinGame)
+        }
         "GainLifeEffect" => Ok(Effect::ChangeLife {
             player: AffectedPlayer::Controller,
             amount: i16::from(parse_u8(arguments, constructor)?),
@@ -2393,6 +2408,11 @@ pub(crate) fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
             abilities: vec![],
         },
         "BeastToken" => TokenDefinition::beast(),
+        "ElephantToken" => TokenDefinition::elephant(),
+        "RabbitToken" => TokenDefinition::rabbit(),
+        "WarriorToken" => TokenDefinition::warrior(),
+        "ForestDryadToken" => TokenDefinition::forest_dryad(),
+        "CitizenGreenWhiteToken" => TokenDefinition::citizen_green_white(),
         other => bail!("unmapped XMage token class {other}"),
     })
 }

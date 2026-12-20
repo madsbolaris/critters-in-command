@@ -466,6 +466,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(etb_draw_mutations(card));
     mutations.extend(spell_mutations(card));
     mutations.extend(x_spell_mutations(card));
+    mutations.extend(token_spell_mutations(card));
     mutations.extend(utility_spell_mutations(card));
     mutations.extend(phase_channel_aura_mutations(card));
     mutations.extend(land_trigger_overload_mutations(card));
@@ -476,6 +477,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(alt_cost_modal_mutations(card));
     mutations.extend(random_spells_mutations(card));
     mutations.extend(portal_key_forge_mutations(card));
+    mutations.extend(halo_fountain_mutations(card));
     mutations.extend(flail_fanatic_vaultborn_mutations(card));
     mutations.extend(two_faced_mutations(card));
     mutations.extend(ring_carnosaur_mutations(card));
@@ -3106,6 +3108,216 @@ pub fn x_spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
             });
         }
     }
+    mutations
+}
+
+/// Mutations for the token-creating spell shapes: "Create N <token>" (`ir::is_token_spell`)
+/// and "Create X <token>" with an optional indestructible grant (`ir::is_x_token_spell`): no
+/// token, the amount (one fewer, one more, or a fixed count instead of X), the token's power,
+/// toughness, color, and subtype, `{X}` dropped from the cost, the grant removed, reordered
+/// before the tokens, or changed to another keyword, and the spell becoming an activated
+/// ability. Every one is behavioral: the `spells` scenarios cast and resolve in a real world.
+pub fn token_spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Color, Keyword};
+    type Edit = fn(&mut crate::ir::Ability);
+    fn token(ability: &mut crate::ir::Ability) -> &mut crate::ir::TokenDefinition {
+        match &mut ability.effects[0] {
+            Effect::CreateToken { token, .. } | Effect::CreateTokensByX { token } => token,
+            _ => unreachable!("mutation source creates a token"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for (ability_index, ability) in card.abilities.iter().enumerate() {
+        let is_x = crate::ir::is_x_token_spell(ability);
+        let mut edits: Vec<(&'static str, Edit)> = if crate::ir::is_token_spell(ability) {
+            vec![
+                ("one token fewer", |ability| {
+                    if let Effect::CreateToken { amount, .. } = &mut ability.effects[0] {
+                        *amount -= 1;
+                    }
+                }),
+                ("one token more", |ability| {
+                    if let Effect::CreateToken { amount, .. } = &mut ability.effects[0] {
+                        *amount += 1;
+                    }
+                }),
+            ]
+        } else if is_x {
+            vec![
+                ("one token regardless of X", |ability| {
+                    let created = token(ability).clone();
+                    ability.effects[0] = Effect::CreateToken {
+                        token: created,
+                        amount: 1,
+                    };
+                }),
+                ("two tokens regardless of X", |ability| {
+                    let created = token(ability).clone();
+                    ability.effects[0] = Effect::CreateToken {
+                        token: created,
+                        amount: 2,
+                    };
+                }),
+            ]
+        } else {
+            continue;
+        };
+        edits.extend([
+            (
+                "creates no token",
+                (|ability| {
+                    ability.effects.remove(0);
+                }) as Edit,
+            ),
+            ("token power", |ability| token(ability).power += 1),
+            ("token toughness", |ability| token(ability).toughness += 1),
+            ("token color", |ability| {
+                token(ability).colors = vec![Color::Red];
+            }),
+            ("token subtype", |ability| {
+                token(ability).subtypes = vec![crate::ir::Subtype::Named("Wolf".into())];
+            }),
+        ]);
+        if ability.effects.len() == 2 {
+            edits.extend([
+                (
+                    "no indestructible grant",
+                    (|ability| {
+                        ability.effects.remove(1);
+                    }) as Edit,
+                ),
+                ("grant before the tokens", |ability| {
+                    ability.effects.swap(0, 1)
+                }),
+                ("trample instead of indestructible", |ability| {
+                    ability.effects[1] = Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                        keyword: Keyword::Trample,
+                    };
+                }),
+            ]);
+        }
+        behavioral(
+            &mut mutations,
+            card,
+            "spell ability becomes activated",
+            move |card| {
+                card.abilities[ability_index].kind = AbilityKind::Activated;
+                card.abilities[ability_index].cost = Cost::TapSource;
+            },
+        );
+        if is_x {
+            behavioral(&mut mutations, card, "{X} removed from the cost", |card| {
+                card.mana_cost.retain(|symbol| *symbol != ManaSymbol::X);
+            });
+        }
+        for (description, edit) in edits {
+            behavioral(&mut mutations, card, description, move |card| {
+                edit(&mut card.abilities[ability_index])
+            });
+        }
+    }
+    mutations
+}
+
+/// Mutations for Halo Fountain (`ir::is_halo_fountain_card`): in each of its three abilities the
+/// mana cost (a symbol dropped, a generic added, a color changed), the tap, the untap count (one
+/// fewer, one more) or the untap itself, the activation timing, and the effect (the token's
+/// amount, power, toughness, color, and subtype or its removal; the draw's amount or removal;
+/// the win removed or replaced by a draw), plus the abilities swapped and the last removed.
+/// Every one is behavioral: the costed scenarios activate and resolve in a real world.
+pub fn halo_fountain_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Color, Condition};
+    if !crate::ir::is_halo_fountain_card(card) {
+        return vec![];
+    }
+    fn parts(card: &mut CardDefinition, index: usize) -> &mut Vec<Cost> {
+        match &mut card.abilities[index].cost {
+            Cost::Composite(parts) => parts,
+            _ => unreachable!("mutation source has a composite cost"),
+        }
+    }
+    fn mana(card: &mut CardDefinition, index: usize) -> &mut Vec<ManaSymbol> {
+        match &mut parts(card, index)[0] {
+            Cost::Mana(mana) => mana,
+            _ => unreachable!("mutation source pays mana first"),
+        }
+    }
+    let mut mutations = Vec::new();
+    for index in 0..3 {
+        behavioral(&mut mutations, card, "a mana symbol dropped", move |card| {
+            mana(card, index).pop();
+        });
+        behavioral(&mut mutations, card, "generic mana added", move |card| {
+            mana(card, index).push(ManaSymbol::Generic(1));
+        });
+        behavioral(&mut mutations, card, "mana color changed", move |card| {
+            mana(card, index)[0] = ManaSymbol::Red;
+        });
+        behavioral(&mut mutations, card, "no tap cost", move |card| {
+            parts(card, index).remove(1);
+        });
+        behavioral(&mut mutations, card, "no untap cost", move |card| {
+            parts(card, index).pop();
+        });
+        behavioral(&mut mutations, card, "untap one fewer", move |card| {
+            if let Cost::UntapTappedCreatures { count } = &mut parts(card, index)[2] {
+                *count -= 1;
+            }
+        });
+        behavioral(&mut mutations, card, "untap one more", move |card| {
+            if let Cost::UntapTappedCreatures { count } = &mut parts(card, index)[2] {
+                *count += 1;
+            }
+        });
+        behavioral(
+            &mut mutations,
+            card,
+            "activated only at sorcery speed",
+            move |card| {
+                card.abilities[index].activation_condition = Some(Condition::SorcerySpeed);
+            },
+        );
+        behavioral(&mut mutations, card, "ability has no effect", move |card| {
+            card.abilities[index].effects.clear();
+        });
+    }
+    behavioral(&mut mutations, card, "two Citizen tokens", |card| {
+        if let Effect::CreateToken { amount, .. } = &mut card.abilities[0].effects[0] {
+            *amount = 2;
+        }
+    });
+    behavioral(&mut mutations, card, "Citizen power", |card| {
+        if let Effect::CreateToken { token, .. } = &mut card.abilities[0].effects[0] {
+            token.power += 1;
+        }
+    });
+    behavioral(&mut mutations, card, "Citizen toughness", |card| {
+        if let Effect::CreateToken { token, .. } = &mut card.abilities[0].effects[0] {
+            token.toughness += 1;
+        }
+    });
+    behavioral(&mut mutations, card, "Citizen color", |card| {
+        if let Effect::CreateToken { token, .. } = &mut card.abilities[0].effects[0] {
+            token.colors = vec![Color::White];
+        }
+    });
+    behavioral(&mut mutations, card, "Citizen subtype", |card| {
+        if let Effect::CreateToken { token, .. } = &mut card.abilities[0].effects[0] {
+            token.subtypes = vec![crate::ir::Subtype::Named("Human".into())];
+        }
+    });
+    behavioral(&mut mutations, card, "draw two", |card| {
+        card.abilities[1].effects = vec![Effect::DrawCards { amount: 2 }];
+    });
+    behavioral(&mut mutations, card, "win replaced by a draw", |card| {
+        card.abilities[2].effects = vec![Effect::DrawCards { amount: 1 }];
+    });
+    behavioral(&mut mutations, card, "abilities swapped", |card| {
+        card.abilities.swap(1, 2);
+    });
+    behavioral(&mut mutations, card, "the win is gone", |card| {
+        card.abilities.pop();
+    });
     mutations
 }
 

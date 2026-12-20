@@ -191,6 +191,11 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
     match cost {
         Cost::None => line(output, indent, "cost: Cost::None,"),
         Cost::TapSource => line(output, indent, "cost: Cost::TapSource,"),
+        Cost::UntapTappedCreatures { count } => line(
+            output,
+            indent,
+            &format!("cost: Cost::UntapTappedCreatures {{ count: {count} }},"),
+        ),
         Cost::Mana(mana) => {
             line(
                 output,
@@ -343,6 +348,9 @@ fn cost_expression(cost: &Cost) -> String {
             permanent_filter(filter)
         ),
         Cost::CrewPower(power) => format!("Cost::CrewPower({power})"),
+        Cost::UntapTappedCreatures { count } => {
+            format!("Cost::UntapTappedCreatures {{ count: {count} }}")
+        }
         Cost::ExileSourceFromGraveyard => "Cost::ExileSourceFromGraveyard".into(),
     }
 }
@@ -984,12 +992,18 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             line(output, indent + 1, &format!("amount: {amount},"));
             line(output, indent, "},");
         }
+        Effect::CreateTokensByX { token } => {
+            line(output, indent, "Effect::CreateTokensByX {");
+            write_token(output, token, indent + 1)?;
+            line(output, indent, "},");
+        }
         Effect::CreateTokenForTargetController { token, amount } => {
             line(output, indent, "Effect::CreateTokenForTargetController {");
             write_token(output, token, indent + 1)?;
             line(output, indent + 1, &format!("amount: {amount},"));
             line(output, indent, "},");
         }
+        Effect::WinGame => line(output, indent, "Effect::WinGame,"),
         Effect::DestroyTarget => line(output, indent, "Effect::DestroyTarget,"),
         Effect::ShuffleTargetIntoOwnersLibrary => {
             line(output, indent, "Effect::ShuffleTargetIntoOwnersLibrary,");

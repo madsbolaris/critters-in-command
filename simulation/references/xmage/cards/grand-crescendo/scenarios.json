@@ -1,0 +1,54 @@
+{
+  "card": "Grand Crescendo",
+  "required_scenarios": [
+    {
+      "id": "x0-grant-only",
+      "method": "xZeroStillGrantsIndestructible",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {W}{W}",
+        "no tokens at X = 0",
+        "creatures you control gain indestructible until end of turn"
+      ]
+    },
+    {
+      "id": "x2-citizens-indestructible",
+      "method": "xTwoCreatesCitizensThatAreIndestructible",
+      "semantics": [
+        "create X Citizen tokens",
+        "the token is a 1/1 green and white Citizen creature",
+        "the tokens just created gain indestructible"
+      ]
+    },
+    {
+      "id": "opponent-unaffected",
+      "method": "opponentCreaturesUnaffected",
+      "semantics": [
+        "only creatures you control gain indestructible",
+        "the caster creates and controls the tokens"
+      ]
+    },
+    {
+      "id": "survives-lethal",
+      "method": "indestructibleSurvivesLethalDamage",
+      "semantics": [
+        "an indestructible creature survives lethal damage",
+        "the spell is an instant castable in response on the opponent's turn"
+      ]
+    },
+    {
+      "id": "ends-at-cleanup",
+      "method": "grantEndsAtCleanup",
+      "semantics": [
+        "the grant lasts until end of turn"
+      ]
+    },
+    {
+      "id": "fixed-set",
+      "method": "laterEnteringCreatureUnaffected",
+      "semantics": [
+        "a creature entering after resolution is not affected"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

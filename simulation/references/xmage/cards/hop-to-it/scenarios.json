@@ -1,0 +1,36 @@
+{
+  "card": "Hop to It",
+  "required_scenarios": [
+    {
+      "id": "creates-three-rabbits",
+      "method": "createsThreeRabbits",
+      "semantics": [
+        "create three Rabbit tokens",
+        "the spell is a sorcery that uses the stack"
+      ]
+    },
+    {
+      "id": "rabbit-token",
+      "method": "rabbitTokenIsOneOneWhiteRabbit",
+      "semantics": [
+        "the token is a 1/1 white Rabbit creature"
+      ]
+    },
+    {
+      "id": "caster-only",
+      "method": "tokensGoToTheCasterOnly",
+      "semantics": [
+        "the caster creates and controls the tokens",
+        "other permanents are untouched"
+      ]
+    },
+    {
+      "id": "countered",
+      "method": "counteredCreatesNoRabbits",
+      "semantics": [
+        "a countered spell creates no tokens"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

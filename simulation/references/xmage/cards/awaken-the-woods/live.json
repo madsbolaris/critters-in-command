@@ -1,0 +1,46 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e0f51c07c2db6f436658cc0314cf2682a1059052ae5ee8375f67c6d6cf5a2f8e",
+  "adapter_source_sha256": "367977d29ef9535912e392e92431857d8eebd302cc0d6a12dca6951910a9ea56",
+  "prompt_sha256": "6afbcc817787f8de26fb52ba262cf37910264fd4153c3b35af42825c25ceb9cc",
+  "scenarios": {
+    "x0-no-tokens": {
+      "method": "xZeroCreatesNoTokens",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{G}",
+        "no tokens are created"
+      ]
+    },
+    "x2-dryads": {
+      "method": "xTwoCreatesTwoForestDryadLandCreatures",
+      "status": "passed",
+      "semantics": [
+        "create X Forest Dryad tokens",
+        "the token is a 1/1 green Forest Dryad land creature"
+      ]
+    },
+    "mana-ability": {
+      "method": "tokenHasGreenManaAbility",
+      "status": "passed",
+      "semantics": [
+        "the token has {T}: Add {G}"
+      ]
+    },
+    "summoning-sick": {
+      "method": "summoningSickDryadCannotPayForSpells",
+      "status": "passed",
+      "semantics": [
+        "the land creature token is summoning sick and cannot use its {T} ability the turn it enters"
+      ]
+    },
+    "caster-only": {
+      "method": "tokensGoToTheCasterOnly",
+      "status": "passed",
+      "semantics": [
+        "the caster creates and controls the tokens"
+      ]
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "card": "Halo Fountain",
+  "required_scenarios": [
+    {
+      "id": "one-citizen",
+      "method": "untapOneCreatureCreatesCitizen",
+      "semantics": [
+        "{W}, {T}, untap a tapped creature you control: create a Citizen token",
+        "the token is a 1/1 green and white Citizen creature",
+        "the chosen creature is untapped and the source stays tapped"
+      ]
+    },
+    {
+      "id": "two-draw",
+      "method": "untapTwoCreaturesDrawsACard",
+      "semantics": [
+        "untap two tapped creatures you control as a cost to draw a card",
+        "the source stays tapped"
+      ]
+    },
+    {
+      "id": "untapped-illegal",
+      "method": "untappedCreatureCannotPayTheCost",
+      "semantics": [
+        "only tapped creatures can be chosen for the untap cost"
+      ]
+    },
+    {
+      "id": "opponent-illegal",
+      "method": "opponentCreatureCannotPayTheCost",
+      "semantics": [
+        "only creatures you control can be chosen for the untap cost"
+      ]
+    },
+    {
+      "id": "fifteen-win",
+      "method": "fifteenTappedCreaturesWinTheGame",
+      "semantics": [
+        "untap fifteen tapped creatures you control as a cost",
+        "you win the game and each opponent loses"
+      ]
+    },
+    {
+      "id": "fourteen-not-enough",
+      "method": "fourteenTappedCreaturesCannotWin",
+      "semantics": [
+        "fewer than fifteen tapped creatures cannot pay the win cost"
+      ]
+    },
+    {
+      "id": "artifact-creature",
+      "method": "tappedArtifactCreatureCanBeUntapped",
+      "semantics": [
+        "a tapped artifact creature is a creature you control"
+      ]
+    },
+    {
+      "id": "noncreature-illegal",
+      "method": "tappedNonCreatureCannotPayTheCost",
+      "semantics": [
+        "a tapped noncreature permanent cannot be chosen"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

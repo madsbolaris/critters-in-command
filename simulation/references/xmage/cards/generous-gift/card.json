@@ -1,0 +1,12 @@
+{
+  "name": "Generous Gift",
+  "slug": "generous-gift",
+  "xmage_class": "GenerousGift",
+  "xmage_package": "mage.cards.g",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2c4b81906d515495b1dc8640992899c68aa56fc9a47c51aef1143b66865b1a57",
+  "generated_module": "generous_gift",
+  "adapter_class": "CicGeneratedGenerousGiftTest"
+}

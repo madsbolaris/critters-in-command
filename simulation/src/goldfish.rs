@@ -2279,6 +2279,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ReturnFromGraveyardToHandTarget
         | Effect::DealDamageToTarget { .. }
         | Effect::CreateToken { .. }
+        | Effect::CreateTokensByX { .. }
+        | Effect::WinGame
         | Effect::DestroyTarget
         | Effect::CreateTokenForTargetController { .. }
         | Effect::ShuffleTargetIntoOwnersLibrary

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 32,
-  "unsupported_cards": 68,
+  "supported_cards": 38,
+  "unsupported_cards": 62,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -231,9 +231,76 @@
     {
       "name": "Awaken the Woods",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CreateTokenEffect(new ForestDryadToken(), GetXValue.instance)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Awaken the Woods",
+        "mana_cost": [
+          "X",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Forest Dryad Token",
+                    "card_types": [
+                      "Land",
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Forest"
+                      },
+                      {
+                        "Named": "Dryad"
+                      }
+                    ],
+                    "colors": [
+                      "Green"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": [],
+                    "abilities": [
+                      {
+                        "kind": "Mana",
+                        "trigger": null,
+                        "activation_condition": null,
+                        "cost": "TapSource",
+                        "targets": [],
+                        "effects": [
+                          {
+                            "AddMana": {
+                              "mana": "Green",
+                              "amount": 1
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Birds of Paradise",
@@ -923,23 +990,264 @@
     {
       "name": "Generous Gift",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped XMage token class ElephantToken",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Generous Gift",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "DestroyTarget",
+              {
+                "CreateTokenForTargetController": {
+                  "token": {
+                    "name": "Elephant Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Elephant"
+                      }
+                    ],
+                    "colors": [
+                      "Green"
+                    ],
+                    "power": 3,
+                    "toughness": 3,
+                    "keywords": []
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Grand Crescendo",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CreateTokenEffect(\n                new CitizenGreenWhiteToken(), GetXValue.instance\n        )",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Grand Crescendo",
+        "mana_cost": [
+          "X",
+          "White",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Citizen Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Citizen"
+                      }
+                    ],
+                    "colors": [
+                      "Green",
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  }
+                }
+              },
+              {
+                "GainKeywordControlledCreaturesUntilEndOfTurn": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Halo Fountain",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage token class CitizenGreenWhiteToken",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Halo Fountain",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    "White"
+                  ]
+                },
+                "TapSource",
+                {
+                  "UntapTappedCreatures": {
+                    "count": 1
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Citizen Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Citizen"
+                      }
+                    ],
+                    "colors": [
+                      "Green",
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    "White",
+                    "White"
+                  ]
+                },
+                "TapSource",
+                {
+                  "UntapTappedCreatures": {
+                    "count": 2
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    "White",
+                    "White",
+                    "White",
+                    "White",
+                    "White"
+                  ]
+                },
+                "TapSource",
+                {
+                  "UntapTappedCreatures": {
+                    "count": 15
+                  }
+                }
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "WinGame"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Hare Apparent",
@@ -1008,9 +1316,57 @@
     {
       "name": "Hop to It",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CreateTokenEffect(new RabbitToken(), 3)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Hop to It",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Rabbit Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Rabbit"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "amount": 3
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Horizon Canopy",
@@ -1516,9 +1872,54 @@
     {
       "name": "Secure the Wastes",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CreateTokenEffect(new WarriorToken(), GetXValue.instance)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Secure the Wastes",
+        "mana_cost": [
+          "X",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Warrior Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Warrior"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Seedborn Muse",

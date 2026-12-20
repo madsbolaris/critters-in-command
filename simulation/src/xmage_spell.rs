@@ -277,9 +277,16 @@ pub fn extract_spell(
         if characteristics.card_types != [CardType::Sorcery] {
             bail!("X-spell shapes are only mapped on sorceries");
         }
+    } else if crate::ir::is_token_spell(&ability) || crate::ir::is_x_token_spell(&ability) {
+        if !matches!(
+            characteristics.card_types.as_slice(),
+            [CardType::Instant] | [CardType::Sorcery]
+        ) {
+            bail!("token spell shapes are only mapped on instants and sorceries");
+        }
     } else {
         bail!(
-            "unmapped spell shape: only Beast Within's, Abrade's, Chaos Warp's, Krosan Grip's, Heroic Intervention's, Commune with Dinosaurs', Finale of Devastation's, and Subterranean Tremors' are mapped"
+            "unmapped spell shape: only Beast Within's, Abrade's, Chaos Warp's, Krosan Grip's, Heroic Intervention's, Commune with Dinosaurs', Finale of Devastation's, Subterranean Tremors', and the token spells' (create N or X tokens, optionally granting indestructible) are mapped"
         );
     }
     let mut card = characteristics.clone();
@@ -421,7 +428,7 @@ fn parse_spell_target(constructor: &str, arguments: &str, source: &str) -> Resul
 
 /// Require every listed `import` (exact fully qualified name) in the card source, so a
 /// pinned card-local class's simple names resolve to the classes its semantics assume.
-fn require_imports(source: &str, imports: &[&str]) -> Result<()> {
+pub(crate) fn require_imports(source: &str, imports: &[&str]) -> Result<()> {
     for import in imports {
         let pattern = Regex::new(&format!(r"(?m)^\s*import\s+{}\s*;", regex::escape(import)))?;
         if !pattern.is_match(source) {
@@ -458,6 +465,60 @@ fn parse_spell_effect(
             let token = xmage_token(&token_class)?;
             mapped.insert(token_class);
             Effect::CreateTokenForTargetController { token, amount: 1 }
+        }
+        // "Create N <token>." / "Create X <token>." (`CreateTokenEffect(token, amount)` on the
+        // spell ability: the amount is an integer literal or `GetXValue.instance`).
+        "CreateTokenEffect" => {
+            let arguments = crate::xmage_mana::split_arguments(arguments)?;
+            let [token_expression, amount] = arguments.as_slice() else {
+                bail!("unmapped spell CreateTokenEffect arguments: {arguments:?}");
+            };
+            let (token_class, token_arguments) = parse_constructor_expression(token_expression)?;
+            if !token_arguments.trim().is_empty() {
+                bail!("unmapped token constructor arguments: {token_arguments}");
+            }
+            let token = xmage_token(&token_class)?;
+            mapped.insert(token_class);
+            if amount.trim() == "GetXValue.instance" {
+                require_imports(source, &["mage.abilities.dynamicvalue.common.GetXValue"])?;
+                Effect::CreateTokensByX { token }
+            } else {
+                let amount = Regex::new(r"^\s*(\d+)\s*$")?
+                    .captures(amount)
+                    .with_context(|| format!("unmapped CreateTokenEffect amount: {amount}"))?[1]
+                    .parse::<u8>()
+                    .context("CreateTokenEffect amount")?;
+                if amount == 0 {
+                    bail!("unmapped CreateTokenEffect amount 0");
+                }
+                Effect::CreateToken { token, amount }
+            }
+        }
+        // "Creatures you control gain indestructible until end of turn." Layer 6 from a
+        // resolving spell: the affected creatures are fixed on resolution (CR 611.2c).
+        "GainAbilityAllEffect" => {
+            let arguments = crate::xmage_mana::split_arguments(arguments)?;
+            let [ability, duration, filter] = arguments.as_slice() else {
+                bail!("unmapped spell GainAbilityAllEffect arguments: {arguments:?}");
+            };
+            if ability.trim() != "IndestructibleAbility.getInstance()"
+                || duration.trim() != "Duration.EndOfTurn"
+                || filter.trim() != "StaticFilters.FILTER_CONTROLLED_CREATURES"
+            {
+                bail!("unmapped spell GainAbilityAllEffect arguments: {arguments:?}");
+            }
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.continuous.GainAbilityAllEffect",
+                    "mage.abilities.keyword.IndestructibleAbility",
+                    "mage.constants.Duration",
+                    "mage.filter.StaticFilters",
+                ],
+            )?;
+            Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                keyword: Keyword::Indestructible,
+            }
         }
         "ChaosWarpShuffleIntoLibraryEffect" if empty => {
             verify_local_class(

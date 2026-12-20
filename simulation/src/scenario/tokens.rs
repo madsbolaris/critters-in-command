@@ -127,8 +127,10 @@ fn cost_parts(cost: &Cost) -> Vec<&Cost> {
 /// a token or whose cost discards, pays life, or sacrifices another permanent (library
 /// searches, the fetchland family, are excluded).
 pub(super) fn is_costed_family(ability: &Ability) -> bool {
-    // Mystic Forge's pay-life exile belongs to `portal_key_forge`.
-    ability.kind == AbilityKind::Activated
+    // Halo Fountain's untap-cost abilities are scripted here too (`halo_cases`).
+    crate::ir::is_halo_fountain_part(ability)
+        // Mystic Forge's pay-life exile belongs to `portal_key_forge`.
+        || ability.kind == AbilityKind::Activated
         && !super::portal_key_forge::owns_ability(ability)
         && !ability
             .effects
@@ -945,7 +947,343 @@ fn haste_cases() -> Vec<Case> {
     cases
 }
 
+// Halo Fountain's world (indexes into `CostedScenario::world`): thirty tapped creatures you
+// control (two full selections of fifteen), then the objects an untap selection must refuse.
+const HALO_TAPPED_CREATURES: usize = 30;
+const HALO_UNTAPPED_CREATURE: usize = 30;
+const HALO_OPPONENT_CREATURE: usize = 31;
+const HALO_ARTIFACT: usize = 32;
+const HALO_LAND: usize = 33;
+const HALO_ARTIFACT_CREATURE: usize = 34;
+const HALO_HAND_CREATURE: usize = 35;
+const HALO_GRAVEYARD_CREATURE: usize = 36;
+
+fn halo_world() -> Vec<CostedCard> {
+    use WorldZone::*;
+    let tapped = |name: &str, types: Vec<CardType>, owner: usize| {
+        let mut card = world_card(name, types, owner, Battlefield);
+        card.tapped = true;
+        plain(card)
+    };
+    let mut cards = (0..HALO_TAPPED_CREATURES)
+        .map(|index| {
+            tapped(
+                &format!("Tapped creature {index}"),
+                vec![CardType::Creature],
+                0,
+            )
+        })
+        .collect::<Vec<_>>();
+    cards.push(plain(world_card(
+        "Untapped creature",
+        vec![CardType::Creature],
+        0,
+        Battlefield,
+    )));
+    cards.push(tapped(
+        "Opponent tapped creature",
+        vec![CardType::Creature],
+        1,
+    ));
+    cards.push(tapped("Tapped artifact", vec![CardType::Artifact], 0));
+    cards.push(tapped("Tapped land", vec![CardType::Land], 0));
+    cards.push(tapped(
+        "Tapped artifact creature",
+        vec![CardType::Artifact, CardType::Creature],
+        0,
+    ));
+    cards.push(plain(world_card(
+        "Hand creature",
+        vec![CardType::Creature],
+        0,
+        Hand,
+    )));
+    cards.push(plain(world_card(
+        "Graveyard creature",
+        vec![CardType::Creature],
+        0,
+        Graveyard,
+    )));
+    for index in 0..3 {
+        cards.push(plain(world_card(
+            &format!("Library {index}"),
+            vec![CardType::Enchantment],
+            0,
+            Library,
+        )));
+    }
+    cards
+}
+
+/// Halo Fountain's three abilities, each `{mana}, {T}, untap N tapped creatures you control`:
+/// the activation, selection, cost-payment, and resolution cases.
+fn halo_cases(index: usize, ability: &Ability) -> Vec<Case> {
+    use CostedPick::*;
+    use CostedStep::*;
+    let Cost::Composite(parts) = &ability.cost else {
+        return vec![];
+    };
+    let [Cost::Mana(mana), _, Cost::UntapTappedCreatures { count }] = parts.as_slice() else {
+        return vec![];
+    };
+    let count = *count;
+    let run = |steps: Vec<CostedStep>| CostedScenario {
+        players: 2,
+        active: 0,
+        source_tapped: false,
+        source_sick: false,
+        world: halo_world(),
+        steps,
+        probe: None,
+    };
+    let picks = |indexes: &[usize]| indexes.iter().map(|i| World(*i)).collect::<Vec<_>>();
+    let first = |amount: usize| picks(&(0..amount).collect::<Vec<_>>());
+    let fund = Fund(exact_mana(mana));
+    let go = || activate(index, first(count), vec![]);
+    let with = |selected: Vec<CostedPick>| {
+        run(vec![
+            fund.clone(),
+            activate(index, selected, vec![]),
+            ResolveAll,
+        ])
+    };
+    let mut valid = run(vec![fund.clone(), go(), ResolveAll]);
+    let creates_token = ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::CreateToken { .. }));
+    if creates_token {
+        valid.probe = Some(Token(0));
+    }
+    let effect_node = match ability.effects.as_slice() {
+        [Effect::CreateToken { .. }] => "effect.create-token",
+        [Effect::DrawCards { .. }] => "effect.draw",
+        _ => "effect.win-game",
+    };
+    let mut cases: Vec<Case> = Vec::new();
+    push(
+        &mut cases,
+        "valid",
+        valid.clone(),
+        &["cost.mana", "cost.tap", "cost.untap", effect_node],
+    );
+    push(
+        &mut cases,
+        "on-stack",
+        run(vec![fund.clone(), go()]),
+        &["timing.stack", "cost.paid-on-activation"],
+    );
+    push(
+        &mut cases,
+        "short-mana",
+        run(vec![Fund(short_mana(mana)), go(), ResolveAll]),
+        &["cost.mana"],
+    );
+    let mut extra = exact_mana(mana);
+    extra.push(ColoredMana::Colorless);
+    push(
+        &mut cases,
+        "extra-mana",
+        run(vec![Fund(extra), go(), ResolveAll]),
+        &["cost.mana"],
+    );
+    push(
+        &mut cases,
+        "wrong-color-mana",
+        run(vec![
+            Fund(vec![ColoredMana::Red; mana.len()]),
+            go(),
+            ResolveAll,
+        ]),
+        &["cost.mana-color"],
+    );
+    let mut tapped = valid.clone();
+    tapped.source_tapped = true;
+    push(&mut cases, "source-tapped", tapped, &["cost.tap"]);
+    let mut sick = valid.clone();
+    sick.source_sick = true;
+    push(
+        &mut cases,
+        "source-entered-this-turn",
+        sick,
+        &["cost.tap", "source.noncreature"],
+    );
+    push(
+        &mut cases,
+        "abilities-removed",
+        run(vec![RemoveSourceAbilities, fund.clone(), go(), ResolveAll]),
+        &["ability.removed"],
+    );
+    push(
+        &mut cases,
+        "source-left",
+        run(vec![Exile(Source), fund.clone(), go(), ResolveAll]),
+        &["duration.source"],
+    );
+    push(
+        &mut cases,
+        "source-leaves-ability-still-resolves",
+        run(vec![fund.clone(), go(), Exile(Source), ResolveAll]),
+        &["duration.source", effect_node],
+    );
+    let mut opponent_turn = valid.clone();
+    opponent_turn.active = 1;
+    push(
+        &mut cases,
+        "opponent-turn",
+        opponent_turn,
+        &["timing.instant-speed"],
+    );
+    push(
+        &mut cases,
+        "twice-same-turn",
+        run(vec![
+            fund.clone(),
+            go(),
+            ResolveAll,
+            fund.clone(),
+            activate(
+                index,
+                picks(&(count..count * 2).collect::<Vec<_>>()),
+                vec![],
+            ),
+            ResolveAll,
+        ]),
+        &["cost.tap"],
+    );
+    push(
+        &mut cases,
+        "twice-after-untapping-the-source",
+        run(vec![
+            fund.clone(),
+            go(),
+            ResolveAll,
+            UntapSource,
+            fund.clone(),
+            activate(
+                index,
+                picks(&(count..count * 2).collect::<Vec<_>>()),
+                vec![],
+            ),
+            ResolveAll,
+        ]),
+        &["cost.untap", effect_node],
+    );
+    // Selection cases.
+    push(
+        &mut cases,
+        "one-fewer-selected",
+        with(first(count - 1)),
+        &["cost.untap-count"],
+    );
+    push(
+        &mut cases,
+        "one-more-selected",
+        with(first(count + 1)),
+        &["cost.untap-count"],
+    );
+    push(
+        &mut cases,
+        "nothing-selected",
+        with(vec![]),
+        &["cost.untap-count"],
+    );
+    push(
+        &mut cases,
+        "untapped-creature-selected",
+        with({
+            let mut selected = first(count);
+            selected[0] = World(HALO_UNTAPPED_CREATURE);
+            selected
+        }),
+        &["cost.untap-filter"],
+    );
+    for (suffix, pick) in [
+        ("opponent-creature-selected", World(HALO_OPPONENT_CREATURE)),
+        ("tapped-artifact-selected", World(HALO_ARTIFACT)),
+        ("tapped-land-selected", World(HALO_LAND)),
+        ("hand-creature-selected", World(HALO_HAND_CREATURE)),
+        (
+            "graveyard-creature-selected",
+            World(HALO_GRAVEYARD_CREATURE),
+        ),
+        ("source-selected", Source),
+    ] {
+        push(
+            &mut cases,
+            suffix,
+            with({
+                let mut selected = first(count);
+                selected[count - 1] = pick;
+                selected
+            }),
+            &["cost.untap-filter"],
+        );
+    }
+    push(
+        &mut cases,
+        "tapped-artifact-creature-selected",
+        with({
+            let mut selected = first(count);
+            selected[count - 1] = World(HALO_ARTIFACT_CREATURE);
+            selected
+        }),
+        &["cost.untap-filter", "cost.untap"],
+    );
+    if count > 1 {
+        let mut duplicate = first(count);
+        duplicate[count - 1] = duplicate[0];
+        push(
+            &mut cases,
+            "same-creature-selected-twice",
+            with(duplicate),
+            &["cost.untap-distinct"],
+        );
+    }
+    let mut none_tapped = run(vec![fund.clone(), go(), ResolveAll]);
+    for card in &mut none_tapped.world[..HALO_TAPPED_CREATURES] {
+        card.card.tapped = false;
+    }
+    push(
+        &mut cases,
+        "no-tapped-creatures",
+        none_tapped,
+        &["cost.untap-filter"],
+    );
+    push(
+        &mut cases,
+        "creature-left-before-activation",
+        run(vec![Remove(World(0)), fund.clone(), go(), ResolveAll]),
+        &["cost.untap-filter"],
+    );
+    // Effect cases.
+    let mut three = valid.clone();
+    three.players = 3;
+    push(
+        &mut cases,
+        "three-players",
+        three,
+        &["cost.untap", effect_node, "effect.controller"],
+    );
+    cases
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
+    if crate::ir::is_halo_fountain_card(card) {
+        let mut scenarios = Vec::new();
+        for (ability_index, ability) in card.abilities.iter().enumerate() {
+            for (id, case, nodes) in halo_cases(ability_index, ability) {
+                scenarios.push(build_scenario(
+                    card,
+                    format!("ability-{ability_index}-halo-{id}"),
+                    ScenarioSetup::valid(ability_index, 0),
+                    ScenarioAction::Costed { case },
+                    nodes.into_iter().map(str::to_owned).collect(),
+                ));
+            }
+        }
+        return Some(scenarios);
+    }
     let mut groups = Vec::new();
     for (index, ability) in card.abilities.iter().enumerate() {
         if !is_costed_family(ability) {
@@ -1641,5 +1979,118 @@ mod tests {
             }
         });
         assert!(generate(&invalid).is_none());
+    }
+
+    fn halo_fountain() -> CardDefinition {
+        crate::generated::halo_fountain::definition().clone()
+    }
+
+    #[test]
+    fn halo_fountain_pays_the_untap_cost_and_resolves_each_ability() {
+        let card = halo_fountain();
+        let scenarios = generate_scenarios(&card);
+        // {W}, {T}, untap a tapped creature: a Citizen token.
+        let token = expected(&scenarios, "ability-0-halo-valid");
+        assert_eq!(token.activation_error, None);
+        assert_eq!(tokens(token), 1);
+        assert_eq!(token.permanent_power, Some(1));
+        assert_eq!(token.permanent_toughness, Some(1));
+        let sick = expected(&scenarios, "ability-0-halo-source-entered-this-turn");
+        assert_eq!(sick.activation_error, None);
+        // The untap really untapped the selected creature and nothing else.
+        let json = token.search_game_json.as_deref().unwrap();
+        assert!(json.contains("\"tapped\":false"), "{json}");
+        // {W}{W}, {T}, untap two: draw a card.
+        let draw = expected(&scenarios, "ability-1-halo-valid");
+        assert_eq!(draw.activation_error, None);
+        // The world already has one card in hand.
+        assert_eq!(draw.hand_cards, 2);
+        // {W}x5, {T}, untap fifteen: you win; the opponent lost.
+        let win = expected(&scenarios, "ability-2-halo-valid");
+        assert_eq!(win.activation_error, None);
+        assert!(
+            win.events
+                .iter()
+                .any(|event| matches!(event, Event::PlayerLostGame(1)))
+        );
+        assert!(
+            win.events
+                .iter()
+                .any(|event| matches!(event, Event::PlayerWonGame(0)))
+        );
+        let stacked = expected(&scenarios, "ability-2-halo-on-stack");
+        assert_eq!(stacked.stack_depth, 1);
+        assert!(
+            !stacked
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::PlayerWonGame(_)))
+        );
+        let three = expected(&scenarios, "ability-2-halo-three-players");
+        assert_eq!(
+            three
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::PlayerLostGame(_)))
+                .count(),
+            2
+        );
+        for ability in 0..3 {
+            for id in [
+                "one-fewer-selected",
+                "one-more-selected",
+                "nothing-selected",
+                "untapped-creature-selected",
+                "opponent-creature-selected",
+                "tapped-artifact-selected",
+                "tapped-land-selected",
+                "hand-creature-selected",
+                "graveyard-creature-selected",
+                "source-selected",
+                "no-tapped-creatures",
+                "short-mana",
+                "source-tapped",
+                "abilities-removed",
+                "source-left",
+            ] {
+                assert!(
+                    error(&scenarios, &format!("ability-{ability}-halo-{id}")).is_some(),
+                    "ability {ability} {id}"
+                );
+            }
+            // A tapped artifact creature is a creature you control.
+            assert_eq!(
+                error(
+                    &scenarios,
+                    &format!("ability-{ability}-halo-tapped-artifact-creature-selected")
+                ),
+                None
+            );
+            assert_eq!(
+                error(&scenarios, &format!("ability-{ability}-halo-opponent-turn")),
+                None
+            );
+        }
+        for id in [
+            "ability-1-halo-same-creature-selected-twice",
+            "ability-2-halo-same-creature-selected-twice",
+        ] {
+            assert!(error(&scenarios, id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn halo_fountain_kills_every_mutation() {
+        let card = halo_fountain();
+        let scenarios = generate_scenarios(&card);
+        assert!(verify_scenarios(&card, &scenarios).is_empty());
+        let mutations = crate::mutation::halo_fountain_mutations(&card);
+        assert!(mutations.len() > 30, "{}", mutations.len());
+        let survivors = mutations
+            .iter()
+            .filter(|mutation| verify_scenarios(&mutation.card, &scenarios[1..]).is_empty())
+            .map(|mutation| mutation.description)
+            .collect::<Vec<_>>();
+        assert!(survivors.is_empty(), "{survivors:?}");
     }
 }
