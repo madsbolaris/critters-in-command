@@ -1,3 +1,20 @@
+## Baylen compile (started Dec 20, 2026) — PAUSED on Claude limit, resets 16:40 UTC
+
+Matthew's next-deck mandate: Baylen ("Somebunny Brought the Whole Warren")
+to 100/100 so Baylen vs Bello head-to-head becomes possible. Baseline
+26/100. Slice 1 (841fd84): Arcane Signet/Branchloft/Brushland/Horizon
+Canopy/Plains -> 32/100. Slice 2 (6c93a35): token makers Hop to It,
+Generous Gift, Grand Crescendo, Secure the Wastes, Awaken the Woods,
+Halo Fountain (live bundles all pass) -> 38/100, extraction 154/949.
+Both pushed origin/main + branch; Bello still 100/100.
+Slice 3 (baylen-etb-3) PARTIAL UNVERIFIED in tree at pause: Hare Apparent
++ Craterhoof Behemoth extracted (new xmage_etb_tokens.rs), Farmer Cotton/
+Springleaf Parade/Warren Warleader not done, no live bundles/gates yet.
+Resume: inspect diff vs 6c93a35, finish slice, then family slices
+(convoke, library search, exile removal, static/no-constructor, lands,
+misc — errors in simulation/reports/baylen.compile.json). After 100/100:
+Baylen goldfish if harness generalizes + head-to-head gap assessment.
+
 # Bello deck — progress to 100/100
 
 Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
