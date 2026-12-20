@@ -6,7 +6,7 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## Etali + Hanweir Battlements + Urza's Saga slice finished Dec 20, 2026 — Bello 98/100, extraction 148/949 (UNCOMMITTED: coordinator verifies and commits)
+## Etali + Hanweir Battlements + Urza's Saga slice finished Dec 20, 2026 — Bello 98/100, extraction 148/949 (commit df1c938, pushed origin/main + branch)
 
 - Resumed the PARTIAL Hanweir scaffolding from base f193141 (cancelled by the Dec 19
   23:10 UTC Pro-limit pause). Inspected against f193141 and kept as-is: IR
@@ -47,6 +47,13 @@ every verified slice (Matthew, Dec 14, 2026).
   documented); Hanweir played as a {C} land with activations held.
 - Remaining: Trading Post + Unwinding Clock only — blocked/unwaived, need live.json; never
   waive.
+
+- benchmark-goldfish refuses to run at 98/100: "compiled deck has 2
+  unsupported cards; refusing success-shaped simulation" (fail-closed).
+- Only Trading Post + Unwinding Clock remain, blocked/unwaived (pinned-XMage
+  divergences, no upstream tracker). Waiver decision escalated to Matthew
+  Dec 20, 2026: file upstream issues then tracked waivers, waive without
+  tracker, or leave blocked at 98/100.
 
 ## The One Ring + Trumpeting Carnosaur slice finished Dec 19, 2026 — Bello 95/100, extraction 145/949
 
