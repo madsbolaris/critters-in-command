@@ -95,10 +95,33 @@ fn write_card(output: &mut String, card: &CardDefinition, indent: usize) -> Resu
     line(output, indent + 1, "],");
     match card.other_face.as_deref() {
         None => line(output, indent + 1, "other_face: None,"),
+        Some(crate::ir::OtherFace::TransformBack {
+            face,
+            color_indicator,
+        }) => {
+            output.push_str(&"    ".repeat(indent + 1));
+            output.push_str("other_face: Some(Box::new(OtherFace::TransformBack {\n");
+            let mut written = String::new();
+            write_card(&mut written, face, indent + 2)?;
+            output.push_str(&"    ".repeat(indent + 2));
+            output.push_str("face: ");
+            output.push_str(written.trim_start());
+            output.push_str(",\n");
+            write_vec(
+                output,
+                indent + 2,
+                "color_indicator",
+                color_indicator,
+                |color| format!("Color::{color:?}"),
+            );
+            output.push_str(&"    ".repeat(indent + 1));
+            output.push_str("})),\n");
+        }
         Some(face) => {
             let (variant, definition) = match face {
                 crate::ir::OtherFace::ModalBack(back) => ("ModalBack", back),
                 crate::ir::OtherFace::Adventure(adventure) => ("Adventure", adventure),
+                crate::ir::OtherFace::TransformBack { .. } => unreachable!("handled above"),
             };
             output.push_str(&"    ".repeat(indent + 1));
             output.push_str(&format!("other_face: Some(Box::new(OtherFace::{variant}("));
@@ -517,6 +540,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
                 "TriggerEvent::ControlledCreatureEnters {{ minimum_power: {minimum_power} }}"
             );
         }
+        TriggerEvent::SagaChapter { chapter } => {
+            return format!("TriggerEvent::SagaChapter {{ chapter: {chapter} }}");
+        }
         TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power } => {
             return format!(
                 "TriggerEvent::ThisOrAnotherControlledCreatureEnters {{ minimum_power: {minimum_power} }}"
@@ -845,6 +871,62 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             output,
             indent,
             &format!("Effect::Discover {{ amount: {amount} }},"),
+        ),
+        Effect::EachPlayerExilesUntilNonlandYouMayCastFree => line(
+            output,
+            indent,
+            "Effect::EachPlayerExilesUntilNonlandYouMayCastFree,",
+        ),
+        Effect::TransformSource => line(output, indent, "Effect::TransformSource,"),
+        Effect::DamagedPlayerGetsPoisonCountersEqualToDamage => line(
+            output,
+            indent,
+            "Effect::DamagedPlayerGetsPoisonCountersEqualToDamage,",
+        ),
+        Effect::SagaLoreCounters { final_chapter } => line(
+            output,
+            indent,
+            &format!("Effect::SagaLoreCounters {{ final_chapter: {final_chapter} }},"),
+        ),
+        Effect::SourceGainsAbility { ability } => {
+            line(output, indent, "Effect::SourceGainsAbility {");
+            line(output, indent + 1, "ability: Box::new(");
+            write_ability(output, ability, indent + 2)?;
+            line(output, indent + 1, "),");
+            line(output, indent, "},");
+        }
+        Effect::SearchLibraryPutArtifactWithManaCost { costs } => {
+            let costs = costs
+                .iter()
+                .map(|cost| {
+                    format!(
+                        "vec![{}]",
+                        cost.iter()
+                            .copied()
+                            .map(mana_symbol)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            line(
+                output,
+                indent,
+                &format!(
+                    "Effect::SearchLibraryPutArtifactWithManaCost {{ costs: vec![{costs}] }},"
+                ),
+            )
+        }
+        Effect::BoostSourcePerArtifactYouControl => {
+            line(output, indent, "Effect::BoostSourcePerArtifactYouControl,")
+        }
+        Effect::MeldSourceWith { partner, melded } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::MeldSourceWith {{ partner: {partner:?}.into(), melded: {melded:?}.into() }},"
+            ),
         ),
         Effect::PlayersCantActivateLoyaltyAbilities => line(
             output,
@@ -1422,6 +1504,7 @@ fn mana_symbol(value: ManaSymbol) -> String {
         ManaSymbol::Colorless => "ManaSymbol::Colorless".into(),
         ManaSymbol::Generic(amount) => format!("ManaSymbol::Generic({amount})"),
         ManaSymbol::X => "ManaSymbol::X".into(),
+        ManaSymbol::PhyrexianGreen => "ManaSymbol::PhyrexianGreen".into(),
     }
 }
 
@@ -1496,6 +1579,7 @@ fn counter_type(value: CounterType) -> &'static str {
         CounterType::PlusOnePlusOne => "CounterType::PlusOnePlusOne",
         CounterType::Wish => "CounterType::Wish",
         CounterType::Burden => "CounterType::Burden",
+        CounterType::Lore => "CounterType::Lore",
     }
 }
 

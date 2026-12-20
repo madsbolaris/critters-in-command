@@ -1,0 +1,63 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "99395a910fa493134ee5bf09c3391fdd8ac553c495353277f774ac66f0583eae",
+  "adapter_source_sha256": "095de647f42711d142b970eeb46d02cac13f72776e4b7a91ddfa34874eef6b69",
+  "prompt_sha256": "e94756e33e1c69281267ff5edd24262808f73da4390841a5d03ab30b897aa86a",
+  "scenarios": {
+    "each-player-exiles-cast-both": {
+      "method": "etaliExilesUntilNonlandAndCastsBothFree",
+      "status": "passed",
+      "semantics": [
+        "when Etali enters, each player exiles cards from the top of their library until they exile a nonland card",
+        "the controller casts any number of the exiled nonland cards without paying their mana costs, including an opponent's card",
+        "the cast spells resolve under the controller's control"
+      ]
+    },
+    "cast-opponents-card": {
+      "method": "etaliCastsOpponentsCardUnderYourControl",
+      "status": "passed",
+      "semantics": [
+        "a library with no nonland card is exiled entirely",
+        "the opponent's exiled nonland card is cast free and its permanent is controlled by Etali's controller"
+      ]
+    },
+    "decline-leaves-exiled": {
+      "method": "etaliDeclinedCardStaysExiled",
+      "status": "passed",
+      "semantics": [
+        "casting is optional: a declined card stays in exile",
+        "a player with an empty library exiles nothing"
+      ]
+    },
+    "transform-pay-life": {
+      "method": "transformPayingLifeMakesPrimalSickness",
+      "status": "passed",
+      "semantics": [
+        "{9}{G/P}: transform Etali; the {G/P} can be paid with 2 life",
+        "the back face Etali, Primal Sickness is an 11/11 trample indestructible creature"
+      ]
+    },
+    "transform-sorcery-speed": {
+      "method": "transformIsSorcerySpeedOnly",
+      "status": "passed",
+      "semantics": [
+        "the transform can be activated only as a sorcery: not during the upkeep, but in the main phase with an empty stack"
+      ]
+    },
+    "primal-sickness-poison": {
+      "method": "primalSicknessCombatDamageGivesPoison",
+      "status": "passed",
+      "semantics": [
+        "whenever Etali, Primal Sickness deals combat damage to a player, they get that many poison counters"
+      ]
+    },
+    "front-face-stats": {
+      "method": "etaliIsASevenSevenTrampler",
+      "status": "passed",
+      "semantics": [
+        "Etali, Primal Conqueror is a 7/7 creature with trample"
+      ]
+    }
+  }
+}

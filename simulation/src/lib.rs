@@ -12,8 +12,10 @@ pub mod verifier;
 pub mod xmage;
 pub mod xmage_alt_cost_modal;
 pub mod xmage_cube_rings;
+pub mod xmage_etali;
 pub mod xmage_faces;
 pub mod xmage_flail_fanatic_vaultborn;
+pub mod xmage_hanweir;
 pub mod xmage_jeskas_will;
 pub mod xmage_land_trigger_overload;
 pub mod xmage_lands;
@@ -24,6 +26,7 @@ pub mod xmage_ring_carnosaur;
 pub mod xmage_sokenzan_utopia_rex;
 pub mod xmage_spell;
 pub mod xmage_upkeep_draw;
+pub mod xmage_urzas_saga;
 pub mod xmage_vehicle_historic;
 
 #[cfg(test)]

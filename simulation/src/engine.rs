@@ -61,7 +61,9 @@ impl TryFrom<ManaSymbol> for ColoredMana {
             ManaSymbol::Red => Ok(Self::Red),
             ManaSymbol::Green => Ok(Self::Green),
             ManaSymbol::Colorless => Ok(Self::Colorless),
-            ManaSymbol::Generic(_) | ManaSymbol::X => Err(EngineError::InvalidManaChoice),
+            ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => {
+                Err(EngineError::InvalidManaChoice)
+            }
         }
     }
 }
@@ -276,6 +278,13 @@ pub struct DiedPermanent {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// This permanent gained an ability for as long as it stays this object (Urza's Saga's
+    /// chapter I and II).
+    AbilityGained(ObjectId),
+    /// This Saga was sacrificed by the Saga state-based action (CR 714.4).
+    SagaSacrificed(ObjectId),
+    /// Etali's trigger: this player cast this exiled card without paying its mana cost.
+    EtaliCastFree(PlayerId, CardInstanceId),
     /// This player gained protection from everything until their next turn (The One Ring).
     PlayerGainedProtectionFromEverything(PlayerId),
     /// This player's protection from everything ended as their turn began.
@@ -633,6 +642,11 @@ pub struct GameState {
     /// (`sync_faces`), so in every other zone it has its full definition again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     face_restore: BTreeMap<CardInstanceId, CardDefinition>,
+    /// The definition (without gained abilities) of each battlefield card that gained an
+    /// ability for as long as it stays the same object (`Effect::SourceGainsAbility`), with
+    /// that object. Restored as soon as the card is no longer that battlefield object.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    gained_restore: BTreeMap<CardInstanceId, (game::ObjectId, CardDefinition)>,
     /// Adventurer cards on the stack that were cast as their adventure (`cast_adventure`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     adventure_spells: BTreeSet<CardInstanceId>,
@@ -685,6 +699,7 @@ impl GameState {
             pending_dies: Vec::new(),
             dies_watch: BTreeMap::new(),
             face_restore: BTreeMap::new(),
+            gained_restore: BTreeMap::new(),
             adventure_spells: BTreeSet::new(),
             adventure_exile: BTreeMap::new(),
             milled_creature_choice: None,
@@ -1593,6 +1608,17 @@ impl GameState {
             let controller = object.controller.get() as usize;
             let abilities_removed = object.abilities_removed;
             let entered_id = self.legacy_object_id(card)?;
+            // "As this Saga enters, ... add a lore counter" (CR 714.3a): chapter I triggers
+            // with the other enters triggers.
+            if !abilities_removed
+                && self
+                    .definitions
+                    .get(&card)
+                    .and_then(Self::saga_final_chapter)
+                    .is_some()
+            {
+                self.add_lore_counter(card)?;
+            }
             if !abilities_removed && let Some(definition) = self.definitions.get(&card).cloned() {
                 self.queue_source_triggers(
                     &definition,
@@ -2988,6 +3014,112 @@ impl GameState {
         Ok(())
     }
 
+    /// Resolve the top object, Etali, Primal Conqueror's ETB trigger
+    /// (`Effect::EachPlayerExilesUntilNonlandYouMayCastFree`), with the controller's ordered
+    /// cast list, in XMage's `EtaliPrimalConquerorEffect` order:
+    ///
+    /// 1. Starting with the controller and continuing in turn order, each player exiles cards
+    ///    from the top of their library one at a time until they exile a nonland card (or the
+    ///    library runs out).
+    /// 2. The controller casts the cards in `cast`, in order (the last cast is on top), each
+    ///    without paying its mana cost (like Discover's free cast: shapes the cast can't model
+    ///    — instants, sorceries, Auras, X costs, no mana cost — fail closed with
+    ///    `UnsupportedCopyOrFreeCast`). Each must be one of the nonland cards exiled this way,
+    ///    at most once (`InvalidEtaliChoice`); an empty list casts nothing. Cards not cast stay
+    ///    in exile.
+    ///
+    /// A commander or a two-faced card among the exiled cards fails closed
+    /// (`UnsupportedRandomSpellShape`). Any other top object is `UnexpectedRandomChoice`.
+    /// Failure leaves the state unchanged.
+    pub fn resolve_top_with_etali_choice(
+        &mut self,
+        cast: &[CardInstanceId],
+    ) -> Result<(), EngineError> {
+        self.require_no_pending_dies()?;
+        let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
+        if object.effects != [Effect::EachPlayerExilesUntilNonlandYouMayCastFree]
+            || object.spell_card.is_some()
+            || !object.targets.is_empty()
+        {
+            return Err(EngineError::UnexpectedRandomChoice);
+        }
+        let mut next = self.clone();
+        next.stack.pop();
+        let controller = object.controller;
+        if let Some(condition) = &object.intervening_if
+            && !next.intervening_if_holds(condition, controller, object.source_id)?
+        {
+            next.events
+                .push(Event::InterveningIfFailed(object.source_id));
+            next.sync_zone_counts()?;
+            *self = next;
+            return Ok(());
+        }
+        let players = next.players.len();
+        let mut nonland = Vec::new();
+        for offset in 0..players {
+            let owner = (controller + offset) % players;
+            let player = game::PlayerId::new(owner as u32);
+            if next
+                .game
+                .player(player)
+                .map_err(EngineError::Game)?
+                .eliminated
+            {
+                continue;
+            }
+            let library: Vec<CardInstanceId> = next
+                .game
+                .cards_in(game::Zone::Library(player))
+                .iter()
+                .rev()
+                .copied()
+                .collect();
+            let mut exiled = Vec::new();
+            for card in library {
+                if next.game.card(card).map_err(EngineError::Game)?.commander {
+                    return Err(EngineError::UnsupportedRandomSpellShape);
+                }
+                let definition = next
+                    .definitions
+                    .get(&card)
+                    .ok_or(EngineError::MissingDefinition)?;
+                if definition.other_face.is_some() {
+                    return Err(EngineError::UnsupportedRandomSpellShape);
+                }
+                let land = definition.card_types.contains(&CardType::Land);
+                next.game
+                    .move_card(card, game::Zone::Exile)
+                    .map_err(EngineError::Game)?;
+                exiled.push(card);
+                if !land {
+                    nonland.push(card);
+                    break;
+                }
+            }
+            if !exiled.is_empty() {
+                next.events
+                    .push(Event::CardsExiledFromLibraryTop(owner, exiled));
+            }
+        }
+        next.sync_zone_counts()?;
+        let mut seen = BTreeSet::new();
+        for card in cast {
+            if !nonland.contains(card) || !seen.insert(*card) {
+                return Err(EngineError::InvalidEtaliChoice);
+            }
+        }
+        for card in cast {
+            next.put_free_permanent_spell_on_stack(*card, controller)?;
+            next.events.push(Event::EtaliCastFree(controller, *card));
+        }
+        next.sync_zone_counts()?;
+        next.queue_entry_triggers(&self.registered_permanents)?;
+        next.queue_dies_triggers()?;
+        *self = next;
+        Ok(())
+    }
+
     fn resolve_discover(
         &mut self,
         controller: PlayerId,
@@ -3255,6 +3387,7 @@ impl GameState {
             .collect();
         for card in departed {
             self.face_restore.remove(&card);
+            self.gained_restore.remove(&card);
             self.definitions.remove(&card);
             self.token_definitions.remove(&card);
             self.color_overrides.remove(&card);
@@ -3262,6 +3395,7 @@ impl GameState {
                 self.permanents.remove(&old_id);
             }
         }
+        self.sync_gained_abilities()?;
         self.sync_faces()?;
         for (index, player) in self.players.iter_mut().enumerate() {
             let id = game::PlayerId::new(index as u32);
@@ -4622,7 +4756,7 @@ impl GameState {
                     // Wish and burden counters live only in the shared game's counter map,
                     // so the source must be a registered card; a legacy-only source fails
                     // closed.
-                    CounterType::Wish | CounterType::Burden => {
+                    CounterType::Wish | CounterType::Burden | CounterType::Lore => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -4657,6 +4791,11 @@ impl GameState {
             .players
             .get(controller)
             .ok_or(EngineError::UnknownPlayer)?;
+        // Phyrexian mana ({G} or 2 life, CR 107.4f) is not modeled: fail closed before
+        // anything is paid.
+        if symbols.contains(&ManaSymbol::PhyrexianGreen) {
+            return Err(EngineError::UnsupportedPhyrexianMana);
+        }
         plan_mana_payment_with_restricted(&player.mana, player.restricted_mana, symbols)
             .ok_or(EngineError::CannotPayMana)
     }
@@ -4778,7 +4917,7 @@ impl GameState {
                             .checked_sub(*amount)
                             .ok_or(EngineError::IllegalSelection)?;
                     }
-                    CounterType::Wish | CounterType::Burden => {
+                    CounterType::Wish | CounterType::Burden | CounterType::Lore => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -5887,6 +6026,7 @@ impl GameState {
         next.sync_zone_counts()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
         next.queue_dies_triggers()?;
+        next.saga_state_based_actions()?;
         *self = next;
         Ok(())
     }
@@ -6280,6 +6420,26 @@ impl GameState {
                             )
                             .map_err(|_| EngineError::ArithmeticOverflow)?;
                             creature_boosts.push((colors, colors));
+                        }
+                        continue;
+                    }
+                    // The Construct token (layer 7c): +1/+1 for each artifact its controller
+                    // controls, itself included.
+                    if let Effect::BoostSourcePerArtifactYouControl = effect {
+                        if *source_id == permanent_id
+                            && !self.registered_source_lost_abilities(*source_id)
+                        {
+                            let artifacts = i32::try_from(
+                                self.permanents
+                                    .values()
+                                    .filter(|other| {
+                                        other.controller == source.controller
+                                            && other.card_types.contains(&CardType::Artifact)
+                                    })
+                                    .count(),
+                            )
+                            .map_err(|_| EngineError::ArithmeticOverflow)?;
+                            creature_boosts.push((artifacts, artifacts));
                         }
                         continue;
                     }
@@ -7730,6 +7890,31 @@ impl GameState {
         }
         let players = self.players.len();
         let active = self.active_player;
+        // CR 714.3b: as the active player's precombat main phase begins, they put a lore
+        // counter on each Saga they control (a turn-based action, before the step's other
+        // triggers are put on the stack).
+        if event == TriggerEvent::BeginningOfFirstMain {
+            let sagas: Vec<CardInstanceId> = self
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .copied()
+                .filter(|card| {
+                    self.registered_permanents.contains_key(card)
+                        && self
+                            .definitions
+                            .get(card)
+                            .and_then(Self::saga_final_chapter)
+                            .is_some()
+                        && self.game.object(*card).is_ok_and(|object| {
+                            object.controller.get() as usize == active && !object.abilities_removed
+                        })
+                })
+                .collect();
+            for card in sagas {
+                self.add_lore_counter(card)?;
+            }
+        }
         let mut sources = Vec::new();
         for (card, definition) in &self.definitions {
             if !self.game.contains_card(*card)
@@ -8152,6 +8337,43 @@ impl GameState {
                         }
                     }
                 }
+                Effect::MeldSourceWith { partner, .. } => {
+                    // CR 701.42c / XMage `MeldEffect`: only if the controller both owns and
+                    // controls the source and a permanent named `partner` does anything happen;
+                    // otherwise nothing happens (no last known information is needed).
+                    let owns_and_controls =
+                        |state: &Self, card: CardInstanceId| -> Result<bool, EngineError> {
+                            Ok(state
+                                .game
+                                .card(card)
+                                .map_err(EngineError::Game)?
+                                .owner
+                                .get() as usize
+                                == controller
+                                && state
+                                    .game
+                                    .object(card)
+                                    .map_err(EngineError::Game)?
+                                    .controller
+                                    .get() as usize
+                                    == controller)
+                        };
+                    if let Some(source) = self.registered_card_on_battlefield(source_id)
+                        && owns_and_controls(self, source)?
+                    {
+                        for card in self.game.cards_in(game::Zone::Battlefield).to_vec() {
+                            if card != source
+                                && self
+                                    .definitions
+                                    .get(&card)
+                                    .is_some_and(|definition| definition.name == *partner)
+                                && owns_and_controls(self, card)?
+                            {
+                                return Err(EngineError::UnsupportedMeld);
+                            }
+                        }
+                    }
+                }
                 Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn => {
                     self.protected_players.insert(controller);
                     self.events
@@ -8192,8 +8414,29 @@ impl GameState {
                     *self.players[controller].mana.entry(color).or_default() += 1;
                     self.events.push(Event::ManaAdded(controller, color, 1));
                 }
+                // Resolved only through `resolve_top_with_etali_choice` (the ordered cast list).
+                Effect::EachPlayerExilesUntilNonlandYouMayCastFree => {
+                    return Err(EngineError::MissingRandomChoice);
+                }
+                Effect::TransformSource => return Err(EngineError::UnsupportedTransform),
+                Effect::DamagedPlayerGetsPoisonCountersEqualToDamage => {
+                    return Err(EngineError::UnsupportedPoison);
+                }
+                Effect::SourceGainsAbility { ability } => {
+                    self.source_gains_ability(source_id, ability)?;
+                }
+                Effect::SearchLibraryPutArtifactWithManaCost { costs } => {
+                    self.search_artifact_with_mana_cost(
+                        controller,
+                        costs,
+                        &search_choice,
+                        &entry_choice,
+                    )?;
+                }
                 // Static; never resolves from the stack.
-                Effect::BoostColorlessCreaturesYouControl { .. }
+                Effect::SagaLoreCounters { .. }
+                | Effect::BoostSourcePerArtifactYouControl
+                | Effect::BoostColorlessCreaturesYouControl { .. }
                 | Effect::BoostCreaturesYouControl { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
                 | Effect::AlternativeCost { .. } => {
@@ -8345,7 +8588,7 @@ impl GameState {
                             }
                             // Wish and burden counters are stored only on registered game
                             // objects; an unregistered legacy source fails closed.
-                            CounterType::Wish | CounterType::Burden => {
+                            CounterType::Wish | CounterType::Burden | CounterType::Lore => {
                                 let card = self
                                     .registered_card_on_battlefield(source_id)
                                     .ok_or(EngineError::StaticEffectCannotResolve)?;
@@ -8905,6 +9148,217 @@ impl GameState {
         self.enter_battlefield_without_triggers(card, controller, entry_choice.clone(), false)?;
         self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
         Ok(())
+    }
+
+    /// `Effect::SourceGainsAbility`: if the source is still on the battlefield as the same
+    /// object, it gains `ability` (appended to its definition) until it is no longer that
+    /// object (`sync_gained_abilities`); a source that left gains nothing.
+    fn source_gains_ability(
+        &mut self,
+        source_id: ObjectId,
+        ability: &Ability,
+    ) -> Result<(), EngineError> {
+        let Some(card) = self.registered_card_on_battlefield(source_id) else {
+            return Ok(());
+        };
+        let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+        let definition = self
+            .definitions
+            .get(&card)
+            .cloned()
+            .ok_or(EngineError::MissingDefinition)?;
+        self.gained_restore
+            .entry(card)
+            .or_insert_with(|| (object, definition.clone()));
+        let mut gained = definition;
+        gained.abilities.push(ability.clone());
+        self.definitions.insert(card, gained);
+        self.events.push(Event::AbilityGained(source_id));
+        Ok(())
+    }
+
+    /// Drop gained abilities (`Effect::SourceGainsAbility`) from every card that is no longer
+    /// the battlefield object that gained them.
+    fn sync_gained_abilities(&mut self) -> Result<(), EngineError> {
+        let stashed: Vec<_> = self.gained_restore.keys().copied().collect();
+        for card in stashed {
+            let still = self.game.zone_of(card) == Ok(game::Zone::Battlefield)
+                && self.game.card(card).map(|data| data.object_id).ok()
+                    == self.gained_restore.get(&card).map(|(object, _)| *object);
+            if !still && let Some((_, original)) = self.gained_restore.remove(&card) {
+                self.definitions.insert(card, original);
+            }
+        }
+        Ok(())
+    }
+
+    /// Urza's Saga's chapter III (`Effect::SearchLibraryPutArtifactWithManaCost`): at most one
+    /// artifact card in `controller`'s library whose mana cost is exactly one of `costs` (a
+    /// card with no mana cost never matches) is put onto the battlefield under their control,
+    /// then the library is shuffled. Failing to find is always legal (`Decline`); `FirstLegal`
+    /// puts the first such card in library order. Any other selection is `IllegalSelection`.
+    fn search_artifact_with_mana_cost(
+        &mut self,
+        controller: PlayerId,
+        costs: &[Vec<ManaSymbol>],
+        choice: &LibrarySearchChoice,
+        entry_choice: &game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let library = self.game.cards_in(game::Zone::Library(player)).to_vec();
+        let mut legal = Vec::new();
+        for card in &library {
+            let definition = self
+                .definitions
+                .get(card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if definition.card_types.contains(&CardType::Artifact)
+                && costs.contains(&definition.mana_cost)
+            {
+                legal.push(*card);
+            }
+        }
+        let selected: Vec<CardInstanceId> = match choice {
+            LibrarySearchChoice::FirstLegal => legal.first().copied().into_iter().collect(),
+            LibrarySearchChoice::Decline => Vec::new(),
+            LibrarySearchChoice::Select(selected) => selected.clone(),
+        };
+        if selected.len() > 1 || selected.iter().any(|card| !legal.contains(card)) {
+            return Err(EngineError::IllegalSelection);
+        }
+        for card in &selected {
+            self.enter_battlefield_without_triggers(
+                *card,
+                controller,
+                entry_choice.clone(),
+                false,
+            )?;
+        }
+        if !selected.is_empty() {
+            self.events
+                .push(Event::CardsPutOntoBattlefield(selected.clone()));
+        }
+        self.game
+            .shuffle_library(player)
+            .map_err(EngineError::Game)?;
+        self.sync_zone_counts()?;
+        self.events.push(Event::LibrarySearchResolved {
+            revealed: vec![],
+            selected,
+            shuffled: true,
+        });
+        Ok(())
+    }
+
+    /// The final chapter of a Saga definition (`Effect::SagaLoreCounters`), if it is one.
+    fn saga_final_chapter(definition: &CardDefinition) -> Option<u8> {
+        definition.abilities.iter().find_map(|ability| {
+            match (ability.kind, ability.effects.as_slice()) {
+                (AbilityKind::Static, [Effect::SagaLoreCounters { final_chapter }]) => {
+                    Some(*final_chapter)
+                }
+                _ => None,
+            }
+        })
+    }
+
+    /// Put a lore counter on the Saga `card` (CR 714.3a-b) and queue every chapter ability
+    /// whose number the lore count reached from below (CR 714.2b). Prevented counters
+    /// (`prevent_counters`) trigger nothing.
+    fn add_lore_counter(&mut self, card: CardInstanceId) -> Result<(), EngineError> {
+        let definition = self
+            .definitions
+            .get(&card)
+            .cloned()
+            .ok_or(EngineError::MissingDefinition)?;
+        let source_id = self.legacy_object_id(card)?;
+        let controller = self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .controller
+            .get() as usize;
+        if self.modifiers.prevent_counters {
+            self.events
+                .push(Event::CountersPrevented(source_id, CounterType::Lore, 1));
+            return Ok(());
+        }
+        let before = self.counters_on(card, CounterType::Lore)?;
+        let object = self.game.object_mut(card).map_err(EngineError::Game)?;
+        let current = object
+            .counters
+            .entry(CounterType::Lore.game_counter_name().to_owned())
+            .or_default();
+        *current = current
+            .checked_add(1)
+            .ok_or(EngineError::ArithmeticOverflow)?;
+        let after = *current;
+        self.events
+            .push(Event::CountersAdded(source_id, CounterType::Lore, 1));
+        for chapter in before.saturating_add(1)..=after {
+            let Ok(chapter) = u8::try_from(chapter) else {
+                break;
+            };
+            self.queue_source_triggers(
+                &definition,
+                TriggerEvent::SagaChapter { chapter },
+                controller,
+                source_id,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The Saga state-based action (CR 714.4): every registered battlefield Saga with chapter
+    /// abilities (abilities not removed) whose lore count is at least its final chapter, and
+    /// that is not the source of a chapter ability still on the stack, is sacrificed by its
+    /// controller (put into its owner's graveyard).
+    fn saga_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let mut sacrificed = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            let Some(final_chapter) = Self::saga_final_chapter(definition) else {
+                continue;
+            };
+            let object = self.game.object(*card).map_err(EngineError::Game)?;
+            if object.abilities_removed {
+                continue;
+            }
+            let lore = object
+                .counters
+                .get(CounterType::Lore.game_counter_name())
+                .copied()
+                .unwrap_or_default();
+            let chapter_pending = self.stack.iter().any(|item| {
+                item.source_id == *id
+                    && item.spell_card.is_none()
+                    && definition.abilities.iter().any(|ability| {
+                        matches!(
+                            ability.trigger,
+                            Some(crate::ir::Trigger {
+                                event: TriggerEvent::SagaChapter { .. },
+                                ..
+                            })
+                        ) && ability.effects == item.effects
+                    })
+            });
+            if lore >= u32::from(final_chapter) && !chapter_pending {
+                sacrificed.push((*card, *id));
+            }
+        }
+        for (card, id) in sacrificed {
+            let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(card, game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::SagaSacrificed(id));
+        }
+        self.sync_zone_counts()
     }
 
     /// Resolve Moonsilver Key's search (`Effect::SearchLibraryPutInHandManaArtifactOrBasicLand`):
@@ -9546,6 +10000,8 @@ fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
             ManaSymbol::Black => Color::Black,
             ManaSymbol::Red => Color::Red,
             ManaSymbol::Green => Color::Green,
+            // Etali's {G/P} is only ever in an activation cost, never a card's mana cost.
+            ManaSymbol::PhyrexianGreen => Color::Green,
             ManaSymbol::Colorless | ManaSymbol::Generic(_) | ManaSymbol::X => continue,
         };
         if !colors.contains(&color) {
@@ -9985,6 +10441,20 @@ pub enum EngineError {
     /// discovered, or the bottom order not exactly the other exiled cards.
     /// (`MissingRandomChoice` covers a missing answer.)
     InvalidDiscoverChoice,
+    /// A meld ability resolved while its controller owns and controls both meld halves: the
+    /// meld itself (exile both, return them as one melded permanent) is not modeled.
+    UnsupportedMeld,
+    /// A cost containing Phyrexian mana (Etali's `{9}{G/P}`) would be paid: choosing between
+    /// {G} and 2 life is not modeled.
+    UnsupportedPhyrexianMana,
+    /// A permanent would transform (`Effect::TransformSource`): transforming is not modeled.
+    UnsupportedTransform,
+    /// Etali, Primal Sickness's poison trigger resolved (never reachable: transforming fails
+    /// closed), or a player would get poison counters outside toxic.
+    UnsupportedPoison,
+    /// Etali's exile-and-cast trigger resolved with answers it can't use: a card that isn't one
+    /// of the nonland cards it exiled, or the same card twice.
+    InvalidEtaliChoice,
 }
 
 #[cfg(test)]

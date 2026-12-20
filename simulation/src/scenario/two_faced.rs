@@ -131,6 +131,8 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         {
             Some(Some(Shape::MonsterManual))
         }
+        // Etali's transforming back face belongs to `etali_saga`.
+        Some(OtherFace::TransformBack { .. }) if crate::ir::is_etali_card(card) => Some(None),
         Some(_) => None,
     }
 }

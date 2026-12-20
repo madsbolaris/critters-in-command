@@ -14,8 +14,10 @@ mod activated;
 mod alt_cost_modal;
 mod cube_rings;
 mod entered;
+mod etali_saga;
 mod etb_draw;
 mod flail_fanatic_vaultborn;
+mod hanweir;
 mod land_trigger_overload;
 mod lands;
 mod metalcraft;
@@ -36,10 +38,12 @@ pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard,
 pub use alt_cost_modal::{AcCard, AcRole, AcScenario, AcStep, AcZone};
 pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
+pub use etali_saga::{EsCard, EsProbe, EsRole, EsScenario, EsStep, EsZone};
 pub use etb_draw::{EtbAttack, EtbDefender, EtbDrawScenario, EtbDrawStep, EtbRef, EtbRole};
 pub use flail_fanatic_vaultborn::{
     FfvCard, FfvProbe, FfvRole, FfvScenario, FfvStep, FfvTarget, FfvZone,
 };
+pub use hanweir::{HwCard, HwRole, HwScenario, HwStep, HwZone};
 pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
 pub use lands::{LdCard, LdRole, LdScenario, LdStep, LdZone};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
@@ -268,6 +272,16 @@ pub enum ScenarioAction {
     /// ability, in a registered world with every choice an explicit answer.
     RingCarnosaur {
         case: RcScenario,
+    },
+    /// Hanweir Battlements' meld ability: resolves to nothing without an owned, controlled
+    /// Hanweir Garrison; with one it fails closed (the meld is not modeled).
+    Hanweir {
+        case: HwScenario,
+    },
+    /// Etali, Primal Conqueror's exile-and-cast trigger and fail-closed transform, and Urza's
+    /// Saga's lore counters, chapters, gained abilities, Construct, search, and sacrifice.
+    EtaliSaga {
+        case: EsScenario,
     },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
@@ -565,6 +579,12 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(ring_carnosaur) = ring_carnosaur::generate(card) else {
         return scenarios;
     };
+    let Some(hanweir) = hanweir::generate(card) else {
+        return scenarios;
+    };
+    let Some(etali_saga) = etali_saga::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -586,6 +606,8 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(flail_fanatic_vaultborn);
     scenarios.extend(two_faced);
     scenarios.extend(ring_carnosaur);
+    scenarios.extend(hanweir);
+    scenarios.extend(etali_saga);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -631,6 +653,14 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         }
         // The One Ring's and Trumpeting Carnosaur's abilities belong to `ring_carnosaur`.
         if ring_carnosaur::owns_ability(ability) {
+            continue;
+        }
+        // Hanweir Battlements' meld ability belongs to `hanweir`.
+        if hanweir::owns_ability(ability) {
+            continue;
+        }
+        // Etali's and Urza's Saga's parts belong to `etali_saga`.
+        if etali_saga::owns_ability(ability) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -804,6 +834,8 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             || portal_key_forge::owns_ability(ability)
             || flail_fanatic_vaultborn::owns_ability(ability)
             || ring_carnosaur::owns_ability(ability)
+            || hanweir::owns_ability(ability)
+            || etali_saga::owns_ability(ability)
         {
             continue;
         }
@@ -1269,7 +1301,7 @@ fn colored_mana(symbol: ManaSymbol) -> Option<ColoredMana> {
         ManaSymbol::Red => Some(ColoredMana::Red),
         ManaSymbol::Green => Some(ColoredMana::Green),
         ManaSymbol::Colorless => Some(ColoredMana::Colorless),
-        ManaSymbol::Generic(_) | ManaSymbol::X => None,
+        ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => None,
     }
 }
 
@@ -1432,6 +1464,12 @@ pub fn execute(
     }
     if let ScenarioAction::RingCarnosaur { case } = action {
         return ring_carnosaur::execute(card, case);
+    }
+    if let ScenarioAction::Hanweir { case } = action {
+        return hanweir::execute(card, case);
+    }
+    if let ScenarioAction::EtaliSaga { case } = action {
+        return etali_saga::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

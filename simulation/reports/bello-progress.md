@@ -6,19 +6,47 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
 every verified slice (Matthew, Dec 14, 2026).
 
-## PAUSED Dec 19, 2026 — Claude Pro 5-hour limit, resets 23:10 UTC; Bello 95/100
+## Etali + Hanweir Battlements + Urza's Saga slice finished Dec 20, 2026 — Bello 98/100, extraction 148/949 (UNCOMMITTED: coordinator verifies and commits)
 
-- Codex queueing generalization done first this window (cr.py/runstate
-  provider support, 88 tests, cron body updated; see
-  ~/workspace/claude-resume/README.md §9).
-- Etali + Hanweir Battlements + Urza's Saga slice PARTIAL and UNVERIFIED:
-  runtime restart killed the first Claude session, limit killed the second.
-  Hanweir scaffolding in tree on base f193141 (modified codegen/engine/ir/
-  lib/mutation/scenario/xmage/goldfish, new generated/hanweir_battlements.rs,
-  scenario/hanweir.rs, xmage_hanweir.rs, references bundle). Finish through
-  full gates on resume; never assume partial work correct.
-- Remaining after that slice: only Trading Post + Unwinding Clock,
-  blocked/unwaived — never waive.
+- Resumed the PARTIAL Hanweir scaffolding from base f193141 (cancelled by the Dec 19
+  23:10 UTC Pro-limit pause). Inspected against f193141 and kept as-is: IR
+  `Effect::MeldSourceWith` + exact shape (`is_hanweir_battlements_card`), extractor
+  `xmage_hanweir.rs`, engine (meld checks own+control of both on resolution: nothing
+  happens without the pair, `UnsupportedMeld` fails closed with it, matching XMage
+  `MeldEffect`'s "permanent named" filter), scenarios `scenario/hanweir.rs` (17), mutations,
+  goldfish (land for {C}; haste + meld held). Only fix: its live guidance's haste method
+  now uses Ember Hauler ({R}{R}) so XMage auto-pay can't spend Battlements' {C}.
+- Etali, Primal Conqueror (oracle from pinned `EtaliPrimalConqueror.java`,
+  `TransformingDoubleFacedCard`): `OtherFace::TransformBack { face, color_indicator }`,
+  `ManaSymbol::PhyrexianGreen`, `Effect::{EachPlayerExilesUntilNonlandYouMayCastFree,
+  TransformSource, DamagedPlayerGetsPoisonCountersEqualToDamage}`; exact shape
+  `is_etali_card`; extractor `xmage_etali.rs` (constructor templates + token-exact
+  local effect classes). Engine: ETB resolves only via `resolve_top_with_etali_choice`
+  (each player from the controller exiles until a nonland card; ordered free-cast list of
+  exiled nonland cards, opponents' cards cast under the controller; invalid list
+  `InvalidEtaliChoice`; instants/sorceries etc. `UnsupportedCopyOrFreeCast`; two-faced or
+  commander exiled `UnsupportedRandomSpellShape`; plain resolution `MissingRandomChoice`).
+  Fail closed: paying any `{G/P}` (`UnsupportedPhyrexianMana`, checked after sorcery
+  timing), `TransformSource` (`UnsupportedTransform`), back-face poison (`UnsupportedPoison`);
+  the back face never reaches the battlefield.
+- Urza's Saga (pinned `UrzasSaga.java`): `CounterType::Lore`, `TriggerEvent::SagaChapter`,
+  `Effect::{SagaLoreCounters, SourceGainsAbility, SearchLibraryPutArtifactWithManaCost,
+  BoostSourcePerArtifactYouControl}`, `TokenDefinition::karn_construct`; exact shape
+  `is_urzas_saga_card`; extractor `xmage_urzas_saga.rs`. Engine: lore counter as it enters
+  (played or put) and as its controller's precombat main begins (CR 714.3), chapter
+  triggers on crossing, gained abilities until it stops being that object, Construct
+  +1/+1 per artifact its controller controls, {0}/{1}-exact artifact search (no-cost
+  artifacts never match; fail to find legal), Saga SBA sacrifice once no chapter ability
+  is on the stack (CR 714.4).
+- Scenarios `scenario/etali_saga.rs`: 23 Etali + 21 Saga executed; all generic and 34
+  card-specific mutations (`etali_saga_mutations`) killed.
+- Live XMage (no AUTO_SERVER warning, no waivers): Hanweir Battlements 5/5 (attempt 1),
+  Etali 7/7 (attempt 1), Urza's Saga 5/5 (attempt 2: attempt 1's fail-to-find method
+  queued no target, XMage still prompts; the repair answers `TARGET_SKIP`).
+- Goldfish: Etali never cast, Urza's Saga never played/put (`is_held_etali_saga_card`,
+  documented); Hanweir played as a {C} land with activations held.
+- Remaining: Trading Post + Unwinding Clock only — blocked/unwaived, need live.json; never
+  waive.
 
 ## The One Ring + Trumpeting Carnosaur slice finished Dec 19, 2026 — Bello 95/100, extraction 145/949
 

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 95,
-  "unsupported_cards": 5,
+  "supported_cards": 98,
+  "unsupported_cards": 2,
   "cards": [
     {
       "name": "Bello, Bard of the Brambles",
@@ -1674,9 +1674,156 @@
     {
       "name": "Etali, Primal Conqueror",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "missing public XMage card class",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Etali, Primal Conqueror",
+        "mana_cost": [
+          {
+            "Generic": 5
+          },
+          "Red",
+          "Red"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "ELDER"
+          },
+          {
+            "Named": "DINOSAUR"
+          }
+        ],
+        "power": 7,
+        "toughness": 7,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EachPlayerExilesUntilNonlandYouMayCastFree"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": "SorcerySpeed",
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 9
+                },
+                "PhyrexianGreen"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              "TransformSource"
+            ]
+          }
+        ],
+        "other_face": {
+          "TransformBack": {
+            "face": {
+              "name": "Etali, Primal Sickness",
+              "mana_cost": [],
+              "supertypes": [
+                "Legendary"
+              ],
+              "card_types": [
+                "Creature"
+              ],
+              "subtypes": [
+                {
+                  "Named": "PHYREXIAN"
+                },
+                {
+                  "Named": "ELDER"
+                },
+                {
+                  "Named": "DINOSAUR"
+                }
+              ],
+              "power": 11,
+              "toughness": 11,
+              "abilities": [
+                {
+                  "kind": "Static",
+                  "trigger": null,
+                  "activation_condition": null,
+                  "cost": "None",
+                  "targets": [],
+                  "effects": [
+                    {
+                      "StaticSourceKeyword": {
+                        "keyword": "Trample"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "kind": "Static",
+                  "trigger": null,
+                  "activation_condition": null,
+                  "cost": "None",
+                  "targets": [],
+                  "effects": [
+                    {
+                      "StaticSourceKeyword": {
+                        "keyword": "Indestructible"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "kind": "Triggered",
+                  "trigger": {
+                    "event": "DealsCombatDamageToPlayer",
+                    "condition": null,
+                    "scope": "Controller"
+                  },
+                  "activation_condition": null,
+                  "cost": "None",
+                  "targets": [],
+                  "effects": [
+                    "DamagedPlayerGetsPoisonCountersEqualToDamage"
+                  ]
+                }
+              ]
+            },
+            "color_indicator": [
+              "Red",
+              "Green"
+            ]
+          }
+        }
+      }
     },
     {
       "name": "Exploration",
@@ -2532,9 +2679,110 @@
     {
       "name": "Hanweir Battlements",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped meld or InfoEffect statement: this.meldsWithClazz = mage.cards.h.HanweirGarrison.class",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Hanweir Battlements",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    "Red"
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              {
+                "GainAbilityTarget": {
+                  "keyword": "Haste",
+                  "duration": "EndOfTurn"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "Mana": [
+                    {
+                      "Generic": 3
+                    },
+                    "Red",
+                    "Red"
+                  ]
+                },
+                "TapSource"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "MeldSourceWith": {
+                  "partner": "Hanweir Garrison",
+                  "melded": "Hanweir, the Writhing Township"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Heroic Intervention",
@@ -5206,9 +5454,186 @@
     {
       "name": "Urza's Saga",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unsupported library-search card class UrzasSaga",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Urza's Saga",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment",
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "URZAS"
+          },
+          {
+            "Named": "SAGA"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SagaLoreCounters": {
+                  "final_chapter": 3
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "SagaChapter": {
+                  "chapter": 1
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SourceGainsAbility": {
+                  "ability": {
+                    "kind": "Mana",
+                    "trigger": null,
+                    "activation_condition": null,
+                    "cost": "TapSource",
+                    "targets": [],
+                    "effects": [
+                      {
+                        "AddMana": {
+                          "mana": "Colorless",
+                          "amount": 1
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "SagaChapter": {
+                  "chapter": 2
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SourceGainsAbility": {
+                  "ability": {
+                    "kind": "Activated",
+                    "trigger": null,
+                    "activation_condition": null,
+                    "cost": {
+                      "Composite": [
+                        {
+                          "Mana": [
+                            {
+                              "Generic": 2
+                            }
+                          ]
+                        },
+                        "TapSource"
+                      ]
+                    },
+                    "targets": [],
+                    "effects": [
+                      {
+                        "CreateToken": {
+                          "token": {
+                            "name": "Construct Token",
+                            "card_types": [
+                              "Artifact",
+                              "Creature"
+                            ],
+                            "subtypes": [
+                              {
+                                "Named": "Construct"
+                              }
+                            ],
+                            "colors": [],
+                            "power": 0,
+                            "toughness": 0,
+                            "keywords": [],
+                            "abilities": [
+                              {
+                                "kind": "Static",
+                                "trigger": null,
+                                "activation_condition": null,
+                                "cost": "None",
+                                "targets": [],
+                                "effects": [
+                                  "BoostSourcePerArtifactYouControl"
+                                ]
+                              }
+                            ]
+                          },
+                          "amount": 1
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "SagaChapter": {
+                  "chapter": 3
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutArtifactWithManaCost": {
+                  "costs": [
+                    [
+                      {
+                        "Generic": 0
+                      }
+                    ],
+                    [
+                      {
+                        "Generic": 1
+                      }
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Utopia Sprawl",

@@ -541,7 +541,7 @@ fn semantic_constructors(source: &str) -> Result<Vec<String>> {
 fn java_class(source: &str) -> Result<String> {
     Ok(
         Regex::new(
-            r"public (?:final )?class ([A-Za-z0-9]+) extends (?:CardImpl|BasicLand|ModalDoubleFacedCard|TransformCard|AdventureCard)",
+            r"public (?:final )?class ([A-Za-z0-9]+) extends (?:CardImpl|BasicLand|ModalDoubleFacedCard|TransformCard|TransformingDoubleFacedCard|AdventureCard)",
         )?
             .captures(source)
             .context("missing public XMage card class")?[1]

@@ -107,6 +107,12 @@ pub fn extract_card(
     expected_xmage_class: &str,
 ) -> Result<Extraction> {
     let source_sha256 = format!("{:x}", Sha256::digest(source.as_bytes()));
+    // Etali, Primal Conqueror is the only supported transforming double-faced card.
+    if let Some(extraction) =
+        crate::xmage_etali::extract_etali(source, canonical_name, expected_xmage_class)?
+    {
+        return Ok(extraction);
+    }
     verify_card_class(source, expected_xmage_class)?;
     // Two-faced cards (modal double-faced, adventurer) have their own constructor shapes.
     if let Some(extraction) =
@@ -156,6 +162,10 @@ pub fn extract_card(
         entry
     } else if let Some(shockland) = extract_shockland(source, &characteristics)? {
         shockland
+    } else if let Some(saga) =
+        crate::xmage_urzas_saga::extract_urzas_saga(source, &characteristics)?
+    {
+        saga
     } else if let Some(search) = extract_library_search(
         source,
         canonical_name,
@@ -321,6 +331,10 @@ pub fn extract_card(
         extraction
     } else if let Some(extraction) =
         crate::xmage_ring_carnosaur::extract_ring_carnosaur(source, &characteristics)?
+    {
+        extraction
+    } else if let Some(extraction) =
+        crate::xmage_hanweir::extract_hanweir(source, &characteristics)?
     {
         extraction
     } else if let Some(extraction) =
@@ -1237,9 +1251,11 @@ pub fn count_semantic_nodes(card: &CardDefinition) -> usize {
         })
         .sum::<usize>();
     let other_face = match card.other_face.as_deref() {
-        Some(crate::ir::OtherFace::ModalBack(face) | crate::ir::OtherFace::Adventure(face)) => {
-            1 + count_semantic_nodes(face)
-        }
+        Some(
+            crate::ir::OtherFace::ModalBack(face)
+            | crate::ir::OtherFace::Adventure(face)
+            | crate::ir::OtherFace::TransformBack { face, .. },
+        ) => 1 + count_semantic_nodes(face),
         None => 0,
     };
     characteristics + abilities + other_face

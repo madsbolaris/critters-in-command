@@ -1,0 +1,60 @@
+{
+  "card": "Etali, Primal Conqueror",
+  "required_scenarios": [
+    {
+      "id": "each-player-exiles-cast-both",
+      "method": "etaliExilesUntilNonlandAndCastsBothFree",
+      "semantics": [
+        "when Etali enters, each player exiles cards from the top of their library until they exile a nonland card",
+        "the controller casts any number of the exiled nonland cards without paying their mana costs, including an opponent's card",
+        "the cast spells resolve under the controller's control"
+      ]
+    },
+    {
+      "id": "cast-opponents-card",
+      "method": "etaliCastsOpponentsCardUnderYourControl",
+      "semantics": [
+        "a library with no nonland card is exiled entirely",
+        "the opponent's exiled nonland card is cast free and its permanent is controlled by Etali's controller"
+      ]
+    },
+    {
+      "id": "decline-leaves-exiled",
+      "method": "etaliDeclinedCardStaysExiled",
+      "semantics": [
+        "casting is optional: a declined card stays in exile",
+        "a player with an empty library exiles nothing"
+      ]
+    },
+    {
+      "id": "transform-pay-life",
+      "method": "transformPayingLifeMakesPrimalSickness",
+      "semantics": [
+        "{9}{G/P}: transform Etali; the {G/P} can be paid with 2 life",
+        "the back face Etali, Primal Sickness is an 11/11 trample indestructible creature"
+      ]
+    },
+    {
+      "id": "transform-sorcery-speed",
+      "method": "transformIsSorcerySpeedOnly",
+      "semantics": [
+        "the transform can be activated only as a sorcery: not during the upkeep, but in the main phase with an empty stack"
+      ]
+    },
+    {
+      "id": "primal-sickness-poison",
+      "method": "primalSicknessCombatDamageGivesPoison",
+      "semantics": [
+        "whenever Etali, Primal Sickness deals combat damage to a player, they get that many poison counters"
+      ]
+    },
+    {
+      "id": "front-face-stats",
+      "method": "etaliIsASevenSevenTrampler",
+      "semantics": [
+        "Etali, Primal Conqueror is a 7/7 creature with trample"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -34,6 +34,16 @@ pub enum OtherFace {
     /// resolves it is exiled instead of put into the graveyard, and its owner may later cast
     /// the card (not the adventure) from exile (CR 715.4).
     Adventure(CardDefinition),
+    /// The back face of a transforming double-faced card (CR 712; XMage
+    /// `TransformingDoubleFacedCard`'s right half), with its color indicator (CR 204: the back
+    /// face has no mana cost). The card is always cast or played as its front face; only the
+    /// front face exists on the stack and battlefield until it transforms. Transforming is not
+    /// modeled (`Effect::TransformSource` fails closed), so the back face never exists on the
+    /// battlefield. Only valid in Etali, Primal Conqueror's exact shape (`is_etali_card`).
+    TransformBack {
+        face: CardDefinition,
+        color_indicator: Vec<Color>,
+    },
 }
 
 /// Which face of a modal double-faced card is chosen as it is played (CR 712.12).
@@ -57,6 +67,11 @@ pub enum ManaSymbol {
     /// so it adds 0 to mana value off the stack. Only valid as the single `{X}` of an X spell's
     /// printed cost (`is_x_spell`); never in an activation or optional cost.
     X,
+    /// Phyrexian green `{G/P}` (CR 107.4f): payable with {G} or 2 life. Mana value 1, green.
+    /// Paying it is not modeled: any cost containing it fails closed
+    /// (`EngineError::UnsupportedPhyrexianMana`). Only valid in Etali, Primal Conqueror's
+    /// transform cost (`is_etali_transform_ability`).
+    PhyrexianGreen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +236,12 @@ pub enum TriggerEvent {
     /// valid in Vaultborn Tyrant's shape (`is_vaultborn_tyrant_card`).
     ThisOrAnotherControlledCreatureEnters {
         minimum_power: u8,
+    },
+    /// A Saga's chapter ability (CR 714.2b, XMage `ChapterTriggeredAbility`): triggers when
+    /// lore counters are put on the source and their number goes from below `chapter` to
+    /// `chapter` or more. Only valid in Urza's Saga's shape (`is_urzas_saga_card`).
+    SagaChapter {
+        chapter: u8,
     },
 }
 
@@ -580,7 +601,9 @@ pub enum Effect {
     /// the battlefield ceases to exist (CR 111.7, 704.5d) and is never a card in any other
     /// zone. Validated to exactly one shape: the single effect of an untargeted,
     /// unconditional activated ability whose cost is `{mana}, {T}, <one additional cost>`
-    /// (Trading Post's Goat, Hammer of Purphoros's Golem), creating one creature token.
+    /// (Trading Post's Goat, Hammer of Purphoros's Golem), creating one creature token; or the
+    /// single effect of Urza's Saga's chapter II grant (`urzas_saga_construct_ability`, `{2},
+    /// {T}`), creating XMage's Construct (`TokenDefinition::karn_construct`).
     CreateToken {
         token: TokenDefinition,
         amount: u8,
@@ -1090,6 +1113,64 @@ pub enum Effect {
     Discover {
         amount: u8,
     },
+    /// "If you both own and control this and a creature named `partner`, exile them, then meld
+    /// them into `melded`" (XMage `MeldEffect(partner, melded)`, CR 701.42, 712.4): checked on
+    /// resolution. If the source permanent is gone, or its controller doesn't both own and
+    /// control it and a permanent named `partner`, nothing happens (the ability's costs stay
+    /// paid). If the pair exists, the meld itself (exile both, return them as one melded
+    /// permanent) is not modeled and resolution fails closed (`EngineError::UnsupportedMeld`).
+    /// Only valid as Hanweir Battlements' meld ability (`is_hanweir_meld_ability`).
+    MeldSourceWith {
+        partner: String,
+        melded: String,
+    },
+    /// "Each player exiles cards from the top of their library until they exile a nonland
+    /// card. You may cast any number of spells from among the nonland cards exiled this way
+    /// without paying their mana costs." (Etali, Primal Conqueror's card-local
+    /// `EtaliPrimalConquerorEffect`). Resolved only with an explicit ordered cast list
+    /// (`GameState::resolve_top_with_etali_choice`); plain resolution fails closed. Free casts
+    /// the engine can't model (instants, sorceries, Auras, X costs) fail closed. Only valid in
+    /// Etali's ETB trigger (`is_etali_etb_trigger`).
+    EachPlayerExilesUntilNonlandYouMayCastFree,
+    /// "Transform this" (XMage `TransformSourceEffect`, CR 701.28). Transforming is not modeled:
+    /// resolution fails closed (`EngineError::UnsupportedTransform`). Only valid in Etali,
+    /// Primal Conqueror's transform ability (`is_etali_transform_ability`).
+    TransformSource,
+    /// "They get that many poison counters" (Etali, Primal Sickness's card-local
+    /// `EtaliPrimalSicknessEffect`): the damaged player gets as many poison counters as the
+    /// combat damage dealt. Only valid on Etali's back face (`is_etali_card`), which never
+    /// exists on the battlefield (transforming fails closed); resolving it fails closed.
+    DamagedPlayerGetsPoisonCountersEqualToDamage,
+    /// A Saga's rules (CR 714, XMage `SagaAbility`): as it enters and as its controller's
+    /// precombat main phase begins (after the draw step), a lore counter is put on it; once it
+    /// has at least `final_chapter` lore counters and is not the source of a chapter ability
+    /// that triggered but hasn't left the stack, its controller sacrifices it (CR 714.4). Only
+    /// valid in Urza's Saga's shape (`is_urzas_saga_card`).
+    SagaLoreCounters {
+        final_chapter: u8,
+    },
+    /// "This gains <ability>" for as long as it remains this object (XMage
+    /// `GainAbilitySourceEffect(ability, Duration.Custom)`): on resolution, if the source is
+    /// still on the battlefield as the same object, it gains `ability`, appended after its
+    /// other abilities; the grant ends when it leaves. Only valid in Urza's Saga's chapter I
+    /// and II abilities (`is_urzas_saga_card`).
+    SourceGainsAbility {
+        ability: Box<Ability>,
+    },
+    /// "Search your library for an artifact card with mana cost <one of `costs`>, put it onto
+    /// the battlefield, then shuffle." (XMage `SearchLibraryPutInPlayEffect(new
+    /// TargetCardInLibrary(filter))` with Urza's Saga's card-local predicate: the card's mana
+    /// cost symbols joined are exactly one of `costs`, so a card with no mana cost never
+    /// matches). At most one card; failing to find is legal. Only valid in Urza's Saga's
+    /// chapter III ability (`is_urzas_saga_card`).
+    SearchLibraryPutArtifactWithManaCost {
+        costs: Vec<Vec<ManaSymbol>>,
+    },
+    /// "This creature gets +1/+1 for each artifact you control." (XMage `BoostSourceEffect(
+    /// ArtifactYouControlCount, ArtifactYouControlCount, WhileOnBattlefield)`, layer 7c): only
+    /// valid as the single static ability of XMage's `KarnConstructToken`
+    /// (`TokenDefinition::karn_construct`).
+    BoostSourcePerArtifactYouControl,
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -1215,6 +1296,28 @@ impl TokenDefinition {
         }
     }
 
+    /// XMage's `KarnConstructToken`: "Construct Token", a 0/0 colorless Construct artifact
+    /// creature token with "This token gets +1/+1 for each artifact you control."
+    pub fn karn_construct() -> Self {
+        Self {
+            name: "Construct Token".into(),
+            card_types: vec![CardType::Artifact, CardType::Creature],
+            subtypes: vec![Subtype::Named("Construct".into())],
+            colors: vec![],
+            power: 0,
+            toughness: 0,
+            keywords: vec![],
+            abilities: vec![Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::BoostSourcePerArtifactYouControl],
+            }],
+        }
+    }
+
     /// XMage's `Dinosaur31Token`: "Dinosaur Token", a 3/1 red Dinosaur creature token.
     pub fn dinosaur_3_1() -> Self {
         Self {
@@ -1275,13 +1378,17 @@ impl TokenDefinition {
     /// The token is a well-formed creature token: a name ending in " Token", the creature
     /// type, no duplicate types, subtypes, colors, or keywords, nonnegative power and
     /// toughness, and no non-keyword abilities; or it is exactly XMage's Treasure
-    /// (`TokenDefinition::treasure`), the only supported noncreature token.
+    /// (`TokenDefinition::treasure`, the only supported noncreature token) or Construct
+    /// (`TokenDefinition::karn_construct`, whose static boost is its only non-keyword ability).
     pub fn validate(&self) -> Result<(), String> {
-        if *self == Self::treasure() {
+        if *self == Self::treasure() || *self == Self::karn_construct() {
             return Ok(());
         }
         if !self.abilities.is_empty() {
-            return Err("only the exact Treasure token may carry non-keyword abilities".into());
+            return Err(
+                "only the exact Treasure and Construct tokens may carry non-keyword abilities"
+                    .into(),
+            );
         }
         fn unique<T: PartialEq>(values: &[T]) -> bool {
             values
@@ -1361,6 +1468,9 @@ pub enum CounterType {
     /// Burden counters (XMage `CounterType.BURDEN`). Only valid in The One Ring's shape
     /// (`is_the_one_ring_card`).
     Burden,
+    /// Lore counters (XMage `CounterType.LORE`, CR 714). Only valid in Urza's Saga's shape
+    /// (`is_urzas_saga_card`).
+    Lore,
 }
 
 impl CounterType {
@@ -1370,6 +1480,7 @@ impl CounterType {
             Self::PlusOnePlusOne => "+1/+1",
             Self::Wish => "wish",
             Self::Burden => "burden",
+            Self::Lore => "lore",
         }
     }
 }
@@ -1662,6 +1773,9 @@ impl CardDefinition {
             validate_random_spell_parts(self, ability)?;
             validate_jeskas_will_parts(self, ability)?;
             validate_ring_carnosaur_parts(self, ability)?;
+            validate_hanweir_parts(self, ability)?;
+            validate_etali_parts(self, ability)?;
+            validate_urzas_saga_parts(self, ability)?;
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -4284,6 +4398,398 @@ fn validate_ring_carnosaur_parts(card: &CardDefinition, ability: &Ability) -> Re
     Ok(())
 }
 
+/// Hanweir Battlements' meld partner and melded card names (XMage `MeldEffect("Hanweir
+/// Garrison", "Hanweir, the Writhing Township")`).
+pub const HANWEIR_MELD_PARTNER: &str = "Hanweir Garrison";
+pub const HANWEIR_MELDED: &str = "Hanweir, the Writhing Township";
+
+/// Hanweir Battlements' "{R}, {T}: Target creature gains haste until end of turn.": an
+/// unconditional activated ability costing `Composite([Mana({R}), TapSource])` with one
+/// `creature_permanent_target` and the single effect `GainAbilityTarget(Haste, EndOfTurn)`.
+pub fn is_hanweir_haste_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::Composite(vec![Cost::Mana(vec![ManaSymbol::Red]), Cost::TapSource])
+        && ability.targets == [creature_permanent_target()]
+        && ability.effects
+            == [Effect::GainAbilityTarget {
+                keyword: Keyword::Haste,
+                duration: Duration::EndOfTurn,
+            }]
+}
+
+/// Hanweir Battlements' "{3}{R}{R}, {T}: If you both own and control Hanweir Battlements and a
+/// creature named Hanweir Garrison, exile them, then meld them into Hanweir, the Writhing
+/// Township.": an unconditional targetless activated ability costing
+/// `Composite([Mana({3}{R}{R}), TapSource])` whose single effect is `MeldSourceWith` the exact
+/// Hanweir names.
+pub fn is_hanweir_meld_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![
+                    ManaSymbol::Generic(3),
+                    ManaSymbol::Red,
+                    ManaSymbol::Red,
+                ]),
+                Cost::TapSource,
+            ])
+        && ability.effects
+            == [Effect::MeldSourceWith {
+                partner: HANWEIR_MELD_PARTNER.into(),
+                melded: HANWEIR_MELDED.into(),
+            }]
+}
+
+/// Hanweir Battlements: a nonbasic, nonlegendary land with no subtypes whose abilities are
+/// exactly, in XMage's constructor order, `{T}: Add {C}`, the haste ability, and the meld
+/// ability.
+pub fn is_hanweir_battlements_card(card: &CardDefinition) -> bool {
+    card.name == "Hanweir Battlements"
+        && card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, haste, meld]
+                if *mana == Ability {
+                    kind: AbilityKind::Mana,
+                    trigger: None,
+                    activation_condition: None,
+                    cost: Cost::TapSource,
+                    targets: vec![],
+                    effects: vec![Effect::AddMana {
+                        mana: ManaSymbol::Colorless,
+                        amount: 1,
+                    }],
+                }
+                    && is_hanweir_haste_ability(haste)
+                    && is_hanweir_meld_ability(meld)
+        )
+}
+
+/// Whether the ability carries a meld effect (only Hanweir Battlements' exact meld ability
+/// may).
+pub fn is_hanweir_family_part(ability: &Ability) -> bool {
+    ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::MeldSourceWith { .. }))
+        || is_hanweir_meld_ability(ability)
+}
+
+/// Validate meld: it may appear only as Hanweir Battlements' exact meld ability.
+fn validate_hanweir_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_hanweir_family_part(ability)
+        && !(is_hanweir_meld_ability(ability) && is_hanweir_battlements_card(card))
+    {
+        return Err("meld requires exactly Hanweir Battlements' card shape".into());
+    }
+    Ok(())
+}
+
+fn plain_trigger(event: TriggerEvent) -> Option<Trigger> {
+    Some(Trigger {
+        event,
+        condition: None,
+        scope: TriggerScope::Controller,
+    })
+}
+
+fn is_plain_triggered(ability: &Ability, event: TriggerEvent, effect: &Effect) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger == plain_trigger(event)
+        && ability.effects == std::slice::from_ref(effect)
+}
+
+/// Etali, Primal Conqueror's "When Etali, Primal Conqueror enters the battlefield, each player
+/// exiles cards from the top of their library until they exile a nonland card. You may cast
+/// any number of spells from among the nonland cards exiled this way without paying their mana
+/// costs.": an unconditional controller-scoped ETB trigger whose single effect is
+/// `EachPlayerExilesUntilNonlandYouMayCastFree`.
+pub fn is_etali_etb_trigger(ability: &Ability) -> bool {
+    is_plain_triggered(
+        ability,
+        TriggerEvent::EntersBattlefield,
+        &Effect::EachPlayerExilesUntilNonlandYouMayCastFree,
+    )
+}
+
+/// Etali's "{9}{G/P}: Transform Etali. Activate only as a sorcery." (XMage
+/// `ActivateAsSorceryActivatedAbility(new TransformSourceEffect(), new
+/// ManaCostsImpl<>("{9}{G/P}"))`): a targetless activated ability with activation condition
+/// `SorcerySpeed`, cost `Mana({9}{G/P})`, and the single effect `TransformSource`.
+pub fn is_etali_transform_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition == Some(Condition::SorcerySpeed)
+        && ability.targets.is_empty()
+        && ability.cost == Cost::Mana(vec![ManaSymbol::Generic(9), ManaSymbol::PhyrexianGreen])
+        && ability.effects == [Effect::TransformSource]
+}
+
+/// Etali, Primal Sickness's "Whenever Etali, Primal Sickness deals combat damage to a player,
+/// they get that many poison counters." (XMage `DealsCombatDamageToAPlayerTriggeredAbility(
+/// new EtaliPrimalSicknessEffect(), false, true)`).
+pub fn is_etali_poison_trigger(ability: &Ability) -> bool {
+    is_plain_triggered(
+        ability,
+        TriggerEvent::DealsCombatDamageToPlayer,
+        &Effect::DamagedPlayerGetsPoisonCountersEqualToDamage,
+    )
+}
+
+/// Etali, Primal Sickness (Etali's back face): a legendary 11/11 Phyrexian Elder Dinosaur
+/// creature with no mana cost whose abilities are exactly trample, indestructible, and the
+/// poison trigger.
+fn is_etali_back_face(face: &CardDefinition) -> bool {
+    face.name == "Etali, Primal Sickness"
+        && face.mana_cost.is_empty()
+        && face.supertypes == [Supertype::Legendary]
+        && face.card_types == [CardType::Creature]
+        && face.subtypes
+            == [
+                Subtype::Named("PHYREXIAN".into()),
+                Subtype::Named("ELDER".into()),
+                Subtype::Named("DINOSAUR".into()),
+            ]
+        && face.power == 11
+        && face.toughness == 11
+        && face.other_face.is_none()
+        && matches!(
+            face.abilities.as_slice(),
+            [trample, indestructible, poison]
+                if is_plain_static_ability(
+                    trample,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Trample },
+                )
+                    && is_plain_static_ability(
+                        indestructible,
+                        &Effect::StaticSourceKeyword { keyword: Keyword::Indestructible },
+                    )
+                    && is_etali_poison_trigger(poison)
+        )
+}
+
+/// Etali, Primal Conqueror: a legendary {5}{R}{R} 7/7 Elder Dinosaur creature whose abilities
+/// are exactly, in XMage's constructor order, trample, the exile-and-cast ETB trigger, and the
+/// transform ability, with Etali, Primal Sickness (color indicator red and green) as its
+/// transforming back face.
+pub fn is_etali_card(card: &CardDefinition) -> bool {
+    card.name == "Etali, Primal Conqueror"
+        && card.mana_cost == [ManaSymbol::Generic(5), ManaSymbol::Red, ManaSymbol::Red]
+        && card.supertypes == [Supertype::Legendary]
+        && card.card_types == [CardType::Creature]
+        && card.subtypes
+            == [
+                Subtype::Named("ELDER".into()),
+                Subtype::Named("DINOSAUR".into()),
+            ]
+        && card.power == 7
+        && card.toughness == 7
+        && matches!(
+            card.other_face.as_deref(),
+            Some(OtherFace::TransformBack { face, color_indicator })
+                if is_etali_back_face(face)
+                    && *color_indicator == [Color::Red, Color::Green]
+        )
+        && matches!(
+            card.abilities.as_slice(),
+            [trample, etb, transform]
+                if is_plain_static_ability(
+                    trample,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Trample },
+                )
+                    && is_etali_etb_trigger(etb)
+                    && is_etali_transform_ability(transform)
+        )
+}
+
+fn cost_mentions_phyrexian(cost: &Cost) -> bool {
+    match cost {
+        Cost::Mana(symbols) => symbols.contains(&ManaSymbol::PhyrexianGreen),
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_phyrexian),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Etali may have (the exile-and-cast effect,
+/// transforming, poison counters equal to damage, Phyrexian mana), or is one of its exact
+/// abilities.
+pub fn is_etali_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::EachPlayerExilesUntilNonlandYouMayCastFree
+                | Effect::TransformSource
+                | Effect::DamagedPlayerGetsPoisonCountersEqualToDamage
+        )
+    }) || cost_mentions_phyrexian(&ability.cost)
+        || is_etali_etb_trigger(ability)
+        || is_etali_transform_ability(ability)
+}
+
+/// Validate Etali's parts: each may appear only in Etali's exact card shape (its back face's
+/// abilities are checked by `is_etali_card` through `validate_other_face`).
+fn validate_etali_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_etali_family_part(ability) && !is_etali_card(card) {
+        return Err("exile-and-cast-free, transform, poison-equal-to-damage, and Phyrexian mana require exactly Etali, Primal Conqueror's card shape".into());
+    }
+    Ok(())
+}
+
+/// XMage `SubType.URZAS` as extracted (`xmage::convert_subtype`).
+pub fn urzas_subtype() -> Subtype {
+    Subtype::Named("URZAS".into())
+}
+
+/// Urza's Saga's chapter I grant: "{T}: Add {C}." (XMage `ColorlessManaAbility`).
+pub fn urzas_saga_mana_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::AddMana {
+            mana: ManaSymbol::Colorless,
+            amount: 1,
+        }],
+    }
+}
+
+/// Urza's Saga's chapter II grant: "{2}, {T}: Create a 0/0 colorless Construct artifact
+/// creature token with 'This creature gets +1/+1 for each artifact you control.'" (XMage
+/// `SimpleActivatedAbility(new CreateTokenEffect(new KarnConstructToken()), new
+/// GenericManaCost(2))` + `TapSourceCost`).
+pub fn urzas_saga_construct_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Activated,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(2)]),
+            Cost::TapSource,
+        ]),
+        targets: vec![],
+        effects: vec![Effect::CreateToken {
+            token: TokenDefinition::karn_construct(),
+            amount: 1,
+        }],
+    }
+}
+
+/// Urza's Saga's chapter III search filter: mana cost exactly {0} or exactly {1}.
+pub fn urzas_saga_search_costs() -> Vec<Vec<ManaSymbol>> {
+    vec![vec![ManaSymbol::Generic(0)], vec![ManaSymbol::Generic(1)]]
+}
+
+/// Urza's Saga: an Urza's Saga enchantment land with no mana cost whose abilities are exactly,
+/// in XMage's order, the Saga rules (three chapters; XMage `SagaAbility` is added after its
+/// chapter effects, but its rules are listed first here), chapter I (gains `{T}: Add {C}`),
+/// chapter II (gains the Construct ability), and chapter III (the {0}-or-{1} artifact search).
+pub fn is_urzas_saga_card(card: &CardDefinition) -> bool {
+    card.name == "Urza's Saga"
+        && card.mana_cost.is_empty()
+        && card.supertypes.is_empty()
+        && card.card_types == [CardType::Enchantment, CardType::Land]
+        && card.subtypes == [urzas_subtype(), saga_subtype()]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [saga, one, two, three]
+                if is_plain_static_ability(saga, &Effect::SagaLoreCounters { final_chapter: 3 })
+                    && is_plain_triggered(
+                        one,
+                        TriggerEvent::SagaChapter { chapter: 1 },
+                        &Effect::SourceGainsAbility {
+                            ability: Box::new(urzas_saga_mana_ability()),
+                        },
+                    )
+                    && is_plain_triggered(
+                        two,
+                        TriggerEvent::SagaChapter { chapter: 2 },
+                        &Effect::SourceGainsAbility {
+                            ability: Box::new(urzas_saga_construct_ability()),
+                        },
+                    )
+                    && is_plain_triggered(
+                        three,
+                        TriggerEvent::SagaChapter { chapter: 3 },
+                        &Effect::SearchLibraryPutArtifactWithManaCost {
+                            costs: urzas_saga_search_costs(),
+                        },
+                    )
+        )
+}
+
+fn is_urzas_saga_effect(effect: &Effect) -> bool {
+    match effect {
+        Effect::SagaLoreCounters { .. }
+        | Effect::SourceGainsAbility { .. }
+        | Effect::SearchLibraryPutArtifactWithManaCost { .. }
+        | Effect::BoostSourcePerArtifactYouControl
+        | Effect::AddCountersToSource {
+            counter: CounterType::Lore,
+            ..
+        } => true,
+        Effect::CreateToken { token, .. } => *token == TokenDefinition::karn_construct(),
+        Effect::DoIfCostPaid { effect, .. } => is_urzas_saga_effect(effect),
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(is_urzas_saga_effect),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(is_urzas_saga_effect)),
+        _ => false,
+    }
+}
+
+fn cost_mentions_lore(cost: &Cost) -> bool {
+    match cost {
+        Cost::RemoveCounters {
+            counter: CounterType::Lore,
+            ..
+        } => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_lore),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only Urza's Saga may have (Saga rules, chapter
+/// triggers, lore counters, gained abilities, the mana-cost artifact search, the Construct
+/// token or its per-artifact boost).
+pub fn is_urzas_saga_family_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(is_urzas_saga_effect)
+        || matches!(
+            ability.trigger,
+            Some(Trigger {
+                event: TriggerEvent::SagaChapter { .. },
+                ..
+            })
+        )
+        || cost_mentions_lore(&ability.cost)
+}
+
+/// Validate Urza's Saga's parts: each may appear only in its exact card shape.
+fn validate_urzas_saga_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_urzas_saga_family_part(ability) && !is_urzas_saga_card(card) {
+        return Err("Saga rules, chapter abilities, lore counters, gained abilities, the mana-cost artifact search, and the Construct token require exactly Urza's Saga's card shape".into());
+    }
+    Ok(())
+}
+
 fn is_random_spell_effect(effect: &Effect) -> bool {
     match effect {
         Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
@@ -4321,6 +4827,7 @@ fn validate_other_face(card: &CardDefinition) -> Result<(), String> {
     };
     let face = match other {
         OtherFace::ModalBack(face) | OtherFace::Adventure(face) => face,
+        OtherFace::TransformBack { face, .. } => face,
     };
     if face.other_face.is_some() {
         return Err("a card face cannot have another face".into());
@@ -4338,6 +4845,17 @@ fn validate_other_face(card: &CardDefinition) -> Result<(), String> {
             }
             if !card.mana_cost.is_empty() || !back.mana_cost.is_empty() {
                 return Err("land faces have no mana cost".into());
+            }
+        }
+        // The back face's characteristics and abilities are checked exactly by `is_etali_card`
+        // (its poison trigger is valid only there, so the per-ability validators, which see a
+        // face alone, are not run on it).
+        OtherFace::TransformBack { .. } => {
+            if !is_etali_card(card) {
+                return Err(
+                    "transforming double-faced cards are only supported in Etali, Primal Conqueror's exact shape"
+                        .into(),
+                );
             }
         }
         OtherFace::Adventure(adventure) => {
@@ -5053,9 +5571,11 @@ fn validate_phase_channel_aura_parts(
                 Effect::UntapAllControlledCreatures | Effect::AdditionalCombatAndMainPhase
             )
         });
+    let etali_transform = is_etali_transform_ability(ability) && is_etali_card(card);
     if assault_parts
         && !is_aggravated_assault_ability(ability)
         && !is_flail_fanatic_sorcery_activation(card, ability)
+        && !etali_transform
     {
         return Err("sorcery-speed activation, untap-all-creatures, and additional combat-and-main-phase require exactly Aggravated Assault's shape: an untargeted activated ability with a mana cost, activated only as a sorcery, that untaps all creatures you control then adds an additional combat phase followed by an additional main phase".into());
     }

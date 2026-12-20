@@ -1,0 +1,12 @@
+{
+  "name": "Hanweir Battlements",
+  "slug": "hanweir-battlements",
+  "xmage_class": "HanweirBattlements",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "da56a4736b22af48b693d8f91b1400d7fdbf8349873c8bfe41c16a57b63be127",
+  "generated_module": "hanweir_battlements",
+  "adapter_class": "CicGeneratedHanweirBattlementsTest"
+}

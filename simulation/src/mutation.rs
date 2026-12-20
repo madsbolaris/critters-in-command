@@ -479,6 +479,245 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(flail_fanatic_vaultborn_mutations(card));
     mutations.extend(two_faced_mutations(card));
     mutations.extend(ring_carnosaur_mutations(card));
+    mutations.extend(hanweir_mutations(card));
+    mutations.extend(etali_saga_mutations(card));
+    mutations
+}
+
+/// Mutations for Etali, Primal Conqueror and Urza's Saga. Etali's back face is never on the
+/// battlefield (transforming fails closed) and its `{G/P}` payment fails closed, so edits only
+/// visible there are structural; everything else is behavioral (the registered worlds cast
+/// Etali, resolve its trigger with cast lists, try the transform at and off sorcery speed,
+/// play and advance the Saga through every chapter, build Constructs, and search).
+pub fn etali_saga_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{
+        Cost, Effect as E, Keyword, ManaSymbol, OtherFace, TokenDefinition, TriggerEvent,
+    };
+    type Edit = fn(&mut CardDefinition);
+    fn back(card: &mut CardDefinition) -> &mut CardDefinition {
+        match card.other_face.as_deref_mut() {
+            Some(OtherFace::TransformBack { face, .. }) => face,
+            _ => unreachable!("Etali has a transforming back face"),
+        }
+    }
+    fn gained(card: &mut CardDefinition, index: usize) -> &mut crate::ir::Ability {
+        match &mut card.abilities[index].effects[0] {
+            E::SourceGainsAbility { ability } => ability,
+            _ => unreachable!("Urza's Saga chapter grants an ability"),
+        }
+    }
+    fn set_chapter(card: &mut CardDefinition, index: usize, chapter: u8) {
+        if let Some(trigger) = card.abilities[index].trigger.as_mut() {
+            trigger.event = TriggerEvent::SagaChapter { chapter };
+        }
+    }
+    type Edits = Vec<(&'static str, Edit)>;
+    let (behavioral_edits, structural_edits): (Edits, Edits) = if crate::ir::is_etali_card(card) {
+        (
+            vec![
+                ("Etali costs {4}{R}{R}", |card| {
+                    card.mana_cost = vec![ManaSymbol::Generic(4), ManaSymbol::Red, ManaSymbol::Red];
+                }),
+                ("Etali costs {5}{R}", |card| {
+                    card.mana_cost = vec![ManaSymbol::Generic(5), ManaSymbol::Red];
+                }),
+                ("the enters trigger does nothing", |card| {
+                    card.abilities[1].effects.clear();
+                }),
+                ("the enters trigger draws instead", |card| {
+                    card.abilities[1].effects = vec![E::DrawCards { amount: 1 }];
+                }),
+                ("the transform is not sorcery-speed", |card| {
+                    card.abilities[2].activation_condition = None;
+                }),
+                ("the transform costs {9}{G}", |card| {
+                    card.abilities[2].cost =
+                        Cost::Mana(vec![ManaSymbol::Generic(9), ManaSymbol::Green]);
+                }),
+            ],
+            vec![
+                ("Etali loses trample", |card| {
+                    card.abilities.remove(0);
+                }),
+                ("Etali is 6/7", |card| card.power = 6),
+                ("the transform costs {8}{G/P}", |card| {
+                    card.abilities[2].cost =
+                        Cost::Mana(vec![ManaSymbol::Generic(8), ManaSymbol::PhyrexianGreen]);
+                }),
+                ("the transform does nothing", |card| {
+                    card.abilities[2].effects.clear();
+                }),
+                ("the back face is 10/11", |card| back(card).power = 10),
+                ("the back face loses indestructible", |card| {
+                    back(card).abilities.remove(1);
+                }),
+                ("the back face's trigger draws instead", |card| {
+                    back(card).abilities[2].effects = vec![E::DrawCards { amount: 1 }];
+                }),
+                ("the back face is renamed", |card| {
+                    back(card).name = "Etali, Primal Storm".into();
+                }),
+                ("the back face is only red", |card| {
+                    if let Some(OtherFace::TransformBack {
+                        color_indicator, ..
+                    }) = card.other_face.as_deref_mut()
+                    {
+                        *color_indicator = vec![crate::ir::Color::Red];
+                    }
+                }),
+                ("the back face gains haste", |card| {
+                    back(card).abilities[0].effects = vec![E::StaticSourceKeyword {
+                        keyword: Keyword::Haste,
+                    }];
+                }),
+                ("the back face is gone", |card| card.other_face = None),
+            ],
+        )
+    } else if crate::ir::is_urzas_saga_card(card) {
+        (
+            vec![
+                ("the Saga has two chapters", |card| {
+                    card.abilities[0].effects = vec![E::SagaLoreCounters { final_chapter: 2 }];
+                }),
+                ("the Saga has four chapters", |card| {
+                    card.abilities[0].effects = vec![E::SagaLoreCounters { final_chapter: 4 }];
+                }),
+                ("the Saga rules are gone", |card| {
+                    card.abilities[0].effects.clear();
+                }),
+                ("chapter I does nothing", |card| {
+                    card.abilities[1].effects.clear()
+                }),
+                ("chapter I is chapter II", |card| set_chapter(card, 1, 2)),
+                ("chapter I grants {T}: Add {R}", |card| {
+                    gained(card, 1).effects = vec![E::AddMana {
+                        mana: ManaSymbol::Red,
+                        amount: 1,
+                    }];
+                }),
+                ("chapter II does nothing", |card| {
+                    card.abilities[2].effects.clear()
+                }),
+                ("chapter II is chapter III", |card| set_chapter(card, 2, 3)),
+                ("the Construct ability costs {1}", |card| {
+                    gained(card, 2).cost = Cost::Composite(vec![
+                        Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                        Cost::TapSource,
+                    ]);
+                }),
+                ("the Construct ability does not tap", |card| {
+                    gained(card, 2).cost = Cost::Mana(vec![ManaSymbol::Generic(2)]);
+                }),
+                ("the Construct does not grow", |card| {
+                    if let E::CreateToken { token, .. } = &mut gained(card, 2).effects[0] {
+                        token.abilities.clear();
+                    }
+                }),
+                ("the Construct is a 1/1 Spirit", |card| {
+                    gained(card, 2).effects = vec![E::CreateToken {
+                        token: TokenDefinition::spirit(),
+                        amount: 1,
+                    }];
+                }),
+                ("the Construct ability makes two", |card| {
+                    if let E::CreateToken { amount, .. } = &mut gained(card, 2).effects[0] {
+                        *amount = 2;
+                    }
+                }),
+                ("chapter III does nothing", |card| {
+                    card.abilities[3].effects.clear()
+                }),
+                ("chapter III finds only {0}", |card| {
+                    card.abilities[3].effects = vec![E::SearchLibraryPutArtifactWithManaCost {
+                        costs: vec![vec![ManaSymbol::Generic(0)]],
+                    }];
+                }),
+                ("chapter III also finds {2}", |card| {
+                    card.abilities[3].effects = vec![E::SearchLibraryPutArtifactWithManaCost {
+                        costs: vec![
+                            vec![ManaSymbol::Generic(0)],
+                            vec![ManaSymbol::Generic(1)],
+                            vec![ManaSymbol::Generic(2)],
+                        ],
+                    }];
+                }),
+                ("chapter III also finds no-cost artifacts", |card| {
+                    card.abilities[3].effects = vec![E::SearchLibraryPutArtifactWithManaCost {
+                        costs: vec![
+                            vec![],
+                            vec![ManaSymbol::Generic(0)],
+                            vec![ManaSymbol::Generic(1)],
+                        ],
+                    }];
+                }),
+            ],
+            vec![("the Saga is not an Urza's", |card| {
+                card.subtypes.remove(0);
+            })],
+        )
+    } else {
+        return vec![];
+    };
+    let mut mutations = Vec::new();
+    for (description, edit) in behavioral_edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
+    for (description, edit) in structural_edits {
+        structural(&mut mutations, card, description, edit);
+    }
+    mutations
+}
+
+/// Mutations for Hanweir Battlements' meld ability (its partner name, its effect, its mana
+/// and tap costs, a spurious target). The registered worlds activate and resolve the meld, so
+/// every one is behavioral.
+pub fn hanweir_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Cost, Effect as E, ManaSymbol};
+    type Edit = fn(&mut CardDefinition);
+    if !crate::ir::is_hanweir_battlements_card(card) {
+        return vec![];
+    }
+    let edits: Vec<(&'static str, Edit)> = vec![
+        ("the meld partner is another name", |card| {
+            card.abilities[2].effects = vec![E::MeldSourceWith {
+                partner: "Hanweir Township".into(),
+                melded: crate::ir::HANWEIR_MELDED.into(),
+            }];
+        }),
+        ("the meld ability does nothing", |card| {
+            card.abilities[2].effects.clear();
+        }),
+        ("the meld ability does not tap", |card| {
+            card.abilities[2].cost = Cost::Mana(vec![
+                ManaSymbol::Generic(3),
+                ManaSymbol::Red,
+                ManaSymbol::Red,
+            ]);
+        }),
+        ("the meld ability costs {2}{R}{R}", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![
+                Cost::Mana(vec![
+                    ManaSymbol::Generic(2),
+                    ManaSymbol::Red,
+                    ManaSymbol::Red,
+                ]),
+                Cost::TapSource,
+            ]);
+        }),
+        ("the meld ability costs {3}{R}", |card| {
+            card.abilities[2].cost = Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(3), ManaSymbol::Red]),
+                Cost::TapSource,
+            ]);
+        }),
+        ("the meld ability targets a creature", |card| {
+            card.abilities[2].targets = vec![crate::ir::creature_permanent_target()];
+        }),
+    ];
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 
@@ -621,7 +860,11 @@ pub fn two_faced_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     type Edit = fn(&mut CardDefinition);
     fn back(card: &mut CardDefinition) -> &mut CardDefinition {
         match card.other_face.as_deref_mut() {
-            Some(OtherFace::ModalBack(face) | OtherFace::Adventure(face)) => face,
+            Some(
+                OtherFace::ModalBack(face)
+                | OtherFace::Adventure(face)
+                | OtherFace::TransformBack { face, .. },
+            ) => face,
             None => unreachable!("mutation source has another face"),
         }
     }
@@ -742,7 +985,8 @@ pub fn two_faced_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                 }),
             ]
         }
-        None => return vec![],
+        // Etali's transforming back face: `etali_mutations`.
+        None | Some(OtherFace::TransformBack { .. }) => return vec![],
     };
     let mut mutations = Vec::new();
     for (description, edit) in edits {
@@ -4187,7 +4431,9 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                 continue;
             };
             let other = match counter {
-                CounterType::Wish | CounterType::Burden => CounterType::PlusOnePlusOne,
+                CounterType::Wish | CounterType::Burden | CounterType::Lore => {
+                    CounterType::PlusOnePlusOne
+                }
                 CounterType::PlusOnePlusOne => CounterType::Wish,
             };
             let mut changes = vec![
@@ -4685,7 +4931,9 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                         changes.push(("enter with one fewer counter", counter, amount - 1));
                     }
                     let other = match counter {
-                        CounterType::Wish | CounterType::Burden => CounterType::PlusOnePlusOne,
+                        CounterType::Wish | CounterType::Burden | CounterType::Lore => {
+                            CounterType::PlusOnePlusOne
+                        }
                         CounterType::PlusOnePlusOne => CounterType::Wish,
                     };
                     changes.push(("change entry counter type", other, amount));

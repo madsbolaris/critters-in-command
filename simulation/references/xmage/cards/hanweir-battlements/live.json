@@ -1,0 +1,48 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "da56a4736b22af48b693d8f91b1400d7fdbf8349873c8bfe41c16a57b63be127",
+  "adapter_source_sha256": "07a16238a21f3d73a65b80ed06af3c416dc04c41f29aa2216f22db58a040bcb1",
+  "prompt_sha256": "54a362f3d1f867662dfa08a764a13dacb6b770e4b1fc2bd9889a813b9c8292d4",
+  "scenarios": {
+    "taps-for-colorless": {
+      "method": "battlementsTapsForColorless",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {C}: Hanweir Battlements alone pays Sol Ring's {1}"
+      ]
+    },
+    "haste-grant": {
+      "method": "hasteGrantLetsNewCreatureAttack",
+      "status": "passed",
+      "semantics": [
+        "{R}, {T}: target creature gains haste until end of turn",
+        "a creature cast this turn can attack after the grant"
+      ]
+    },
+    "meld-with-garrison": {
+      "method": "meldWithOwnedControlledGarrison",
+      "status": "passed",
+      "semantics": [
+        "{3}{R}{R}, {T}: if you both own and control Hanweir Battlements and a creature named Hanweir Garrison, exile them, then meld them into Hanweir, the Writhing Township",
+        "both halves leave the battlefield and one melded permanent enters"
+      ]
+    },
+    "meld-without-garrison": {
+      "method": "meldWithoutGarrisonDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "without a Hanweir Garrison the ability resolves and does nothing",
+        "its costs stay paid: Hanweir Battlements stays on the battlefield tapped"
+      ]
+    },
+    "meld-opponent-garrison": {
+      "method": "meldWithOpponentGarrisonDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "an opponent's Hanweir Garrison is not owned and controlled by you: nothing happens",
+        "both permanents stay where they are"
+      ]
+    }
+  }
+}

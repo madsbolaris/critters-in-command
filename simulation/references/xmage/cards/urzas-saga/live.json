@@ -1,0 +1,49 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "7f758299c91d0da9796d30bdd69c31817f5cc56c1424e1ec11175a2d9d032b24",
+  "adapter_source_sha256": "28eebcb33db3698d6634a7b8a944068699fbbcce24c6edfcdfbc9f6c79811458",
+  "prompt_sha256": "a271c543932082c17ffadae3e7a65f08c8051ae03b80e223a01e8c141d738748",
+  "scenarios": {
+    "chapter-one-colorless": {
+      "method": "chapterOneTapsForColorless",
+      "status": "passed",
+      "semantics": [
+        "as Urza's Saga enters it gets a lore counter and chapter I triggers",
+        "chapter I: it gains {T}: Add {C}, which pays Sol Ring's {1}"
+      ]
+    },
+    "chapter-two-construct": {
+      "method": "chapterTwoMakesAGrowingConstruct",
+      "status": "passed",
+      "semantics": [
+        "after its controller's draw step it gets a second lore counter: chapter II",
+        "chapter II: it gains {2}, {T}: create a 0/0 colorless Construct artifact creature token with +1/+1 for each artifact you control",
+        "only artifacts its controller controls count, the Construct itself included"
+      ]
+    },
+    "chapter-three-one-cost": {
+      "method": "chapterThreeFindsOneCostArtifactThenSacrifice",
+      "status": "passed",
+      "semantics": [
+        "chapter III: search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle",
+        "after chapter III leaves the stack Urza's Saga is sacrificed"
+      ]
+    },
+    "chapter-three-zero-cost": {
+      "method": "chapterThreeFindsZeroCostArtifact",
+      "status": "passed",
+      "semantics": [
+        "an artifact with mana cost {0} can be found"
+      ]
+    },
+    "chapter-three-two-cost-not-found": {
+      "method": "chapterThreeCannotFindTwoCostArtifact",
+      "status": "passed",
+      "semantics": [
+        "an artifact with mana cost {2} cannot be found; the search finds nothing",
+        "the Saga is still sacrificed"
+      ]
+    }
+  }
+}

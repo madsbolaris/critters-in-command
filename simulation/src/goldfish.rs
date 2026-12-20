@@ -1148,9 +1148,10 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             && !crate::ir::is_command_beacon_card(card)
             && !crate::ir::is_horizon_of_progress_card(card)
             && !crate::ir::is_forsaken_monument_card(card)
+            && !crate::ir::is_hanweir_battlements_card(card)
         {
             bail!(
-                "{card_path}: unsupported command-zone, any-type land mana, or colorless-mana configuration"
+                "{card_path}: unsupported command-zone, any-type land mana, colorless-mana, haste-grant, or meld configuration"
             );
         }
         if card.abilities.iter().any(is_held_upkeep_draw_part) && !is_held_upkeep_draw_card(card) {
@@ -1206,6 +1207,18 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_held_ring_carnosaur_card(card) {
             continue;
         }
+        // Etali, Primal Conqueror and Urza's Saga are exact (their parts are only valid in
+        // their exact shapes) and never cast or played (`is_held_etali_saga_card`).
+        if card.abilities.iter().any(|ability| {
+            crate::ir::is_etali_family_part(ability)
+                || crate::ir::is_urzas_saga_family_part(ability)
+        }) && !is_held_etali_saga_card(card)
+        {
+            bail!("{card_path}: unsupported transform, exile-and-cast, or Saga configuration");
+        }
+        if is_held_etali_saga_card(card) {
+            continue;
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
@@ -1230,12 +1243,19 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
 ///   attack math, and the spell trigger gains life; none is modeled, so the card stays in
 ///   hand (and still counts toward hand size and discard choices).
 ///
-/// The held parts are Horizon's three abilities, Command Beacon's activation, and Forsaken
-/// Monument's three abilities.
+/// - Hanweir Battlements is played as an ordinary land and taps for {C}; its `{R},{T}` haste
+///   grant and its `{3}{R}{R},{T}` meld ability are never activated (the goldfish's attackers
+///   are chosen without a haste-enabler policy, and Hanweir Garrison is not in the deck, so
+///   the meld would only waste mana: a pure under-use).
+///
+/// The held parts are Horizon's three abilities, Command Beacon's activation, Forsaken
+/// Monument's three abilities, and Hanweir Battlements' two activations.
 fn is_held_lands_part(ability: &Ability) -> bool {
     crate::ir::is_lands_family_part(ability)
         || crate::ir::is_horizon_put_land_ability(ability)
         || crate::ir::is_horizon_draw_ability(ability)
+        || crate::ir::is_hanweir_haste_ability(ability)
+        || crate::ir::is_hanweir_family_part(ability)
 }
 
 /// Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are never cast
@@ -1270,6 +1290,26 @@ fn is_held_lands_part(ability: &Ability) -> bool {
 /// under-use, never an illegal or approximated action.
 fn is_held_ring_carnosaur_card(card: &CardDefinition) -> bool {
     crate::ir::is_the_one_ring_card(card) || crate::ir::is_trumpeting_carnosaur_card(card)
+}
+
+/// Etali, Primal Conqueror is never cast and Urza's Saga is never played or put onto the
+/// battlefield by a goldfish policy (`is_castable_card` is false, `play_available_lands` and
+/// the put-from-hand policy skip both; each card is exact, `ir::is_etali_card`,
+/// `ir::is_urzas_saga_card`). Conservative documented policy:
+///
+/// - Etali: its enters trigger exiles from every library and lets its controller cast any
+///   number of the exiled nonland cards for free — an ordered cast choice the goldfish has
+///   no policy for (and its opponents' libraries do not exist) — and its `{9}{G/P}` transform
+///   needs a Phyrexian-mana payment choice the engines do not model; it stays in hand;
+/// - Urza's Saga: as a land drop it would need the Saga's lore counters, chapter triggers,
+///   gained abilities, Construct tokens, and its chapter III search in the goldfish runtime,
+///   and it is sacrificed after chapter III, so playing it without that model would
+///   approximate; it stays in hand (it still counts toward hand size, discard choices, and
+///   the mulligan's land count).
+///
+/// Both are a pure under-use, never an illegal or approximated action.
+fn is_held_etali_saga_card(card: &CardDefinition) -> bool {
+    crate::ir::is_etali_card(card) || crate::ir::is_urzas_saga_card(card)
 }
 
 fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
@@ -1597,8 +1637,8 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if supported_search_activation(ability) {
         return Ok(());
     }
-    // Command Beacon's, Horizon of Progress's, and Forsaken Monument's held parts (card shape
-    // checked by the preflight; see `is_held_lands_part`).
+    // Command Beacon's, Horizon of Progress's, Forsaken Monument's, and Hanweir Battlements'
+    // held parts (card shape checked by the preflight; see `is_held_lands_part`).
     if is_held_lands_part(ability) {
         return Ok(());
     }
@@ -2293,7 +2333,15 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn
         | Effect::ControllerLosesLifePerSourceCounter { .. }
         | Effect::DrawCardsPerSourceCounter { .. }
-        | Effect::Discover { .. } => {
+        | Effect::Discover { .. }
+        | Effect::MeldSourceWith { .. }
+        | Effect::EachPlayerExilesUntilNonlandYouMayCastFree
+        | Effect::TransformSource
+        | Effect::DamagedPlayerGetsPoisonCountersEqualToDamage
+        | Effect::SagaLoreCounters { .. }
+        | Effect::SourceGainsAbility { .. }
+        | Effect::SearchLibraryPutArtifactWithManaCost { .. }
+        | Effect::BoostSourcePerArtifactYouControl => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }
@@ -3371,6 +3419,7 @@ fn choose_activation(
                 if !filter.matches(definition)
                     || !crate::game::is_permanent_card(definition)
                     || definition.card_types.contains(&CardType::Land)
+                    || is_held_etali_saga_card(definition)
                 {
                     continue;
                 }
@@ -3880,9 +3929,9 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
             .cards_in(Zone::Hand(GOLDFISH_PLAYER))
             .iter()
             .find(|card| {
-                simulation.definitions[card]
-                    .card_types
-                    .contains(&CardType::Land)
+                let definition = &simulation.definitions[card];
+                definition.card_types.contains(&CardType::Land)
+                    && !is_held_etali_saga_card(definition)
             })
             .copied();
         let Some(land) = land else {
@@ -4984,7 +5033,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         && !is_held_upkeep_draw_card(card)
         && !is_held_portal_key_forge_card(card)
         && !is_held_flail_fanatic_vaultborn_card(card)
-        && !is_held_ring_carnosaur_card(card))
+        && !is_held_ring_carnosaur_card(card)
+        && !is_held_etali_saga_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
@@ -5155,7 +5205,7 @@ fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
         ManaSymbol::Red => Some(Mana::Red),
         ManaSymbol::Green => Some(Mana::Green),
         ManaSymbol::Colorless => Some(Mana::Colorless),
-        ManaSymbol::Generic(_) | ManaSymbol::X => None,
+        ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => None,
     }
 }
 
@@ -11210,6 +11260,46 @@ mod tests {
         );
         assert!(!simulation.state.object(horizon_card).unwrap().tapped);
         assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+    }
+
+    #[test]
+    fn hanweir_battlements_is_played_as_a_land_and_its_activations_are_held() {
+        let hanweir = crate::generated::hanweir_battlements::definition().clone();
+        validate_runtime_capabilities(std::slice::from_ref(&hanweir)).unwrap();
+        // Its haste grant and meld ability are held only on exactly Hanweir Battlements.
+        let mut haste_land = forest();
+        haste_land.abilities.push(hanweir.abilities[1].clone());
+        assert!(validate_runtime_capabilities(&[haste_land]).is_err());
+        let mut meld_land = forest();
+        meld_land.abilities.push(hanweir.abilities[2].clone());
+        assert!(validate_runtime_capabilities(&[meld_land]).is_err());
+        let mut other_partner = hanweir.clone();
+        other_partner.abilities[2].effects = vec![Effect::MeldSourceWith {
+            partner: "Gisela, the Broken Blade".into(),
+            melded: crate::ir::HANWEIR_MELDED.into(),
+        }];
+        assert!(validate_runtime_capabilities(&[other_partner]).is_err());
+        let mut creature_land = hanweir.clone();
+        creature_land.card_types.push(CardType::Creature);
+        assert!(validate_runtime_capabilities(&[creature_land]).is_err());
+        // Played like any land; with plenty of red mana nothing is activated.
+        assert!(!is_castable_card(&hanweir));
+        let mut simulation = uprising_game(8);
+        let battlements = hand_card(&mut simulation, hanweir);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(battlements).unwrap(),
+            Zone::Battlefield
+        );
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 10)
+            .unwrap();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert!(!simulation.state.object(battlements).unwrap().tapped);
     }
 
     #[test]

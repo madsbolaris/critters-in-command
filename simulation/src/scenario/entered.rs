@@ -341,6 +341,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::uprising::is_uprising_family(ability)
             || super::etb_draw::is_etb_draw_family(ability)
             || super::ring_carnosaur::owns_ability(ability)
+            || super::etali_saga::owns_ability(ability)
         {
             continue;
         }

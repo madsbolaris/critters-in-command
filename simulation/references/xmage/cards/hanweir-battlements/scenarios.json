@@ -1,0 +1,45 @@
+{
+  "card": "Hanweir Battlements",
+  "required_scenarios": [
+    {
+      "id": "taps-for-colorless",
+      "method": "battlementsTapsForColorless",
+      "semantics": [
+        "{T}: Add {C}: Hanweir Battlements alone pays Sol Ring's {1}"
+      ]
+    },
+    {
+      "id": "haste-grant",
+      "method": "hasteGrantLetsNewCreatureAttack",
+      "semantics": [
+        "{R}, {T}: target creature gains haste until end of turn",
+        "a creature cast this turn can attack after the grant"
+      ]
+    },
+    {
+      "id": "meld-with-garrison",
+      "method": "meldWithOwnedControlledGarrison",
+      "semantics": [
+        "{3}{R}{R}, {T}: if you both own and control Hanweir Battlements and a creature named Hanweir Garrison, exile them, then meld them into Hanweir, the Writhing Township",
+        "both halves leave the battlefield and one melded permanent enters"
+      ]
+    },
+    {
+      "id": "meld-without-garrison",
+      "method": "meldWithoutGarrisonDoesNothing",
+      "semantics": [
+        "without a Hanweir Garrison the ability resolves and does nothing",
+        "its costs stay paid: Hanweir Battlements stays on the battlefield tapped"
+      ]
+    },
+    {
+      "id": "meld-opponent-garrison",
+      "method": "meldWithOpponentGarrisonDoesNothing",
+      "semantics": [
+        "an opponent's Hanweir Garrison is not owned and controlled by you: nothing happens",
+        "both permanents stay where they are"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}
