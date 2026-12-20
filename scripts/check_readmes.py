@@ -78,10 +78,11 @@ the same folder):
   Any deviation from this layout is a hard error.
 
 * Card-frequency selection (Matthew, Dec 20, 2026), by how many of the
-  repo's decks run a card: 1 deck = MUST appear in the flavor narrative,
-  2 = SHOULD (warning if missing), 3-4 = MAY, 5+ = NEVER (hard error if
-  linked in the narrative — too common to say anything about this deck).
-  Basic lands are exempt. See ``analysis/card-frequency.md``.
+  repo's decks run a card: 1 deck = MUST appear in the flavor narrative
+  (hard error if missing), 2 = SHOULD (warning if missing), 3+ = MAY.
+  There is deliberately no NEVER tier: a common card that sounds good in
+  the story is not blocked. Basic lands are exempt. See
+  ``analysis/card-frequency.md``.
 
 Also reported, as a non-fatal ``INFO`` diagnostic, is the reverse gap: cards
 that are in the decklist but never get a mention in the README at all (basic
@@ -772,9 +773,7 @@ def card_frequency_tier(deck_count: int) -> str:
         return "MUST"
     if deck_count == 2:
         return "SHOULD"
-    if deck_count <= 4:
-        return "MAY"
-    return "NEVER"
+    return "MAY"
 
 
 def _resolve_narrative_card(link_text: str, url: str, cards: DeckCards) -> str | None:
@@ -796,10 +795,10 @@ def _resolve_narrative_card(link_text: str, url: str, cards: DeckCards) -> str |
 
 def check_card_frequency(text: str, cards: DeckCards,
                          global_card_counts: dict[str, int] | None) -> list[Issue]:
-    """Hard MUST/NEVER card-frequency gate for the flavor narrative.
+    """Hard MUST card-frequency gate for the flavor narrative.
 
-    1 deck: MUST appear. 2: SHOULD (warning). 3-4: MAY. 5+: NEVER.
-    Basic lands exempt. No narrative section -> nothing to check.
+    1 deck: MUST appear (error). 2: SHOULD (warning). 3+: MAY, never
+    blocked. Basic lands exempt. No narrative section -> nothing to check.
     """
     if not global_card_counts:
         return []
@@ -816,13 +815,6 @@ def check_card_frequency(text: str, cards: DeckCards,
         if raw is None or normalize_name(raw) in BASIC_LAND_NAMES:
             continue
         linked.add(normalize_name(raw))
-        count = global_card_counts.get(normalize_name(raw), 1)
-        if card_frequency_tier(count) == "NEVER":
-            issues.append(Issue(
-                "ERROR",
-                f"'{raw}' is linked in the narrative but {count} decks run it "
-                f"(5+ = NEVER: too common to say anything about this deck).",
-            ))
     for normalized, (raw, _set, _num) in sorted(cards.by_name.items()):
         if normalized in BASIC_LAND_NAMES or normalized in linked:
             continue

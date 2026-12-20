@@ -4,8 +4,7 @@
   "rules": {
     "1": "MUST",
     "2": "SHOULD",
-    "3-4": "MAY",
-    "5+": "NEVER"
+    "3+": "MAY"
   },
   "cards": [
     {
@@ -29,7 +28,7 @@
         "zoraline"
       ],
       "count": 16,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Arcane Signet",
@@ -50,7 +49,7 @@
         "zoraline"
       ],
       "count": 14,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Command Tower",
@@ -71,7 +70,7 @@
         "zoraline"
       ],
       "count": 14,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Misty Rainforest",
@@ -90,7 +89,7 @@
         "zinnia-military"
       ],
       "count": 12,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Mana Confluence",
@@ -108,7 +107,7 @@
         "zoraline"
       ],
       "count": 11,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Prismatic Vista",
@@ -126,7 +125,7 @@
         "zoraline"
       ],
       "count": 11,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Windswept Heath",
@@ -144,7 +143,7 @@
         "zoraline"
       ],
       "count": 11,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Boseiju, Who Endures",
@@ -161,7 +160,7 @@
         "muerra"
       ],
       "count": 10,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "City of Brass",
@@ -178,7 +177,7 @@
         "zoraline"
       ],
       "count": 10,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Forest",
@@ -195,7 +194,7 @@
         "muerra"
       ],
       "count": 10,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Heroic Intervention",
@@ -212,7 +211,7 @@
         "muerra"
       ],
       "count": 10,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Wooded Foothills",
@@ -229,7 +228,7 @@
         "muerra"
       ],
       "count": 10,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Bloodstained Mire",
@@ -245,7 +244,7 @@
         "zoraline"
       ],
       "count": 9,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Marsh Flats",
@@ -261,7 +260,7 @@
         "zoraline"
       ],
       "count": 9,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Verdant Catacombs",
@@ -277,7 +276,7 @@
         "vren"
       ],
       "count": 9,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Arid Mesa",
@@ -292,7 +291,7 @@
         "zoraline"
       ],
       "count": 8,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Cavern of Souls",
@@ -307,7 +306,7 @@
         "zoraline"
       ],
       "count": 8,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Finale of Devastation",
@@ -322,7 +321,7 @@
         "muerra"
       ],
       "count": 8,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Polluted Delta",
@@ -337,7 +336,7 @@
         "zoraline"
       ],
       "count": 8,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Three Tree City",
@@ -352,7 +351,7 @@
         "zinnia-military"
       ],
       "count": 8,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Flooded Strand",
@@ -366,7 +365,7 @@
         "zoraline"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Plains",
@@ -380,7 +379,7 @@
         "zoraline"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Reflecting Pool",
@@ -394,7 +393,7 @@
         "mabel"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Scalding Tarn",
@@ -408,7 +407,7 @@
         "zinnia-military"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Swords to Plowshares",
@@ -422,7 +421,7 @@
         "zoraline"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Urza's Saga",
@@ -436,7 +435,7 @@
         "mabel"
       ],
       "count": 7,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Chord of Calling",
@@ -449,7 +448,7 @@
         "muerra"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Clever Concealment",
@@ -462,7 +461,7 @@
         "zoraline"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Eiganjo, Seat of the Empire",
@@ -475,7 +474,7 @@
         "zoraline"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Swamp",
@@ -488,7 +487,7 @@
         "zoraline"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Takenuma, Abandoned Mire",
@@ -501,7 +500,7 @@
         "zoraline"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Yavimaya, Cradle of Growth",
@@ -514,7 +513,7 @@
         "lumra"
       ],
       "count": 6,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Birds of Paradise",
@@ -526,7 +525,7 @@
         "finneas"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Black Market Connections",
@@ -538,7 +537,7 @@
         "zoraline"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Deadly Rollick",
@@ -550,7 +549,7 @@
         "zoraline"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Deflecting Swat",
@@ -562,7 +561,7 @@
         "muerra"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Diabolic Intent",
@@ -574,7 +573,7 @@
         "zoraline"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Flawless Maneuver",
@@ -586,7 +585,7 @@
         "zinnia-military"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Island",
@@ -598,7 +597,7 @@
         "zinnia-military"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Mountain",
@@ -610,7 +609,7 @@
         "zinnia-military"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Otawara, Soaring City",
@@ -622,7 +621,7 @@
         "zinnia-military"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Phyrexian Tower",
@@ -634,7 +633,7 @@
         "zoraline"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Silence",
@@ -646,7 +645,7 @@
         "zoraline"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Skullclamp",
@@ -658,7 +657,7 @@
         "zinnia-military"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Utopia Sprawl",
@@ -670,7 +669,7 @@
         "lumra"
       ],
       "count": 5,
-      "tier": "NEVER"
+      "tier": "MAY"
     },
     {
       "name": "Beast Within",
@@ -8183,37 +8182,21 @@
         "Wooded Bastion"
       ],
       "MAY": [
-        "Bountiful Promenade",
-        "Crop Rotation",
-        "Delighted Halfling",
-        "Enduring Vitality",
-        "Nykthos, Shrine to Nyx",
-        "Parallel Lives",
-        "Pawpatch Formation",
-        "Plateau",
-        "Sacred Foundry",
-        "Savannah",
-        "Second Harvest",
-        "Seedborn Muse",
-        "Spectator Seating",
-        "Stomping Ground",
-        "Sylvan Library",
-        "Taiga",
-        "Temple Garden",
-        "Three Visits"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Birds of Paradise",
         "Boseiju, Who Endures",
+        "Bountiful Promenade",
         "Cavern of Souls",
         "Chord of Calling",
         "City of Brass",
         "Clever Concealment",
         "Command Tower",
+        "Crop Rotation",
         "Deflecting Swat",
+        "Delighted Halfling",
         "Eiganjo, Seat of the Empire",
+        "Enduring Vitality",
         "Finale of Devastation",
         "Flawless Maneuver",
         "Flooded Strand",
@@ -8221,12 +8204,26 @@
         "Heroic Intervention",
         "Mana Confluence",
         "Misty Rainforest",
+        "Nykthos, Shrine to Nyx",
+        "Parallel Lives",
+        "Pawpatch Formation",
         "Plains",
+        "Plateau",
         "Reflecting Pool",
+        "Sacred Foundry",
+        "Savannah",
+        "Second Harvest",
+        "Seedborn Muse",
         "Skullclamp",
         "Sol Ring",
+        "Spectator Seating",
+        "Stomping Ground",
         "Swords to Plowshares",
+        "Sylvan Library",
+        "Taiga",
+        "Temple Garden",
         "Three Tree City",
+        "Three Visits",
         "Utopia Sprawl",
         "Windswept Heath",
         "Wooded Foothills"
@@ -8290,37 +8287,25 @@
         "Waterlogged Grove"
       ],
       "MAY": [
-        "Bountiful Promenade",
-        "Burgeoning",
-        "Delighted Halfling",
-        "Exotic Orchard",
-        "Exploration",
-        "Hallowed Fountain",
-        "Idyllic Tutor",
-        "Mana Drain",
-        "Savannah",
-        "Sea of Clouds",
-        "Seedborn Muse",
-        "Smothering Tithe",
-        "Sylvan Library",
-        "Temple Garden",
-        "Three Visits",
-        "Tireless Provisioner",
-        "Tundra",
-        "Wild Growth"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Birds of Paradise",
         "Boseiju, Who Endures",
+        "Bountiful Promenade",
+        "Burgeoning",
         "City of Brass",
         "Command Tower",
+        "Delighted Halfling",
+        "Exotic Orchard",
+        "Exploration",
         "Flooded Strand",
         "Forest",
+        "Hallowed Fountain",
         "Heroic Intervention",
+        "Idyllic Tutor",
         "Island",
         "Mana Confluence",
+        "Mana Drain",
         "Marsh Flats",
         "Misty Rainforest",
         "Otawara, Soaring City",
@@ -8328,12 +8313,22 @@
         "Polluted Delta",
         "Prismatic Vista",
         "Reflecting Pool",
+        "Savannah",
         "Scalding Tarn",
+        "Sea of Clouds",
+        "Seedborn Muse",
         "Silence",
+        "Smothering Tithe",
         "Sol Ring",
         "Swords to Plowshares",
+        "Sylvan Library",
+        "Temple Garden",
+        "Three Visits",
+        "Tireless Provisioner",
+        "Tundra",
         "Utopia Sprawl",
         "Verdant Catacombs",
+        "Wild Growth",
         "Windswept Heath",
         "Wooded Foothills",
         "Yavimaya, Cradle of Growth"
@@ -8395,26 +8390,9 @@
         "Wastewood Verge"
       ],
       "MAY": [
+        "Arcane Signet",
         "Assassin's Trophy",
         "Bayou",
-        "Deathcap Glade",
-        "Delighted Halfling",
-        "Enduring Vitality",
-        "Force of Vigor",
-        "Llanowar Wastes",
-        "Nurturing Peatland",
-        "Overgrown Tomb",
-        "Parallel Lives",
-        "Pawpatch Formation",
-        "Second Harvest",
-        "Seedborn Muse",
-        "Survival of the Fittest",
-        "Tireless Provisioner",
-        "Toxic Deluge",
-        "Twilight Mire"
-      ],
-      "NEVER": [
-        "Arcane Signet",
         "Birds of Paradise",
         "Boseiju, Who Endures",
         "Cavern of Souls",
@@ -8422,20 +8400,35 @@
         "City of Brass",
         "Command Tower",
         "Deadly Rollick",
+        "Deathcap Glade",
+        "Delighted Halfling",
         "Diabolic Intent",
+        "Enduring Vitality",
         "Finale of Devastation",
+        "Force of Vigor",
         "Forest",
         "Heroic Intervention",
+        "Llanowar Wastes",
         "Mana Confluence",
         "Misty Rainforest",
+        "Nurturing Peatland",
+        "Overgrown Tomb",
+        "Parallel Lives",
+        "Pawpatch Formation",
         "Phyrexian Tower",
         "Prismatic Vista",
         "Reflecting Pool",
+        "Second Harvest",
+        "Seedborn Muse",
         "Skullclamp",
         "Sol Ring",
+        "Survival of the Fittest",
         "Swamp",
         "Takenuma, Abandoned Mire",
         "Three Tree City",
+        "Tireless Provisioner",
+        "Toxic Deluge",
+        "Twilight Mire",
         "Verdant Catacombs",
         "Windswept Heath",
         "Wooded Foothills"
@@ -8505,35 +8498,30 @@
         "Wastewood Verge"
       ],
       "MAY": [
+        "Arcane Signet",
         "Assassin's Trophy",
         "Bayou",
-        "Dark Ritual",
-        "Deathcap Glade",
-        "Demonic Tutor",
-        "Force of Vigor",
-        "Inventors' Fair",
-        "Llanowar Wastes",
-        "Nurturing Peatland",
-        "Overgrown Tomb",
-        "Parallel Lives",
-        "Toxic Deluge",
-        "Twilight Mire",
-        "Urborg, Tomb of Yawgmoth"
-      ],
-      "NEVER": [
-        "Arcane Signet",
         "Black Market Connections",
         "Bloodstained Mire",
         "Boseiju, Who Endures",
         "City of Brass",
         "Command Tower",
+        "Dark Ritual",
         "Deadly Rollick",
+        "Deathcap Glade",
+        "Demonic Tutor",
         "Diabolic Intent",
         "Finale of Devastation",
+        "Force of Vigor",
         "Forest",
         "Heroic Intervention",
+        "Inventors' Fair",
+        "Llanowar Wastes",
         "Mana Confluence",
         "Marsh Flats",
+        "Nurturing Peatland",
+        "Overgrown Tomb",
+        "Parallel Lives",
         "Phyrexian Tower",
         "Polluted Delta",
         "Prismatic Vista",
@@ -8541,6 +8529,9 @@
         "Sol Ring",
         "Swamp",
         "Takenuma, Abandoned Mire",
+        "Toxic Deluge",
+        "Twilight Mire",
+        "Urborg, Tomb of Yawgmoth",
         "Urza's Saga",
         "Verdant Catacombs",
         "Wooded Foothills",
@@ -8623,27 +8614,25 @@
         "Waterlogged Grove"
       ],
       "MAY": [
-        "Counterspell",
-        "Green Sun's Zenith",
-        "Mana Drain",
-        "Nykthos, Shrine to Nyx",
-        "Wild Growth"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Boseiju, Who Endures",
         "Chord of Calling",
         "Command Tower",
+        "Counterspell",
         "Finale of Devastation",
         "Forest",
+        "Green Sun's Zenith",
         "Heroic Intervention",
         "Island",
+        "Mana Drain",
         "Misty Rainforest",
+        "Nykthos, Shrine to Nyx",
         "Otawara, Soaring City",
         "Prismatic Vista",
         "Sol Ring",
         "Urza's Saga",
-        "Utopia Sprawl"
+        "Utopia Sprawl",
+        "Wild Growth"
       ]
     },
     "dumpster-dig": {
@@ -8707,42 +8696,40 @@
         "Tibalt's Trickery"
       ],
       "MAY": [
+        "Arid Mesa",
         "Beast Within",
+        "Birds of Paradise",
+        "Bloodstained Mire",
+        "Boseiju, Who Endures",
         "Burgeoning",
+        "City of Brass",
         "Command Beacon",
+        "Command Tower",
         "Conqueror's Flail",
+        "Deflecting Swat",
         "Exploration",
+        "Finale of Devastation",
         "Force of Vigor",
+        "Forest",
+        "Heroic Intervention",
         "Inventors' Fair",
         "Jeska's Will",
+        "Mana Confluence",
+        "Misty Rainforest",
+        "Mountain",
         "Nature's Lore",
+        "Prismatic Vista",
+        "Scalding Tarn",
         "Sokenzan, Crucible of Defiance",
+        "Sol Ring",
         "Stomping Ground",
         "Taiga",
         "Three Visits",
         "Untimely Malfunction",
-        "Wild Growth"
-      ],
-      "NEVER": [
-        "Arid Mesa",
-        "Birds of Paradise",
-        "Bloodstained Mire",
-        "Boseiju, Who Endures",
-        "City of Brass",
-        "Command Tower",
-        "Deflecting Swat",
-        "Finale of Devastation",
-        "Forest",
-        "Heroic Intervention",
-        "Mana Confluence",
-        "Misty Rainforest",
-        "Mountain",
-        "Prismatic Vista",
-        "Scalding Tarn",
-        "Sol Ring",
         "Urza's Saga",
         "Utopia Sprawl",
         "Verdant Catacombs",
+        "Wild Growth",
         "Windswept Heath",
         "Wooded Foothills",
         "Yavimaya, Cradle of Growth"
@@ -8808,45 +8795,43 @@
         "Wooded Bastion"
       ],
       "MAY": [
-        "Beast Within",
-        "Bountiful Promenade",
-        "Command Beacon",
-        "Delighted Halfling",
-        "Enduring Vitality",
-        "Green Sun's Zenith",
-        "High Market",
-        "Idyllic Tutor",
-        "Lightning Greaves",
-        "Nature's Lore",
-        "Nykthos, Shrine to Nyx",
-        "Pawpatch Formation",
-        "Savannah",
-        "Survival of the Fittest",
-        "Sylvan Library",
-        "Temple Garden",
-        "Tireless Provisioner"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
+        "Beast Within",
         "Birds of Paradise",
         "Boseiju, Who Endures",
+        "Bountiful Promenade",
         "Chord of Calling",
         "Clever Concealment",
+        "Command Beacon",
         "Command Tower",
+        "Delighted Halfling",
         "Eiganjo, Seat of the Empire",
+        "Enduring Vitality",
         "Finale of Devastation",
         "Flawless Maneuver",
         "Forest",
+        "Green Sun's Zenith",
         "Heroic Intervention",
+        "High Market",
+        "Idyllic Tutor",
+        "Lightning Greaves",
         "Mana Confluence",
         "Misty Rainforest",
+        "Nature's Lore",
+        "Nykthos, Shrine to Nyx",
+        "Pawpatch Formation",
         "Plains",
         "Reflecting Pool",
+        "Savannah",
         "Silence",
         "Sol Ring",
+        "Survival of the Fittest",
         "Swords to Plowshares",
+        "Sylvan Library",
+        "Temple Garden",
         "Three Tree City",
+        "Tireless Provisioner",
         "Verdant Catacombs",
         "Windswept Heath",
         "Yavimaya, Cradle of Growth"
@@ -8921,16 +8906,6 @@
         "Vampiric Tutor"
       ],
       "MAY": [
-        "Conqueror's Flail",
-        "Demonic Tutor",
-        "Lightning Greaves",
-        "Mask of Memory",
-        "Shared Animosity",
-        "Sokenzan, Crucible of Defiance",
-        "Toxic Deluge",
-        "Untimely Malfunction"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Black Market Connections",
@@ -8938,20 +8913,28 @@
         "Cavern of Souls",
         "City of Brass",
         "Command Tower",
+        "Conqueror's Flail",
         "Deadly Rollick",
         "Deflecting Swat",
+        "Demonic Tutor",
         "Diabolic Intent",
+        "Lightning Greaves",
         "Mana Confluence",
         "Marsh Flats",
+        "Mask of Memory",
         "Mountain",
         "Phyrexian Tower",
         "Polluted Delta",
         "Prismatic Vista",
         "Reflecting Pool",
         "Scalding Tarn",
+        "Shared Animosity",
+        "Sokenzan, Crucible of Defiance",
         "Sol Ring",
         "Swamp",
         "Takenuma, Abandoned Mire",
+        "Toxic Deluge",
+        "Untimely Malfunction",
         "Verdant Catacombs",
         "Wooded Foothills"
       ]
@@ -9016,44 +8999,42 @@
         "Undergrowth Stadium"
       ],
       "MAY": [
+        "Arcane Signet",
         "Assassin's Trophy",
         "Bayou",
-        "Deathcap Glade",
-        "High Market",
-        "Llanowar Wastes",
-        "Nature's Lore",
-        "Nurturing Peatland",
-        "Nykthos, Shrine to Nyx",
-        "Overgrown Tomb",
-        "Parallel Lives",
-        "Second Harvest",
-        "Seedborn Muse",
-        "Survival of the Fittest",
-        "Sylvan Library",
-        "Three Visits",
-        "Twilight Mire",
-        "Urborg, Tomb of Yawgmoth"
-      ],
-      "NEVER": [
-        "Arcane Signet",
         "Black Market Connections",
         "Bloodstained Mire",
         "Boseiju, Who Endures",
         "Chord of Calling",
         "Command Tower",
+        "Deathcap Glade",
         "Diabolic Intent",
         "Finale of Devastation",
         "Forest",
         "Heroic Intervention",
+        "High Market",
+        "Llanowar Wastes",
         "Marsh Flats",
         "Misty Rainforest",
+        "Nature's Lore",
+        "Nurturing Peatland",
+        "Nykthos, Shrine to Nyx",
+        "Overgrown Tomb",
+        "Parallel Lives",
         "Phyrexian Tower",
         "Polluted Delta",
+        "Second Harvest",
+        "Seedborn Muse",
         "Skullclamp",
         "Sol Ring",
+        "Survival of the Fittest",
         "Swamp",
+        "Sylvan Library",
         "Takenuma, Abandoned Mire",
         "Three Tree City",
+        "Three Visits",
+        "Twilight Mire",
+        "Urborg, Tomb of Yawgmoth",
         "Urza's Saga",
         "Verdant Catacombs",
         "Windswept Heath",
@@ -9134,14 +9115,6 @@
         "Talisman of Progress"
       ],
       "MAY": [
-        "Hallowed Fountain",
-        "Idyllic Tutor",
-        "Raise the Palisade",
-        "Sea of Clouds",
-        "Smothering Tithe",
-        "Tundra"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Cavern of Souls",
         "City of Brass",
@@ -9150,6 +9123,8 @@
         "Eiganjo, Seat of the Empire",
         "Flawless Maneuver",
         "Flooded Strand",
+        "Hallowed Fountain",
+        "Idyllic Tutor",
         "Island",
         "Mana Confluence",
         "Marsh Flats",
@@ -9158,12 +9133,16 @@
         "Plains",
         "Polluted Delta",
         "Prismatic Vista",
+        "Raise the Palisade",
         "Reflecting Pool",
         "Scalding Tarn",
+        "Sea of Clouds",
         "Silence",
+        "Smothering Tithe",
         "Sol Ring",
         "Swords to Plowshares",
         "Three Tree City",
+        "Tundra",
         "Urza's Saga"
       ]
     },
@@ -9244,26 +9223,24 @@
       ],
       "MAY": [
         "Beast Within",
+        "Boseiju, Who Endures",
         "Burgeoning",
+        "Cavern of Souls",
         "Command Beacon",
         "Crop Rotation",
         "Exploration",
         "Force of Vigor",
-        "High Market",
-        "Inventors' Fair",
-        "Wild Growth"
-      ],
-      "NEVER": [
-        "Boseiju, Who Endures",
-        "Cavern of Souls",
         "Forest",
         "Heroic Intervention",
+        "High Market",
+        "Inventors' Fair",
         "Misty Rainforest",
         "Prismatic Vista",
         "Sol Ring",
         "Urza's Saga",
         "Utopia Sprawl",
         "Verdant Catacombs",
+        "Wild Growth",
         "Windswept Heath",
         "Wooded Foothills",
         "Yavimaya, Cradle of Growth"
@@ -9336,35 +9313,33 @@
         "Wear"
       ],
       "MAY": [
-        "Conqueror's Flail",
-        "Fellwar Stone",
-        "Jeska's Will",
-        "Lightning Greaves",
-        "Mask of Memory",
-        "Plateau",
-        "Sacred Foundry",
-        "Sokenzan, Crucible of Defiance",
-        "Spectator Seating"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Bloodstained Mire",
         "City of Brass",
         "Clever Concealment",
         "Command Tower",
+        "Conqueror's Flail",
         "Deflecting Swat",
         "Eiganjo, Seat of the Empire",
+        "Fellwar Stone",
         "Flawless Maneuver",
         "Flooded Strand",
+        "Jeska's Will",
+        "Lightning Greaves",
         "Mana Confluence",
         "Marsh Flats",
+        "Mask of Memory",
         "Mountain",
         "Plains",
+        "Plateau",
         "Reflecting Pool",
+        "Sacred Foundry",
         "Scalding Tarn",
         "Silence",
+        "Sokenzan, Crucible of Defiance",
         "Sol Ring",
+        "Spectator Seating",
         "Swords to Plowshares",
         "Urza's Saga",
         "Windswept Heath",
@@ -9435,31 +9410,29 @@
         "Wasteland"
       ],
       "MAY": [
-        "Beast Within",
-        "Conqueror's Flail",
-        "Crop Rotation",
-        "Exploration",
-        "Green Sun's Zenith",
-        "Jeska's Will",
-        "Shared Animosity",
-        "Stomping Ground",
-        "Taiga",
-        "Untimely Malfunction"
-      ],
-      "NEVER": [
         "Arcane Signet",
+        "Beast Within",
         "Bloodstained Mire",
         "Boseiju, Who Endures",
         "Chord of Calling",
+        "Conqueror's Flail",
+        "Crop Rotation",
         "Deflecting Swat",
+        "Exploration",
         "Finale of Devastation",
         "Forest",
+        "Green Sun's Zenith",
         "Heroic Intervention",
+        "Jeska's Will",
         "Misty Rainforest",
         "Mountain",
         "Prismatic Vista",
+        "Shared Animosity",
         "Sol Ring",
+        "Stomping Ground",
+        "Taiga",
         "Three Tree City",
+        "Untimely Malfunction",
         "Windswept Heath",
         "Wooded Foothills"
       ]
@@ -9536,35 +9509,33 @@
         "Vampiric Tutor"
       ],
       "MAY": [
-        "Counterspell",
-        "Dark Ritual",
-        "Demonic Tutor",
-        "Exotic Orchard",
-        "Fellwar Stone",
-        "Lightning Greaves",
-        "Raise the Palisade",
-        "Toxic Deluge",
-        "Urborg, Tomb of Yawgmoth"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Black Market Connections",
         "Bloodstained Mire",
         "Cavern of Souls",
         "Command Tower",
+        "Counterspell",
+        "Dark Ritual",
         "Deadly Rollick",
+        "Demonic Tutor",
+        "Exotic Orchard",
+        "Fellwar Stone",
         "Flooded Strand",
         "Island",
+        "Lightning Greaves",
         "Marsh Flats",
         "Misty Rainforest",
         "Otawara, Soaring City",
         "Polluted Delta",
         "Prismatic Vista",
+        "Raise the Palisade",
         "Scalding Tarn",
         "Sol Ring",
         "Swamp",
         "Takenuma, Abandoned Mire",
         "Three Tree City",
+        "Toxic Deluge",
+        "Urborg, Tomb of Yawgmoth",
         "Verdant Catacombs"
       ]
     },
@@ -9635,21 +9606,6 @@
         "Wear"
       ],
       "MAY": [
-        "Counterspell",
-        "Exotic Orchard",
-        "Fellwar Stone",
-        "Hallowed Fountain",
-        "Mana Drain",
-        "Plateau",
-        "Raise the Palisade",
-        "Sacred Foundry",
-        "Sea of Clouds",
-        "Shared Animosity",
-        "Smothering Tithe",
-        "Spectator Seating",
-        "Tundra"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Bloodstained Mire",
@@ -9657,22 +9613,35 @@
         "City of Brass",
         "Clever Concealment",
         "Command Tower",
+        "Counterspell",
         "Eiganjo, Seat of the Empire",
+        "Exotic Orchard",
+        "Fellwar Stone",
         "Flawless Maneuver",
         "Flooded Strand",
+        "Hallowed Fountain",
         "Island",
         "Mana Confluence",
+        "Mana Drain",
         "Marsh Flats",
         "Misty Rainforest",
         "Mountain",
         "Otawara, Soaring City",
         "Plains",
+        "Plateau",
         "Polluted Delta",
+        "Raise the Palisade",
+        "Sacred Foundry",
         "Scalding Tarn",
+        "Sea of Clouds",
+        "Shared Animosity",
         "Skullclamp",
+        "Smothering Tithe",
         "Sol Ring",
+        "Spectator Seating",
         "Swords to Plowshares",
         "Three Tree City",
+        "Tundra",
         "Windswept Heath"
       ]
     },
@@ -9746,13 +9715,6 @@
         "Soul's Attendant"
       ],
       "MAY": [
-        "Dark Ritual",
-        "Demonic Tutor",
-        "Mask of Memory",
-        "Smothering Tithe",
-        "Urborg, Tomb of Yawgmoth"
-      ],
-      "NEVER": [
         "Arcane Signet",
         "Arid Mesa",
         "Black Market Connections",
@@ -9761,21 +9723,26 @@
         "City of Brass",
         "Clever Concealment",
         "Command Tower",
+        "Dark Ritual",
         "Deadly Rollick",
+        "Demonic Tutor",
         "Diabolic Intent",
         "Eiganjo, Seat of the Empire",
         "Flooded Strand",
         "Mana Confluence",
         "Marsh Flats",
+        "Mask of Memory",
         "Phyrexian Tower",
         "Plains",
         "Polluted Delta",
         "Prismatic Vista",
         "Silence",
+        "Smothering Tithe",
         "Sol Ring",
         "Swamp",
         "Swords to Plowshares",
         "Takenuma, Abandoned Mire",
+        "Urborg, Tomb of Yawgmoth",
         "Windswept Heath"
       ]
     }

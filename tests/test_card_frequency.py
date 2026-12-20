@@ -45,8 +45,8 @@ class TierTests(unittest.TestCase):
         self.assertEqual(check_readmes.card_frequency_tier(2), "SHOULD")
         self.assertEqual(check_readmes.card_frequency_tier(3), "MAY")
         self.assertEqual(check_readmes.card_frequency_tier(4), "MAY")
-        self.assertEqual(check_readmes.card_frequency_tier(5), "NEVER")
-        self.assertEqual(check_readmes.card_frequency_tier(16), "NEVER")
+        self.assertEqual(check_readmes.card_frequency_tier(5), "MAY")
+        self.assertEqual(check_readmes.card_frequency_tier(16), "MAY")
 
 
 class FrequencyGateTests(unittest.TestCase):
@@ -60,16 +60,14 @@ class FrequencyGateTests(unittest.TestCase):
     def check(self, narrative):
         return check_readmes.check_card_frequency(readme(narrative), self.cards, COUNTS)
 
-    def test_never_card_linked_is_hard_error(self):
+    def test_common_card_linked_is_not_blocked(self):
         issues = self.check(
             "**[Unique Commander](https://scryfall.com/card/tst/1)** met "
             "[Unique Card](https://scryfall.com/card/tst/2) and "
             "[Common Card](https://scryfall.com/card/tst/5)."
         )
         errors = [i.message for i in issues if i.level == "ERROR"]
-        self.assertEqual(len(errors), 1)
-        self.assertIn("Common Card", errors[0])
-        self.assertIn("NEVER", errors[0])
+        self.assertEqual(errors, [])
 
     def test_missing_must_card_is_hard_error(self):
         issues = self.check("**[Unique Commander](https://scryfall.com/card/tst/1)** alone.")

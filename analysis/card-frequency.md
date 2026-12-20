@@ -10,31 +10,30 @@ README selection rule (Matthew, Dec 20, 2026):
 |---|---|
 | 1 | **MUST** appear |
 | 2 | **SHOULD** appear |
-| 3–4 | **MAY** appear |
-| 5+ | **NEVER** appear — too common to say anything about this deck |
+| 3+ | **MAY** appear — no NEVER tier; a common card that sounds good is not blocked |
 
 949 distinct cards across 16 decks: 748 in 1 deck, 98 in 2 decks, 42 in 3 decks, 16 in 4 decks, 13 in 5 decks, 6 in 6 decks, 6 in 7 decks, 5 in 8 decks, 3 in 9 decks, 5 in 10 decks, 3 in 11 decks, 1 in 12 decks, 2 in 14 decks, 1 in 16 decks.
 
 ## Per-deck tier counts
 
-| Deck | Cards listed | MUST | SHOULD | MAY | NEVER |
-|---|---:|---:|---:|---:|---:|
-| baylen | 86 | 22 | 19 | 18 | 27 |
-| bumbleflower | 97 | 41 | 11 | 18 | 27 |
-| camellia | 92 | 44 | 6 | 17 | 25 |
-| chatterfang | 96 | 40 | 18 | 14 | 24 |
-| clement | 89 | 59 | 11 | 5 | 14 |
-| dumpster-dig | 92 | 45 | 10 | 15 | 22 |
-| finneas | 94 | 35 | 19 | 17 | 23 |
-| gev | 94 | 51 | 12 | 8 | 23 |
-| hazel | 95 | 39 | 15 | 17 | 24 |
-| kastral | 96 | 60 | 7 | 6 | 23 |
-| lumra | 92 | 57 | 13 | 9 | 13 |
-| mabel | 92 | 49 | 12 | 9 | 22 |
-| muerra | 83 | 46 | 12 | 10 | 15 |
-| vren | 94 | 57 | 9 | 9 | 19 |
-| zinnia-military | 98 | 46 | 15 | 13 | 24 |
-| zoraline | 93 | 57 | 7 | 5 | 24 |
+| Deck | Cards listed | MUST | SHOULD | MAY |
+|---|---:|---:|---:|---:|
+| baylen | 86 | 22 | 19 | 45 |
+| bumbleflower | 97 | 41 | 11 | 45 |
+| camellia | 92 | 44 | 6 | 42 |
+| chatterfang | 96 | 40 | 18 | 38 |
+| clement | 89 | 59 | 11 | 19 |
+| dumpster-dig | 92 | 45 | 10 | 37 |
+| finneas | 94 | 35 | 19 | 40 |
+| gev | 94 | 51 | 12 | 31 |
+| hazel | 95 | 39 | 15 | 41 |
+| kastral | 96 | 60 | 7 | 29 |
+| lumra | 92 | 57 | 13 | 22 |
+| mabel | 92 | 49 | 12 | 31 |
+| muerra | 83 | 46 | 12 | 25 |
+| vren | 94 | 57 | 9 | 28 |
+| zinnia-military | 98 | 46 | 15 | 37 |
+| zoraline | 93 | 57 | 7 | 29 |
 
 ## Per-deck cards by tier
 
@@ -42,163 +41,147 @@ README selection rule (Matthew, Dec 20, 2026):
 
 - **MUST (22):** Awaken the Woods, Baylen, the Haymaker, Burrowguard Mentor, Cabaretti Charm, Claim Jumper, Craterhoof Behemoth, Farmer Cotton, For the Common Good, Grand Crescendo, Halo Fountain, Hare Apparent, Harvestrite Host, Head of the Homestead, Jetmir, Nexus of Revels, Panharmonicon, Pollen-Shield Hare, Raise the Past, Regal Bunnicorn, Secure the Wastes, Springleaf Parade, Valley Questcaller, Vitalize
 - **SHOULD (19):** Anointed Procession, Aura Shards, Branchloft Pathway, Brushland, Caretaker's Talent, Eladamri's Call, Generous Gift, Hop to It, Horizon Canopy, Impact Tremors, Jacked Rabbit, Karplusan Forest, March of the Multitudes, Path to Exile, Spire Garden, Sungrass Prairie, The Great Henge, Warren Warleader, Wooded Bastion
-- **MAY (18):** Bountiful Promenade, Crop Rotation, Delighted Halfling, Enduring Vitality, Nykthos, Shrine to Nyx, Parallel Lives, Pawpatch Formation, Plateau, Sacred Foundry, Savannah, Second Harvest, Seedborn Muse, Spectator Seating, Stomping Ground, Sylvan Library, Taiga, Temple Garden, Three Visits
-- **NEVER (27):** Arcane Signet, Arid Mesa, Birds of Paradise, Boseiju, Who Endures, Cavern of Souls, Chord of Calling, City of Brass, Clever Concealment, Command Tower, Deflecting Swat, Eiganjo, Seat of the Empire, Finale of Devastation, Flawless Maneuver, Flooded Strand, Forest, Heroic Intervention, Mana Confluence, Misty Rainforest, Plains, Reflecting Pool, Skullclamp, Sol Ring, Swords to Plowshares, Three Tree City, Utopia Sprawl, Windswept Heath, Wooded Foothills
+- **MAY (45):** Arcane Signet, Arid Mesa, Birds of Paradise, Boseiju, Who Endures, Bountiful Promenade, Cavern of Souls, Chord of Calling, City of Brass, Clever Concealment, Command Tower, Crop Rotation, Deflecting Swat, Delighted Halfling, Eiganjo, Seat of the Empire, Enduring Vitality, Finale of Devastation, Flawless Maneuver, Flooded Strand, Forest, Heroic Intervention, Mana Confluence, Misty Rainforest, Nykthos, Shrine to Nyx, Parallel Lives, Pawpatch Formation, Plains, Plateau, Reflecting Pool, Sacred Foundry, Savannah, Second Harvest, Seedborn Muse, Skullclamp, Sol Ring, Spectator Seating, Stomping Ground, Swords to Plowshares, Sylvan Library, Taiga, Temple Garden, Three Tree City, Three Visits, Utopia Sprawl, Windswept Heath, Wooded Foothills
 
 ### bumbleflower
 
 - **MUST (41):** Approach of the Second Sun, Arbor Elf, Azusa, Lost but Seeking, Bloom Tender, Bruvac the Grandiloquent, Carpet of Flowers, Court of Cunning, Dryad of the Ilysian Grove, Eternal Witness, Fertile Ground, Flusterstorm, Folio of Fancies, Forced Fruition, Horn of Greed, Jace, Wielder of Mysteries, Long-Term Plans, Love Song of Night and Day, Merchant Scroll, Migration Path, Mind Over Matter, Mirari's Wake, Ms. Bumbleflower, Mystic Sanctuary, Pact of Negation, Promise of Loyalty, Prosperity, Psychic Corrosion, Rites of Flourishing, Riverchurn Monument, Sanctum Weaver, Savor the Moment, Secret Rendezvous, Sphinx's Tutelage, Sterling Grove, Tatyova, Benthic Druid, Teferi's Ageless Insight, Teferi, Time Raveler, Wedding Invitation, Wedding Ring, Wilderness Reclamation, Words of Wisdom
 - **SHOULD (11):** Breeding Pool, Deserted Temple, Explore, Force of Negation, Growth Spiral, Rejuvenating Springs, Summer Bloom, Swan Song, Tropical Island, Trouble in Pairs, Waterlogged Grove
-- **MAY (18):** Bountiful Promenade, Burgeoning, Delighted Halfling, Exotic Orchard, Exploration, Hallowed Fountain, Idyllic Tutor, Mana Drain, Savannah, Sea of Clouds, Seedborn Muse, Smothering Tithe, Sylvan Library, Temple Garden, Three Visits, Tireless Provisioner, Tundra, Wild Growth
-- **NEVER (27):** Arcane Signet, Arid Mesa, Birds of Paradise, Boseiju, Who Endures, City of Brass, Command Tower, Flooded Strand, Forest, Heroic Intervention, Island, Mana Confluence, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Plains, Polluted Delta, Prismatic Vista, Reflecting Pool, Scalding Tarn, Silence, Sol Ring, Swords to Plowshares, Utopia Sprawl, Verdant Catacombs, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
+- **MAY (45):** Arcane Signet, Arid Mesa, Birds of Paradise, Boseiju, Who Endures, Bountiful Promenade, Burgeoning, City of Brass, Command Tower, Delighted Halfling, Exotic Orchard, Exploration, Flooded Strand, Forest, Hallowed Fountain, Heroic Intervention, Idyllic Tutor, Island, Mana Confluence, Mana Drain, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Plains, Polluted Delta, Prismatic Vista, Reflecting Pool, Savannah, Scalding Tarn, Sea of Clouds, Seedborn Muse, Silence, Smothering Tithe, Sol Ring, Swords to Plowshares, Sylvan Library, Temple Garden, Three Visits, Tireless Provisioner, Tundra, Utopia Sprawl, Verdant Catacombs, Wild Growth, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
 
 ### camellia
 
 - **MUST (44):** Bag End Banquet, Bilbo, Fellow Conspirator, Bonecache Overseer, Bristlebud Farmer, Camellia, the Seedmiser, Cauldron Familiar, Doubling Season, Elanor Gardner, Experimental Confectioner, Feasting Hobbit, Feed the Cycle, Fountainport, Gourmand's Talent, Greta, Sweettooth Scourge, Gyome, Master Chef, Hazel's Brewmaster, Heaped Harvest, Honored Dreyleader, Jaheira, Friend of the Forest, Killer Service, Many Partings, Night of the Sweets' Revenge, Ninja Pizza, Pippin, Warden of Isengard, Provisions Merchant, Rapacious Guest, Revive the Shire, Savvy Hunter, Scavenger's Talent, Supper for Spiders, Taste of Death, The Cabbage Merchant, The Sackville-Bagginses, The Shire, Thornvault Forager, Tippy-Toe, Terrific Partner, Toski, Bearer of Secrets, Trail of Crumbs, Underground Mortuary, Unlucky Cabbage Merchant, Vinereap Mentor, Wicked Wolf, Witch's Oven, Ygra, Eater of All
 - **SHOULD (6):** Academy Manufactor, Gilded Goose, Golgari Charm, Nuka-Cola Vending Machine, Swarmyard, Wastewood Verge
-- **MAY (17):** Assassin's Trophy, Bayou, Deathcap Glade, Delighted Halfling, Enduring Vitality, Force of Vigor, Llanowar Wastes, Nurturing Peatland, Overgrown Tomb, Parallel Lives, Pawpatch Formation, Second Harvest, Seedborn Muse, Survival of the Fittest, Tireless Provisioner, Toxic Deluge, Twilight Mire
-- **NEVER (25):** Arcane Signet, Birds of Paradise, Boseiju, Who Endures, Cavern of Souls, Chord of Calling, City of Brass, Command Tower, Deadly Rollick, Diabolic Intent, Finale of Devastation, Forest, Heroic Intervention, Mana Confluence, Misty Rainforest, Phyrexian Tower, Prismatic Vista, Reflecting Pool, Skullclamp, Sol Ring, Swamp, Takenuma, Abandoned Mire, Three Tree City, Verdant Catacombs, Windswept Heath, Wooded Foothills
+- **MAY (42):** Arcane Signet, Assassin's Trophy, Bayou, Birds of Paradise, Boseiju, Who Endures, Cavern of Souls, Chord of Calling, City of Brass, Command Tower, Deadly Rollick, Deathcap Glade, Delighted Halfling, Diabolic Intent, Enduring Vitality, Finale of Devastation, Force of Vigor, Forest, Heroic Intervention, Llanowar Wastes, Mana Confluence, Misty Rainforest, Nurturing Peatland, Overgrown Tomb, Parallel Lives, Pawpatch Formation, Phyrexian Tower, Prismatic Vista, Reflecting Pool, Second Harvest, Seedborn Muse, Skullclamp, Sol Ring, Survival of the Fittest, Swamp, Takenuma, Abandoned Mire, Three Tree City, Tireless Provisioner, Toxic Deluge, Twilight Mire, Verdant Catacombs, Windswept Heath, Wooded Foothills
 
 ### chatterfang
 
 - **MUST (40):** Agent of the Iron Throne, Arcbound Ravager, Ashnod's Altar, Bastion of Remembrance, Big Mother Mouser, Biotransference, Bolas's Citadel, Chatterfang, Squirrel General, Clock of Omens, Coin of Mastery, Cryptothrall, Dauntless Scrapbot, Genesis Chamber, Golem's Heart, Hangarback Walker, Imp's Mischief, Insatiable Avarice, Liquimetal Torque, Marionette Apprentice, Marionette Master, Metalworker, Myr Battlesphere, Myr Sire, Necropotence, Retrofitter Foundry, Revel in Riches, Ruthless Knave, Scrapyard Recombiner, Sensei's Divining Top, Servo Schematic, Spire of Industry, Steel Overseer, Stridehangar Automaton, Susurian Voidborn, Threefold Thunderhulk, Treasure Vault, Ultron, Artificial Malevolence, Vault of Whispers, Warren Soultrader, Zulaport Cutthroat
 - **SHOULD (18):** Abrupt Decay, Academy Manufactor, Beseech the Mirror, Blasting Station, Blooming Marsh, Culling the Weak, Deadly Dispute, Defense Grid, Foundry Inspector, Grave Pact, Grim Tutor, Idol of Oblivion, Mystic Forge, Nature's Claim, Nuka-Cola Vending Machine, The Mycosynth Gardens, Undergrowth Stadium, Wastewood Verge
-- **MAY (14):** Assassin's Trophy, Bayou, Dark Ritual, Deathcap Glade, Demonic Tutor, Force of Vigor, Inventors' Fair, Llanowar Wastes, Nurturing Peatland, Overgrown Tomb, Parallel Lives, Toxic Deluge, Twilight Mire, Urborg, Tomb of Yawgmoth
-- **NEVER (24):** Arcane Signet, Black Market Connections, Bloodstained Mire, Boseiju, Who Endures, City of Brass, Command Tower, Deadly Rollick, Diabolic Intent, Finale of Devastation, Forest, Heroic Intervention, Mana Confluence, Marsh Flats, Phyrexian Tower, Polluted Delta, Prismatic Vista, Skullclamp, Sol Ring, Swamp, Takenuma, Abandoned Mire, Urza's Saga, Verdant Catacombs, Wooded Foothills, Yavimaya, Cradle of Growth
+- **MAY (38):** Arcane Signet, Assassin's Trophy, Bayou, Black Market Connections, Bloodstained Mire, Boseiju, Who Endures, City of Brass, Command Tower, Dark Ritual, Deadly Rollick, Deathcap Glade, Demonic Tutor, Diabolic Intent, Finale of Devastation, Force of Vigor, Forest, Heroic Intervention, Inventors' Fair, Llanowar Wastes, Mana Confluence, Marsh Flats, Nurturing Peatland, Overgrown Tomb, Parallel Lives, Phyrexian Tower, Polluted Delta, Prismatic Vista, Skullclamp, Sol Ring, Swamp, Takenuma, Abandoned Mire, Toxic Deluge, Twilight Mire, Urborg, Tomb of Yawgmoth, Urza's Saga, Verdant Catacombs, Wooded Foothills, Yavimaya, Cradle of Growth
 
 ### clement
 
 - **MUST (59):** Arcane Adaptation, Astral Cornucopia, Barkchannel Pathway, Berta, Wise Extrapolator, Botanical Sanctum, Broodguard Elite, Clement, the Worrywort, Doubling Cube, Dreamroot Cascade, Elementalist's Palette, Emergent Sequence, Expansion Algorithm, Exponential Growth, Fabricate, Flooded Grove, Frantic Search, Gadwick, the Wizened, Genesis Hydra, Geometer's Arthropod, Hall of Oracles, Hinterland Harbor, Hydroid Krasis, Kami of Whispered Hopes, Laboratory Maniac, Lattice Library, Mana Sculpt, Mathemagics, Minamo, School at Water's Edge, Mind into Matter, Mistrise Village, Muddle the Mixture, Mystical Tutor, Overflowing Basin, Oversimplify, Owlin Spiralmancer, Pensive Professor, Perplexing Test, Personal Tutor, Pollywog Prodigy, Quandrix Command, Rapid Hybridization, Reliquary Tower, Repulsive Mutation, Rhystic Study, Rishkar, Peema Renegade, Solve the Equation, Stumpsquall Hydra, Talisman of Curiosity, Tanazir Quandrix, Test of Talents, Three Tree Scribe, Topiary Lecturer, Trinket Mage, Unbound Flourishing, Voracious Hydra, Wan Shi Tong, Librarian, Whir of Invention, Yavimaya Coast, Zimone, Infinite Analyst
 - **SHOULD (11):** Breeding Pool, Emergence Zone, Growth Spiral, Incubation Druid, Kinetic Ooze, Rejuvenating Springs, Sporocyst, Swiftfoot Boots, The Ozolith, Tropical Island, Waterlogged Grove
-- **MAY (5):** Counterspell, Green Sun's Zenith, Mana Drain, Nykthos, Shrine to Nyx, Wild Growth
-- **NEVER (14):** Arcane Signet, Boseiju, Who Endures, Chord of Calling, Command Tower, Finale of Devastation, Forest, Heroic Intervention, Island, Misty Rainforest, Otawara, Soaring City, Prismatic Vista, Sol Ring, Urza's Saga, Utopia Sprawl
+- **MAY (19):** Arcane Signet, Boseiju, Who Endures, Chord of Calling, Command Tower, Counterspell, Finale of Devastation, Forest, Green Sun's Zenith, Heroic Intervention, Island, Mana Drain, Misty Rainforest, Nykthos, Shrine to Nyx, Otawara, Soaring City, Prismatic Vista, Sol Ring, Urza's Saga, Utopia Sprawl, Wild Growth
 
 ### dumpster-dig
 
 - **MUST (45):** Abrade, Aggravated Assault, Akroma's Memorial, Belbe's Portal, Bello, Bard of the Brambles, Blinkmoth Urn, Bonehoard Dracosaur, Bootleggers' Stash, Chaos Warp, Coercive Portal, Commune with Dinosaurs, Cosmic Cube, Coveted Jewel, Cragcrown Pathway, Displaced Dinosaurs, Etali, Primal Conqueror, Fanatic of Rhonas, Farseek, Forsaken Monument, Garruk's Uprising, Ghalta, Stampede Tyrant, Grove of the Burnwillows, Hanweir Battlements, Horizon of Progress, Krosan Grip, Mole Module, Monster Manual, Moonsilver Key, Nevinyrral's Disk, Quicksilver Amulet, Rampant Growth, Ring of Three Wishes, Rings of Brighthearth, Stone Calendar, Subterranean Tremors, The Immortal Sun, The Mightstone and Weakstone, Thran Dynamo, Trading Post, Trumpeting Carnosaur, Tyrranax Rex, Unwinding Clock, Vandalblast, Vaultborn Tyrant, Voltaic Key
 - **SHOULD (10):** Foundry Inspector, Gamble, Hammer of Purphoros, Karplusan Forest, Lotus Petal, Mystic Forge, Reckless Handling, Spire Garden, The One Ring, Tibalt's Trickery
-- **MAY (15):** Beast Within, Burgeoning, Command Beacon, Conqueror's Flail, Exploration, Force of Vigor, Inventors' Fair, Jeska's Will, Nature's Lore, Sokenzan, Crucible of Defiance, Stomping Ground, Taiga, Three Visits, Untimely Malfunction, Wild Growth
-- **NEVER (22):** Arid Mesa, Birds of Paradise, Bloodstained Mire, Boseiju, Who Endures, City of Brass, Command Tower, Deflecting Swat, Finale of Devastation, Forest, Heroic Intervention, Mana Confluence, Misty Rainforest, Mountain, Prismatic Vista, Scalding Tarn, Sol Ring, Urza's Saga, Utopia Sprawl, Verdant Catacombs, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
+- **MAY (37):** Arid Mesa, Beast Within, Birds of Paradise, Bloodstained Mire, Boseiju, Who Endures, Burgeoning, City of Brass, Command Beacon, Command Tower, Conqueror's Flail, Deflecting Swat, Exploration, Finale of Devastation, Force of Vigor, Forest, Heroic Intervention, Inventors' Fair, Jeska's Will, Mana Confluence, Misty Rainforest, Mountain, Nature's Lore, Prismatic Vista, Scalding Tarn, Sokenzan, Crucible of Defiance, Sol Ring, Stomping Ground, Taiga, Three Visits, Untimely Malfunction, Urza's Saga, Utopia Sprawl, Verdant Catacombs, Wild Growth, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
 
 ### finneas
 
 - **MUST (35):** Archangel of Thune, Basilisk Collar, Branching Evolution, Byrke, Long Ear of the Law, Carrot Cake, Case of the Uneaten Feast, Field of the Dead, Finneas, Ace Archer, Gavony Township, Heliod, Sun-Crowned, Herd Baloth, Hinterland Sanctifier, Hushwood Verge, Innkeeper's Talent, Inspiring Call, Kitchen Finks, Kodama of the West Tree, Mycoloth, Nasty Little Rabbit, Oakhollow Village, Ocelot Pride, Of Herbs and Stewed Rabbit, Peregrin Took, Placid Rottentail, Prosperous Innkeeper, Quina, Qu Gourmet, Razorverge Thicket, Resourceful Defense, Scurry Oak, Season of the Burrow, Selesnya Signet, Stocking the Pantry, Sundering Growth, Sunpetal Grove, Trostani, Selesnya's Voice
 - **SHOULD (19):** Aura Shards, Branchloft Pathway, Brushland, Caretaker's Talent, Cryptolith Rite, Eladamri's Call, Gilded Goose, Grand Abolisher, Hop to It, Horizon Canopy, Jacked Rabbit, March of the Multitudes, Path to Exile, Soul's Attendant, Sungrass Prairie, The Great Henge, The Ozolith, Warren Warleader, Wooded Bastion
-- **MAY (17):** Beast Within, Bountiful Promenade, Command Beacon, Delighted Halfling, Enduring Vitality, Green Sun's Zenith, High Market, Idyllic Tutor, Lightning Greaves, Nature's Lore, Nykthos, Shrine to Nyx, Pawpatch Formation, Savannah, Survival of the Fittest, Sylvan Library, Temple Garden, Tireless Provisioner
-- **NEVER (23):** Arcane Signet, Arid Mesa, Birds of Paradise, Boseiju, Who Endures, Chord of Calling, Clever Concealment, Command Tower, Eiganjo, Seat of the Empire, Finale of Devastation, Flawless Maneuver, Forest, Heroic Intervention, Mana Confluence, Misty Rainforest, Plains, Reflecting Pool, Silence, Sol Ring, Swords to Plowshares, Three Tree City, Verdant Catacombs, Windswept Heath, Yavimaya, Cradle of Growth
+- **MAY (40):** Arcane Signet, Arid Mesa, Beast Within, Birds of Paradise, Boseiju, Who Endures, Bountiful Promenade, Chord of Calling, Clever Concealment, Command Beacon, Command Tower, Delighted Halfling, Eiganjo, Seat of the Empire, Enduring Vitality, Finale of Devastation, Flawless Maneuver, Forest, Green Sun's Zenith, Heroic Intervention, High Market, Idyllic Tutor, Lightning Greaves, Mana Confluence, Misty Rainforest, Nature's Lore, Nykthos, Shrine to Nyx, Pawpatch Formation, Plains, Reflecting Pool, Savannah, Silence, Sol Ring, Survival of the Fittest, Swords to Plowshares, Sylvan Library, Temple Garden, Three Tree City, Tireless Provisioner, Verdant Catacombs, Windswept Heath, Yavimaya, Cradle of Growth
 
 ### gev
 
 - **MUST (51):** Agate Instigator, At Knifepoint, Badlands, Blackcleave Cliffs, Blightstep Pathway, Blood Crypt, Blood Hustler, Bloody Betrayal, Dragonskull Summit, Fire Covenant, Flamecache Gecko, Gev, Scaled Scorch, Goblin Bombardment, Goblin Matron, Graven Cairns, Great Train Heist, Grenzo, Havoc Raiser, Haunted Ridge, Hearthborn Battler, Hellspur Posse Boss, Hexing Squelcher, Hired Claw, Hissing Iguanar, Immolation Shaman, Iridescent Vinelasher, Laughing Jasper Flint, Luxury Suite, Magda, the Hoardmaster, Morbid Opportunist, Mount Doom, Ob Nixilis, Captive Kingpin, Opposition Agent, Persistent Constrictor, Pitiless Plunderer, Professional Face-Breaker, Putrid Goblin, Rakdos Charm, Rakdos Signet, Rakish Crew, Raven of Fell Omens, Riveteers Requisitioner, Smoldering Marsh, Sulfurous Springs, Talisman of Indulgence, Thought-Stalker Warlock, Tragic Slip, Uncivil Unrest, Unlicensed Hearse, Vampire Aristocrat, Vial Smasher, Gleeful Grenadier, Wingrattle Scarecrow
 - **SHOULD (12):** Beseech the Mirror, Blasting Station, Bolt Bend, Changeling Outcast, Cover of Darkness, Deadly Dispute, Grim Hireling, Impact Tremors, Lizard Blades, Ragavan, Nimble Pilferer, Royal Assassin, Vampiric Tutor
-- **MAY (8):** Conqueror's Flail, Demonic Tutor, Lightning Greaves, Mask of Memory, Shared Animosity, Sokenzan, Crucible of Defiance, Toxic Deluge, Untimely Malfunction
-- **NEVER (23):** Arcane Signet, Arid Mesa, Black Market Connections, Bloodstained Mire, Cavern of Souls, City of Brass, Command Tower, Deadly Rollick, Deflecting Swat, Diabolic Intent, Mana Confluence, Marsh Flats, Mountain, Phyrexian Tower, Polluted Delta, Prismatic Vista, Reflecting Pool, Scalding Tarn, Sol Ring, Swamp, Takenuma, Abandoned Mire, Verdant Catacombs, Wooded Foothills
+- **MAY (31):** Arcane Signet, Arid Mesa, Black Market Connections, Bloodstained Mire, Cavern of Souls, City of Brass, Command Tower, Conqueror's Flail, Deadly Rollick, Deflecting Swat, Demonic Tutor, Diabolic Intent, Lightning Greaves, Mana Confluence, Marsh Flats, Mask of Memory, Mountain, Phyrexian Tower, Polluted Delta, Prismatic Vista, Reflecting Pool, Scalding Tarn, Shared Animosity, Sokenzan, Crucible of Defiance, Sol Ring, Swamp, Takenuma, Abandoned Mire, Toxic Deluge, Untimely Malfunction, Verdant Catacombs, Wooded Foothills
 
 ### hazel
 
 - **MUST (39):** Bioengineered Future, Biogenic Ooze, Biophagus, Biowaste Blob, Birthing Pod, Blossoming Bogbeast, Bramble Sovereign, Cankerbloom, Essenceknit Scholar, Evolution Witness, Gix's Command, Green Slime, Growing Rites of Itlimoc, Hazel of the Rootbloom, Kinzu of the Bleak Coven, Malevolent Rumble, March of the World Ooze, Maskwood Nexus, Mimic Vat, Mitotic Slime, Mutagen Man, Living Ooze, Natural Order, Nested Shambler, Night's Whisper, Overwhelming Stampede, Rootcast Apprenticeship, Saw in Half, Scavenging Ooze, Scute Swarm, Simulacrum Shaper, South Wind Avatar, Springheart Nantuko, Talisman of Resilience, Thousand-Year Elixir, Triumph of the Hordes, Urban Utopia, Verdant Command, Woodland Cemetery, Yawgmoth, Thran Physician
 - **SHOULD (15):** Abrupt Decay, Blooming Marsh, Cryptolith Rite, Culling the Weak, Deserted Temple, Eldritch Evolution, Golgari Charm, Idol of Oblivion, Incubation Druid, Kinetic Ooze, Malakir Rebirth, Reanimate, Shifting Woodland, Sporocyst, Undergrowth Stadium
-- **MAY (17):** Assassin's Trophy, Bayou, Deathcap Glade, High Market, Llanowar Wastes, Nature's Lore, Nurturing Peatland, Nykthos, Shrine to Nyx, Overgrown Tomb, Parallel Lives, Second Harvest, Seedborn Muse, Survival of the Fittest, Sylvan Library, Three Visits, Twilight Mire, Urborg, Tomb of Yawgmoth
-- **NEVER (24):** Arcane Signet, Black Market Connections, Bloodstained Mire, Boseiju, Who Endures, Chord of Calling, Command Tower, Diabolic Intent, Finale of Devastation, Forest, Heroic Intervention, Marsh Flats, Misty Rainforest, Phyrexian Tower, Polluted Delta, Skullclamp, Sol Ring, Swamp, Takenuma, Abandoned Mire, Three Tree City, Urza's Saga, Verdant Catacombs, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
+- **MAY (41):** Arcane Signet, Assassin's Trophy, Bayou, Black Market Connections, Bloodstained Mire, Boseiju, Who Endures, Chord of Calling, Command Tower, Deathcap Glade, Diabolic Intent, Finale of Devastation, Forest, Heroic Intervention, High Market, Llanowar Wastes, Marsh Flats, Misty Rainforest, Nature's Lore, Nurturing Peatland, Nykthos, Shrine to Nyx, Overgrown Tomb, Parallel Lives, Phyrexian Tower, Polluted Delta, Second Harvest, Seedborn Muse, Skullclamp, Sol Ring, Survival of the Fittest, Swamp, Sylvan Library, Takenuma, Abandoned Mire, Three Tree City, Three Visits, Twilight Mire, Urborg, Tomb of Yawgmoth, Urza's Saga, Verdant Catacombs, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
 
 ### kastral
 
 - **MUST (60):** Aerial Extortionist, Archangel of Tithes, Archon of Emeria, Authority of the Consuls, Aven Interrupter, Aven Mindcensor, Battle Screech, Blind Obedience, Cartographer's Hawk, Cloudfin Raptor, Cyclonic Rift, Dawnsire, Sunstar Dreadnought, Dazzling Denial, Delay, Deserted Beach, Dovescape, Empyrean Eagle, Esior, Wardwing Familiar, Get Lost, Glacial Fortress, Grand Arbiter Augustin IV, Harrier Strix, Jackdaw Savior, Jubilant Skybonder, Judge's Familiar, Kangee's Lieutenant, Kangee, Sky Warden, Kastral, the Windcrested, Keeper of the Nine Gales, Kitesail Larcenist, Ledger Shredder, Magus of the Moat, Meticulous Archive, Minas Tirith, Mockingbird, Most Decrepit Old Bird, Murmuration, Mutavault, Mystic Gate, Nimble Obstructionist, Nimbus Maze, Opposition, Ornithopter of Paradise, Overencumbered, Plumecreed Escort, Rally of Wings, Reconnaissance, Sapphire Medallion, Seaside Haven, Secluded Courtyard, Shrike Force, Skycoach Conductor, Skyhunter Strike Force, Steel-Plume Marshal, Stormscape Familiar, Strix Serenade, Thrummingbird, Warden of Evos Isle, Watcher of the Spheres, Winged Words
 - **SHOULD (7):** Adarkar Wastes, Flare of Fortitude, Floodfarm Verge, Herald's Horn, Kindred Discovery, Reconnaissance Mission, Talisman of Progress
-- **MAY (6):** Hallowed Fountain, Idyllic Tutor, Raise the Palisade, Sea of Clouds, Smothering Tithe, Tundra
-- **NEVER (23):** Arcane Signet, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Eiganjo, Seat of the Empire, Flawless Maneuver, Flooded Strand, Island, Mana Confluence, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Plains, Polluted Delta, Prismatic Vista, Reflecting Pool, Scalding Tarn, Silence, Sol Ring, Swords to Plowshares, Three Tree City, Urza's Saga
+- **MAY (29):** Arcane Signet, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Eiganjo, Seat of the Empire, Flawless Maneuver, Flooded Strand, Hallowed Fountain, Idyllic Tutor, Island, Mana Confluence, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Plains, Polluted Delta, Prismatic Vista, Raise the Palisade, Reflecting Pool, Scalding Tarn, Sea of Clouds, Silence, Smothering Tithe, Sol Ring, Swords to Plowshares, Three Tree City, Tundra, Urza's Saga
 
 ### lumra
 
 - **MUST (57):** Amulet of Vigor, Archdruid's Charm, Arid Archway, Bala Ged Recovery, Berserk, Brokers Hideout, Cabaretti Courtyard, Castle Garenbrig, City of Traitors, Collective Resistance, Concordant Crossroads, Crystal Vein, Dust Bowl, Echoing Deeps, Eden, Seat of the Sanctum, Elemental Teachings, Expedition Map, Fabled Passage, Gather the Pack, Glacial Chasm, Greater Good, Hall of the Bandit Lord, Harrow, Havenwood Battleground, Hickory Woodlot, Life from the Loam, Lotus Field, Lumra, Bellow of the Woods, Manabond, Midnight Tilling, Mirrorpool, Momentous Fall, Mossborn Hydra, Not of This World, Once Upon a Time, Perpetual Timepiece, Pit of Offerings, Planar Engineering, Ram Through, Realms Uncharted, Rishkar's Expertise, Riveteers Overlook, Rogue's Passage, Rude Awakening, Sanctum of Eternity, Scapeshift, Song of the Dryads, Spelunking, Sunscorched Desert, Sylvan Awakening, Sylvan Scrying, Talon Gates of Madara, Traverse the Ulvenwald, Urza's Cave, Vesuva, Winding Way, Zuran Orb
 - **SHOULD (13):** Constant Mists, Crucible of Worlds, Emergence Zone, Explore, Lotus Petal, Nature's Claim, Plaza of Heroes, Shifting Woodland, Strip Mine, Summer Bloom, Swiftfoot Boots, The Mycosynth Gardens, Wasteland
-- **MAY (9):** Beast Within, Burgeoning, Command Beacon, Crop Rotation, Exploration, Force of Vigor, High Market, Inventors' Fair, Wild Growth
-- **NEVER (13):** Boseiju, Who Endures, Cavern of Souls, Forest, Heroic Intervention, Misty Rainforest, Prismatic Vista, Sol Ring, Urza's Saga, Utopia Sprawl, Verdant Catacombs, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
+- **MAY (22):** Beast Within, Boseiju, Who Endures, Burgeoning, Cavern of Souls, Command Beacon, Crop Rotation, Exploration, Force of Vigor, Forest, Heroic Intervention, High Market, Inventors' Fair, Misty Rainforest, Prismatic Vista, Sol Ring, Urza's Saga, Utopia Sprawl, Verdant Catacombs, Wild Growth, Windswept Heath, Wooded Foothills, Yavimaya, Cradle of Growth
 
 ### mabel
 
 - **MUST (49):** All That Glitters, Blacksmith's Talent, Boros Charm, Brotherhood Regalia, Buster Sword, Cheeky House-Mouse, Chromatic Star, Clifftop Retreat, Colossus Hammer, Danitha, Sword of Hope, Dewdrop Cure, Elegant Parlor, Embercleave, Emberheart Challenger, Enduring Innocence, Fighter Class, Flowerfoot Swordmaster, Forge Anew, Heartfire Hero, Inspiring Vantage, Kediss, Emberclaw Familiar, Legion Leadership, Leonin Shikari, Lightning Bolt, Loran's Escape, Mabel, Heir to Cragflame, Manifold Mouse, Nahiri, Forged in Fury, Needleverge Pathway, Nettlecyst, Open the Armory, Paradise Mantle, Puresteel Paladin, Reyav, Master Smith, Rugged Prairie, Seedglaive Mentor, Shadowspear, Shuko, Sigarda's Aid, Sram, Senior Edificer, Steelshaper's Gift, Stoneforge Mystic, Sunbaked Canyon, Sword of Feast and Famine, Sword of Fire and Ice, Swordsman's Steel, Voice of Victory, Wheel of Fortune, Whiskervale Forerunner
 - **SHOULD (12):** Battlefield Forge, Enlightened Tutor, Esper Sentinel, Generous Gift, Imperial Recruiter, Lizard Blades, Ragavan, Nimble Pilferer, Sunbillow Verge, Talisman of Conviction, The One Ring, Trouble in Pairs, Wear
-- **MAY (9):** Conqueror's Flail, Fellwar Stone, Jeska's Will, Lightning Greaves, Mask of Memory, Plateau, Sacred Foundry, Sokenzan, Crucible of Defiance, Spectator Seating
-- **NEVER (22):** Arcane Signet, Arid Mesa, Bloodstained Mire, City of Brass, Clever Concealment, Command Tower, Deflecting Swat, Eiganjo, Seat of the Empire, Flawless Maneuver, Flooded Strand, Mana Confluence, Marsh Flats, Mountain, Plains, Reflecting Pool, Scalding Tarn, Silence, Sol Ring, Swords to Plowshares, Urza's Saga, Windswept Heath, Wooded Foothills
+- **MAY (31):** Arcane Signet, Arid Mesa, Bloodstained Mire, City of Brass, Clever Concealment, Command Tower, Conqueror's Flail, Deflecting Swat, Eiganjo, Seat of the Empire, Fellwar Stone, Flawless Maneuver, Flooded Strand, Jeska's Will, Lightning Greaves, Mana Confluence, Marsh Flats, Mask of Memory, Mountain, Plains, Plateau, Reflecting Pool, Sacred Foundry, Scalding Tarn, Silence, Sokenzan, Crucible of Defiance, Sol Ring, Spectator Seating, Swords to Plowshares, Urza's Saga, Windswept Heath, Wooded Foothills
 
 ### muerra
 
 - **MUST (46):** Blood Moon, Boom, Bramble Familiar, Brazen Collector, Byway Barterer, Charred Foyer, City on Fire, Delayed Blast Fireball, Detritivore, Dingus Egg, Fiery Emancipation, Firdoch Core, From the Ashes, Gruul Signet, Impending Disaster, Junkblade Bruiser, Junktown, Keldon Firebombers, Manabarbs, Maze of Ith, Muerra, Trash Tactician, Mutable Explorer, Party Thrasher, Price of Glory, Prosperous Bandit, Ramunap Excavator, Return the Favor, Rose, Cutthroat Raider, Ruby Medallion, Ruination, Rust-Shield Rampager, Scrappy Bruiser, Scrapshooter, Splendid Reclamation, Stranglehold, Sylvan Scavenging, Talisman of Impulse, Teapot Slinger, Terravore, Trailtracker Scout, Valakut Exploration, Volcanic Offering, Waking the Trolls, Wandertale Mentor, Weird Harvest, Yavimaya Hollow
 - **SHOULD (12):** Bolt Bend, Constant Mists, Crucible of Worlds, Eldritch Evolution, Gamble, Hammer of Purphoros, Mana Echoes, Plaza of Heroes, Reckless Handling, Strip Mine, Tibalt's Trickery, Wasteland
-- **MAY (10):** Beast Within, Conqueror's Flail, Crop Rotation, Exploration, Green Sun's Zenith, Jeska's Will, Shared Animosity, Stomping Ground, Taiga, Untimely Malfunction
-- **NEVER (15):** Arcane Signet, Bloodstained Mire, Boseiju, Who Endures, Chord of Calling, Deflecting Swat, Finale of Devastation, Forest, Heroic Intervention, Misty Rainforest, Mountain, Prismatic Vista, Sol Ring, Three Tree City, Windswept Heath, Wooded Foothills
+- **MAY (25):** Arcane Signet, Beast Within, Bloodstained Mire, Boseiju, Who Endures, Chord of Calling, Conqueror's Flail, Crop Rotation, Deflecting Swat, Exploration, Finale of Devastation, Forest, Green Sun's Zenith, Heroic Intervention, Jeska's Will, Misty Rainforest, Mountain, Prismatic Vista, Shared Animosity, Sol Ring, Stomping Ground, Taiga, Three Tree City, Untimely Malfunction, Windswept Heath, Wooded Foothills
 
 ### vren
 
 - **MUST (57):** An Offer You Can't Refuse, Arcane Denial, Ashcoat of the Shadow Swarm, Attrition, Azure Beastbinder, Baleful Mastery, Chittering Witch, Clearwater Pathway, Coat of Arms, Crippling Fear, Darkslick Shores, Dauthi Voidwalker, Dimir Signet, Dismember, Distant Melody, Drowned Catacomb, Feed the Swarm, Fleshbag Marauder, Forbidden Orchard, Frozen Aether, Gloomlake Verge, Infernal Grasp, Lord Skitter's Butcher, Lord Skitter, Sewer King, Marrow-Gnawer, Merciless Executioner, Morphic Pool, Nashi, Moon Sage's Scion, Negate, Nezumi Prowler, Orcish Bowmasters, Patchwork Banner, Piper of the Swarm, Plaguecrafter, Reality Shift, Savor, Sheoldred's Edict, Shipwreck Marsh, Sink into Stupor, Snuff Out, Soul Shatter, Species Specialist, Spell Pierce, Sudden Spoiling, Sunken Ruins, Swarmyard Massacre, Talisman of Dominance, Tangled Colony, Thought Vessel, Undercity Sewers, Underground River, Underground Sea, Valley Rotcaller, Vren, the Relentless, Wash Away, Watery Grave, Withering Torment
 - **SHOULD (9):** Changeling Outcast, Cover of Darkness, Grave Pact, Grim Hireling, Kindred Discovery, Royal Assassin, Swan Song, Swarmyard, Vampiric Tutor
-- **MAY (9):** Counterspell, Dark Ritual, Demonic Tutor, Exotic Orchard, Fellwar Stone, Lightning Greaves, Raise the Palisade, Toxic Deluge, Urborg, Tomb of Yawgmoth
-- **NEVER (19):** Arcane Signet, Black Market Connections, Bloodstained Mire, Cavern of Souls, Command Tower, Deadly Rollick, Flooded Strand, Island, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Polluted Delta, Prismatic Vista, Scalding Tarn, Sol Ring, Swamp, Takenuma, Abandoned Mire, Three Tree City, Verdant Catacombs
+- **MAY (28):** Arcane Signet, Black Market Connections, Bloodstained Mire, Cavern of Souls, Command Tower, Counterspell, Dark Ritual, Deadly Rollick, Demonic Tutor, Exotic Orchard, Fellwar Stone, Flooded Strand, Island, Lightning Greaves, Marsh Flats, Misty Rainforest, Otawara, Soaring City, Polluted Delta, Prismatic Vista, Raise the Palisade, Scalding Tarn, Sol Ring, Swamp, Takenuma, Abandoned Mire, Three Tree City, Toxic Deluge, Urborg, Tomb of Yawgmoth, Verdant Catacombs
 
 ### zinnia-military
 
 - **MUST (46):** Assemble the Legion, Ballyrush Banneret, Brimaz, King of Oreskos, Captain of the Watch, Cathar Commando, Chivalric Alliance, Claim the Firstborn, Coppercoat Vanguard, Cosmogrand Zenith, Daru Warchief, Delney, Streetwise Lookout, Elspeth, Storm Slayer, Enlistment Officer, Exalted Sunborn, Firemane Commando, Harbin, Vanguard Aviator, Hengegate Pathway, Horn of Gondor, Keep Watch, Military Intelligence, Myrel, Shield of Argive, Oketra's Monument, Pearl Medallion, Propaganda, Protect the Negotiators, Ranger-Captain of Eos, Recruiter of the Guard, Renewed Solidarity, Resolute Reinforcements, Riverpyre Verge, Shivan Reef, Siege Veteran, Skystrike Officer, Springleaf Drum, Steam Vents, Talisman of Creativity, Tax Collector, Thalia's Lieutenant, Tithe Taker, Training Center, Urza's Incubator, Volcanic Island, Wakandan Shield Guard, War's Toll, Zephyr Sentinel, Zinnia, Valley's Voice
 - **SHOULD (15):** Adarkar Wastes, Anointed Procession, Battlefield Forge, Enlightened Tutor, Esper Sentinel, Floodfarm Verge, Force of Negation, Herald's Horn, Imperial Recruiter, Mana Echoes, Reconnaissance Mission, Sunbillow Verge, Talisman of Conviction, Talisman of Progress, Wear
-- **MAY (13):** Counterspell, Exotic Orchard, Fellwar Stone, Hallowed Fountain, Mana Drain, Plateau, Raise the Palisade, Sacred Foundry, Sea of Clouds, Shared Animosity, Smothering Tithe, Spectator Seating, Tundra
-- **NEVER (24):** Arcane Signet, Arid Mesa, Bloodstained Mire, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Eiganjo, Seat of the Empire, Flawless Maneuver, Flooded Strand, Island, Mana Confluence, Marsh Flats, Misty Rainforest, Mountain, Otawara, Soaring City, Plains, Polluted Delta, Scalding Tarn, Skullclamp, Sol Ring, Swords to Plowshares, Three Tree City, Windswept Heath
+- **MAY (37):** Arcane Signet, Arid Mesa, Bloodstained Mire, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Counterspell, Eiganjo, Seat of the Empire, Exotic Orchard, Fellwar Stone, Flawless Maneuver, Flooded Strand, Hallowed Fountain, Island, Mana Confluence, Mana Drain, Marsh Flats, Misty Rainforest, Mountain, Otawara, Soaring City, Plains, Plateau, Polluted Delta, Raise the Palisade, Sacred Foundry, Scalding Tarn, Sea of Clouds, Shared Animosity, Skullclamp, Smothering Tithe, Sol Ring, Spectator Seating, Swords to Plowshares, Three Tree City, Tundra, Windswept Heath
 
 ### zoraline
 
 - **MUST (57):** Amalia Benavides Aguirre, Animate Dead, Ayli, Eternal Pilgrim, Benevolent Bodyguard, Bleachbone Verge, Bloodletter of Aclazotz, Bontu's Monument, Brightclimb Pathway, Buried Alive, Cabal Coffers, Caduceus, Staff of Hermes, Caves of Koilos, Dance of the Dead, Darkstar Augur, Dawn's Truce, Deep-Cavern Bat, Disciple of Griselbrand, Edgewalker, Elas il-Kor, Sadistic Pilgrim, Enduring Tenacity, Entomb, Essence Channeler, Essence Harvest, Giver of Runes, Godless Shrine, Guide of Souls, Leyline of Hope, Lifecreed Duo, Loran of the Third Path, Moon-Blessed Cleric, Necromancy, Orzhov Signet, Pyre of Heroes, Ruin-Lurker Bat, Sanguine Bond, Scrubland, Selfless Spirit, Serra Ascendant, Shadowy Backstreet, Shattered Sanctum, Silent Clearing, Soul Warden, Soul of Eternity, Starscape Cleric, Stensian Sanguinist, Tainted Field, Tainted Sigil, Talisman of Hierarchy, The Wind Crystal, Tocasia's Welcome, Unmarked Grave, Vault of Champions, Vault of the Archangel, Vito, Thorn of the Dusk Rose, Vizkopa Guildmage, Weathered Wayfarer, Zoraline, Cosmos Caller
 - **SHOULD (7):** Defense Grid, Flare of Fortitude, Grand Abolisher, Grim Tutor, Malakir Rebirth, Reanimate, Soul's Attendant
-- **MAY (5):** Dark Ritual, Demonic Tutor, Mask of Memory, Smothering Tithe, Urborg, Tomb of Yawgmoth
-- **NEVER (24):** Arcane Signet, Arid Mesa, Black Market Connections, Bloodstained Mire, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Deadly Rollick, Diabolic Intent, Eiganjo, Seat of the Empire, Flooded Strand, Mana Confluence, Marsh Flats, Phyrexian Tower, Plains, Polluted Delta, Prismatic Vista, Silence, Sol Ring, Swamp, Swords to Plowshares, Takenuma, Abandoned Mire, Windswept Heath
+- **MAY (29):** Arcane Signet, Arid Mesa, Black Market Connections, Bloodstained Mire, Cavern of Souls, City of Brass, Clever Concealment, Command Tower, Dark Ritual, Deadly Rollick, Demonic Tutor, Diabolic Intent, Eiganjo, Seat of the Empire, Flooded Strand, Mana Confluence, Marsh Flats, Mask of Memory, Phyrexian Tower, Plains, Polluted Delta, Prismatic Vista, Silence, Smothering Tithe, Sol Ring, Swamp, Swords to Plowshares, Takenuma, Abandoned Mire, Urborg, Tomb of Yawgmoth, Windswept Heath
 
 ## Every card, most common first
 
 | Card | Decks | Tier | In |
 |---|---:|---|---|
-| Sol Ring | 16 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, gev, hazel, kastral, lumra, mabel, muerra, vren, zinnia-military, zoraline |
-| Arcane Signet | 14 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, finneas, gev, hazel, kastral, mabel, muerra, vren, zinnia-military, zoraline |
-| Command Tower | 14 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, gev, hazel, kastral, mabel, vren, zinnia-military, zoraline |
-| Misty Rainforest | 12 | NEVER | baylen, bumbleflower, camellia, clement, dumpster-dig, finneas, hazel, kastral, lumra, muerra, vren, zinnia-military |
-| Mana Confluence | 11 | NEVER | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, finneas, gev, kastral, mabel, zinnia-military, zoraline |
-| Prismatic Vista | 11 | NEVER | bumbleflower, camellia, chatterfang, clement, dumpster-dig, gev, kastral, lumra, muerra, vren, zoraline |
-| Windswept Heath | 11 | NEVER | baylen, bumbleflower, camellia, dumpster-dig, finneas, hazel, lumra, mabel, muerra, zinnia-military, zoraline |
-| Boseiju, Who Endures | 10 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
-| City of Brass | 10 | NEVER | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, gev, kastral, mabel, zinnia-military, zoraline |
-| Forest | 10 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
-| Heroic Intervention | 10 | NEVER | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
-| Wooded Foothills | 10 | NEVER | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, gev, hazel, lumra, mabel, muerra |
-| Bloodstained Mire | 9 | NEVER | chatterfang, dumpster-dig, gev, hazel, mabel, muerra, vren, zinnia-military, zoraline |
-| Marsh Flats | 9 | NEVER | bumbleflower, chatterfang, gev, hazel, kastral, mabel, vren, zinnia-military, zoraline |
-| Verdant Catacombs | 9 | NEVER | bumbleflower, camellia, chatterfang, dumpster-dig, finneas, gev, hazel, lumra, vren |
-| Arid Mesa | 8 | NEVER | baylen, bumbleflower, dumpster-dig, finneas, gev, mabel, zinnia-military, zoraline |
-| Cavern of Souls | 8 | NEVER | baylen, camellia, gev, kastral, lumra, vren, zinnia-military, zoraline |
-| Finale of Devastation | 8 | NEVER | baylen, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, muerra |
-| Polluted Delta | 8 | NEVER | bumbleflower, chatterfang, gev, hazel, kastral, vren, zinnia-military, zoraline |
-| Three Tree City | 8 | NEVER | baylen, camellia, finneas, hazel, kastral, muerra, vren, zinnia-military |
-| Flooded Strand | 7 | NEVER | baylen, bumbleflower, kastral, mabel, vren, zinnia-military, zoraline |
-| Plains | 7 | NEVER | baylen, bumbleflower, finneas, kastral, mabel, zinnia-military, zoraline |
-| Reflecting Pool | 7 | NEVER | baylen, bumbleflower, camellia, finneas, gev, kastral, mabel |
-| Scalding Tarn | 7 | NEVER | bumbleflower, dumpster-dig, gev, kastral, mabel, vren, zinnia-military |
-| Swords to Plowshares | 7 | NEVER | baylen, bumbleflower, finneas, kastral, mabel, zinnia-military, zoraline |
-| Urza's Saga | 7 | NEVER | chatterfang, clement, dumpster-dig, hazel, kastral, lumra, mabel |
-| Chord of Calling | 6 | NEVER | baylen, camellia, clement, finneas, hazel, muerra |
-| Clever Concealment | 6 | NEVER | baylen, finneas, kastral, mabel, zinnia-military, zoraline |
-| Eiganjo, Seat of the Empire | 6 | NEVER | baylen, finneas, kastral, mabel, zinnia-military, zoraline |
-| Swamp | 6 | NEVER | camellia, chatterfang, gev, hazel, vren, zoraline |
-| Takenuma, Abandoned Mire | 6 | NEVER | camellia, chatterfang, gev, hazel, vren, zoraline |
-| Yavimaya, Cradle of Growth | 6 | NEVER | bumbleflower, chatterfang, dumpster-dig, finneas, hazel, lumra |
-| Birds of Paradise | 5 | NEVER | baylen, bumbleflower, camellia, dumpster-dig, finneas |
-| Black Market Connections | 5 | NEVER | chatterfang, gev, hazel, vren, zoraline |
-| Deadly Rollick | 5 | NEVER | camellia, chatterfang, gev, vren, zoraline |
-| Deflecting Swat | 5 | NEVER | baylen, dumpster-dig, gev, mabel, muerra |
-| Diabolic Intent | 5 | NEVER | camellia, chatterfang, gev, hazel, zoraline |
-| Flawless Maneuver | 5 | NEVER | baylen, finneas, kastral, mabel, zinnia-military |
-| Island | 5 | NEVER | bumbleflower, clement, kastral, vren, zinnia-military |
-| Mountain | 5 | NEVER | dumpster-dig, gev, mabel, muerra, zinnia-military |
-| Otawara, Soaring City | 5 | NEVER | bumbleflower, clement, kastral, vren, zinnia-military |
-| Phyrexian Tower | 5 | NEVER | camellia, chatterfang, gev, hazel, zoraline |
-| Silence | 5 | NEVER | bumbleflower, finneas, kastral, mabel, zoraline |
-| Skullclamp | 5 | NEVER | baylen, camellia, chatterfang, hazel, zinnia-military |
-| Utopia Sprawl | 5 | NEVER | baylen, bumbleflower, clement, dumpster-dig, lumra |
+| Sol Ring | 16 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, gev, hazel, kastral, lumra, mabel, muerra, vren, zinnia-military, zoraline |
+| Arcane Signet | 14 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, finneas, gev, hazel, kastral, mabel, muerra, vren, zinnia-military, zoraline |
+| Command Tower | 14 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, gev, hazel, kastral, mabel, vren, zinnia-military, zoraline |
+| Misty Rainforest | 12 | MAY | baylen, bumbleflower, camellia, clement, dumpster-dig, finneas, hazel, kastral, lumra, muerra, vren, zinnia-military |
+| Mana Confluence | 11 | MAY | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, finneas, gev, kastral, mabel, zinnia-military, zoraline |
+| Prismatic Vista | 11 | MAY | bumbleflower, camellia, chatterfang, clement, dumpster-dig, gev, kastral, lumra, muerra, vren, zoraline |
+| Windswept Heath | 11 | MAY | baylen, bumbleflower, camellia, dumpster-dig, finneas, hazel, lumra, mabel, muerra, zinnia-military, zoraline |
+| Boseiju, Who Endures | 10 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
+| City of Brass | 10 | MAY | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, gev, kastral, mabel, zinnia-military, zoraline |
+| Forest | 10 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
+| Heroic Intervention | 10 | MAY | baylen, bumbleflower, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, lumra, muerra |
+| Wooded Foothills | 10 | MAY | baylen, bumbleflower, camellia, chatterfang, dumpster-dig, gev, hazel, lumra, mabel, muerra |
+| Bloodstained Mire | 9 | MAY | chatterfang, dumpster-dig, gev, hazel, mabel, muerra, vren, zinnia-military, zoraline |
+| Marsh Flats | 9 | MAY | bumbleflower, chatterfang, gev, hazel, kastral, mabel, vren, zinnia-military, zoraline |
+| Verdant Catacombs | 9 | MAY | bumbleflower, camellia, chatterfang, dumpster-dig, finneas, gev, hazel, lumra, vren |
+| Arid Mesa | 8 | MAY | baylen, bumbleflower, dumpster-dig, finneas, gev, mabel, zinnia-military, zoraline |
+| Cavern of Souls | 8 | MAY | baylen, camellia, gev, kastral, lumra, vren, zinnia-military, zoraline |
+| Finale of Devastation | 8 | MAY | baylen, camellia, chatterfang, clement, dumpster-dig, finneas, hazel, muerra |
+| Polluted Delta | 8 | MAY | bumbleflower, chatterfang, gev, hazel, kastral, vren, zinnia-military, zoraline |
+| Three Tree City | 8 | MAY | baylen, camellia, finneas, hazel, kastral, muerra, vren, zinnia-military |
+| Flooded Strand | 7 | MAY | baylen, bumbleflower, kastral, mabel, vren, zinnia-military, zoraline |
+| Plains | 7 | MAY | baylen, bumbleflower, finneas, kastral, mabel, zinnia-military, zoraline |
+| Reflecting Pool | 7 | MAY | baylen, bumbleflower, camellia, finneas, gev, kastral, mabel |
+| Scalding Tarn | 7 | MAY | bumbleflower, dumpster-dig, gev, kastral, mabel, vren, zinnia-military |
+| Swords to Plowshares | 7 | MAY | baylen, bumbleflower, finneas, kastral, mabel, zinnia-military, zoraline |
+| Urza's Saga | 7 | MAY | chatterfang, clement, dumpster-dig, hazel, kastral, lumra, mabel |
+| Chord of Calling | 6 | MAY | baylen, camellia, clement, finneas, hazel, muerra |
+| Clever Concealment | 6 | MAY | baylen, finneas, kastral, mabel, zinnia-military, zoraline |
+| Eiganjo, Seat of the Empire | 6 | MAY | baylen, finneas, kastral, mabel, zinnia-military, zoraline |
+| Swamp | 6 | MAY | camellia, chatterfang, gev, hazel, vren, zoraline |
+| Takenuma, Abandoned Mire | 6 | MAY | camellia, chatterfang, gev, hazel, vren, zoraline |
+| Yavimaya, Cradle of Growth | 6 | MAY | bumbleflower, chatterfang, dumpster-dig, finneas, hazel, lumra |
+| Birds of Paradise | 5 | MAY | baylen, bumbleflower, camellia, dumpster-dig, finneas |
+| Black Market Connections | 5 | MAY | chatterfang, gev, hazel, vren, zoraline |
+| Deadly Rollick | 5 | MAY | camellia, chatterfang, gev, vren, zoraline |
+| Deflecting Swat | 5 | MAY | baylen, dumpster-dig, gev, mabel, muerra |
+| Diabolic Intent | 5 | MAY | camellia, chatterfang, gev, hazel, zoraline |
+| Flawless Maneuver | 5 | MAY | baylen, finneas, kastral, mabel, zinnia-military |
+| Island | 5 | MAY | bumbleflower, clement, kastral, vren, zinnia-military |
+| Mountain | 5 | MAY | dumpster-dig, gev, mabel, muerra, zinnia-military |
+| Otawara, Soaring City | 5 | MAY | bumbleflower, clement, kastral, vren, zinnia-military |
+| Phyrexian Tower | 5 | MAY | camellia, chatterfang, gev, hazel, zoraline |
+| Silence | 5 | MAY | bumbleflower, finneas, kastral, mabel, zoraline |
+| Skullclamp | 5 | MAY | baylen, camellia, chatterfang, hazel, zinnia-military |
+| Utopia Sprawl | 5 | MAY | baylen, bumbleflower, clement, dumpster-dig, lumra |
 | Beast Within | 4 | MAY | dumpster-dig, finneas, lumra, muerra |
 | Conqueror's Flail | 4 | MAY | dumpster-dig, gev, mabel, muerra |
 | Delighted Halfling | 4 | MAY | baylen, bumbleflower, camellia, finneas |

@@ -4,8 +4,8 @@
 Matthew's rule (Dec 20, 2026), by number of decks (of 16) running a card:
   1 deck   MUST   appear in the deck's README
   2 decks  SHOULD appear
-  3-4      MAY    appear
-  5+       NEVER  appear (too common to say anything about this deck)
+  3+       MAY    appear (no NEVER tier: a common card that sounds good
+                  in the story is not blocked — Matthew, Dec 20, 2026)
 
 Reads deckcheck.toml paths + each deck's decklist.dck (commander included,
 duplicates within a deck counted once). Writes analysis/card-frequency.md
@@ -26,9 +26,7 @@ def tier(count: int) -> str:
         return "MUST"
     if count == 2:
         return "SHOULD"
-    if count <= 4:
-        return "MAY"
-    return "NEVER"
+    return "MAY"
 
 
 def main() -> None:
@@ -48,7 +46,7 @@ def main() -> None:
     data = {
         "deck_count": len(decks),
         "distinct_cards": len(freq),
-        "rules": {"1": "MUST", "2": "SHOULD", "3-4": "MAY", "5+": "NEVER"},
+        "rules": {"1": "MUST", "2": "SHOULD", "3+": "MAY"},
         "cards": [
             {"name": card, "decks": card_decks[card], "count": freq[card],
              "tier": tier(freq[card])}
@@ -57,7 +55,7 @@ def main() -> None:
         "per_deck": {
             slug: {
                 t: [c for c in cards if tier(freq[c]) == t]
-                for t in ("MUST", "SHOULD", "MAY", "NEVER")
+                for t in ("MUST", "SHOULD", "MAY")
             }
             for slug, cards in decks.items()
         },
@@ -80,8 +78,7 @@ def main() -> None:
         "|---|---|",
         "| 1 | **MUST** appear |",
         "| 2 | **SHOULD** appear |",
-        "| 3–4 | **MAY** appear |",
-        "| 5+ | **NEVER** appear — too common to say anything about this deck |",
+        "| 3+ | **MAY** appear — no NEVER tier; a common card that sounds good is not blocked |",
         "",
         f"{len(freq)} distinct cards across {len(decks)} decks: "
         + ", ".join(
@@ -92,20 +89,20 @@ def main() -> None:
         "",
         "## Per-deck tier counts",
         "",
-        "| Deck | Cards listed | MUST | SHOULD | MAY | NEVER |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Deck | Cards listed | MUST | SHOULD | MAY |",
+        "|---|---:|---:|---:|---:|",
     ]
     for slug, cards in decks.items():
         counts = Counter(tier(freq[c]) for c in cards)
         lines.append(
             f"| {slug} | {len(cards)} | {counts['MUST']} | {counts['SHOULD']} "
-            f"| {counts['MAY']} | {counts['NEVER']} |"
+            f"| {counts['MAY']} |"
         )
     lines += ["", "## Per-deck cards by tier", ""]
     for slug, cards in decks.items():
         lines.append(f"### {slug}")
         lines.append("")
-        for t in ("MUST", "SHOULD", "MAY", "NEVER"):
+        for t in ("MUST", "SHOULD", "MAY"):
             names = [c for c in cards if tier(freq[c]) == t]
             lines.append(f"- **{t} ({len(names)}):** " + ", ".join(names))
         lines.append("")
