@@ -271,6 +271,15 @@ struct Simulation {
     living_opponents: BTreeSet<PlayerId>,
     commander_damage: BTreeMap<PlayerId, u32>,
     ability_stack: Vec<PendingAbility>,
+    /// The permanent spell whose resolution is entering the battlefield right now (set by the
+    /// cast paths around `enter_battlefield` and `queue_entry_triggers`), so a "when this
+    /// enters, if you cast it" trigger (The One Ring) sees that it was cast; `None` for every
+    /// other entry (lands, puts, searches, tokens).
+    resolving_cast: Option<CardInstanceId>,
+    /// The goldfish player has protection from everything until its next turn begins (The
+    /// One Ring's cast trigger, CR 702.16j): all damage that would be dealt to it is
+    /// prevented. Life payments and life loss are not damage and still happen.
+    protected_until_next_turn: bool,
     /// Observation-only instrumentation (`metrics`); never read by a policy decision.
     metrics: metrics::GameMetrics,
     #[cfg(test)]
@@ -391,10 +400,42 @@ fn resolve_top_ability(
                     player: AffectedPlayer::Controller,
                     amount,
                 } => {
+                    // Protection from everything prevents the damage (CR 702.16j).
+                    if !(ability.controller == GOLDFISH_PLAYER && next.protected_until_next_turn) {
+                        let life = next.state.player(ability.controller)?.life;
+                        next.state.player_mut(ability.controller)?.life = life
+                            .checked_sub(i32::from(amount))
+                            .context("triggered damage underflow")?;
+                    }
+                }
+                // The One Ring's "you lose 1 life for each burden counter on The One Ring"
+                // (`ir::is_one_ring_upkeep_trigger`): life loss, not damage, so protection
+                // does not stop it. The goldfish never activates the burden draw
+                // (`is_cast_only_ring`), so the count is normally zero; it is still read.
+                Effect::ControllerLosesLifePerSourceCounter { counter } => {
+                    let source = ability
+                        .source
+                        .context("per-counter life-loss trigger has no source")?;
+                    if next.state.zone_of(source)? != Zone::Battlefield {
+                        bail!("per-counter life loss without its source has no goldfish support");
+                    }
+                    let count = next
+                        .state
+                        .object(source)?
+                        .counters
+                        .get(counter.game_counter_name())
+                        .copied()
+                        .unwrap_or_default();
+                    let loss = i32::try_from(count).context("counter count exceeds i32")?;
                     let life = next.state.player(ability.controller)?.life;
-                    next.state.player_mut(ability.controller)?.life = life
-                        .checked_sub(i32::from(amount))
-                        .context("triggered damage underflow")?;
+                    next.state.player_mut(ability.controller)?.life =
+                        life.checked_sub(loss).context("life loss underflow")?;
+                }
+                Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("player protection of a passive opponent reached runtime");
+                    }
+                    next.protected_until_next_turn = true;
                 }
                 Effect::ChangeLife {
                     player: AffectedPlayer::Controller,
@@ -551,16 +592,23 @@ fn queue_entry_triggers(
                     Some(condition @ Condition::ControlsCreatureWithPowerAtLeast(_)) => {
                         activation_condition_holds(simulation, card, Some(condition))?
                     }
+                    Some(Condition::SourceWasCast) => simulation.resolving_cast == Some(card),
                     Some(_) => bail!("unsupported conditional ETB trigger reached runtime"),
                 };
                 if !holds {
                     continue;
                 }
+                // Whether the permanent was cast can't change before resolution, so that
+                // intervening-if needs no recheck.
+                let intervening_if = trigger
+                    .condition
+                    .clone()
+                    .filter(|condition| *condition != Condition::SourceWasCast);
                 simulation.ability_stack.push(PendingAbility {
                     controller,
                     effects: goldfish_mode_effects(ability)?,
                     source: Some(card),
-                    intervening_if: trigger.condition.clone(),
+                    intervening_if,
                 });
             }
         }
@@ -991,6 +1039,8 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         living_opponents: OPPONENTS.into_iter().collect(),
         commander_damage: BTreeMap::new(),
         ability_stack: Vec::new(),
+        resolving_cast: None,
+        protected_until_next_turn: false,
         metrics: metrics::GameMetrics {
             mulligans: opening_hand.mulligans_taken,
             ..metrics::GameMetrics::default()
@@ -1187,13 +1237,17 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
                 "{card_path}: unsupported command-zone, any-type land mana, colorless-mana, haste-grant, or meld configuration"
             );
         }
-        if card.abilities.iter().any(is_held_upkeep_draw_part) && !is_held_upkeep_draw_card(card) {
+        if card.abilities.iter().any(is_held_upkeep_draw_part)
+            && !is_held_upkeep_draw_card(card)
+            && !is_immortal_sun(card)
+        {
             bail!(
                 "{card_path}: unsupported exile-and-play, vote, loyalty-lock, or anthem configuration"
             );
         }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
             && !is_held_phase_channel_aura_card(card)
+            && !is_aggravated_assault_card(card)
             && !is_channel_land(card)
         {
             bail!("{card_path}: unsupported activate-as-sorcery, channel, or aura configuration");
@@ -1201,7 +1255,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         // Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are exact (checked above)
         // and never cast or put onto the battlefield (`is_held_upkeep_draw_card`), so none of
         // their abilities (the Dracosaur's first strike included) is ever used.
-        if is_held_upkeep_draw_card(card) {
+        if is_held_upkeep_draw_card(card) || is_immortal_sun(card) {
             continue;
         }
         // Deflecting Swat, Force of Vigor, and Untimely Malfunction are exact (their parts are
@@ -1217,9 +1271,10 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             continue;
         }
         // Belbe's Portal, Moonsilver Key, and Mystic Forge are exact (their parts are only
-        // valid in their exact shapes, `CardDefinition::validate`) and never cast
-        // (`is_held_portal_key_forge_card`), so none of their abilities is ever used.
-        if is_held_portal_key_forge_card(card) {
+        // valid in their exact shapes, `CardDefinition::validate`): the Key is never cast
+        // (`is_held_portal_key_forge_card`) and the other two are cast but none of their
+        // abilities is ever used (`is_cast_only_portal_forge_card`).
+        if crate::ir::is_portal_key_forge_card(card) {
             continue;
         }
         // Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are exact (their parts are
@@ -1234,10 +1289,12 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             .iter()
             .any(crate::ir::is_ring_carnosaur_family_part)
             && !is_held_ring_carnosaur_card(card)
+            && !is_cast_only_ring(card)
         {
             bail!("{card_path}: unsupported player protection, burden, or discover configuration");
         }
-        if is_held_ring_carnosaur_card(card) {
+        // The One Ring's parts run through dedicated runtime code (`is_cast_only_ring`).
+        if is_held_ring_carnosaur_card(card) || is_cast_only_ring(card) {
             continue;
         }
         // Etali, Primal Conqueror and Urza's Saga are exact (their parts are only valid in
@@ -1291,9 +1348,10 @@ fn is_held_lands_part(ability: &Ability) -> bool {
         || crate::ir::is_hanweir_family_part(ability)
 }
 
-/// Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are never cast
-/// (`is_castable_card` is false; each card is exact, `ir::is_bonehoard_dracosaur_card`,
-/// `ir::is_coercive_portal_card`, `ir::is_immortal_sun_card`). Conservative documented policy:
+/// Bonehoard Dracosaur and Coercive Portal are never cast (`is_castable_card` is false; each
+/// card is exact, `ir::is_bonehoard_dracosaur_card`, `ir::is_coercive_portal_card`; The
+/// Immortal Sun shares their preflight family but is cast, `is_immortal_sun`). Conservative
+/// documented policy:
 ///
 /// - Bonehoard Dracosaur: its upkeep trigger exiles two cards the goldfish could then play
 ///   from exile; the goldfish has no play-from-exile model (land drop from exile, casting
@@ -1301,28 +1359,39 @@ fn is_held_lands_part(ability: &Ability) -> bool {
 /// - Coercive Portal: its upkeep vote is either a card (homage) or a board wipe (carnage);
 ///   the goldfish has no vote model and no opponent, and a wipe would also destroy its own
 ///   board, so it is never cast rather than approximated;
-/// - The Immortal Sun: its extra draw, {1} spell cost reduction, and +1/+1 anthem would each
-///   change mana, attack, and card-flow math the goldfish does not model together (the
-///   loyalty lock never matters: no planeswalkers), so it is never cast.
-///
-/// All three stay in hand (they still count toward hand size and discard choices); this is a
-/// pure under-use, never an illegal or approximated action.
-/// The One Ring and Trumpeting Carnosaur are never cast and Carnosaur's hand ability is never
-/// activated (`is_castable_card` is false; each card is exact, `ir::is_the_one_ring_card`,
-/// `ir::is_trumpeting_carnosaur_card`). Conservative documented policy:
-///
-/// - The One Ring: its value is the burden draw engine, whose growing life loss and draw
-///   count would need a policy for when to stop tapping it (and its protection only matters
-///   against an opponent); the goldfish has no such policy, so it stays in hand;
-/// - Trumpeting Carnosaur: its enters trigger discovers 5, whose random bottom order and
-///   cast-or-hand choice are explicit engine inputs the goldfish never draws (randomness is
-///   never sampled here), and its hand ability needs a creature target the goldfish never
-///   has worth shooting; it is never cast or activated.
 ///
 /// Both stay in hand (they still count toward hand size and discard choices); this is a pure
 /// under-use, never an illegal or approximated action.
+///
+/// Trumpeting Carnosaur is never cast and its hand ability is never activated
+/// (`is_castable_card` is false; exact, `ir::is_trumpeting_carnosaur_card`): its enters
+/// trigger discovers 5, whose random bottom order and cast-or-hand choice are explicit engine
+/// inputs the goldfish never draws (randomness is never sampled here), and its hand ability
+/// needs a creature target the goldfish never has worth shooting. It stays in hand (it still
+/// counts toward hand size and discard choices); this is a pure under-use, never an illegal or
+/// approximated action. (The One Ring is cast: `is_cast_only_ring`.)
 fn is_held_ring_carnosaur_card(card: &CardDefinition) -> bool {
-    crate::ir::is_the_one_ring_card(card) || crate::ir::is_trumpeting_carnosaur_card(card)
+    crate::ir::is_trumpeting_carnosaur_card(card)
+}
+
+/// The One Ring is cast like any castable nonland permanent (with Bello, Bard of the Brambles
+/// it is a mana value 4 artifact that becomes a 4/4 attacker on the goldfish's turns; exact,
+/// `ir::is_the_one_ring_card`). Every part runs as printed except the optional draw:
+///
+/// - indestructible: computed by `dynamic_characteristics` (nothing destroys it here);
+/// - "when The One Ring enters, if you cast it, you gain protection from everything until
+///   your next turn": `queue_entry_triggers` sees the cast through `resolving_cast` (a Ring
+///   put onto the battlefield without being cast does not trigger); on resolution the
+///   goldfish player is `protected_until_next_turn`, which prevents every damage dealt to it
+///   (painland and City of Brass damage, Mana Vault's upkeep damage) until its next turn
+///   begins (`beginning_phase`). Protection's targeting, enchanting, and blocking parts have
+///   no goldfish counterpart (passive opponents never target, and nothing enchants players);
+/// - the burden upkeep trigger resolves through `run_step_triggers` and loses 1 life per
+///   burden counter (life loss, not damage, so protection doesn't stop it);
+/// - the `{T}` burden draw is never activated (`activate_next_ability` skips it): a legal
+///   under-use; the Ring attacks instead, so it never has a burden counter.
+fn is_cast_only_ring(card: &CardDefinition) -> bool {
+    crate::ir::is_the_one_ring_card(card)
 }
 
 /// Etali, Primal Conqueror is never cast and Urza's Saga is never played or put onto the
@@ -1346,9 +1415,25 @@ fn is_held_etali_saga_card(card: &CardDefinition) -> bool {
 }
 
 fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
-    crate::ir::is_bonehoard_dracosaur_card(card)
-        || crate::ir::is_coercive_portal_card(card)
-        || crate::ir::is_immortal_sun_card(card)
+    crate::ir::is_bonehoard_dracosaur_card(card) || crate::ir::is_coercive_portal_card(card)
+}
+
+/// The Immortal Sun is cast like any castable nonland permanent (with Bello, Bard of the
+/// Brambles it is a mana value 6 artifact that becomes a 4/4 attacker on the goldfish's turns;
+/// exact, `ir::is_immortal_sun_card`). Every ability runs as printed:
+///
+/// - "Players can't activate loyalty abilities": no goldfish card has a loyalty ability the
+///   runtime could activate (the preflight rejects any) and passive opponents activate
+///   nothing, so the lock never changes an action;
+/// - "At the beginning of your draw step, draw an additional card": a draw-step trigger
+///   resolved by `run_step_triggers` after the turn's draw;
+/// - "Spells you cast cost {1} less": the shared `GameState::casting_cost` reduction (generic
+///   only, commander tax included), so every cast and every cast-affordability check sees it;
+/// - "Creatures you control get +1/+1": layer 7c in `dynamic_characteristics`, after
+///   animations set base power and toughness (Bello's 4/4 elementals become 5/5, the Sun
+///   included while it is a creature).
+fn is_immortal_sun(card: &CardDefinition) -> bool {
+    crate::ir::is_immortal_sun_card(card)
 }
 
 /// The parts only Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun may carry (the
@@ -1360,9 +1445,10 @@ fn is_held_upkeep_draw_part(ability: &Ability) -> bool {
         || crate::ir::is_immortal_sun_draw_trigger(ability)
 }
 
-/// The parts of Aggravated Assault, Boseiju, Who Endures' channel, and Wild Growth that the
-/// goldfish never uses (validated with their cards in `CardDefinition::validate`; the
-/// card-level preflight requires one of the exact cards below).
+/// The parts of Aggravated Assault (used only by `activate_aggravated_assault`), Boseiju, Who
+/// Endures' channel, and Wild Growth that the goldfish never uses otherwise (validated with
+/// their cards in `CardDefinition::validate`; the card-level preflight requires one of the
+/// exact cards below).
 fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
     crate::ir::is_aggravated_assault_ability(ability)
         || crate::ir::is_boseiju_channel_ability(ability)
@@ -1379,11 +1465,6 @@ fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
 /// Permanent cards the goldfish holds and never casts (`is_castable_card` is false for them).
 /// Conservative documented policy:
 ///
-/// - Aggravated Assault (exactly one `ir::is_aggravated_assault_ability` on a plain
-///   enchantment): its only use is the {3}{R}{R} sorcery-speed untap plus an additional combat
-///   and main phase, and the goldfish's turn loop plays exactly one combat per turn; planning
-///   extra combats (when to spend five mana, re-attacking with untapped creatures) is not
-///   modeled, and casting it only to never activate it would waste mana, so it is held;
 /// - Wild Growth (`ir::is_wild_growth_card`): an Aura needs a land target and an attachment
 ///   the goldfish's battlefield model does not track, and the extra {G} trigger is not part of
 ///   its mana model, so it is held rather than approximated.
@@ -1392,15 +1473,20 @@ fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
 /// tutored as castable cards. This under-uses the cards; it never takes an illegal or
 /// approximated action.
 fn is_held_phase_channel_aura_card(card: &CardDefinition) -> bool {
-    crate::ir::is_wild_growth_card(card)
-        || crate::ir::is_utopia_sprawl_card(card)
-        || (card.card_types == [CardType::Enchantment]
-            && card.supertypes.is_empty()
-            && card.subtypes.is_empty()
-            && matches!(
-                card.abilities.as_slice(),
-                [ability] if crate::ir::is_aggravated_assault_ability(ability)
-            ))
+    crate::ir::is_wild_growth_card(card) || crate::ir::is_utopia_sprawl_card(card)
+}
+
+/// Aggravated Assault's exact card shape: a plain enchantment whose only ability is
+/// `ir::is_aggravated_assault_ability`. It is cast like any castable permanent and its ability
+/// is activated only by `activate_aggravated_assault`.
+fn is_aggravated_assault_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && matches!(
+            card.abilities.as_slice(),
+            [ability] if crate::ir::is_aggravated_assault_ability(ability)
+        )
 }
 
 /// Boseiju, Who Endures: a land (played and tapped for {G} like any land with a mana ability)
@@ -1580,26 +1666,31 @@ fn is_held_random_spell_card(card: &CardDefinition) -> bool {
     crate::ir::is_random_spell_card(card) || crate::ir::is_jeskas_will_card(card)
 }
 
-/// Belbe's Portal, Moonsilver Key, and Mystic Forge are held and never cast
-/// (`is_castable_card` is false; each card is exact, `ir::is_belbes_portal_card`,
-/// `ir::is_moonsilver_key_card`, `ir::is_mystic_forge_card`), following the upkeep/draw
-/// artifacts' precedent. Conservative documented policy:
-///
-/// - Belbe's Portal: it needs an as-enters creature-type choice and its activation cheats a
-///   creature of that type into play; the goldfish has no creature-type policy (which type,
-///   which creature to cheat in versus cast), so it is never cast;
-/// - Moonsilver Key: its tutor's legality depends on whether library artifacts have mana
-///   abilities and the goldfish has no policy for which basic land or mana artifact to fetch
-///   (or when sacrificing the Key beats keeping mana open), so it is never cast;
-/// - Mystic Forge: casting from the top of the library needs library-top visibility and
-///   cast-from-library decisions the goldfish does not model, and its exile ability costs life
-///   for card selection the goldfish cannot value, so it is never cast.
-///
-/// All three stay in hand (they still count toward hand size and discard choices) and are
-/// never tutored as castable cards; this is a pure under-use, never an illegal or approximated
-/// action.
+/// Moonsilver Key is held and never cast (`is_castable_card` is false; exact,
+/// `ir::is_moonsilver_key_card`): its tutor's legality depends on whether library artifacts
+/// have mana abilities and the goldfish has no policy for which basic land or mana artifact to
+/// fetch (or when sacrificing the Key beats keeping mana open). It stays in hand (it still
+/// counts toward hand size and discard choices) and is never tutored as a castable card; this
+/// is a pure under-use, never an illegal or approximated action.
 fn is_held_portal_key_forge_card(card: &CardDefinition) -> bool {
-    crate::ir::is_portal_key_forge_card(card)
+    crate::ir::is_moonsilver_key_card(card)
+}
+
+/// Belbe's Portal and Mystic Forge are cast like any castable nonland permanent (with Bello,
+/// Bard of the Brambles each is a mana value 4+ artifact that becomes a 4/4 attacker on the
+/// goldfish's turns), but none of their abilities is ever used (each card is exact,
+/// `ir::is_belbes_portal_card`, `ir::is_mystic_forge_card`). Every use is optional, so never
+/// using one is a legal under-use, never an approximation:
+///
+/// - Belbe's Portal: the as-enters creature-type choice is made but never recorded, because
+///   its only reader is the `{3},{T}` put-from-hand activation, which the goldfish never
+///   activates (`activate_next_ability` skips it): the chosen type can affect nothing;
+/// - Mystic Forge: looking at the top card any time and casting artifact and colorless spells
+///   from the top of the library are permissions the goldfish never takes (it plays only from
+///   hand, and the hidden top card never informs a decision), and its `{T}, pay 1 life` exile
+///   is never activated (`activate_next_ability` skips it).
+fn is_cast_only_portal_forge_card(card: &CardDefinition) -> bool {
+    crate::ir::is_belbes_portal_card(card) || crate::ir::is_mystic_forge_card(card)
 }
 
 /// Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are held and never cast
@@ -1691,8 +1782,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if crate::ir::is_removal_spell(ability) {
         return Ok(());
     }
-    // Held Aggravated Assault and Wild Growth parts and Boseiju's hand-only channel
-    // (`is_held_phase_channel_aura_part`, card shape checked by the preflight) are never used.
+    // Held Wild Growth parts and Boseiju's hand-only channel (`is_held_phase_channel_aura_part`,
+    // card shape checked by the preflight) are never used; Aggravated Assault's ability (exact
+    // card shape checked by the preflight) runs only through `activate_aggravated_assault`.
     if is_held_phase_channel_aura_part(ability) {
         return Ok(());
     }
@@ -3536,6 +3628,12 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !is_held_lands_part(ability)
                         // Crew is activated only by the combat policy (`crew_vehicles`).
                         && !crate::ir::is_crew_ability(ability)
+                        // Aggravated Assault: `activate_aggravated_assault` only.
+                        && !crate::ir::is_aggravated_assault_ability(ability)
+                        // Belbe's Portal's and Mystic Forge's activations are never used.
+                        && !is_cast_only_portal_forge_card(&simulation.definitions[source])
+                        // The One Ring's burden draw is never activated.
+                        && !crate::ir::is_one_ring_draw_ability(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -3586,6 +3684,115 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// Total power of the goldfish creatures that could be declared as attackers in a combat
+/// beginning now if every creature it controls were untapped first (`GameState::untap`
+/// semantics: a stunned permanent loses a stun counter instead, and one that never untaps
+/// stays tapped). Characteristics are the current ones (Bello's animation lasts the whole turn).
+fn power_after_untapping_creatures(simulation: &Simulation) -> Result<u32> {
+    let mut total = 0u32;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if !characteristics.card_types.contains(&CardType::Creature)
+            || characteristics.power <= 0
+            || (object.summoning_sick && !characteristics.haste)
+            || (object.tapped
+                && (object.counters.get("stun").is_some_and(|count| *count > 0)
+                    || object
+                        .untap_restrictions
+                        .contains(&crate::game::UntapRestriction::Never)))
+        {
+            continue;
+        }
+        total = total.saturating_add(u32::try_from(characteristics.power).unwrap_or(0));
+    }
+    Ok(total)
+}
+
+/// Aggravated Assault policy (`is_aggravated_assault_card`): "{3}{R}{R}: Untap all creatures
+/// you control. After this main phase, there is an additional combat phase followed by an
+/// additional main phase. Activate only as a sorcery." The goldfish activates it at most once
+/// per main phase (a second activation in the same phase untaps nothing new), only in a
+/// postcombat main phase (regular or additional) of its own turn with an empty stack and a
+/// living opponent, and only when the creatures that could attack after the untap have
+/// positive total power, so the additional combat deals damage (goldfish opponents never
+/// block). It is activated before that phase's casting, so permanents cast afterwards with
+/// haste attack in the additional combat too. Mana is paid like any activation
+/// (`plan_mana_sources`); creatures tapped for that mana are untapped by the resolution.
+/// The activation resolves immediately (no opponent ever responds): every permanent the
+/// goldfish controls that is a creature then is untapped (`GameState::untap`, stun counters
+/// included), then one additional combat-and-main pair is recorded on the turn
+/// (`TurnState::add_combat_and_main`), which `play_turns` plays after this main phase ends.
+/// Returns whether it was activated.
+fn activate_aggravated_assault(simulation: &mut Simulation) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || simulation.state.turn.phase != Phase::PostcombatMain
+        || simulation.state.turn.step != Step::Main
+        || !simulation.ability_stack.is_empty()
+        || simulation.living_opponents.is_empty()
+        || simulation.outcome != GoldfishOutcome::TurnLimit
+    {
+        return Ok(false);
+    }
+    let source = simulation
+        .state
+        .cards_in(Zone::Battlefield)
+        .iter()
+        .copied()
+        .find(|card| {
+            let object = simulation
+                .state
+                .object(*card)
+                .expect("battlefield card exists");
+            object.controller == GOLDFISH_PLAYER
+                && !object.abilities_removed
+                && is_aggravated_assault_card(&simulation.definitions[card])
+        });
+    let Some(source) = source else {
+        return Ok(false);
+    };
+    if power_after_untapping_creatures(simulation)? == 0 {
+        return Ok(false);
+    }
+    let Cost::Mana(cost) = simulation.definitions[&source].abilities[0].cost.clone() else {
+        bail!("Aggravated Assault's activation cost is not a mana cost");
+    };
+    let mut next = simulation.clone();
+    let Some(plan) = plan_mana_sources(&next, &cost, 0)? else {
+        return Ok(false);
+    };
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated activation mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(true);
+        }
+    }
+    pay_cost(&mut next.state, &cost, 0, false)?;
+    for card in next.state.cards_in(Zone::Battlefield).to_vec() {
+        if next.state.object(card)?.controller == GOLDFISH_PLAYER
+            && dynamic_characteristics(&next, card)?
+                .card_types
+                .contains(&CardType::Creature)
+        {
+            next.state.untap(card)?;
+        }
+    }
+    next.state.turn.add_combat_and_main()?;
+    next.state.validate_invariants()?;
+    *simulation = next;
+    Ok(true)
 }
 
 /// Pay an activated ability's costs (mana first, then `{T}` and its triggers) and resolve it
@@ -3751,6 +3958,9 @@ fn london_mulligan(
     unreachable!("the final Commander London mulligan is always kept")
 }
 
+/// Lands in hand the goldfish will actually play (`play_available_lands`): held lands such as
+/// Urza's Saga (`is_held_etali_saga_card`) never make a land drop, so they don't count toward
+/// the mulligan's land count and are bottomed like spells.
 fn count_lands_in_hand(
     state: &GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
@@ -3758,8 +3968,12 @@ fn count_lands_in_hand(
     state
         .cards_in(Zone::Hand(GOLDFISH_PLAYER))
         .iter()
-        .filter(|card| definitions[card].card_types.contains(&CardType::Land))
+        .filter(|card| is_playable_land(&definitions[card]))
         .count()
+}
+
+fn is_playable_land(definition: &CardDefinition) -> bool {
+    definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
 }
 
 fn bottom_after_mulligan(
@@ -3770,15 +3984,18 @@ fn bottom_after_mulligan(
     for _ in 0..count.min(state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len()) {
         let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
         let land_count = count_lands_in_hand(state, definitions);
+        // Prefer bottoming a land from a flooded hand and a spell from a land-light one; a
+        // hand of only playable lands (deep mulligans) bottoms its first card.
         let selected = if land_count > 5 {
             hand.iter()
-                .find(|card| definitions[card].card_types.contains(&CardType::Land))
+                .find(|card| is_playable_land(&definitions[card]))
         } else if land_count <= 2 {
             hand.iter()
-                .find(|card| !definitions[card].card_types.contains(&CardType::Land))
+                .find(|card| !is_playable_land(&definitions[card]))
         } else {
-            hand.first()
+            None
         }
+        .or_else(|| hand.first())
         .copied()
         .context("cannot bottom a card from an empty hand")?;
         state.move_card_with(
@@ -3823,6 +4040,25 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
         main_phase(simulation, Phase::PostcombatMain)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             return Ok(());
+        }
+        // Additional combat-and-main pairs (Aggravated Assault), one at a time after each
+        // postcombat main phase ends (`TurnState::finish_main`; `combat_phase` begins the
+        // combat itself).
+        while simulation.state.turn.additional_combat_main_pairs > 0 {
+            simulation.state.turn.additional_combat_main_pairs -= 1;
+            combat_phase(simulation)?;
+            if simulation.outcome == GoldfishOutcome::EmptyLibrary {
+                return Ok(());
+            }
+            if simulation.living_opponents.is_empty() {
+                simulation.outcome = GoldfishOutcome::OpponentsDefeated;
+                record_turn_end(simulation)?;
+                return Ok(());
+            }
+            main_phase(simulation, Phase::PostcombatMain)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(());
+            }
         }
         record_turn_end(simulation)?;
         bank_idle_lands_as_treasure(simulation)?;
@@ -4040,6 +4276,8 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
 }
 
 fn beginning_phase(simulation: &mut Simulation) -> Result<bool> {
+    // "Until your next turn" effects end as the goldfish player's turn begins.
+    simulation.protected_until_next_turn = false;
     transition_to(simulation, Phase::Beginning, Step::Untap)?;
     if !simulation.ability_stack.is_empty() {
         bail!("untap step has pending abilities");
@@ -4081,6 +4319,7 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     }
 
     let mut activations = 0usize;
+    let mut assault_activated = false;
     loop {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
@@ -4088,6 +4327,10 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         play_available_lands(simulation)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
+        }
+        if !assault_activated && activate_aggravated_assault(simulation)? {
+            assault_activated = true;
+            continue;
         }
         if activate_available_mana(simulation)? && cast_next_permanent(simulation)? {
             continue;
@@ -5066,11 +5309,14 @@ fn execute_mana_ability_effects(
                 player: AffectedPlayer::Controller,
                 amount,
             } => {
-                let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
-                player.life = player
-                    .life
-                    .checked_sub(i32::from(*amount))
-                    .context("life total overflow")?;
+                // Protection from everything prevents the damage (CR 702.16j).
+                if !simulation.protected_until_next_turn {
+                    let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
+                    player.life = player
+                        .life
+                        .checked_sub(i32::from(*amount))
+                        .context("life total overflow")?;
+                }
             }
             Effect::DrawCards { amount } => {
                 for _ in 0..*amount {
@@ -5187,7 +5433,9 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
                 false,
             )?;
             simulation.permanents_cast += 1;
+            simulation.resolving_cast = Some(simulation.commander);
             queue_entry_triggers(simulation, &before)?;
+            simulation.resolving_cast = None;
             resolve_pending_abilities(simulation)?;
             return Ok(true);
         }
@@ -5246,10 +5494,12 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
             false,
         )?;
         simulation.permanents_cast += 1;
+        simulation.resolving_cast = Some(card);
     }
     // A resolved permanent spell (or a search spell's found cards) triggers on entry; the
     // triggers resolve before the goldfish player casts anything else.
     queue_entry_triggers(simulation, &before)?;
+    simulation.resolving_cast = None;
     resolve_pending_abilities(simulation)?;
     Ok(true)
 }
@@ -5591,6 +5841,8 @@ fn dynamic_characteristics(
     let mut creature_grants = Vec::new();
     // Basic land types every land gains (layer 4, Yavimaya, Cradle of Growth).
     let mut land_types = Vec::new();
+    // "Creatures you control get +N/+M" (layer 7c, The Immortal Sun).
+    let mut anthem = (0i32, 0i32);
 
     for source in simulation.state.cards_in(Zone::Battlefield) {
         let source_definition = &simulation.definitions[source];
@@ -5611,6 +5863,16 @@ fn dynamic_characteristics(
                 if let Effect::StaticSourceKeyword { keyword } = effect {
                     if *source == card {
                         result.add_keyword(*keyword);
+                    }
+                    continue;
+                }
+                if let Effect::BoostCreaturesYouControl { power, toughness } = effect {
+                    if target_object.controller == source_controller {
+                        anthem.0 = anthem.0.checked_add(*power).context("anthem overflow")?;
+                        anthem.1 = anthem
+                            .1
+                            .checked_add(*toughness)
+                            .context("anthem overflow")?;
                     }
                     continue;
                 }
@@ -5713,6 +5975,14 @@ fn dynamic_characteristics(
         for keyword in creature_grants {
             result.add_keyword(keyword);
         }
+        result.power = result
+            .power
+            .checked_add(anthem.0)
+            .context("power overflow")?;
+        result.toughness = result
+            .toughness
+            .checked_add(anthem.1)
+            .context("toughness overflow")?;
     }
     for keyword in &target_object.granted_keywords {
         result.add_keyword(*keyword);
@@ -5784,7 +6054,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
 
     let targets = assign_attack_targets(simulation, &attackers)?;
     if let Some(turn) = simulation.metrics.current() {
-        turn.attackers = u32::try_from(attackers.len()).context("attacker count overflow")?;
+        turn.attackers += u32::try_from(attackers.len()).context("attacker count overflow")?;
     }
     resolve_pending_abilities(simulation)?;
     if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -5878,8 +6148,12 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     }
     let living_after = simulation.living_opponents.len();
     if let Some(turn) = simulation.metrics.current() {
-        turn.combat_damage = u32::try_from(dealt).unwrap_or(u32::MAX);
-        turn.overkill = u32::try_from(overkill).unwrap_or(u32::MAX);
+        turn.combat_damage = turn
+            .combat_damage
+            .saturating_add(u32::try_from(dealt).unwrap_or(u32::MAX));
+        turn.overkill = turn
+            .overkill
+            .saturating_add(u32::try_from(overkill).unwrap_or(u32::MAX));
         turn.opponents_alive_end = u32::try_from(living_after).unwrap_or(u32::MAX);
     }
     if simulation.living_opponents.is_empty() {
@@ -6144,7 +6418,9 @@ fn resolve_cosmic_cube_trigger(
         false,
     )?;
     simulation.permanents_cast += 1;
+    simulation.resolving_cast = Some(card);
     queue_entry_triggers(simulation, &before)?;
+    simulation.resolving_cast = None;
     resolve_pending_abilities(simulation)?;
     simulation.state.validate_invariants()?;
     Ok(())
@@ -8384,8 +8660,8 @@ mod tests {
                 .unwrap();
         }
         let oldest = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
-        let [assault, _, _] = phase_channel_aura_cards();
-        let held = hand_card(&mut simulation, assault);
+        let [_, _, growth] = phase_channel_aura_cards();
+        let held = hand_card(&mut simulation, growth);
 
         cleanup_hand(&mut simulation).unwrap();
 
@@ -11395,16 +11671,13 @@ mod tests {
     }
 
     #[test]
-    fn aggravated_assault_and_wild_growth_are_held_never_cast() {
+    fn wild_growth_is_held_and_aggravated_assault_is_cast() {
         let mut simulation = uprising_game(8);
         let [assault, _, growth] = phase_channel_aura_cards();
-        let held: Vec<_> = [assault, growth]
-            .into_iter()
-            .map(|card| {
-                assert!(!is_castable_card(&card), "{}", card.name);
-                hand_card(&mut simulation, card)
-            })
-            .collect();
+        assert!(is_castable_card(&assault));
+        assert!(!is_castable_card(&growth));
+        let assault = hand_card(&mut simulation, assault);
+        let growth = hand_card(&mut simulation, growth);
         simulation
             .state
             .player_mut(GOLDFISH_PLAYER)
@@ -11413,14 +11686,15 @@ mod tests {
             .unwrap();
         // 12 mana: enough for both cards, less than the 20-mana test commander.
         add_green(&mut simulation, 6);
-        assert!(!cast_next_permanent(&mut simulation).unwrap());
-        for card in held {
-            assert_eq!(
-                simulation.state.zone_of(card).unwrap(),
-                Zone::Hand(GOLDFISH_PLAYER)
-            );
-        }
-        assert!(simulation.state.cards_in(Zone::Battlefield).is_empty());
+        while cast_next_permanent(&mut simulation).unwrap() {}
+        assert_eq!(
+            simulation.state.zone_of(assault).unwrap(),
+            Zone::Battlefield
+        );
+        assert_eq!(
+            simulation.state.zone_of(growth).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
     }
 
     #[test]
@@ -11902,7 +12176,10 @@ mod tests {
 
     #[test]
     fn upkeep_draw_cards_follow_their_documented_policy() {
-        for card in upkeep_draw_cards() {
+        for card in upkeep_draw_cards()
+            .into_iter()
+            .filter(|card| !is_immortal_sun(card))
+        {
             assert!(!is_castable_card(&card), "{}", card.name);
             let mut simulation = uprising_game(8);
             let held = hand_card(&mut simulation, card.clone());
@@ -12428,7 +12705,7 @@ mod tests {
     }
 
     #[test]
-    fn ring_and_carnosaur_pass_preflight_and_are_held() {
+    fn ring_and_carnosaur_pass_preflight_and_only_the_ring_is_cast() {
         let ring = crate::generated::the_one_ring::definition().clone();
         let carnosaur = crate::generated::trumpeting_carnosaur::definition().clone();
         validate_runtime_capabilities(&[ring.clone(), carnosaur.clone()]).unwrap();
@@ -12440,21 +12717,17 @@ mod tests {
         changed.power = 6;
         assert!(validate_runtime_capabilities(&[changed]).is_err());
         let mut simulation = uprising_game(8);
-        let held: Vec<_> = [ring, carnosaur]
-            .into_iter()
-            .map(|card| {
-                assert!(!is_castable_card(&card), "{}", card.name);
-                hand_card(&mut simulation, card)
-            })
-            .collect();
+        assert!(is_castable_card(&ring));
+        assert!(!is_castable_card(&carnosaur));
+        let ring = hand_card(&mut simulation, ring);
+        let carnosaur = hand_card(&mut simulation, carnosaur);
         add_green(&mut simulation, 10);
         while cast_next_permanent(&mut simulation).unwrap() {}
-        for card in held {
-            assert_eq!(
-                simulation.state.zone_of(card).unwrap(),
-                Zone::Hand(GOLDFISH_PLAYER)
-            );
-        }
+        assert_eq!(simulation.state.zone_of(ring).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(carnosaur).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
     }
 
     fn alt_cost_modal_instants() -> [CardDefinition; 3] {
@@ -12577,24 +12850,41 @@ mod tests {
     }
 
     #[test]
-    fn portal_key_forge_are_held_never_cast() {
+    fn moonsilver_key_is_held_and_portal_and_forge_are_cast_but_never_activated() {
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
-        let held: Vec<_> = portal_key_forge()
+        let [portal, key, forge] = portal_key_forge();
+        assert!(!is_castable_card(&key));
+        assert!(is_castable_card(&portal) && is_castable_card(&forge));
+        let key = hand_card(&mut simulation, key);
+        let cast: Vec<_> = [portal, forge]
             .into_iter()
-            .map(|card| {
-                assert!(!is_castable_card(&card), "{}", card.name);
-                hand_card(&mut simulation, card)
-            })
+            .map(|card| hand_card(&mut simulation, card))
             .collect();
-        add_green(&mut simulation, 12);
+        // A creature card in hand gives Belbe's Portal something to put if it were used.
+        let waiting = hand_card(&mut simulation, creature("Waiting Creature", 30));
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        add_green(&mut simulation, 9);
         while cast_next_permanent(&mut simulation).unwrap() {}
-        for card in held {
-            assert_eq!(
-                simulation.state.zone_of(card).unwrap(),
-                Zone::Hand(GOLDFISH_PLAYER)
-            );
+        for card in &cast {
+            assert_eq!(simulation.state.zone_of(*card).unwrap(), Zone::Battlefield);
         }
+        assert_eq!(
+            simulation.state.zone_of(key).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // Plenty of mana left, yet neither the put nor the exile is ever activated.
+        add_green(&mut simulation, 10);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        for card in &cast {
+            assert!(!simulation.state.object(*card).unwrap().tapped);
+        }
+        assert_eq!(
+            simulation.state.zone_of(waiting).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
     }
 
     #[test]
@@ -12670,5 +12960,289 @@ mod tests {
             let first = simulate(&deck, 0, seed, 10).unwrap();
             assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
         }
+    }
+
+    fn mountain() -> CardDefinition {
+        basic_land("Mountain", Subtype::Mountain, ManaSymbol::Red)
+    }
+
+    fn assault_board(red: usize, green: usize) -> (Simulation, CardInstanceId, CardInstanceId) {
+        let mut simulation = uprising_game(8);
+        let [assault, _, _] = phase_channel_aura_cards();
+        let assault = register_battlefield(&mut simulation, assault);
+        let attacker = register_battlefield(&mut simulation, creature("Attacker", 2));
+        // Under the goldfish player's control since before this turn.
+        simulation
+            .state
+            .object_mut(attacker)
+            .unwrap()
+            .summoning_sick = false;
+        for index in 0..red {
+            let mut land = mountain();
+            land.name = format!("Mountain {index}");
+            register_battlefield(&mut simulation, land);
+        }
+        for index in 0..green {
+            let mut land = forest();
+            land.name = format!("Forest {index}");
+            register_battlefield(&mut simulation, land);
+        }
+        (simulation, assault, attacker)
+    }
+
+    #[test]
+    fn aggravated_assault_untaps_attackers_and_adds_one_combat_per_postcombat_main() {
+        let (mut simulation, _, attacker) = assault_board(2, 3);
+        simulation.state.set_tapped(attacker, true).unwrap();
+        // Never in a precombat main phase: untapping there only re-enables the regular combat.
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        assert!(!activate_aggravated_assault(&mut simulation).unwrap());
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        main_phase(&mut simulation, Phase::PostcombatMain).unwrap();
+        assert!(!simulation.state.object(attacker).unwrap().tapped);
+        assert_eq!(simulation.state.turn.additional_combat_main_pairs, 1);
+        // {3}{R}{R} paid from the five lands; at most one activation per main phase.
+        let lands_tapped = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| {
+                simulation.definitions[*card]
+                    .card_types
+                    .contains(&CardType::Land)
+                    && simulation.state.object(**card).unwrap().tapped
+            })
+            .count();
+        assert_eq!(lands_tapped, 5);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn aggravated_assault_declines_without_mana_or_a_creature_that_could_attack() {
+        // Four lands: {3}{R}{R} is unpayable.
+        let (mut simulation, _, attacker) = assault_board(2, 2);
+        simulation.state.set_tapped(attacker, true).unwrap();
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        assert!(!activate_aggravated_assault(&mut simulation).unwrap());
+        assert!(simulation.state.object(attacker).unwrap().tapped);
+        // Enough mana, but the only creature is stunned: untapping it removes the counter
+        // instead, so the additional combat would deal no damage.
+        let (mut simulation, _, attacker) = assault_board(2, 3);
+        simulation.state.set_tapped(attacker, true).unwrap();
+        simulation
+            .state
+            .object_mut(attacker)
+            .unwrap()
+            .counters
+            .insert("stun".into(), 1);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        assert!(!activate_aggravated_assault(&mut simulation).unwrap());
+        assert_eq!(simulation.state.turn.additional_combat_main_pairs, 0);
+    }
+
+    #[test]
+    fn aggravated_assault_turn_plays_the_additional_combat_and_main_phase() {
+        let (mut simulation, _, _) = assault_board(2, 3);
+        let life_before: i32 = OPPONENTS
+            .iter()
+            .map(|opponent| simulation.state.player(*opponent).unwrap().life)
+            .sum();
+        play_turns(&mut simulation, 1).unwrap();
+        let life_after: i32 = OPPONENTS
+            .iter()
+            .map(|opponent| simulation.state.player(*opponent).unwrap().life)
+            .sum();
+        // The 3/3 attacks in the regular combat and again in the additional one.
+        assert_eq!(life_before - life_after, 6);
+        assert_eq!(simulation.metrics.turns[0].attackers, 2);
+        assert_eq!(simulation.metrics.turns[0].combat_damage, 6);
+        assert_eq!(simulation.state.turn.additional_combat_main_pairs, 0);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    fn the_one_ring() -> CardDefinition {
+        crate::generated::the_one_ring::definition().clone()
+    }
+
+    fn controller_damage(simulation: &mut Simulation, amount: u16) {
+        simulation.ability_stack.push(PendingAbility {
+            controller: GOLDFISH_PLAYER,
+            effects: vec![Effect::DealDamage {
+                player: AffectedPlayer::Controller,
+                amount,
+            }],
+            source: None,
+            intervening_if: None,
+        });
+        resolve_pending_abilities(simulation).unwrap();
+    }
+
+    #[test]
+    fn cast_one_ring_protects_from_damage_until_the_next_turn() {
+        let mut simulation = uprising_game(8);
+        let ring = hand_card(&mut simulation, the_one_ring());
+        add_green(&mut simulation, 4);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(ring).unwrap(), Zone::Battlefield);
+        assert!(simulation.protected_until_next_turn);
+        assert_eq!(simulation.resolving_cast, None);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        controller_damage(&mut simulation, 2);
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+        // Life payments are not damage.
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life -= 1;
+        // Protection ends as the goldfish player's next turn begins.
+        finish_active_turn(&mut simulation).unwrap();
+        while simulation.state.turn.active_player != GOLDFISH_PLAYER {
+            finish_active_turn(&mut simulation).unwrap();
+        }
+        assert!(simulation.protected_until_next_turn);
+        assert!(beginning_phase(&mut simulation).unwrap());
+        assert!(!simulation.protected_until_next_turn);
+        controller_damage(&mut simulation, 2);
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 3
+        );
+    }
+
+    #[test]
+    fn one_ring_put_without_casting_gives_no_protection() {
+        let mut simulation = uprising_game(8);
+        let ring = hand_card(&mut simulation, the_one_ring());
+        let before = battlefield_objects(&simulation).unwrap();
+        simulation
+            .state
+            .enter_battlefield(
+                ring,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        assert!(simulation.ability_stack.is_empty());
+        assert!(!simulation.protected_until_next_turn);
+    }
+
+    #[test]
+    fn one_ring_upkeep_loses_life_per_burden_counter_and_never_draws() {
+        let mut simulation = uprising_game(8);
+        let ring = register_battlefield(&mut simulation, the_one_ring());
+        simulation.protected_until_next_turn = true;
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+        simulation
+            .state
+            .object_mut(ring)
+            .unwrap()
+            .counters
+            .insert("burden".into(), 2);
+        // Life loss, not damage: protection doesn't stop it.
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 2
+        );
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let library = library_size(&simulation);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert!(!simulation.state.object(ring).unwrap().tapped);
+        assert_eq!(library_size(&simulation), library);
+    }
+
+    fn immortal_sun() -> CardDefinition {
+        crate::generated::the_immortal_sun::definition().clone()
+    }
+
+    #[test]
+    fn immortal_sun_boosts_own_creatures_after_animation_and_reduces_spell_costs() {
+        let mut simulation = uprising_game(8);
+        let bear = register_battlefield(&mut simulation, creature("Bear", 2));
+        let rock = register_battlefield(&mut simulation, mana_rock("Big Rock", 5));
+        register_battlefield(&mut simulation, bello());
+        let in_hand = hand_card(&mut simulation, creature("Two Drop", 2));
+        let cost = |simulation: &Simulation| {
+            simulation
+                .state
+                .casting_cost(
+                    in_hand,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    &crate::game::CostReductionChoice::Maximum,
+                )
+                .unwrap()
+                .symbols
+        };
+        assert_eq!(cost(&simulation), vec![ManaSymbol::Generic(2)]);
+        let sun = register_battlefield(&mut simulation, immortal_sun());
+        let power = |simulation: &Simulation, card| {
+            let characteristics = dynamic_characteristics(simulation, card).unwrap();
+            (characteristics.power, characteristics.toughness)
+        };
+        assert_eq!(power(&simulation, bear), (4, 4));
+        // Bello's animation sets 4/4 (layer 7b); the anthem applies after it (layer 7c).
+        assert_eq!(power(&simulation, rock), (5, 5));
+        assert_eq!(power(&simulation, sun), (5, 5));
+        assert_eq!(cost(&simulation), vec![ManaSymbol::Generic(1)]);
+        // Not a creature on an opponent's turn: no boost.
+        finish_active_turn(&mut simulation).unwrap();
+        assert!(
+            !dynamic_characteristics(&simulation, rock)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        assert_eq!(power(&simulation, rock), (0, 0));
+    }
+
+    #[test]
+    fn immortal_sun_draws_an_additional_card_in_the_draw_step() {
+        let mut simulation = uprising_game(8);
+        register_battlefield(&mut simulation, immortal_sun());
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        assert!(beginning_phase(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand + 2
+        );
+    }
+
+    #[test]
+    fn mulligan_land_count_ignores_lands_the_goldfish_never_plays() {
+        let mut simulation = uprising_game(0);
+        let saga = crate::generated::urzas_saga::definition().clone();
+        assert!(!is_playable_land(&saga));
+        hand_card(&mut simulation, saga);
+        hand_card(&mut simulation, forest());
+        let definitions: BTreeMap<_, _> = simulation
+            .definitions
+            .iter()
+            .map(|(card, definition)| (card, definition.clone()))
+            .collect();
+        assert_eq!(count_lands_in_hand(&simulation.state, &definitions), 1);
+    }
+
+    #[test]
+    fn bottoming_a_hand_of_only_playable_lands_bottoms_its_first_card() {
+        let mut simulation = uprising_game(0);
+        let first = hand_card(&mut simulation, forest());
+        hand_card(&mut simulation, forest());
+        let definitions: BTreeMap<_, _> = simulation
+            .definitions
+            .iter()
+            .map(|(card, definition)| (card, definition.clone()))
+            .collect();
+        bottom_after_mulligan(&mut simulation.state, &definitions, 1).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(first).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            1
+        );
     }
 }
