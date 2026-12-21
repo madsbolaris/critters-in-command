@@ -1,3 +1,19 @@
+## Bello goldfish small levers Dec 21, 2026 — mean 9.23 -> 9.21 (2k), flattened
+goldfish-small-levers: (a) lethal holdback — before combat, when the
+creatures that would attack now (same filter and assign_attack_targets as
+combat, 0 life or 21 commander damage) already kill every opponent, none is
+tapped for mana or a {T} activation; (c) Hanweir Battlements {R},{T} haste,
+only when it turns a non-lethal attack lethal (checked exactly on the
+post-payment state; first qualifying summoning-sick target). (b) attack
+overkill not changed: minimal-overkill assignment already in place and the
+remainder is on the winning turn. 2k same seeds: mean 9.2295->9.2065, by
+t10 88.4%->88.55%, median 9, p95 12, hash 9a43ba9c (Hanweir fired 10
+times/2k). 9,999: mean 9.242->9.224, by t10 88.0%, p95 12, 93 s. Gain
+<0.05: kept (not worse); the goldfish policy has flattened at median 9 /
+mean ~9.2 — remaining speed is in decision-blocked cards (Coercive Portal,
+Etali, Urza's Saga, Gamble/Reckless/Tibalt) and passive-opponent
+interaction, not policy.
+
 ## Bello goldfish state Dec 21, 2026 — median 9, mean 9.45 -> 9.23 (2k)
 Slices since Dec 20 (all pushed main + branch, Bello 100/100 each):
 a1b94c3 held ramp cast (Wild Growth, Utopia Sprawl, Fanatic, Forsaken

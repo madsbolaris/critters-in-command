@@ -1399,9 +1399,10 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
 ///   colorless spell cast (`resolve_colorless_cast_triggers`).
 ///
 /// - Hanweir Battlements is played as an ordinary land and taps for {C}; its `{R},{T}` haste
-///   grant and its `{3}{R}{R},{T}` meld ability are never activated (the goldfish's attackers
-///   are chosen without a haste-enabler policy, and Hanweir Garrison is not in the deck, so
-///   the meld would only waste mana: a pure under-use).
+///   grant is never activated by the generic activation policy, only by
+///   `activate_hanweir_haste_for_lethal` (when it makes the attack kill every opponent), and
+///   its `{3}{R}{R},{T}` meld ability is never activated (Hanweir Garrison is not in the deck,
+///   so the meld would only waste mana: a pure under-use).
 ///
 /// The held parts are Horizon's three abilities, Command Beacon's activation, Forsaken
 /// Monument's three abilities, and Hanweir Battlements' two activations.
@@ -5550,6 +5551,13 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             assault_activated = true;
             continue;
         }
+        // Each activation taps a Hanweir Battlements, so this terminates.
+        if activate_hanweir_haste_for_lethal(simulation)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
         // Each cast moves Finale of Devastation to the graveyard, so this terminates.
         if cast_finale(simulation, FinaleMode::Pump)? {
             continue;
@@ -6032,8 +6040,15 @@ fn plan_mana_sources_excluding(
             is_treasure(simulation, *card),
         )
     });
+    // Lethal holdback: when the creatures that would attack right now already kill every
+    // opponent, none of them is tapped for mana (the game ends in this combat, so mana they
+    // would add cannot matter more than keeping the kill).
+    let hold_attackers = !attack_capable.is_empty() && attack_would_be_lethal(simulation)?;
     for card in cards {
-        if Some(card) == excluded || !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)? {
+        if Some(card) == excluded
+            || (hold_attackers && attack_capable.contains(&card))
+            || !tap_symbol_available(simulation, card, GOLDFISH_PLAYER)?
+        {
             continue;
         }
         let definition = &simulation.definitions[&card];
@@ -6128,7 +6143,155 @@ fn attack_outvalues_tap_activation(
     }
     Ok(taps_source(cost)
         && could_still_attack(simulation, source)?
-        && dynamic_characteristics(simulation, source)?.combat_damage_draw > 0)
+        && (dynamic_characteristics(simulation, source)?.combat_damage_draw > 0
+            || attack_would_be_lethal(simulation)?))
+}
+
+/// Whether declaring attackers now would kill every living opponent: the creatures
+/// `combat_phase` would declare (untapped goldfish creatures, not summoning sick unless they
+/// have haste) with their current characteristics, assigned by the same
+/// `assign_attack_targets`, each opponent dying at 0 life or 21 commander damage. Goldfish
+/// opponents never block. Only in the goldfish's precombat main phase.
+fn attack_would_be_lethal(simulation: &Simulation) -> Result<bool> {
+    if simulation.living_opponents.is_empty()
+        || simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || simulation.state.turn.phase != Phase::PrecombatMain
+    {
+        return Ok(false);
+    }
+    let mut attackers = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if object.controller == GOLDFISH_PLAYER
+            && characteristics.card_types.contains(&CardType::Creature)
+            && !object.tapped
+            && (!object.summoning_sick || characteristics.haste)
+        {
+            attackers.push((*card, characteristics));
+        }
+    }
+    if attackers.is_empty() {
+        return Ok(false);
+    }
+    let targets = assign_attack_targets(simulation, &attackers)?;
+    let mut damage: BTreeMap<PlayerId, i64> = BTreeMap::new();
+    let mut commander_damage: BTreeMap<PlayerId, u64> = BTreeMap::new();
+    for ((card, characteristics), target) in attackers.iter().zip(targets) {
+        let dealt = i64::from(characteristics.power.max(0));
+        *damage.entry(target).or_default() += dealt;
+        if *card == simulation.commander {
+            *commander_damage.entry(target).or_default() += dealt as u64;
+        }
+    }
+    for opponent in &simulation.living_opponents {
+        let life = i64::from(simulation.state.player(*opponent)?.life);
+        let commander = u64::from(
+            simulation
+                .commander_damage
+                .get(opponent)
+                .copied()
+                .unwrap_or_default(),
+        ) + commander_damage.get(opponent).copied().unwrap_or_default();
+        if life - damage.get(opponent).copied().unwrap_or_default() > 0 && commander < 21 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Hanweir Battlements' "{R},{T}: Target creature gains haste until end of turn." Policy:
+/// activated in the goldfish's precombat main phase only when it turns a non-lethal attack
+/// into one that kills every opponent (`attack_would_be_lethal`, checked on the state after
+/// paying and resolving). Targets are untapped summoning-sick goldfish creatures without
+/// haste and with positive power (opponents control no creatures), in battlefield order; the
+/// first that makes the attack lethal is chosen. The {R} is planned without Hanweir itself,
+/// and the planner holds back the attackers only once the attack is already lethal, so the
+/// lethal check after payment is what decides. Returns whether it was activated.
+fn activate_hanweir_haste_for_lethal(simulation: &mut Simulation) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || simulation.state.turn.phase != Phase::PrecombatMain
+        || simulation.living_opponents.is_empty()
+    {
+        return Ok(false);
+    }
+    let mut sources = Vec::new();
+    let mut targets = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER {
+            continue;
+        }
+        let definition = &simulation.definitions[card];
+        if crate::ir::is_hanweir_battlements_card(definition)
+            && !object.abilities_removed
+            && definition
+                .abilities
+                .iter()
+                .any(crate::ir::is_hanweir_haste_ability)
+        {
+            sources.push(*card);
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if characteristics.card_types.contains(&CardType::Creature)
+            && !object.tapped
+            && object.summoning_sick
+            && !characteristics.haste
+            && characteristics.power > 0
+        {
+            targets.push(*card);
+        }
+    }
+    if targets.is_empty() || attack_would_be_lethal(simulation)? {
+        return Ok(false);
+    }
+    let cost = [ManaSymbol::Red];
+    for source in sources {
+        if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)? {
+            continue;
+        }
+        let Some(plan) = plan_mana_sources_excluding(simulation, &cost, 0, Some(source), false)?
+        else {
+            continue;
+        };
+        for target in &targets {
+            let mut next = simulation.clone();
+            let mut ended = false;
+            for (mana_source, mana_ability) in &plan {
+                if !pay_mana_activation_cost(&mut next, *mana_source, &mana_ability.cost)? {
+                    bail!("validated haste mana plan became unpayable");
+                }
+                execute_mana_ability(&mut next, *mana_source, mana_ability, Some(&cost))?;
+                check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+                resolve_pending_abilities(&mut next)?;
+                if next.outcome != GoldfishOutcome::TurnLimit {
+                    ended = true;
+                    break;
+                }
+            }
+            if ended {
+                continue;
+            }
+            pay_cost(&mut next.state, &cost, 0, false)?;
+            if !tap_permanent(&mut next, source)? {
+                bail!("Hanweir Battlements was already tapped");
+            }
+            resolve_pending_abilities(&mut next)?;
+            if next.outcome != GoldfishOutcome::TurnLimit
+                || next.state.zone_of(*target)? != Zone::Battlefield
+            {
+                continue;
+            }
+            next.state
+                .grant_keyword_until_end_of_turn(*target, Keyword::Haste)?;
+            if attack_would_be_lethal(&next)? {
+                next.state.validate_invariants()?;
+                *simulation = next;
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `card` is an untapped goldfish creature with positive power that could still be
@@ -10629,6 +10792,83 @@ mod tests {
         assert!(!attack_outvalues_tap_activation(&simulation, land, &Cost::TapSource).unwrap());
         simulation.state.turn.phase = Phase::PostcombatMain;
         assert!(!attack_outvalues_tap_activation(&simulation, rock, &Cost::TapSource).unwrap());
+    }
+
+    #[test]
+    fn lethal_attackers_are_never_tapped_for_mana_before_combat() {
+        let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+        simulation.state.turn.phase = Phase::PrecombatMain;
+        register_battlefield(&mut simulation, bello());
+        let rocks: Vec<_> = (0..3)
+            .map(|index| {
+                register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 4))
+            })
+            .collect();
+        for opponent in OPPONENTS {
+            simulation.state.player_mut(opponent).unwrap().life = 4;
+        }
+        // Three 4/4s kill three 4-life opponents: no rock pays, even as the last source.
+        assert!(attack_would_be_lethal(&simulation).unwrap());
+        assert!(
+            plan_mana_sources(&simulation, &[ManaSymbol::Generic(1)], 0)
+                .unwrap()
+                .is_none()
+        );
+        // One more life point: not lethal, so a rock pays as before (attackers last).
+        simulation.state.player_mut(OPPONENTS[2]).unwrap().life = 5;
+        assert!(!attack_would_be_lethal(&simulation).unwrap());
+        let plan = plan_mana_sources(&simulation, &[ManaSymbol::Generic(1)], 0)
+            .unwrap()
+            .unwrap();
+        assert!(rocks.contains(&plan[0].0));
+        // Lethal holdback applies only before combat.
+        simulation.state.player_mut(OPPONENTS[2]).unwrap().life = 4;
+        simulation.state.turn.phase = Phase::PostcombatMain;
+        assert!(!attack_would_be_lethal(&simulation).unwrap());
+    }
+
+    #[test]
+    fn hanweir_grants_haste_only_when_it_makes_the_attack_lethal() {
+        let hanweir = crate::generated::hanweir_battlements::definition().clone();
+        let board = |sick_power: i32| {
+            let mut simulation = prepare_game(&deterministic_deck(), 0, 43).unwrap();
+            simulation.state.turn.phase = Phase::PrecombatMain;
+            let battlements = register_battlefield(&mut simulation, hanweir.clone());
+            register_battlefield(&mut simulation, mountain());
+            let mut attacker = creature("Sick attacker", 2);
+            attacker.power = sick_power;
+            let attacker = register_battlefield(&mut simulation, attacker);
+            simulation
+                .state
+                .object_mut(attacker)
+                .unwrap()
+                .summoning_sick = true;
+            for opponent in OPPONENTS {
+                simulation.state.player_mut(opponent).unwrap().life = 1;
+            }
+            (simulation, battlements, attacker)
+        };
+        // A 3/3 can kill only one of three 1-life opponents: no activation.
+        let (mut simulation, battlements, attacker) = board(3);
+        assert!(!activate_hanweir_haste_for_lethal(&mut simulation).unwrap());
+        assert!(!simulation.state.object(battlements).unwrap().tapped);
+        // Kill everyone after haste: Mountain pays {R}, Hanweir taps, the attacker hastes.
+        simulation.living_opponents = BTreeSet::from([OPPONENTS[0]]);
+        assert!(activate_hanweir_haste_for_lethal(&mut simulation).unwrap());
+        assert!(simulation.state.object(battlements).unwrap().tapped);
+        assert!(
+            dynamic_characteristics(&simulation, attacker)
+                .unwrap()
+                .haste
+        );
+        assert!(attack_would_be_lethal(&simulation).unwrap());
+        // Already lethal or Hanweir tapped: nothing more.
+        assert!(!activate_hanweir_haste_for_lethal(&mut simulation).unwrap());
+        // Zero power: haste cannot make it lethal.
+        let (mut simulation, battlements, _) = board(0);
+        simulation.living_opponents = BTreeSet::from([OPPONENTS[0]]);
+        assert!(!activate_hanweir_haste_for_lethal(&mut simulation).unwrap());
+        assert!(!simulation.state.object(battlements).unwrap().tapped);
     }
 
     #[test]
