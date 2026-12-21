@@ -849,6 +849,20 @@ impl GameState {
         definitions: &impl CardDefinitions,
         choice: &CostReductionChoice,
     ) -> Result<CastingCost, GameError> {
+        self.casting_cost_with_x(card, caster, definitions, choice, None)
+    }
+
+    /// `casting_cost` with the announced value of X (CR 601.2b, 601.2f): every `{X}` in the
+    /// mana cost becomes `{x}` generic before cost reductions apply, so a generic reduction
+    /// can reduce the X part too. `None` leaves `{X}` symbols as they are (X is not chosen).
+    pub fn casting_cost_with_x(
+        &self,
+        card: CardInstanceId,
+        caster: PlayerId,
+        definitions: &impl CardDefinitions,
+        choice: &CostReductionChoice,
+        x: Option<u8>,
+    ) -> Result<CastingCost, GameError> {
         use crate::ir::{AbilityKind, CardType, Cost, Effect, ManaSymbol};
         self.require_player(caster)?;
         let definition = definitions
@@ -859,8 +873,19 @@ impl GameState {
                 "land cannot be cast as a spell".into(),
             ));
         }
+        let symbols = match x {
+            None => definition.mana_cost.clone(),
+            Some(x) => definition
+                .mana_cost
+                .iter()
+                .map(|symbol| match symbol {
+                    ManaSymbol::X => ManaSymbol::Generic(x),
+                    other => *other,
+                })
+                .collect(),
+        };
         let mut result = CastingCost {
-            symbols: definition.mana_cost.clone(),
+            symbols,
             additional_generic: if self.card(card)?.commander
                 && self.zone_of(card)? == Zone::Command(caster)
             {

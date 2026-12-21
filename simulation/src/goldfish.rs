@@ -1872,23 +1872,21 @@ fn is_held_utility_spell(card: &CardDefinition) -> bool {
     )
 }
 
-/// X sorceries the goldfish holds and never casts (`is_castable_card` is false for them):
-/// Finale of Devastation and Subterranean Tremors (`ir::is_x_spell`, the single ability of a
-/// sorcery). Conservative documented policy:
+/// The X sorcery the goldfish holds and never casts (`is_castable_card` is false for it):
+/// Subterranean Tremors (`ir::is_subterranean_tremors_spell`, the single ability of a sorcery).
+/// Conservative documented policy: a goldfish opponent has no creatures or artifacts, so its X
+/// damage to each creature without flying and its X >= 4 artifact destruction would only hit
+/// the goldfish player's own board (Bello's animated 4/4 artifacts included), and the 8/8
+/// Lizard needs X >= 8 (ten mana) for a vanilla creature with no haste; never cast.
 ///
-/// - Finale of Devastation: casting it needs a choice of X and of which creature to fetch
-///   from library or graveyard (and whether X >= 10 is worth the whole turn's mana); no
-///   simple rule makes that choice reliably beneficial, so it is not modeled as a choice;
-/// - Subterranean Tremors: a goldfish opponent has no creatures or artifacts, so its damage
-///   and artifact destruction would only hit the goldfish player's own board, and the 8/8
-///   Lizard needs X >= 8 (ten mana); never cast.
-///
-/// They stay in hand (and still count toward hand size and discard choices), and are never
-/// tutored as castable cards. Like the held removal instants, this under-uses the cards; it
-/// never takes an illegal or approximated action.
+/// It stays in hand (and still counts toward hand size and discard choices), and is never
+/// tutored as a castable card. Like the held removal instants, this under-uses the card; it
+/// never takes an illegal or approximated action. The other X sorcery, Finale of Devastation,
+/// is cast by `cast_finale` (`is_finale_of_devastation`).
 fn is_held_x_sorcery(card: &CardDefinition) -> bool {
     card.card_types == [CardType::Sorcery]
-        && matches!(card.abilities.as_slice(), [ability] if crate::ir::is_x_spell(ability))
+        && matches!(card.abilities.as_slice(), [ability]
+            if crate::ir::is_subterranean_tremors_spell(ability))
 }
 
 fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
@@ -1905,8 +1903,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if is_held_upkeep_draw_part(ability) {
         return Ok(());
     }
-    // Held X sorceries (`is_held_x_sorcery`) are never cast; only the exact shapes are
-    // accepted (the card-level preflight also requires a sorcery with exactly one `{X}`).
+    // X sorceries: Subterranean Tremors is held (`is_held_x_sorcery`), Finale of Devastation
+    // runs only through `cast_finale` / `resolve_finale`; only the exact shapes are accepted
+    // (the card-level preflight also requires a sorcery with exactly one `{X}`).
     if crate::ir::is_x_spell(ability) {
         return Ok(());
     }
@@ -4199,6 +4198,410 @@ fn cast_last_resort_spell(simulation: &mut Simulation) -> Result<bool> {
     Ok(false)
 }
 
+/// Finale of Devastation (`ir::is_finale_of_devastation_spell` as the single ability of a
+/// sorcery): "{X}{G}{G}: search your library and/or graveyard for a creature card with mana
+/// value X or less and put it onto the battlefield. If you search your library this way,
+/// shuffle. If X is 10 or more, creatures you control get +X/+X and gain haste until end of
+/// turn." It is not `is_castable_card` (no tutor, put, or free-cast policy treats it as a
+/// castable permanent, and a free cast would make X 0); it is cast only by `cast_finale`.
+fn is_finale_of_devastation(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && matches!(card.abilities.as_slice(), [ability]
+            if crate::ir::is_finale_of_devastation_spell(ability))
+}
+
+/// Cards the goldfish may still cast although they are not `is_castable_card`: never "dead"
+/// cards for the discard policy and the instrumentation.
+fn is_policy_cast_spell(card: &CardDefinition) -> bool {
+    is_last_resort_spell(card) || is_finale_of_devastation(card)
+}
+
+/// When `cast_finale` tries Finale of Devastation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FinaleMode {
+    /// Precombat, before anything else is cast: only with X at least the spell's pump
+    /// threshold (10), for the +X/+X and haste alpha strike.
+    Pump,
+    /// Once nothing castable is left (`cast_next_permanent`): as a creature tutor, X exactly
+    /// the fetched creature's mana value (or the largest X when that reaches the pump).
+    Tutor,
+}
+
+/// Goldfish policy for Finale of Devastation (`is_finale_of_devastation`), tried in a main
+/// phase of its own turn with an empty stack (sorcery timing), from the hand or an exile play
+/// permission. X is announced, then the cost `{X}{G}{G}` (`GameState::casting_cost_with_x`:
+/// generic reductions apply to the X part too) must be payable (`plan_spell_mana_sources`).
+///
+/// - `FinaleMode::Pump` (precombat main, before any permanent is cast this pass): the largest X
+///   of at least the pump threshold whose payment taps no creature (a tapped creature can't
+///   attack, and every creature would gain haste). The cast is made only if it is projected
+///   lethal: after resolution the summed power of the goldfish's untapped creatures (all able
+///   to attack: they have haste) is at least the summed life of the living opponents. The
+///   alpha strike otherwise spends the whole turn's mana without finishing the game (casting
+///   it ungated measured the same: 2k same-seed mean 9.474 against 9.472).
+/// - `FinaleMode::Tutor` (after nothing castable is left, either main phase): fetch the best
+///   eligible creature (`choose_finale_creature`) the leftover mana reaches, paying X equal to
+///   its mana value; before combat the payment must not tap a creature that could still
+///   attack. If the largest affordable X reaches the pump threshold, that X is used instead
+///   (the pump is free extra damage then). Even a cheap fetch (Birds of Paradise) is taken:
+///   holding Finale for a bigger X measured slower (2k same-seed goldfish: requiring mana
+///   value >= 3, 5, or 7 gave mean win turn 9.475 / 9.472 / 9.474 against 9.447).
+///
+/// Resolution (`resolve_finale`) follows XMage's order. Returns whether Finale was cast.
+fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || !matches!(
+            simulation.state.turn.phase,
+            Phase::PrecombatMain | Phase::PostcombatMain
+        )
+        || simulation.state.turn.step != Step::Main
+        || !simulation.ability_stack.is_empty()
+        || simulation.outcome != GoldfishOutcome::TurnLimit
+        || (mode == FinaleMode::Pump && simulation.state.turn.phase != Phase::PrecombatMain)
+    {
+        return Ok(false);
+    }
+    let Some(card) = playable_cards(simulation)?
+        .into_iter()
+        .find(|card| is_finale_of_devastation(&simulation.definitions[card]))
+    else {
+        return Ok(false);
+    };
+    let threshold = finale_pump_threshold(&simulation.definitions[&card])?;
+    let precombat = simulation.state.turn.phase == Phase::PrecombatMain;
+    // Before combat the pump must tap no creature; after combat (tutor mode) anything goes.
+    let pump_spare = if precombat {
+        FinaleSpare::Creatures
+    } else {
+        FinaleSpare::Nothing
+    };
+    let tutor_spare = if precombat {
+        FinaleSpare::WouldBeAttackers
+    } else {
+        FinaleSpare::Nothing
+    };
+    let payable =
+        |simulation: &Simulation, x: u8| finale_payment_ok(simulation, card, x, pump_spare);
+    let largest = largest_payable_x(simulation, &payable)?;
+    let x = match mode {
+        FinaleMode::Pump => match largest {
+            Some(x) if u16::from(x) >= threshold => x,
+            _ => return Ok(false),
+        },
+        FinaleMode::Tutor => {
+            let pump = largest.filter(|x| u16::from(*x) >= threshold);
+            match pump {
+                Some(x) => x,
+                None => {
+                    // The best creature fetchable with an affordable X, X = its mana value.
+                    let mut chosen = None;
+                    let mut x = 0u8;
+                    loop {
+                        if !finale_payment_ok(simulation, card, x, tutor_spare)? {
+                            break;
+                        }
+                        if let Some(pick) = choose_finale_creature(simulation, x, precombat)? {
+                            chosen = Some((x, pick));
+                        }
+                        x = match x.checked_add(1) {
+                            Some(next) if u16::from(next) < threshold => next,
+                            _ => break,
+                        };
+                    }
+                    let Some((_, (pick, _))) = chosen else {
+                        return Ok(false);
+                    };
+                    let value = mana_value(&simulation.definitions[&pick].mana_cost)?;
+                    u8::try_from(value).context("Finale X exceeds u8")?
+                }
+            }
+        }
+    };
+    let mut next = simulation.clone();
+    let cost = next.state.casting_cost_with_x(
+        card,
+        GOLDFISH_PLAYER,
+        &next.definitions,
+        &crate::game::CostReductionChoice::Maximum,
+        Some(x),
+    )?;
+    let Some(plan) = plan_spell_mana_sources(&next, card, &cost.symbols, cost.additional_generic)?
+    else {
+        bail!("validated Finale of Devastation payment became unpayable");
+    };
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated spell mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost.symbols))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(true);
+        }
+    }
+    pay_cost(
+        &mut next.state,
+        &cost.symbols,
+        cost.additional_generic,
+        false,
+    )?;
+    record_spell_cast(&mut next, &cost.symbols, cost.additional_generic)?;
+    next.state.move_card(card, Zone::Stack)?;
+    next.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+    resolve_colorless_cast_triggers(&mut next, card)?;
+    resolve_finale(&mut next, card, x, precombat)?;
+    if mode == FinaleMode::Pump && next.outcome == GoldfishOutcome::TurnLimit {
+        let mut projected = 0i64;
+        for permanent in next.state.cards_in(Zone::Battlefield) {
+            let object = next.state.object(*permanent)?;
+            let characteristics = dynamic_characteristics(&next, *permanent)?;
+            if object.controller == GOLDFISH_PLAYER
+                && !object.tapped
+                && characteristics.card_types.contains(&CardType::Creature)
+                && (!object.summoning_sick || characteristics.haste)
+            {
+                projected += i64::from(characteristics.power.max(0));
+            }
+        }
+        let mut life = 0i64;
+        for opponent in &next.living_opponents {
+            life += i64::from(next.state.player(*opponent)?.life.max(0));
+        }
+        if projected < life {
+            return Ok(false);
+        }
+    }
+    *simulation = next;
+    Ok(true)
+}
+
+/// Finale of Devastation's pump threshold (its `IfXAtLeast`; 10 as printed).
+fn finale_pump_threshold(card: &CardDefinition) -> Result<u16> {
+    match card.abilities[0].effects.as_slice() {
+        [_, Effect::IfXAtLeast { threshold, .. }] => Ok(*threshold),
+        _ => bail!("Finale of Devastation has no X threshold"),
+    }
+}
+
+/// Which permanents a Finale of Devastation payment must not tap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FinaleSpare {
+    /// Anything may be tapped (after combat).
+    Nothing,
+    /// No creature that could still attack this turn (`could_still_attack`).
+    WouldBeAttackers,
+    /// No creature at all (the pump would give each one haste and +X/+X).
+    Creatures,
+}
+
+/// Whether Finale with this X is payable now with a payment that taps nothing in `spare`.
+fn finale_payment_ok(
+    simulation: &Simulation,
+    card: CardInstanceId,
+    x: u8,
+    spare: FinaleSpare,
+) -> Result<bool> {
+    let cost = simulation.state.casting_cost_with_x(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        &crate::game::CostReductionChoice::Maximum,
+        Some(x),
+    )?;
+    let Some(plan) =
+        plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+    else {
+        return Ok(false);
+    };
+    for (mana_source, _) in &plan {
+        let tapped_creature = match spare {
+            FinaleSpare::Nothing => false,
+            FinaleSpare::WouldBeAttackers => could_still_attack(simulation, *mana_source)?,
+            FinaleSpare::Creatures => dynamic_characteristics(simulation, *mana_source)?
+                .card_types
+                .contains(&CardType::Creature),
+        };
+        if tapped_creature {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The largest X (0..=255) for which `payable` holds, by binary search (paying more never gets
+/// easier, and the planner taps creatures last). `None` if not even X = 0 is payable.
+fn largest_payable_x(
+    simulation: &Simulation,
+    payable: &dyn Fn(&Simulation, u8) -> Result<bool>,
+) -> Result<Option<u8>> {
+    if !payable(simulation, 0)? {
+        return Ok(None);
+    }
+    let (mut low, mut high) = (0u8, u8::MAX);
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if payable(simulation, middle)? {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    Ok(Some(low))
+}
+
+/// The creature card Finale of Devastation fetches with this X, and whether it is in the
+/// library (`false`: the graveyard). Eligible: a creature card the goldfish owns in its library
+/// or graveyard with mana value at most X that it would cast (`is_castable_card`: never held
+/// cards such as Etali, whose entry has no goldfish policy). Best first: before combat a
+/// creature with haste (it attacks this turn), then the highest power, then the highest mana
+/// value; ties: the library first, then zone order. `None` if nothing is eligible.
+fn choose_finale_creature(
+    simulation: &Simulation,
+    x: u8,
+    precombat: bool,
+) -> Result<Option<(CardInstanceId, bool)>> {
+    // (haste before combat, power, mana value) -> (card, in the library).
+    type Ranked = ((bool, i32, u32), (CardInstanceId, bool));
+    let mut best: Option<Ranked> = None;
+    for (zone, in_library) in [
+        (Zone::Library(GOLDFISH_PLAYER), true),
+        (Zone::Graveyard(GOLDFISH_PLAYER), false),
+    ] {
+        for card in simulation.state.cards_in(zone) {
+            let definition = &simulation.definitions[card];
+            if !definition.card_types.contains(&CardType::Creature)
+                || !is_castable_card(definition)
+                || simulation.state.card(*card)?.owner != GOLDFISH_PLAYER
+            {
+                continue;
+            }
+            let value = mana_value(&definition.mana_cost)?;
+            if value > u32::from(x) {
+                continue;
+            }
+            let haste = definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Static
+                    && ability.effects
+                        == [Effect::StaticSourceKeyword {
+                            keyword: Keyword::Haste,
+                        }]
+            });
+            let key = (precombat && haste, definition.power, value);
+            if best.is_none_or(|(best_key, _)| key > best_key) {
+                best = Some((key, (*card, in_library)));
+            }
+        }
+    }
+    Ok(best.map(|(_, pick)| pick))
+}
+
+/// Resolve Finale of Devastation (on the stack, X announced) for the goldfish player, in
+/// XMage's order (the engine's `resolve_library_or_graveyard_search` and `apply_x_effects`):
+///
+/// 1. The search: the chosen creature (`choose_finale_creature`, mana value at most X) is put
+///    onto the battlefield under the goldfish's control (not cast: no "if you cast it"
+///    trigger). The library is searched (and then shuffled) only when the chosen card is in
+///    the library; a graveyard card or no eligible card searches only the graveyard (finding
+///    nothing is always legal). Its entry triggers are queued now, with its power as it
+///    entered (`queue_entry_triggers`), and resolve after Finale finishes resolving.
+/// 2. If X is at least the threshold, each creature the goldfish controls now (the fetched one
+///    included; the set is fixed here, CR 611.2c) gets +X/+X
+///    (`GameState::boost_until_end_of_turn`) and gains haste
+///    (`GameState::grant_keyword_until_end_of_turn`) until end of turn.
+/// 3. Finale goes to its owner's graveyard; the queued triggers resolve.
+///
+/// Every effect other than the exact Finale shape fails closed.
+fn resolve_finale(
+    simulation: &mut Simulation,
+    card: CardInstanceId,
+    x: u8,
+    precombat: bool,
+) -> Result<()> {
+    let definition = simulation.definitions[&card].clone();
+    if !is_finale_of_devastation(&definition) {
+        bail!("resolve_finale reached a card that is not Finale of Devastation");
+    }
+    let before = battlefield_objects(simulation)?;
+    for effect in &definition.abilities[0].effects {
+        match effect {
+            Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { card_types }
+                if card_types == &[CardType::Creature] =>
+            {
+                let pick = choose_finale_creature(simulation, x, precombat)?;
+                if let Some((found, _)) = pick {
+                    simulation.state.enter_battlefield(
+                        found,
+                        GOLDFISH_PLAYER,
+                        &simulation.definitions,
+                        EntryChoice::FirstLegal,
+                        false,
+                    )?;
+                    queue_entry_triggers(simulation, &before)?;
+                }
+                if pick.is_some_and(|(_, in_library)| in_library) {
+                    simulation.state.shuffle_library(GOLDFISH_PLAYER)?;
+                }
+            }
+            Effect::IfXAtLeast { threshold, effects } => {
+                if u16::from(x) < *threshold {
+                    continue;
+                }
+                for inner in effects {
+                    let creatures: Vec<CardInstanceId> = simulation
+                        .state
+                        .cards_in(Zone::Battlefield)
+                        .iter()
+                        .copied()
+                        .filter(|permanent| {
+                            simulation
+                                .state
+                                .object(*permanent)
+                                .is_ok_and(|object| object.controller == GOLDFISH_PLAYER)
+                        })
+                        .collect();
+                    let mut controlled = Vec::new();
+                    for permanent in creatures {
+                        if dynamic_characteristics(simulation, permanent)?
+                            .card_types
+                            .contains(&CardType::Creature)
+                        {
+                            controlled.push(permanent);
+                        }
+                    }
+                    match inner {
+                        Effect::BoostControlledCreaturesByXUntilEndOfTurn => {
+                            let amount = i32::from(x);
+                            for permanent in controlled {
+                                simulation
+                                    .state
+                                    .boost_until_end_of_turn(permanent, amount, amount)?;
+                            }
+                        }
+                        Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                            keyword: Keyword::Haste,
+                        } => {
+                            for permanent in controlled {
+                                simulation
+                                    .state
+                                    .grant_keyword_until_end_of_turn(permanent, Keyword::Haste)?;
+                            }
+                        }
+                        other => bail!("unsupported Finale of Devastation X effect {other:?}"),
+                    }
+                }
+            }
+            other => bail!("unsupported Finale of Devastation effect {other:?}"),
+        }
+    }
+    let owner = simulation.state.card(card)?.owner;
+    simulation.state.move_card(card, Zone::Graveyard(owner))?;
+    simulation.state.validate_invariants()?;
+    resolve_pending_abilities(simulation)
+}
+
 /// Whether the card has the Dinosaur creature type. Extracted cards spell it `DINOSAUR` (XMage
 /// `SubType.DINOSAUR`) while Commune's filter (`ir::dinosaur_or_land_filter`) spells it
 /// `Dinosaur`, so the comparison ignores case.
@@ -4927,18 +5330,21 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
         if definition.card_types.contains(&CardType::Land) {
             lands += 1;
             land_playable |= !is_held_etali_saga_card(definition);
-        } else if is_castable_card(definition) || is_last_resort_spell(definition) {
+        } else if is_castable_card(definition) || is_policy_cast_spell(definition) {
             candidates.push(*card);
         } else {
             dead += 1;
         }
     }
     for card in candidates {
-        let cost = simulation.state.casting_cost(
+        // Finale of Devastation counts as affordable at its cheapest, X = 0.
+        let x = is_finale_of_devastation(&simulation.definitions[&card]).then_some(0);
+        let cost = simulation.state.casting_cost_with_x(
             card,
             GOLDFISH_PLAYER,
             &simulation.definitions,
             &crate::game::CostReductionChoice::Maximum,
+            x,
         )?;
         if plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
             .is_none()
@@ -5008,7 +5414,7 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
                 if definition.card_types.contains(&CardType::Land) {
                     is_held_etali_saga_card(definition)
                 } else {
-                    !is_castable_card(definition) && !is_last_resort_spell(definition)
+                    !is_castable_card(definition) && !is_policy_cast_spell(definition)
                 }
             })
             .copied()
@@ -5084,7 +5490,20 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             assault_activated = true;
             continue;
         }
+        // Each cast moves Finale of Devastation to the graveyard, so this terminates.
+        if cast_finale(simulation, FinaleMode::Pump)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
         if activate_available_mana(simulation)? && cast_next_permanent(simulation)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        if cast_finale(simulation, FinaleMode::Tutor)? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -6917,6 +7336,7 @@ fn is_castable_card(card: &CardDefinition) -> bool {
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
+            && !is_finale_of_devastation(card)
             && !is_held_utility_spell(card)
             && !is_held_land_trigger_overload_card(card))
 }
@@ -7369,6 +7789,17 @@ fn dynamic_characteristics(
                 .checked_add(colorless_anthem.1)
                 .context("toughness overflow")?;
         }
+    }
+    // "Gets +X/+X until end of turn" (layer 7c, Finale of Devastation's X >= 10 pump,
+    // `resolve_finale`). It is locked in on the object, so it still applies if the object
+    // stops being a creature (the power/toughness then simply goes unused); it ends in cleanup
+    // and with the object (`GameState::finish_turn`, CR 400.7).
+    if let Some((power, toughness)) = target_object.boost_until_end_of_turn {
+        result.power = result.power.checked_add(power).context("power overflow")?;
+        result.toughness = result
+            .toughness
+            .checked_add(toughness)
+            .context("toughness overflow")?;
     }
     for keyword in &target_object.granted_keywords {
         result.add_keyword(*keyword);
@@ -13079,7 +13510,14 @@ mod tests {
     }
 
     #[test]
-    fn x_sorceries_are_held_never_cast() {
+    fn x_sorceries_are_never_ordinary_castables_and_tremors_is_held() {
+        let [finale, tremors] = x_sorceries();
+        assert!(is_finale_of_devastation(&finale));
+        assert!(!is_finale_of_devastation(&tremors));
+        assert!(is_held_x_sorcery(&tremors));
+        assert!(!is_held_x_sorcery(&finale));
+        assert!(is_policy_cast_spell(&finale));
+        assert!(!is_policy_cast_spell(&tremors));
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
         let held: Vec<_> = x_sorceries()
@@ -13098,6 +13536,260 @@ mod tests {
             );
         }
         assert_eq!(simulation.state.cards_in(Zone::Battlefield).len(), 1);
+        // The main-phase loop never casts Subterranean Tremors, even with mana to spare.
+        let mut simulation = uprising_game(8);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let tremors = hand_card(&mut simulation, tremors);
+        untapped_forests(&mut simulation, 12);
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(tremors).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    /// A creature card of mana value `cost` and power `power`, with haste if `haste`.
+    fn finale_creature(name: &str, cost: u8, power: i32, haste: bool) -> CardDefinition {
+        let mut card = creature(name, cost);
+        card.power = power;
+        card.toughness = power;
+        if haste {
+            card.abilities = vec![ability(
+                AbilityKind::Static,
+                Cost::None,
+                vec![Effect::StaticSourceKeyword {
+                    keyword: Keyword::Haste,
+                }],
+            )];
+        }
+        card
+    }
+
+    #[test]
+    fn x_cost_replaces_x_before_generic_reductions() {
+        let mut simulation = uprising_game(1);
+        let finale = hand_card(&mut simulation, x_sorceries()[0].clone());
+        let cost = |simulation: &Simulation, x| {
+            simulation
+                .state
+                .casting_cost_with_x(
+                    finale,
+                    GOLDFISH_PLAYER,
+                    &simulation.definitions,
+                    &crate::game::CostReductionChoice::Maximum,
+                    x,
+                )
+                .unwrap()
+                .symbols
+        };
+        assert_eq!(
+            cost(&simulation, None),
+            vec![ManaSymbol::X, ManaSymbol::Green, ManaSymbol::Green]
+        );
+        assert_eq!(
+            cost(&simulation, Some(4)),
+            vec![ManaSymbol::Generic(4), ManaSymbol::Green, ManaSymbol::Green]
+        );
+        // The Immortal Sun's "spells cost {1} less" reduces the X part.
+        register_battlefield(
+            &mut simulation,
+            crate::generated::the_immortal_sun::definition().clone(),
+        );
+        assert_eq!(
+            cost(&simulation, Some(4)),
+            vec![ManaSymbol::Generic(3), ManaSymbol::Green, ManaSymbol::Green]
+        );
+    }
+
+    #[test]
+    fn finale_tutors_the_best_creature_paying_x_equal_to_its_mana_value() {
+        for precombat in [true, false] {
+            let mut simulation = uprising_game(3);
+            let phase = if precombat {
+                Phase::PrecombatMain
+            } else {
+                Phase::PostcombatMain
+            };
+            transition_to(&mut simulation, phase, Step::Main).unwrap();
+            let [hasty, big, huge] = library_top_first(
+                &mut simulation,
+                vec![
+                    finale_creature("Hasty", 3, 3, true),
+                    finale_creature("Big", 4, 7, false),
+                    finale_creature("Huge", 6, 9, false),
+                ],
+            )
+            .try_into()
+            .unwrap();
+            // A held creature (Etali) is never fetched.
+            let etali = register_zone(
+                &mut simulation,
+                crate::generated::etali_primal_conqueror::definition().clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            let spell = hand_card(&mut simulation, x_sorceries()[0].clone());
+            untapped_forests(&mut simulation, 7);
+            // X >= 10 is out of reach: no pump cast.
+            assert!(!cast_finale(&mut simulation, FinaleMode::Pump).unwrap());
+            assert!(cast_finale(&mut simulation, FinaleMode::Tutor).unwrap());
+            assert_eq!(
+                simulation.state.zone_of(spell).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            // Precombat the hasty creature attacks this turn; otherwise the biggest power.
+            let (fetched, x) = if precombat { (hasty, 3) } else { (big, 4) };
+            assert_eq!(
+                simulation.state.zone_of(fetched).unwrap(),
+                Zone::Battlefield
+            );
+            for card in [hasty, big, huge, etali] {
+                if card != fetched {
+                    assert_eq!(
+                        simulation.state.zone_of(card).unwrap(),
+                        Zone::Library(GOLDFISH_PLAYER)
+                    );
+                }
+            }
+            // X is exactly the fetched mana value: X + 2 forests tapped, the rest untapped.
+            let untapped = simulation
+                .state
+                .cards_in(Zone::Battlefield)
+                .iter()
+                .filter(|card| {
+                    simulation.definitions[*card].card_types == [CardType::Land]
+                        && !tapped(&simulation, **card)
+                })
+                .count();
+            assert_eq!(untapped, 7 - (x + 2));
+            // No pump below X = 10.
+            let characteristics = dynamic_characteristics(&simulation, fetched).unwrap();
+            assert_eq!(
+                characteristics.power,
+                simulation.definitions[&fetched].power
+            );
+            assert_eq!(
+                simulation
+                    .state
+                    .object(fetched)
+                    .unwrap()
+                    .boost_until_end_of_turn,
+                None
+            );
+            simulation.state.validate_invariants().unwrap();
+        }
+    }
+
+    #[test]
+    fn finale_takes_a_graveyard_creature_without_shuffling_and_fails_to_find_otherwise() {
+        let mut simulation = uprising_game(6);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        let buried = register_zone(
+            &mut simulation,
+            finale_creature("Buried", 2, 5, false),
+            GOLDFISH_PLAYER,
+            Zone::Graveyard(GOLDFISH_PLAYER),
+        );
+        let spell = hand_card(&mut simulation, x_sorceries()[0].clone());
+        untapped_forests(&mut simulation, 4);
+        let library = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec();
+        assert!(cast_finale(&mut simulation, FinaleMode::Tutor).unwrap());
+        assert_eq!(simulation.state.zone_of(buried).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(spell).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        // The library was not searched, so it was not shuffled.
+        assert_eq!(
+            simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)),
+            library.as_slice()
+        );
+        // Nothing to fetch: the tutor is not cast.
+        let mut simulation = uprising_game(6);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        let spell = hand_card(&mut simulation, x_sorceries()[0].clone());
+        untapped_forests(&mut simulation, 4);
+        let before = simulation.state.clone();
+        assert!(!cast_finale(&mut simulation, FinaleMode::Tutor).unwrap());
+        assert_eq!(simulation.state, before);
+        assert_eq!(
+            simulation.state.zone_of(spell).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn finale_pump_casts_x_ten_only_when_projected_lethal() {
+        for opponent_life in [10, 40] {
+            let mut simulation = uprising_game(3);
+            transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+            for opponent in OPPONENTS {
+                simulation.state.player_mut(opponent).unwrap().life = opponent_life;
+            }
+            let big =
+                library_top_first(&mut simulation, vec![finale_creature("Big", 4, 7, false)])[0];
+            // A summoning-sick creature: haste from the pump lets it attack.
+            let sick = register_battlefield(&mut simulation, creature("Sick", 2));
+            let spell = hand_card(&mut simulation, x_sorceries()[0].clone());
+            untapped_forests(&mut simulation, 12);
+            let before = simulation.state.clone();
+            let cast = cast_finale(&mut simulation, FinaleMode::Pump).unwrap();
+            if opponent_life == 40 {
+                // (7 + 10) + (3 + 10) = 30 < 120: the alpha strike is not lethal.
+                assert!(!cast);
+                assert_eq!(simulation.state, before);
+                continue;
+            }
+            assert!(cast);
+            assert_eq!(
+                simulation.state.zone_of(spell).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            assert_eq!(simulation.state.zone_of(big).unwrap(), Zone::Battlefield);
+            for (card, power) in [(big, 17), (sick, 13)] {
+                let characteristics = dynamic_characteristics(&simulation, card).unwrap();
+                assert_eq!(characteristics.power, power);
+                assert_eq!(characteristics.toughness, power);
+                assert!(characteristics.haste);
+                assert!(could_still_attack(&simulation, card).unwrap());
+            }
+            // The pump ends in cleanup.
+            simulation.state.finish_turn().unwrap();
+            let characteristics = dynamic_characteristics(&simulation, sick).unwrap();
+            assert_eq!(characteristics.power, 3);
+            assert!(!characteristics.haste);
+        }
+    }
+
+    #[test]
+    fn finale_fetch_triggers_on_its_power_as_it_entered() {
+        // Vaultborn Tyrant triggers for another creature with power 4 or greater: a fetched
+        // 1-power creature pumped to 11 by the same Finale does not trigger it.
+        let mut simulation = uprising_game(6);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        for opponent in OPPONENTS {
+            simulation.state.player_mut(opponent).unwrap().life = 1;
+        }
+        register_battlefield(&mut simulation, vaultborn());
+        let small =
+            library_top_first(&mut simulation, vec![finale_creature("Small", 1, 1, false)])[0];
+        hand_card(&mut simulation, x_sorceries()[0].clone());
+        untapped_forests(&mut simulation, 12);
+        let hand_before = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        assert!(cast_finale(&mut simulation, FinaleMode::Pump).unwrap());
+        assert_eq!(simulation.state.zone_of(small).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            dynamic_characteristics(&simulation, small).unwrap().power,
+            11
+        );
+        // Finale left the hand; no card was drawn.
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand_before - 1
+        );
     }
 
     #[test]
