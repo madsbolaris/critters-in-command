@@ -18594,7 +18594,13 @@ mod tests {
                 &ramp[..],
             ]
             .concat(),
-            vec!["Arcane Signet", "Lotus Petal", "Sol Ring"],
+            vec![
+                "Arcane Signet",
+                "Lotus Petal",
+                "Sol Ring",
+                "Talisman of Dominance",
+                "Ornithopter",
+            ],
             [
                 &[
                     "Arcane Signet",

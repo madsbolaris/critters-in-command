@@ -1,0 +1,89 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "18d5c98f1558f4c22785ce48741c671b3f0f4e08f5f6c4a2d8f8472ad060517f",
+  "adapter_source_sha256": "fc99b6bad86cc0f09bfc85537a6a90f93f4465930399b1cccbf7e8c27555ed6d",
+  "prompt_sha256": "2f484d79b44f4673f48b18db1a7b778a159887bbabec0af2a414b1c442beadcc",
+  "scenarios": {
+    "colorless": {
+      "method": "colorlessManaWithoutDamage",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one colorless mana",
+        "no damage",
+        "tap source"
+      ]
+    },
+    "blue": {
+      "method": "blueManaWithImmediateDamage",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one blue mana",
+        "deals 1 damage to its controller",
+        "tap source"
+      ]
+    },
+    "black": {
+      "method": "blackManaWithImmediateDamage",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one black mana",
+        "deals 1 damage to its controller",
+        "tap source"
+      ]
+    },
+    "tapped": {
+      "method": "tappedSourceCannotActivateAnyMode",
+      "status": "passed",
+      "semantics": [
+        "tap-symbol cost needs an untapped source",
+        "all three modes unavailable when tapped"
+      ]
+    },
+    "immediate": {
+      "method": "coloredManaAndDamageDoNotUseStack",
+      "status": "passed",
+      "semantics": [
+        "mana ability does not use the stack",
+        "damage resolves with the mana"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourSource",
+      "status": "passed",
+      "semantics": [
+        "only the controller may activate"
+      ]
+    },
+    "cast-and-tap": {
+      "method": "castForTwoThenTapImmediately",
+      "status": "passed",
+      "semantics": [
+        "mana cost {2}",
+        "noncreature artifact has no summoning sickness"
+      ]
+    },
+    "untap": {
+      "method": "realUntapAllowsSecondColoredActivation",
+      "status": "passed",
+      "semantics": [
+        "untap allows a second activation",
+        "each colored activation deals 1 damage"
+      ]
+    },
+    "ownership": {
+      "method": "opponentOwnedSourceDamagesItsCurrentController",
+      "status": "passed",
+      "semantics": [
+        "damage goes to the current controller, not the owner"
+      ]
+    },
+    "removed": {
+      "method": "artifactDestroyedLeavesNoManaAbility",
+      "status": "passed",
+      "semantics": [
+        "abilities exist only while on the battlefield"
+      ]
+    }
+  }
+}

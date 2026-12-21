@@ -1,0 +1,63 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "a29675134a9f15ebda8e26a8b0caf2c744a8ef3b3da9c97d70327d83e5316f4a",
+  "adapter_source_sha256": "ba97dbc04e8f5fb2a95d42479caf61b43f32bc0a195bcba02a9dc84dfb732d2a",
+  "prompt_sha256": "d3c9433211c084bef4c46ce8c094a16fb4dfcca70533021dfdb137a8504f5790",
+  "scenarios": {
+    "cast-free": {
+      "method": "castsForZeroWithNoMana",
+      "status": "passed",
+      "semantics": [
+        "mana cost {0}",
+        "castable with no mana sources"
+      ]
+    },
+    "characteristics": {
+      "method": "artifactCreatureThopterZeroTwo",
+      "status": "passed",
+      "semantics": [
+        "artifact creature",
+        "Thopter subtype",
+        "power 0 toughness 2",
+        "colorless"
+      ]
+    },
+    "flying": {
+      "method": "hasFlyingKeyword",
+      "status": "passed",
+      "semantics": [
+        "flying keyword"
+      ]
+    },
+    "evasion": {
+      "method": "groundCreatureCannotBlockIt",
+      "status": "passed",
+      "semantics": [
+        "creature without flying or reach cannot block it"
+      ]
+    },
+    "reach-blocks": {
+      "method": "reachCreatureCanBlockIt",
+      "status": "passed",
+      "semantics": [
+        "creature with reach can block it",
+        "toughness 2 survives 1 damage"
+      ]
+    },
+    "summoning-sick": {
+      "method": "cannotAttackTheTurnItEnters",
+      "status": "passed",
+      "semantics": [
+        "summoning sickness on the turn it enters"
+      ]
+    },
+    "zero-damage": {
+      "method": "unblockedAttackDealsNoDamage",
+      "status": "passed",
+      "semantics": [
+        "power 0 deals no combat damage"
+      ]
+    }
+  }
+}

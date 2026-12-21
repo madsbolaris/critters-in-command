@@ -1,0 +1,13 @@
+{
+  "card": "Ornithopter",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "cast-free", "method": "castsForZeroWithNoMana", "semantics": ["mana cost {0}", "castable with no mana sources"]},
+    {"id": "characteristics", "method": "artifactCreatureThopterZeroTwo", "semantics": ["artifact creature", "Thopter subtype", "power 0 toughness 2", "colorless"]},
+    {"id": "flying", "method": "hasFlyingKeyword", "semantics": ["flying keyword"]},
+    {"id": "evasion", "method": "groundCreatureCannotBlockIt", "semantics": ["creature without flying or reach cannot block it"]},
+    {"id": "reach-blocks", "method": "reachCreatureCanBlockIt", "semantics": ["creature with reach can block it", "toughness 2 survives 1 damage"]},
+    {"id": "summoning-sick", "method": "cannotAttackTheTurnItEnters", "semantics": ["summoning sickness on the turn it enters"]},
+    {"id": "zero-damage", "method": "unblockedAttackDealsNoDamage", "semantics": ["power 0 deals no combat damage"]}
+  ]
+}

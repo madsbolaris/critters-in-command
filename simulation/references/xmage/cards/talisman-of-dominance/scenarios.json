@@ -1,0 +1,16 @@
+{
+  "card": "Talisman of Dominance",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "colorless", "method": "colorlessManaWithoutDamage", "semantics": ["{T}: add one colorless mana", "no damage", "tap source"]},
+    {"id": "blue", "method": "blueManaWithImmediateDamage", "semantics": ["{T}: add one blue mana", "deals 1 damage to its controller", "tap source"]},
+    {"id": "black", "method": "blackManaWithImmediateDamage", "semantics": ["{T}: add one black mana", "deals 1 damage to its controller", "tap source"]},
+    {"id": "tapped", "method": "tappedSourceCannotActivateAnyMode", "semantics": ["tap-symbol cost needs an untapped source", "all three modes unavailable when tapped"]},
+    {"id": "immediate", "method": "coloredManaAndDamageDoNotUseStack", "semantics": ["mana ability does not use the stack", "damage resolves with the mana"]},
+    {"id": "control", "method": "opponentCannotActivateYourSource", "semantics": ["only the controller may activate"]},
+    {"id": "cast-and-tap", "method": "castForTwoThenTapImmediately", "semantics": ["mana cost {2}", "noncreature artifact has no summoning sickness"]},
+    {"id": "untap", "method": "realUntapAllowsSecondColoredActivation", "semantics": ["untap allows a second activation", "each colored activation deals 1 damage"]},
+    {"id": "ownership", "method": "opponentOwnedSourceDamagesItsCurrentController", "semantics": ["damage goes to the current controller, not the owner"]},
+    {"id": "removed", "method": "artifactDestroyedLeavesNoManaAbility", "semantics": ["abilities exist only while on the battlefield"]}
+  ]
+}

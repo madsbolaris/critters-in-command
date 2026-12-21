@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 4,
-  "unsupported_cards": 96,
+  "supported_cards": 6,
+  "unsupported_cards": 94,
   "cards": [
     {
       "name": "Yuriko, the Tiger's Shadow",
@@ -152,9 +152,82 @@
     {
       "name": "Talisman of Dominance",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Talisman of Dominance requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Talisman of Dominance",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Colorless",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              },
+              {
+                "DealDamage": {
+                  "player": "Controller",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Choked Estuary",
@@ -409,9 +482,44 @@
     {
       "name": "Ornithopter",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Ornithopter requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Ornithopter",
+        "mana_cost": [
+          {
+            "Generic": 0
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "THOPTER"
+          }
+        ],
+        "power": 0,
+        "toughness": 2,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Flying"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Prosperous Thief",

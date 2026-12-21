@@ -1,0 +1,12 @@
+{
+  "name": "Talisman of Dominance",
+  "slug": "talisman-of-dominance",
+  "xmage_class": "TalismanOfDominance",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "18d5c98f1558f4c22785ce48741c671b3f0f4e08f5f6c4a2d8f8472ad060517f",
+  "generated_module": "talisman_of_dominance",
+  "adapter_class": "CicGeneratedTalismanOfDominanceTest"
+}
