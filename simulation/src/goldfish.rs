@@ -280,6 +280,9 @@ struct Simulation {
     /// One Ring's cast trigger, CR 702.16j): all damage that would be dealt to it is
     /// prevented. Life payments and life loss are not damage and still happen.
     protected_until_next_turn: bool,
+    /// Colors of creature tokens the goldfish created (a token's `CardDefinition` has no mana
+    /// cost, so its colors cannot be read from it); absent means colorless.
+    token_colors: BTreeMap<CardInstanceId, Vec<crate::ir::Color>>,
     /// Observation-only instrumentation (`metrics`); never read by a policy decision.
     metrics: metrics::GameMetrics,
     #[cfg(test)]
@@ -335,6 +338,7 @@ fn resolve_pending_abilities(simulation: &mut Simulation) -> Result<()> {
             break;
         }
     }
+    put_illegal_auras_into_graveyards(simulation)?;
     Ok(())
 }
 
@@ -1041,6 +1045,7 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         ability_stack: Vec::new(),
         resolving_cast: None,
         protected_until_next_turn: false,
+        token_colors: BTreeMap::new(),
         metrics: metrics::GameMetrics {
             mulligans: opening_hand.mulligans_taken,
             ..metrics::GameMetrics::default()
@@ -1246,7 +1251,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             );
         }
         if card.abilities.iter().any(is_held_phase_channel_aura_part)
-            && !is_held_phase_channel_aura_card(card)
+            && !is_aura_ramp_card(card)
             && !is_aggravated_assault_card(card)
             && !is_channel_land(card)
         {
@@ -1271,14 +1276,15 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             continue;
         }
         // Belbe's Portal, Moonsilver Key, and Mystic Forge are exact (their parts are only
-        // valid in their exact shapes, `CardDefinition::validate`): the Key is never cast
-        // (`is_held_portal_key_forge_card`) and the other two are cast but none of their
+        // valid in their exact shapes, `CardDefinition::validate`): the Key is cast and its
+        // tutor has its own policy (`choose_moonsilver_key`); the other two are cast but none of their
         // abilities is ever used (`is_cast_only_portal_forge_card`).
         if crate::ir::is_portal_key_forge_card(card) {
             continue;
         }
-        // Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are exact (their parts are
-        // only valid in their exact shapes) and never cast (`is_held_flail_fanatic_vaultborn_card`).
+        // Conqueror's Flail and Vaultborn Tyrant are exact (their parts are only valid in their
+        // exact shapes) and never cast (`is_held_flail_fanatic_vaultborn_card`); Fanatic of
+        // Rhonas is cast and its abilities are validated below (eternalize skipped).
         if is_held_flail_fanatic_vaultborn_card(card) {
             continue;
         }
@@ -1310,6 +1316,11 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             continue;
         }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
+            // Fanatic of Rhonas's eternalize is a graveyard activation (never available to a
+            // battlefield permanent and never activated by the goldfish).
+            if crate::ir::is_fanatic_of_rhonas_eternalize(ability) {
+                continue;
+            }
             validate_runtime_ability(ability, &format!("{card_path}.abilities[{ability_index}]"))?;
         }
     }
@@ -1328,10 +1339,11 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
 ///   land). Its pay-1-life mana ability (any type another land could produce), its
 ///   {3},{T} land put, and its {1},{T},sacrifice draw are never activated, so it adds no mana
 ///   (a pure under-use: no illegal or approximated action is taken);
-/// - Forsaken Monument is never cast (`is_castable_card` is false): the goldfish mana model has
-///   no way to add the extra {C} per colorless tap, the colorless-creature anthem would change
-///   attack math, and the spell trigger gains life; none is modeled, so the card stays in
-///   hand (and still counts toward hand size and discard choices).
+/// - Forsaken Monument is cast like any castable permanent and all three abilities are
+///   modeled: the colorless-creature anthem (`dynamic_characteristics`: +2/+2 to colorless
+///   creatures, tokens by their recorded colors), the extra {C} per `{T}` mana ability that
+///   produced colorless mana (`tap_trigger_mana`, in execution and planning), and 2 life per
+///   colorless spell cast (`resolve_colorless_cast_triggers`).
 ///
 /// - Hanweir Battlements is played as an ordinary land and taps for {C}; its `{R},{T}` haste
 ///   grant and its `{3}{R}{R},{T}` meld ability are never activated (the goldfish's attackers
@@ -1446,7 +1458,8 @@ fn is_held_upkeep_draw_part(ability: &Ability) -> bool {
 }
 
 /// The parts of Aggravated Assault (used only by `activate_aggravated_assault`), Boseiju, Who
-/// Endures' channel, and Wild Growth that the goldfish never uses otherwise (validated with
+/// Endures' channel (never used), and Wild Growth / Utopia Sprawl (their mana triggers run only
+/// through `tap_trigger_mana`, their Aura entry through `enter_aura_attached`) (validated with
 /// their cards in `CardDefinition::validate`; the card-level preflight requires one of the
 /// exact cards below).
 fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
@@ -1462,17 +1475,18 @@ fn is_held_phase_channel_aura_part(ability: &Ability) -> bool {
         || crate::ir::is_utopia_mana_trigger(ability)
 }
 
-/// Permanent cards the goldfish holds and never casts (`is_castable_card` is false for them).
-/// Conservative documented policy:
-///
-/// - Wild Growth (`ir::is_wild_growth_card`): an Aura needs a land target and an attachment
-///   the goldfish's battlefield model does not track, and the extra {G} trigger is not part of
-///   its mana model, so it is held rather than approximated.
-///
-/// They stay in hand (and still count toward hand size and discard choices) and are never
-/// tutored as castable cards. This under-uses the cards; it never takes an illegal or
-/// approximated action.
-fn is_held_phase_channel_aura_card(card: &CardDefinition) -> bool {
+/// The Aura ramp cards Wild Growth (`ir::is_wild_growth_card`, enchant land) and Utopia Sprawl
+/// (`ir::is_utopia_sprawl_card`, enchant Forest, as-enters color choice). They are cast like
+/// any castable permanent, but only while a land (a Forest for Utopia Sprawl) of the goldfish's
+/// own is on the battlefield (`aura_land_target`; otherwise they stay in hand). The spell's
+/// target is the land chosen after paying (one that can still tap this turn if possible); the
+/// Aura enters attached to it (`GameState::attach`) and Utopia Sprawl records its color
+/// (`choose_utopia_color`). Their mana trigger is "enchanted permanent tapped for mana": every
+/// `{T}` mana ability activation of the enchanted land that produced mana adds the Aura's mana
+/// at once (`tap_trigger_mana`, in `execute_mana_ability` and in the mana planner's estimate,
+/// as the engine's `resolve_enchanted_tapped_for_mana`). An Aura whose land left the
+/// battlefield goes to the graveyard (`put_illegal_auras_into_graveyards`).
+fn is_aura_ramp_card(card: &CardDefinition) -> bool {
     crate::ir::is_wild_growth_card(card) || crate::ir::is_utopia_sprawl_card(card)
 }
 
@@ -1666,16 +1680,6 @@ fn is_held_random_spell_card(card: &CardDefinition) -> bool {
     crate::ir::is_random_spell_card(card) || crate::ir::is_jeskas_will_card(card)
 }
 
-/// Moonsilver Key is held and never cast (`is_castable_card` is false; exact,
-/// `ir::is_moonsilver_key_card`): its tutor's legality depends on whether library artifacts
-/// have mana abilities and the goldfish has no policy for which basic land or mana artifact to
-/// fetch (or when sacrificing the Key beats keeping mana open). It stays in hand (it still
-/// counts toward hand size and discard choices) and is never tutored as a castable card; this
-/// is a pure under-use, never an illegal or approximated action.
-fn is_held_portal_key_forge_card(card: &CardDefinition) -> bool {
-    crate::ir::is_moonsilver_key_card(card)
-}
-
 /// Belbe's Portal and Mystic Forge are cast like any castable nonland permanent (with Bello,
 /// Bard of the Brambles each is a mana value 4+ artifact that becomes a 4/4 attacker on the
 /// goldfish's turns), but none of their abilities is ever used (each card is exact,
@@ -1693,25 +1697,26 @@ fn is_cast_only_portal_forge_card(card: &CardDefinition) -> bool {
     crate::ir::is_belbes_portal_card(card) || crate::ir::is_mystic_forge_card(card)
 }
 
-/// Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are held and never cast
-/// (`is_castable_card` is false; each card is exact, `ir::is_flail_fanatic_vaultborn_card`),
-/// following the portal/key/forge precedent. Conservative documented policy:
+/// Conqueror's Flail and Vaultborn Tyrant are held and never cast (`is_castable_card` is
+/// false; each card is exact, `ir::is_flail_fanatic_vaultborn_card`), following the
+/// portal/key/forge precedent. Fanatic of Rhonas is cast: its two `{T}` mana abilities run
+/// through the ordinary mana planner (the Ferocious `{G}{G}{G}{G}` ability only while the
+/// goldfish controls a creature with power 4 or greater, `activation_condition_holds`) and
+/// its eternalize works only from the graveyard, so it is never activated. Conservative
+/// documented policy for the others:
 ///
 /// - Conqueror's Flail: its value is equip timing and target choice (which creature, when to
 ///   move it) plus a cast prohibition that only matters against opponents; the goldfish has no
 ///   equip policy and no opponent casting, so it is never cast;
-/// - Fanatic of Rhonas: its Ferocious mana depends on a power-4 creature and its eternalize is
-///   a graveyard activation; the goldfish models neither its creatures' power-conditional mana
-///   nor graveyard activations, so it is never cast (no approximated mana creature);
 /// - Vaultborn Tyrant: its enters trigger (gain 3, draw) and its dies token copy are not part
 ///   of the goldfish's creature model, so casting it as a vanilla 6/6 would misstate the deck;
 ///   it is never cast.
 ///
-/// All three stay in hand (they still count toward hand size and discard choices) and are
-/// never tutored as castable cards; this is a pure under-use, never an illegal or approximated
-/// action.
+/// The two held cards stay in hand (they still count toward hand size and discard choices) and
+/// are never tutored as castable cards; this is a pure under-use, never an illegal or
+/// approximated action.
 fn is_held_flail_fanatic_vaultborn_card(card: &CardDefinition) -> bool {
-    crate::ir::is_flail_fanatic_vaultborn_card(card)
+    crate::ir::is_flail_fanatic_vaultborn_card(card) && !crate::ir::is_fanatic_of_rhonas_card(card)
 }
 
 /// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
@@ -1782,8 +1787,9 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if crate::ir::is_removal_spell(ability) {
         return Ok(());
     }
-    // Held Wild Growth parts and Boseiju's hand-only channel (`is_held_phase_channel_aura_part`,
-    // card shape checked by the preflight) are never used; Aggravated Assault's ability (exact
+    // Wild Growth's mana trigger (run by `tap_trigger_mana`) and Boseiju's hand-only channel
+    // (`is_held_phase_channel_aura_part`, card shape checked by the preflight; the channel is
+    // never used); Aggravated Assault's ability (exact
     // card shape checked by the preflight) runs only through `activate_aggravated_assault`.
     if is_held_phase_channel_aura_part(ability) {
         return Ok(());
@@ -2251,7 +2257,8 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
     if *effect == Effect::CantBeCounteredSource {
         return Ok(());
     }
-    // Utopia Sprawl's "Enchant Forest" and as-enters color choice are held with the card.
+    // Utopia Sprawl's "Enchant Forest" and as-enters color choice are applied by
+    // `aura_land_target` and `choose_utopia_color` (`enter_aura_attached`).
     let Effect::AnimatePermanents {
         condition,
         filter,
@@ -2944,6 +2951,7 @@ fn activate_costed(
                         .state
                         .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
                     Arc::make_mut(&mut next.definitions).insert(created, token.card_definition());
+                    next.token_colors.insert(created, token.colors.clone());
                     next.state.apply_token_entry_animations(
                         created,
                         &token.card_definition(),
@@ -3207,6 +3215,213 @@ fn activate_metalcraft_tutor(
             &next.definitions,
             LibrarySearchChoice::Select(selected.into_iter().collect()),
         )?;
+    }
+    next.state.validate_invariants()?;
+    #[cfg(test)]
+    {
+        next.policy_activations += 1;
+    }
+    *simulation = next;
+    Ok(())
+}
+
+/// Moonsilver Key policy (`ir::is_moonsilver_key_activation`: "{1}, {T}, Sacrifice this: Search
+/// your library for an artifact card with a mana ability or a basic land card, reveal it, put
+/// it into your hand, then shuffle."). Runs only where every other policy activation runs:
+/// after the main phase can cast nothing more, so the {1} it spends is otherwise idle (the Key
+/// has no other ability, so sacrificing it gives up nothing but the {1}). Activates only if the
+/// source can pay `{T}`, may be sacrificed, is not named by a Pithing Needle effect, and `{1}`
+/// can be paid by mana sources other than the Key; the card it will fetch
+/// (`moonsilver_key_target`) must exist. Returns that card.
+fn choose_moonsilver_key(
+    simulation: &Simulation,
+    source: CardInstanceId,
+) -> Result<Option<CardInstanceId>> {
+    let definition = &simulation.definitions[&source];
+    if !tap_symbol_available(simulation, source, GOLDFISH_PLAYER)?
+        || simulation.state.prohibited_sacrifices.contains(&source)
+        || simulation
+            .state
+            .prohibited_activated_names
+            .contains(&definition.name)
+    {
+        return Ok(None);
+    }
+    if plan_mana_sources_excluding(
+        simulation,
+        &[ManaSymbol::Generic(1)],
+        0,
+        Some(source),
+        false,
+    )?
+    .is_none()
+    {
+        return Ok(None);
+    }
+    moonsilver_key_target(simulation, source)
+}
+
+/// Whether the goldfish's hand holds a land card it would play (`play_available_lands`).
+fn hand_has_playable_land(simulation: &Simulation) -> bool {
+    simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .iter()
+        .any(|card| {
+            let definition = &simulation.definitions[card];
+            definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
+        })
+}
+
+/// The card Moonsilver Key's search fetches, among library cards that are legal
+/// (`ir::is_mana_artifact_or_basic_land` is `Some(true)`; a card whose legality cannot be
+/// determined is never selected, which is always legal since finding nothing is legal):
+///
+/// 1. a basic land, if a land play is still available this turn and the hand holds no land to
+///    play (`play_available_lands` then plays it this phase);
+/// 2. otherwise an artifact the goldfish can cast (`is_castable_card`) whose mana value is at
+///    most the plain `{T}` mana the goldfish's OTHER permanents produce (tapped or not), the
+///    highest mana value first;
+/// 3. otherwise a basic land, if the hand holds no land to play (next turn's land drop);
+/// 4. otherwise nothing: the Key is kept for a later turn.
+///
+/// The basic land is the one whose color (by basic land type) the hand's nonland cards and the
+/// commander in the command zone need most (`color_demand`), colorless or unknown types last.
+/// Ties are broken by the lowest card instance id.
+fn moonsilver_key_target(
+    simulation: &Simulation,
+    source: CardInstanceId,
+) -> Result<Option<CardInstanceId>> {
+    let demand = color_demand(simulation)?;
+    let mut best_basic: Option<(u32, CardInstanceId)> = None;
+    let mut best_artifact: Option<(u32, CardInstanceId)> = None;
+    let mut budget = 0u32;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if *card != source && simulation.state.object(*card)?.controller == GOLDFISH_PLAYER {
+            budget = budget
+                .checked_add(plain_tap_mana_yield(simulation, *card)?)
+                .context("mana budget overflow")?;
+        }
+    }
+    for card in simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if crate::ir::is_mana_artifact_or_basic_land(definition) != Some(true) {
+            continue;
+        }
+        if definition.card_types.contains(&CardType::Land) {
+            let score = basic_land_colors(definition)
+                .into_iter()
+                .map(|color| demand[color_index(color)])
+                .max()
+                .unwrap_or(0);
+            if best_basic.is_none_or(|(best_score, _)| score > best_score) {
+                best_basic = Some((score, *card));
+            }
+        } else if is_castable_card(definition) {
+            let value = mana_value(&definition.mana_cost)?;
+            if value <= budget && best_artifact.is_none_or(|(best_value, _)| value > best_value) {
+                best_artifact = Some((value, *card));
+            }
+        }
+    }
+    let basic = best_basic.map(|(_, card)| card);
+    let artifact = best_artifact.map(|(_, card)| card);
+    let needs_land = !hand_has_playable_land(simulation);
+    let land_play_left = simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used
+        < simulation
+            .state
+            .land_play_limit(GOLDFISH_PLAYER, &simulation.definitions)?;
+    if needs_land && land_play_left && basic.is_some() {
+        return Ok(basic);
+    }
+    if artifact.is_some() {
+        return Ok(artifact);
+    }
+    Ok(if needs_land { basic } else { None })
+}
+
+/// The colors a basic land card's mana abilities add (Wastes: none).
+fn basic_land_colors(definition: &CardDefinition) -> Vec<crate::ir::Color> {
+    use crate::ir::Color;
+    let mut colors = Vec::new();
+    for ability in &definition.abilities {
+        if ability.kind != AbilityKind::Mana {
+            continue;
+        }
+        for effect in &ability.effects {
+            let Effect::AddMana { mana, .. } = effect else {
+                continue;
+            };
+            let color = match mana {
+                ManaSymbol::White => Color::White,
+                ManaSymbol::Blue => Color::Blue,
+                ManaSymbol::Black => Color::Black,
+                ManaSymbol::Red => Color::Red,
+                ManaSymbol::Green => Color::Green,
+                _ => continue,
+            };
+            if !colors.contains(&color) {
+                colors.push(color);
+            }
+        }
+    }
+    colors
+}
+
+/// Pay Moonsilver Key's costs ({1} from other sources, `{T}`, sacrifice) and resolve its search:
+/// the card chosen before payment if it is still in the library, otherwise the policy's choice
+/// now (`moonsilver_key_target`), otherwise nothing (fail to find). The library is shuffled
+/// either way (the engine's `search_mana_artifact_or_basic_land`).
+fn activate_moonsilver_key(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    ability_index: usize,
+    chosen: CardInstanceId,
+) -> Result<()> {
+    let ability = simulation.definitions[&source].abilities[ability_index].clone();
+    if !crate::ir::is_moonsilver_key_activation(&ability) {
+        bail!("Moonsilver Key policy reached a different ability shape");
+    }
+    let cost = [ManaSymbol::Generic(1)];
+    let mut next = simulation.clone();
+    let plan = plan_mana_sources_excluding(&next, &cost, 0, Some(source), false)?
+        .context("activation mana became unpayable")?;
+    for (mana_source, mana_ability) in plan {
+        if mana_source == source {
+            bail!("Moonsilver Key would pay with its own source");
+        }
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated activation mana plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(());
+        }
+    }
+    pay_cost(&mut next.state, &cost, 0, false)?;
+    if !tap_permanent(&mut next, source)? {
+        bail!("Moonsilver Key was already tapped");
+    }
+    let owner = next.state.card(source)?.owner;
+    next.state.move_card(source, Zone::Graveyard(owner))?;
+    resolve_pending_abilities(&mut next)?;
+    if next.outcome == GoldfishOutcome::TurnLimit {
+        let library = next.state.cards_in(Zone::Library(GOLDFISH_PLAYER));
+        let selected = if library.contains(&chosen)
+            && crate::ir::is_mana_artifact_or_basic_land(&next.definitions[&chosen]) == Some(true)
+        {
+            Some(chosen)
+        } else {
+            moonsilver_key_target(&next, source)?
+        };
+        if let Some(card) = selected {
+            next.state.move_card(card, Zone::Hand(GOLDFISH_PLAYER))?;
+        }
+        next.state.shuffle_library(GOLDFISH_PLAYER)?;
     }
     next.state.validate_invariants()?;
     #[cfg(test)]
@@ -3634,6 +3849,8 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !is_cast_only_portal_forge_card(&simulation.definitions[source])
                         // The One Ring's burden draw is never activated.
                         && !crate::ir::is_one_ring_draw_ability(ability)
+                        // Fanatic of Rhonas's eternalize works only from the graveyard.
+                        && !crate::ir::is_fanatic_of_rhonas_eternalize(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -3641,6 +3858,13 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
     for (source, index) in candidates {
         let definition = &simulation.definitions[&source];
         let ability = &definition.abilities[index];
+        if crate::ir::is_moonsilver_key_activation(ability) {
+            if let Some(chosen) = choose_moonsilver_key(simulation, source)? {
+                activate_moonsilver_key(simulation, source, index, chosen)?;
+                return Ok(true);
+            }
+            continue;
+        }
         {
             let kind = goldfish_activation_kind(ability, "runtime activation")?;
             if attack_outvalues_tap_activation(simulation, source, &ability.cost)? {
@@ -4675,6 +4899,17 @@ fn plan_mana_sources_excluding(
                 if !produced {
                     continue;
                 }
+                let colorless_gained = candidate_pool
+                    .get(&Mana::Colorless)
+                    .copied()
+                    .unwrap_or_default()
+                    > pool.get(&Mana::Colorless).copied().unwrap_or_default();
+                for (mana, amount) in
+                    tap_trigger_mana(simulation, card, candidate, true, colorless_gained)?
+                {
+                    let entry = candidate_pool.entry(mana).or_default();
+                    *entry = entry.checked_add(amount).context("planned mana overflow")?;
+                }
                 let life_delta = mana_activation_life_delta(definition, candidate)?;
                 let score = (
                     satisfied_colored_symbols(cost, &candidate_pool),
@@ -4992,6 +5227,180 @@ fn add_estimated_mana(
     Ok(amount > 0)
 }
 
+/// Whether a cost taps its source (a `{T}` mana ability: XMage `hasTapCost`).
+fn cost_taps_source(cost: &Cost) -> bool {
+    matches!(cost, Cost::TapSource)
+        || matches!(cost, Cost::Composite(costs) if costs.iter().any(cost_taps_source))
+}
+
+/// A card's colors from its mana cost (no color indicators are modeled), as the engine's
+/// `definition_colors`.
+fn definition_has_color(definition: &CardDefinition) -> bool {
+    definition.mana_cost.iter().any(|symbol| {
+        matches!(
+            symbol,
+            ManaSymbol::White
+                | ManaSymbol::Blue
+                | ManaSymbol::Black
+                | ManaSymbol::Red
+                | ManaSymbol::Green
+                | ManaSymbol::PhyrexianGreen
+        )
+    })
+}
+
+/// Whether a battlefield permanent has no color (a token's colors are recorded when it is
+/// created, `Simulation::token_colors`).
+fn is_colorless_permanent(simulation: &Simulation, card: CardInstanceId) -> bool {
+    if simulation.state.is_token(card) {
+        return simulation
+            .token_colors
+            .get(&card)
+            .is_none_or(|colors| colors.is_empty());
+    }
+    !definition_has_color(&simulation.definitions[&card])
+}
+
+/// The mana the triggered mana abilities add when `card` is tapped for mana by `ability`, given
+/// whether that activation produced any mana at all and whether it produced colorless mana
+/// (as the engine's `resolve_enchanted_tapped_for_mana` and `resolve_colorless_tap_triggers`):
+///
+/// - each Aura attached to the permanent (with abilities) adds its mana (Wild Growth: {G};
+///   Utopia Sprawl: one mana of the color it chose; none chosen adds nothing), only if the
+///   activation produced mana;
+/// - each permanent the goldfish controls with Forsaken Monument's `{T}`-for-{C} trigger adds
+///   {C}, once per activation, only if the activation produced colorless mana (restricted
+///   colorless included, XMage `TappedForManaEvent` `getColorless() > 0`).
+///
+/// Only a `{T}` mana ability triggers either (`cost_taps_source`).
+fn tap_trigger_mana(
+    simulation: &Simulation,
+    card: CardInstanceId,
+    ability: &Ability,
+    produced: bool,
+    produced_colorless: bool,
+) -> Result<Vec<(Mana, u32)>> {
+    let mut added = Vec::new();
+    if !cost_taps_source(&ability.cost) || !produced {
+        return Ok(added);
+    }
+    // A source sacrificed as a cost (a Treasure token) no longer exists and carries no Aura.
+    let object_id = simulation
+        .state
+        .contains_card(card)
+        .then(|| simulation.state.card(card).map(|card| card.object_id))
+        .transpose()?;
+    for aura in simulation.state.cards_in(Zone::Battlefield) {
+        let aura_object = simulation.state.object(*aura)?;
+        if object_id.is_none()
+            || aura_object.attached_to != object_id
+            || aura_object.abilities_removed
+        {
+            continue;
+        }
+        for aura_ability in &simulation.definitions[aura].abilities {
+            if aura_ability.trigger.as_ref().map(|trigger| trigger.event)
+                != Some(TriggerEvent::EnchantedPermanentTappedForMana)
+            {
+                continue;
+            }
+            for effect in &aura_ability.effects {
+                match effect {
+                    Effect::AddManaToEnchantedPermanentController { mana, amount } => {
+                        let mana = game_mana(*mana).context("aura mana has no color")?;
+                        added.push((mana, u32::from(*amount)));
+                    }
+                    Effect::AddManaOfChosenColorToEnchantedPermanentController { amount } => {
+                        if let Some(color) = aura_object.chosen_color {
+                            added.push((mana_of_color(color), u32::from(*amount)));
+                        }
+                    }
+                    _ => bail!("unsupported enchanted-permanent mana trigger effect"),
+                }
+            }
+        }
+    }
+    if produced_colorless {
+        for source in simulation.state.cards_in(Zone::Battlefield) {
+            let source_object = simulation.state.object(*source)?;
+            if source_object.controller != GOLDFISH_PLAYER || source_object.abilities_removed {
+                continue;
+            }
+            for source_ability in &simulation.definitions[source].abilities {
+                if source_ability.trigger.as_ref().map(|trigger| trigger.event)
+                    == Some(TriggerEvent::YouTapPermanentForColorlessMana)
+                {
+                    for effect in &source_ability.effects {
+                        let Effect::AddMana {
+                            mana: ManaSymbol::Colorless,
+                            amount,
+                        } = effect
+                        else {
+                            bail!("unsupported colorless-tap trigger effect");
+                        };
+                        added.push((Mana::Colorless, u32::from(*amount)));
+                    }
+                }
+            }
+        }
+    }
+    Ok(added)
+}
+
+fn mana_of_color(color: crate::ir::Color) -> Mana {
+    match color {
+        crate::ir::Color::White => Mana::White,
+        crate::ir::Color::Blue => Mana::Blue,
+        crate::ir::Color::Black => Mana::Black,
+        crate::ir::Color::Red => Mana::Red,
+        crate::ir::Color::Green => Mana::Green,
+    }
+}
+
+/// "Whenever you cast a colorless spell, you gain 2 life" (Forsaken Monument, one trigger per
+/// source with abilities; resolved at once, nothing else can respond in a goldfish game).
+fn resolve_colorless_cast_triggers(
+    simulation: &mut Simulation,
+    spell: CardInstanceId,
+) -> Result<()> {
+    if definition_has_color(&simulation.definitions[&spell]) {
+        return Ok(());
+    }
+    let mut gain = 0i32;
+    for source in simulation.state.cards_in(Zone::Battlefield) {
+        let source_object = simulation.state.object(*source)?;
+        if source_object.controller != GOLDFISH_PLAYER || source_object.abilities_removed {
+            continue;
+        }
+        for ability in &simulation.definitions[source].abilities {
+            if ability.trigger.as_ref().map(|trigger| trigger.event)
+                == Some(TriggerEvent::YouCastColorlessSpell)
+            {
+                for effect in &ability.effects {
+                    let Effect::ChangeLife {
+                        player: AffectedPlayer::Controller,
+                        amount,
+                    } = effect
+                    else {
+                        bail!("unsupported colorless-cast trigger effect");
+                    };
+                    gain = gain
+                        .checked_add(i32::from(*amount))
+                        .context("life gain overflow")?;
+                }
+            }
+        }
+    }
+    if gain > 0 {
+        let player = simulation.state.player_mut(GOLDFISH_PLAYER)?;
+        player.life = player
+            .life
+            .checked_add(gain)
+            .context("life total overflow")?;
+    }
+    Ok(())
+}
+
 fn choose_mana_for_cost(cost: &[ManaSymbol], pool: &BTreeMap<Mana, u32>, choices: &[Mana]) -> Mana {
     for choice in choices {
         let required = cost
@@ -5194,12 +5603,34 @@ fn execute_mana_ability(
     desired_cost: Option<&[ManaSymbol]>,
 ) -> Result<()> {
     let before = pool_total(&simulation.state, GOLDFISH_PLAYER)?;
+    let colorless_before = colorless_total(simulation)?;
     execute_mana_ability_effects(simulation, source, ability, desired_cost)?;
+    let produced = pool_total(&simulation.state, GOLDFISH_PLAYER)?.saturating_sub(before) > 0;
+    let produced_colorless = colorless_total(simulation)? > colorless_before;
+    for (mana, amount) in
+        tap_trigger_mana(simulation, source, ability, produced, produced_colorless)?
+    {
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)?
+            .add_mana(mana, amount)?;
+    }
     let after = pool_total(&simulation.state, GOLDFISH_PLAYER)?;
     if let Some(turn) = simulation.metrics.current() {
         turn.mana_produced += after.saturating_sub(before);
     }
     Ok(())
+}
+
+/// Colorless mana in the pool plus restricted colorless mana (for "tapped for {C}" checks).
+fn colorless_total(simulation: &Simulation) -> Result<u32> {
+    let player = simulation.state.player(GOLDFISH_PLAYER)?;
+    Ok(player
+        .mana_pool
+        .get(&Mana::Colorless)
+        .copied()
+        .unwrap_or_default()
+        .saturating_add(player.restricted_colorless))
 }
 
 fn execute_mana_ability_effects(
@@ -5420,6 +5851,7 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
             simulation
                 .state
                 .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
+            resolve_colorless_cast_triggers(simulation, simulation.commander)?;
             record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
             if simulation.metrics.commander_first_cast_turn.is_none() {
                 simulation.metrics.commander_first_cast_turn = Some(simulation.turns_played);
@@ -5482,8 +5914,15 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     };
     simulation.state.move_card(card, Zone::Stack)?;
     simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+    resolve_colorless_cast_triggers(simulation, card)?;
     let before = battlefield_objects(simulation)?;
-    if is_spell {
+    if is_aura_ramp_card(&simulation.definitions[&card]) {
+        // Wild Growth / Utopia Sprawl: the Aura spell targets a land (a Forest) when cast; the
+        // goldfish chooses after paying, so the land is one still untapped if possible.
+        enter_aura_attached(simulation, card)?;
+        simulation.permanents_cast += 1;
+        simulation.resolving_cast = Some(card);
+    } else if is_spell {
         resolve_search_spell(simulation, card, GOLDFISH_PLAYER, &effects, false)?;
     } else {
         simulation.state.enter_battlefield(
@@ -5502,6 +5941,148 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     simulation.resolving_cast = None;
     resolve_pending_abilities(simulation)?;
     Ok(true)
+}
+
+/// Put Wild Growth or Utopia Sprawl onto the battlefield attached to its land
+/// (`aura_land_target`, which must exist), with Utopia Sprawl's as-enters color choice
+/// (`choose_utopia_color`). Used for both the resolving Aura spell and an Aura put onto the
+/// battlefield without being cast.
+fn enter_aura_attached(simulation: &mut Simulation, card: CardInstanceId) -> Result<()> {
+    let utopia = crate::ir::is_utopia_sprawl_card(&simulation.definitions[&card]);
+    let target = aura_land_target(simulation, utopia)?
+        .context("Aura entering without a legal land to enchant")?;
+    let color = utopia
+        .then(|| choose_utopia_color(simulation))
+        .transpose()?;
+    simulation.state.enter_battlefield(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        EntryChoice::FirstLegal,
+        false,
+    )?;
+    simulation.state.attach(card, target)?;
+    simulation.state.object_mut(card)?.chosen_color = color;
+    Ok(())
+}
+
+/// The land an Aura ramp spell (Wild Growth: any land; Utopia Sprawl: a Forest, by current
+/// characteristics) enchants: a land of the goldfish's own with a plain `{T}` mana ability,
+/// preferring one that can still tap this turn (the extra mana arrives only when the enchanted
+/// land is tapped for mana). `None` when no land is legal (the spell is not cast).
+fn aura_land_target(simulation: &Simulation, forest_only: bool) -> Result<Option<CardInstanceId>> {
+    let mut best: Option<((bool, u32), CardInstanceId)> = None;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller != GOLDFISH_PLAYER {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if !characteristics.card_types.contains(&CardType::Land)
+            || (forest_only && !characteristics.subtypes.contains(&Subtype::Forest))
+        {
+            continue;
+        }
+        let yield_now = plain_tap_mana_yield(simulation, *card)?;
+        let untapped = !simulation.state.object(*card)?.tapped;
+        let score = (untapped && yield_now > 0, yield_now);
+        if best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, *card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
+/// Utopia Sprawl's as-enters color choice: the color with the most colored mana symbols in the
+/// hand's nonland cards and the commander (when it is in the command zone), preferring green on
+/// ties; the Aura's mana is then that color for as long as it stays attached.
+fn choose_utopia_color(simulation: &Simulation) -> Result<crate::ir::Color> {
+    let counts = color_demand(simulation)?;
+    let mut best = 0;
+    for index in 1..COLOR_ORDER.len() {
+        if counts[index] > counts[best] {
+            best = index;
+        }
+    }
+    Ok(COLOR_ORDER[best])
+}
+
+/// Colors in the goldfish's tie-break order (green first).
+const COLOR_ORDER: [crate::ir::Color; 5] = [
+    crate::ir::Color::Green,
+    crate::ir::Color::Red,
+    crate::ir::Color::White,
+    crate::ir::Color::Blue,
+    crate::ir::Color::Black,
+];
+
+fn color_index(color: crate::ir::Color) -> usize {
+    COLOR_ORDER
+        .iter()
+        .position(|candidate| *candidate == color)
+        .expect("every color is in COLOR_ORDER")
+}
+
+/// Colored mana symbols, per color (`COLOR_ORDER` index), in the hand's cards and the commander
+/// (when it is in the command zone).
+fn color_demand(simulation: &Simulation) -> Result<[u32; 5]> {
+    use crate::ir::Color;
+    let mut counts = [0u32; 5];
+    let mut cards = simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .to_vec();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
+        cards.push(simulation.commander);
+    }
+    for card in cards {
+        for symbol in &simulation.definitions[&card].mana_cost {
+            let color = match symbol {
+                ManaSymbol::Green | ManaSymbol::PhyrexianGreen => Color::Green,
+                ManaSymbol::Red => Color::Red,
+                ManaSymbol::White => Color::White,
+                ManaSymbol::Blue => Color::Blue,
+                ManaSymbol::Black => Color::Black,
+                _ => continue,
+            };
+            counts[color_index(color)] += 1;
+        }
+    }
+    Ok(counts)
+}
+
+/// State-based action for Auras (CR 704.5m): an Aura attached to nothing (its enchanted
+/// permanent left the battlefield) or to an illegal permanent (not a land; Utopia Sprawl: not a
+/// Forest) goes to its owner's graveyard.
+fn put_illegal_auras_into_graveyards(simulation: &mut Simulation) -> Result<()> {
+    let mut illegal = Vec::new();
+    for aura in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        if !is_aura_ramp_card(&simulation.definitions[&aura]) {
+            continue;
+        }
+        let forest_only = crate::ir::is_utopia_sprawl_card(&simulation.definitions[&aura]);
+        let attached = simulation
+            .state
+            .object(aura)?
+            .attached_to
+            .and_then(|object| simulation.state.card_for_object(object))
+            .filter(|card| simulation.state.zone_of(*card) == Ok(Zone::Battlefield));
+        let legal = match attached {
+            Some(card) => {
+                let characteristics = dynamic_characteristics(simulation, card)?;
+                characteristics.card_types.contains(&CardType::Land)
+                    && (!forest_only || characteristics.subtypes.contains(&Subtype::Forest))
+            }
+            None => false,
+        };
+        if !legal {
+            illegal.push(aura);
+        }
+    }
+    for aura in illegal {
+        let owner = simulation.state.card(aura)?.owner;
+        simulation.state.move_card(aura, Zone::Graveyard(owner))?;
+    }
+    Ok(())
 }
 
 fn resolve_search_spell(
@@ -5551,7 +6132,14 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         if !is_castable_card(definition) {
             continue;
         }
+        // An Aura needs a land (Utopia Sprawl: a Forest) of the goldfish's own to enchant.
+        if is_aura_ramp_card(definition)
+            && aura_land_target(simulation, crate::ir::is_utopia_sprawl_card(definition))?.is_none()
+        {
+            continue;
+        }
         let ramp = definition.card_types.contains(&CardType::Sorcery)
+            || is_aura_ramp_card(definition)
             || definition
                 .abilities
                 .iter()
@@ -5566,12 +6154,9 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
 
 fn is_castable_card(card: &CardDefinition) -> bool {
     (is_nonland_permanent(card)
-        && !is_held_phase_channel_aura_card(card)
         && !is_held_land_trigger_overload_card(card)
         && !crate::ir::is_rings_of_brighthearth_card(card)
-        && !crate::ir::is_forsaken_monument_card(card)
         && !is_held_upkeep_draw_card(card)
-        && !is_held_portal_key_forge_card(card)
         && !is_held_flail_fanatic_vaultborn_card(card)
         && !is_held_ring_carnosaur_card(card)
         && !is_held_etali_saga_card(card))
@@ -5843,6 +6428,8 @@ fn dynamic_characteristics(
     let mut land_types = Vec::new();
     // "Creatures you control get +N/+M" (layer 7c, The Immortal Sun).
     let mut anthem = (0i32, 0i32);
+    // "Colorless creatures you control get +N/+M" (layer 7c, Forsaken Monument).
+    let mut colorless_anthem = (0i32, 0i32);
 
     for source in simulation.state.cards_in(Zone::Battlefield) {
         let source_definition = &simulation.definitions[source];
@@ -5870,6 +6457,19 @@ fn dynamic_characteristics(
                     if target_object.controller == source_controller {
                         anthem.0 = anthem.0.checked_add(*power).context("anthem overflow")?;
                         anthem.1 = anthem
+                            .1
+                            .checked_add(*toughness)
+                            .context("anthem overflow")?;
+                    }
+                    continue;
+                }
+                if let Effect::BoostColorlessCreaturesYouControl { power, toughness } = effect {
+                    if target_object.controller == source_controller {
+                        colorless_anthem.0 = colorless_anthem
+                            .0
+                            .checked_add(*power)
+                            .context("anthem overflow")?;
+                        colorless_anthem.1 = colorless_anthem
                             .1
                             .checked_add(*toughness)
                             .context("anthem overflow")?;
@@ -5983,6 +6583,16 @@ fn dynamic_characteristics(
             .toughness
             .checked_add(anthem.1)
             .context("toughness overflow")?;
+        if colorless_anthem != (0, 0) && is_colorless_permanent(simulation, card) {
+            result.power = result
+                .power
+                .checked_add(colorless_anthem.0)
+                .context("power overflow")?;
+            result.toughness = result
+                .toughness
+                .checked_add(colorless_anthem.1)
+                .context("toughness overflow")?;
+        }
     }
     for keyword in &target_object.granted_keywords {
         result.add_keyword(*keyword);
@@ -6394,6 +7004,8 @@ fn resolve_cosmic_cube_trigger(
     if let Some((_, card)) = best {
         simulation.state.move_card(card, Zone::Stack)?;
         simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+        // A cast: Forsaken Monument's "whenever you cast a colorless spell" triggers.
+        resolve_colorless_cast_triggers(simulation, card)?;
     }
     let mut rest: Vec<CardInstanceId> = looked
         .into_iter()
@@ -6445,6 +7057,13 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
         {
             continue;
         }
+        // An Aura put onto the battlefield (not cast) needs a permanent it can enchant as it
+        // enters; with none it cannot be put (CR 303.4g) and stays in the graveyard.
+        if is_aura_ramp_card(definition)
+            && aura_land_target(simulation, crate::ir::is_utopia_sprawl_card(definition))?.is_none()
+        {
+            continue;
+        }
         let value = mana_value(&definition.mana_cost)?;
         if best.is_none_or(|(best_value, _)| value > best_value) {
             best = Some((value, card));
@@ -6454,13 +7073,17 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
         return Ok(());
     };
     let before = battlefield_objects(simulation)?;
-    simulation.state.enter_battlefield(
-        card,
-        GOLDFISH_PLAYER,
-        &simulation.definitions,
-        EntryChoice::FirstLegal,
-        false,
-    )?;
+    if is_aura_ramp_card(&simulation.definitions[&card]) {
+        enter_aura_attached(simulation, card)?;
+    } else {
+        simulation.state.enter_battlefield(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            EntryChoice::FirstLegal,
+            false,
+        )?;
+    }
     check_player_defeat(simulation, GOLDFISH_PLAYER)?;
     if simulation.outcome != GoldfishOutcome::TurnLimit {
         return Ok(());
@@ -8660,8 +9283,11 @@ mod tests {
                 .unwrap();
         }
         let oldest = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
-        let [_, _, growth] = phase_channel_aura_cards();
-        let held = hand_card(&mut simulation, growth);
+        // Conqueror's Flail is held (never cast), so it is the never-played card.
+        let held = hand_card(
+            &mut simulation,
+            crate::generated::conquerors_flail::definition().clone(),
+        );
 
         cleanup_hand(&mut simulation).unwrap();
 
@@ -11671,11 +12297,11 @@ mod tests {
     }
 
     #[test]
-    fn wild_growth_is_held_and_aggravated_assault_is_cast() {
+    fn wild_growth_waits_for_a_land_and_aggravated_assault_is_cast() {
         let mut simulation = uprising_game(8);
         let [assault, _, growth] = phase_channel_aura_cards();
         assert!(is_castable_card(&assault));
-        assert!(!is_castable_card(&growth));
+        assert!(is_castable_card(&growth));
         let assault = hand_card(&mut simulation, assault);
         let growth = hand_card(&mut simulation, growth);
         simulation
@@ -11691,9 +12317,157 @@ mod tests {
             simulation.state.zone_of(assault).unwrap(),
             Zone::Battlefield
         );
+        // No land of its own to enchant: Wild Growth stays in hand.
         assert_eq!(
             simulation.state.zone_of(growth).unwrap(),
             Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    fn untap_land_for_test(simulation: &mut Simulation, land: CardInstanceId) {
+        simulation.state.set_tapped(land, false).unwrap();
+        simulation.state.object_mut(land).unwrap().summoning_sick = false;
+    }
+
+    /// Tap `source` for its first mana ability through the goldfish's own paths and return the
+    /// total mana in the pool afterwards.
+    fn tap_for_pool(simulation: &mut Simulation, source: CardInstanceId) -> u32 {
+        let ability = simulation.definitions[&source].abilities[0].clone();
+        assert!(pay_mana_activation_cost(simulation, source, &ability.cost).unwrap());
+        execute_mana_ability(simulation, source, &ability, None).unwrap();
+        pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap()
+    }
+
+    #[test]
+    fn wild_growth_is_cast_on_an_untapped_land_and_adds_green_when_it_taps() {
+        let mut simulation = uprising_game(8);
+        let first = register_battlefield(&mut simulation, forest());
+        let mut other = forest();
+        other.name = "Other Forest".into();
+        let second = register_battlefield(&mut simulation, other);
+        for land in [first, second] {
+            untap_land_for_test(&mut simulation, land);
+        }
+        simulation.state.tap(first).unwrap();
+        let growth = hand_card(&mut simulation, phase_channel_aura_cards()[2].clone());
+        add_green(&mut simulation, 1);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(growth).unwrap(), Zone::Battlefield);
+        // Attached to the still-untapped land, not the tapped one.
+        let object = simulation.state.card(second).unwrap().object_id;
+        assert_eq!(
+            simulation.state.object(growth).unwrap().attached_to,
+            Some(object)
+        );
+        // The cast spent the pool; tapping the enchanted land now adds {G}{G}.
+        assert_eq!(pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(), 0);
+        assert_eq!(tap_for_pool(&mut simulation, second), 2);
+        // A plan sees the extra mana: the single enchanted Forest pays {G}{G}.
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .mana_pool
+            .clear();
+        untap_land_for_test(&mut simulation, second);
+        let plan = plan_mana_sources(&simulation, &[ManaSymbol::Green; 2], 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].0, second);
+        // The land leaves: the Aura goes to the graveyard (CR 704.5m).
+        let owner = simulation.state.card(second).unwrap().owner;
+        simulation
+            .state
+            .move_card(second, Zone::Graveyard(owner))
+            .unwrap();
+        put_illegal_auras_into_graveyards(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(growth).unwrap(),
+            Zone::Graveyard(owner)
+        );
+    }
+
+    #[test]
+    fn mole_module_puts_a_milled_aura_only_attached_to_a_land() {
+        for with_land in [false, true] {
+            let mut simulation = uprising_game(0);
+            let land = with_land.then(|| {
+                let land = register_battlefield(&mut simulation, forest());
+                untap_land_for_test(&mut simulation, land);
+                land
+            });
+            let growth = register_zone(
+                &mut simulation,
+                phase_channel_aura_cards()[2].clone(),
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+            resolve_mole_module_trigger(&mut simulation).unwrap();
+            match land {
+                Some(land) => {
+                    assert_eq!(simulation.state.zone_of(growth).unwrap(), Zone::Battlefield);
+                    let object = simulation.state.card(land).unwrap().object_id;
+                    assert_eq!(
+                        simulation.state.object(growth).unwrap().attached_to,
+                        Some(object)
+                    );
+                }
+                None => assert_eq!(
+                    simulation.state.zone_of(growth).unwrap(),
+                    Zone::Graveyard(GOLDFISH_PLAYER)
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn utopia_sprawl_needs_a_forest_and_adds_its_chosen_color() {
+        let utopia = crate::generated::utopia_sprawl::definition().clone();
+        let mut simulation = uprising_game(8);
+        let mut mountain = mountain();
+        mountain.name = "Plains-like Mountain".into();
+        let mountain = register_battlefield(&mut simulation, mountain);
+        untap_land_for_test(&mut simulation, mountain);
+        let utopia_card = hand_card(&mut simulation, utopia.clone());
+        add_green(&mut simulation, 1);
+        // Only a Mountain: no legal "enchant Forest" target.
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(utopia_card).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // A red-heavy hand makes red the chosen color.
+        let forest_card = register_battlefield(&mut simulation, forest());
+        untap_land_for_test(&mut simulation, forest_card);
+        let mut red_spell = mana_rock("Red spell", 3);
+        red_spell.mana_cost = vec![ManaSymbol::Red, ManaSymbol::Red];
+        hand_card(&mut simulation, red_spell);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        let object = simulation.state.card(forest_card).unwrap().object_id;
+        assert_eq!(
+            simulation.state.object(utopia_card).unwrap().attached_to,
+            Some(object)
+        );
+        assert_eq!(
+            simulation.state.object(utopia_card).unwrap().chosen_color,
+            Some(crate::ir::Color::Red)
+        );
+        assert_eq!(tap_for_pool(&mut simulation, forest_card), 2);
+        let pool = &simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool;
+        assert_eq!(pool.get(&Mana::Green), Some(&1));
+        assert_eq!(pool.get(&Mana::Red), Some(&1));
+        // A Mountain made a Forest by Yavimaya would be legal, but a non-Forest land is not.
+        assert!(aura_land_target(&simulation, true).unwrap().is_some());
+        simulation
+            .state
+            .move_card(forest_card, Zone::Graveyard(GOLDFISH_PLAYER))
+            .unwrap();
+        assert!(aura_land_target(&simulation, true).unwrap().is_none());
+        put_illegal_auras_into_graveyards(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(utopia_card).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
         );
     }
 
@@ -12034,10 +12808,10 @@ mod tests {
     #[test]
     fn lands_family_follows_its_documented_policy() {
         let [beacon, horizon, monument] = lands_family_cards();
-        // Beacon and Horizon are lands (played like any land); Monument is never cast.
+        // Beacon and Horizon are lands (played like any land); Monument is cast.
         assert!(!is_castable_card(&beacon));
         assert!(!is_castable_card(&horizon));
-        assert!(!is_castable_card(&monument));
+        assert!(is_castable_card(&monument));
         let mut simulation = uprising_game(8);
         let beacon_card = hand_card(&mut simulation, beacon);
         let held = hand_card(&mut simulation, monument);
@@ -12047,14 +12821,11 @@ mod tests {
             simulation.state.zone_of(beacon_card).unwrap(),
             Zone::Battlefield
         );
-        // With plenty of mana, Monument is not cast and no held ability is activated.
+        // With plenty of mana, Monument is cast and no held ability is activated.
         add_green(&mut simulation, 10);
-        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        assert!(cast_next_permanent(&mut simulation).unwrap());
         assert!(!activate_next_ability(&mut simulation).unwrap());
-        assert_eq!(
-            simulation.state.zone_of(held).unwrap(),
-            Zone::Hand(GOLDFISH_PLAYER)
-        );
+        assert_eq!(simulation.state.zone_of(held).unwrap(), Zone::Battlefield);
         assert_eq!(
             simulation.state.zone_of(beacon_card).unwrap(),
             Zone::Battlefield
@@ -12078,6 +12849,79 @@ mod tests {
         );
         assert!(!simulation.state.object(horizon_card).unwrap().tapped);
         assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+    }
+
+    #[test]
+    fn forsaken_monument_adds_colorless_mana_boosts_colorless_creatures_and_gains_life() {
+        let [beacon, _, monument] = lands_family_cards();
+        let mut simulation = uprising_game(8);
+        let beacon = register_battlefield(&mut simulation, beacon);
+        let forest_card = register_battlefield(&mut simulation, forest());
+        for land in [beacon, forest_card] {
+            untap_land_for_test(&mut simulation, land);
+        }
+        // Without Monument: {C} is one mana.
+        assert_eq!(tap_for_pool(&mut simulation, beacon), 1);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .mana_pool
+            .clear();
+        simulation.state.set_tapped(beacon, false).unwrap();
+        register_battlefield(&mut simulation, monument);
+        // A plan sees the doubled colorless tap: the Beacon alone pays {C}{C}.
+        let plan = plan_mana_sources(&simulation, &[ManaSymbol::Generic(2)], 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            plan.iter().map(|(source, _)| *source).collect::<Vec<_>>(),
+            vec![beacon]
+        );
+        // {C} taps add an additional {C} once per activation; {G} taps do not.
+        assert_eq!(tap_for_pool(&mut simulation, beacon), 2);
+        let pool = &simulation.state.player(GOLDFISH_PLAYER).unwrap().mana_pool;
+        assert_eq!(pool.get(&Mana::Colorless), Some(&2));
+        assert_eq!(tap_for_pool(&mut simulation, forest_card), 3);
+        // Colorless creatures you control get +2/+2; colored ones do not.
+        let mut golem = creature("Golem", 3);
+        golem.name = "Colorless Golem".into();
+        golem.power = 1;
+        golem.toughness = 1;
+        let golem = register_battlefield(&mut simulation, golem);
+        let mut green_bear = creature("Bear", 2);
+        green_bear.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Green];
+        green_bear.power = 1;
+        green_bear.toughness = 1;
+        let bear = register_battlefield(&mut simulation, green_bear);
+        assert_eq!(
+            dynamic_characteristics(&simulation, golem).unwrap().power,
+            3
+        );
+        assert_eq!(
+            dynamic_characteristics(&simulation, golem)
+                .unwrap()
+                .toughness,
+            3
+        );
+        assert_eq!(dynamic_characteristics(&simulation, bear).unwrap().power, 1);
+        // Casting a colorless spell gains 2 life; a colored spell gains none.
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        hand_card(&mut simulation, mana_rock("Colorless rock", 2));
+        add_green(&mut simulation, 4);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life + 2
+        );
+        let mut colored = mana_rock("Green rock", 2);
+        colored.mana_cost = vec![ManaSymbol::Green, ManaSymbol::Generic(1)];
+        hand_card(&mut simulation, colored);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life + 2
+        );
     }
 
     #[test]
@@ -12227,10 +13071,10 @@ mod tests {
         let utopia = crate::generated::utopia_sprawl::definition().clone();
         let rex = crate::generated::tyrranax_rex::definition().clone();
         validate_runtime_capabilities(&[sokenzan.clone(), utopia.clone(), rex.clone()]).unwrap();
-        // Sokenzan is a land (never channeled); Utopia Sprawl is held (an Aura needs an
-        // attachment the goldfish does not track); Tyrranax Rex is cast like any creature.
+        // Sokenzan is a land (never channeled); Utopia Sprawl is castable but stays in hand
+        // without a Forest to enchant; Tyrranax Rex is cast like any creature.
         assert!(!is_castable_card(&sokenzan));
-        assert!(!is_castable_card(&utopia));
+        assert!(is_castable_card(&utopia));
         assert!(is_castable_card(&rex));
 
         let mut simulation = uprising_game(8);
@@ -12850,30 +13694,25 @@ mod tests {
     }
 
     #[test]
-    fn moonsilver_key_is_held_and_portal_and_forge_are_cast_but_never_activated() {
+    fn portal_key_forge_are_cast_and_portal_and_forge_are_never_activated() {
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
         let [portal, key, forge] = portal_key_forge();
-        assert!(!is_castable_card(&key));
-        assert!(is_castable_card(&portal) && is_castable_card(&forge));
-        let key = hand_card(&mut simulation, key);
-        let cast: Vec<_> = [portal, forge]
+        assert!(is_castable_card(&key) && is_castable_card(&portal) && is_castable_card(&forge));
+        let cast: Vec<_> = [portal, key, forge]
             .into_iter()
             .map(|card| hand_card(&mut simulation, card))
             .collect();
         // A creature card in hand gives Belbe's Portal something to put if it were used.
         let waiting = hand_card(&mut simulation, creature("Waiting Creature", 30));
         transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
-        add_green(&mut simulation, 9);
+        add_green(&mut simulation, 11);
         while cast_next_permanent(&mut simulation).unwrap() {}
         for card in &cast {
             assert_eq!(simulation.state.zone_of(*card).unwrap(), Zone::Battlefield);
         }
-        assert_eq!(
-            simulation.state.zone_of(key).unwrap(),
-            Zone::Hand(GOLDFISH_PLAYER)
-        );
-        // Plenty of mana left, yet neither the put nor the exile is ever activated.
+        // Plenty of mana left, yet neither the put nor the exile is ever activated, and the
+        // Key finds no legal card (the library's test Forests are not basic) so it is kept.
         add_green(&mut simulation, 10);
         let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
         assert!(!activate_next_ability(&mut simulation).unwrap());
@@ -12885,6 +13724,159 @@ mod tests {
             Zone::Hand(GOLDFISH_PLAYER)
         );
         assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, life);
+    }
+
+    /// A Moonsilver Key board: the Key and `lands` untapped test Forests on the battlefield,
+    /// and in the library a real basic Forest and Mountain plus the given artifacts.
+    fn moonsilver_key_board(
+        lands: usize,
+        library_artifacts: Vec<CardDefinition>,
+    ) -> (
+        Simulation,
+        CardInstanceId,
+        [CardInstanceId; 2],
+        Vec<CardInstanceId>,
+    ) {
+        let mut simulation = uprising_game(4);
+        let key = register_battlefield(
+            &mut simulation,
+            crate::generated::moonsilver_key::definition().clone(),
+        );
+        for index in 0..lands {
+            let mut land = forest();
+            land.name = format!("Board Forest {index}");
+            let land = register_battlefield(&mut simulation, land);
+            untap_land_for_test(&mut simulation, land);
+        }
+        let library = Zone::Library(GOLDFISH_PLAYER);
+        let basics = [
+            register_zone(
+                &mut simulation,
+                crate::generated::forest::definition().clone(),
+                GOLDFISH_PLAYER,
+                library,
+            ),
+            register_zone(
+                &mut simulation,
+                crate::generated::mountain::definition().clone(),
+                GOLDFISH_PLAYER,
+                library,
+            ),
+        ];
+        let artifacts = library_artifacts
+            .into_iter()
+            .map(|card| register_zone(&mut simulation, card, GOLDFISH_PLAYER, library))
+            .collect();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        (simulation, key, basics, artifacts)
+    }
+
+    #[test]
+    fn moonsilver_key_fetches_the_needed_basic_for_an_unused_land_drop() {
+        let (mut simulation, key, [forest_card, mountain_card], _) =
+            moonsilver_key_board(3, vec![mana_rock("Library Rock", 2)]);
+        // A red-heavy hand and no land in it: the Mountain is fetched, not the rock.
+        let mut red_spell = mana_rock("Red spell", 3);
+        red_spell.mana_cost = vec![ManaSymbol::Red, ManaSymbol::Red, ManaSymbol::Generic(5)];
+        hand_card(&mut simulation, red_spell);
+        let library_before = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .len();
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(mountain_card).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(forest_card).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(key).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .len(),
+            library_before - 1
+        );
+        // Exactly one other land paid the {1}.
+        let tapped = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| simulation.state.object(**card).unwrap().tapped)
+            .count();
+        assert_eq!(tapped, 1);
+        // The fetched Mountain is then played as this turn's land.
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(mountain_card).unwrap(),
+            Zone::Battlefield
+        );
+    }
+
+    #[test]
+    fn moonsilver_key_fetches_the_biggest_affordable_mana_artifact_when_lands_are_covered() {
+        let (mut simulation, key, basics, artifacts) = moonsilver_key_board(
+            3,
+            vec![
+                mana_rock("Small Rock", 1),
+                mana_rock("Mid Rock", 3),
+                mana_rock("Huge Rock", 4),
+            ],
+        );
+        let mut land = forest();
+        land.name = "Hand Forest".into();
+        hand_card(&mut simulation, land);
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        // Budget: the three other lands tap for 3, so the 4-drop is skipped.
+        assert_eq!(
+            simulation.state.zone_of(artifacts[1]).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        for card in [artifacts[0], artifacts[2], basics[0], basics[1]] {
+            assert_eq!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(
+            simulation.state.zone_of(key).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn moonsilver_key_is_kept_without_a_useful_card_or_spare_mana() {
+        // Land in hand and no affordable mana artifact: kept.
+        let (mut simulation, key, _, _) = moonsilver_key_board(1, vec![mana_rock("Huge Rock", 4)]);
+        let mut land = forest();
+        land.name = "Hand Forest".into();
+        hand_card(&mut simulation, land);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(key).unwrap(), Zone::Battlefield);
+        // No other mana source to pay {1}: kept even though a basic is wanted.
+        let (mut simulation, key, _, _) = moonsilver_key_board(0, vec![]);
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(key).unwrap(), Zone::Battlefield);
+        // Land drop already used but no land in hand: a basic for next turn.
+        let (mut simulation, key, basics, _) = moonsilver_key_board(1, vec![]);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .land_plays_used = 1;
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(key).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert!(basics.iter().any(|card| simulation.state.zone_of(*card).unwrap()
+            == Zone::Hand(GOLDFISH_PLAYER)));
     }
 
     #[test]
@@ -12926,22 +13918,58 @@ mod tests {
     }
 
     #[test]
-    fn flail_fanatic_vaultborn_are_held_never_cast() {
+    fn flail_and_vaultborn_are_held_never_cast_but_fanatic_is_cast() {
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
-        let held: Vec<_> = flail_fanatic_vaultborn()
-            .into_iter()
-            .map(|card| {
+        let mut held = Vec::new();
+        let mut fanatic_card = None;
+        for card in flail_fanatic_vaultborn() {
+            if crate::ir::is_fanatic_of_rhonas_card(&card) {
+                assert!(is_castable_card(&card));
+                fanatic_card = Some(hand_card(&mut simulation, card));
+            } else {
                 assert!(!is_castable_card(&card), "{}", card.name);
-                hand_card(&mut simulation, card)
-            })
-            .collect();
+                held.push(hand_card(&mut simulation, card));
+            }
+        }
         add_green(&mut simulation, 12);
         while cast_next_permanent(&mut simulation).unwrap() {}
         for card in held {
             assert_eq!(
                 simulation.state.zone_of(card).unwrap(),
                 Zone::Hand(GOLDFISH_PLAYER)
+            );
+        }
+        assert_eq!(
+            simulation.state.zone_of(fanatic_card.unwrap()).unwrap(),
+            Zone::Battlefield
+        );
+    }
+
+    #[test]
+    fn fanatic_of_rhonas_taps_for_one_green_or_four_with_a_power_four_creature() {
+        let [_, fanatic, _] = flail_fanatic_vaultborn();
+        for (power, expected) in [(3u8, 1u32), (4, 4)] {
+            let mut simulation = uprising_game(8);
+            let fanatic = register_battlefield(&mut simulation, fanatic.clone());
+            simulation.state.object_mut(fanatic).unwrap().summoning_sick = false;
+            let mut big = creature("Big", 2);
+            big.power = i32::from(power);
+            register_battlefield(&mut simulation, big);
+            let cost = vec![ManaSymbol::Green; 4];
+            let plan = plan_mana_sources(&simulation, &cost, 0).unwrap();
+            assert_eq!(plan.is_some(), expected == 4, "power {power}");
+            // Mana really enters the pool through the goldfish's own execution path.
+            let (source, ability) = plan_mana_sources(&simulation, &[ManaSymbol::Green], 0)
+                .unwrap()
+                .unwrap()
+                .remove(0);
+            assert_eq!(source, fanatic);
+            assert!(pay_mana_activation_cost(&mut simulation, source, &ability.cost).unwrap());
+            execute_mana_ability(&mut simulation, source, &ability, None).unwrap();
+            assert_eq!(
+                pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(),
+                expected
             );
         }
     }
