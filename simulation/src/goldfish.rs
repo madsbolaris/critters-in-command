@@ -291,6 +291,9 @@ struct Simulation {
     policy_activations: usize,
     #[cfg(test)]
     optional_payments: usize,
+    /// Rings of Brighthearth copies paid for (`brighthearth_rings`).
+    #[cfg(test)]
+    rings_copies: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -339,6 +342,7 @@ fn resolve_pending_abilities(simulation: &mut Simulation) -> Result<()> {
         }
     }
     put_illegal_auras_into_graveyards(simulation)?;
+    unattach_illegal_equipment(simulation)?;
     Ok(())
 }
 
@@ -488,6 +492,25 @@ fn resolve_top_ability(
                     }
                     put_all_from_hand(&mut next, &effect)?;
                 }
+                // Bonehoard Dracosaur's upkeep trigger (`resolve_dracosaur_upkeep`).
+                Effect::ExileTopMayPlayThisTurnCreateTokensByKind {
+                    count,
+                    land_token,
+                    nonland_token,
+                } => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("exile-and-play trigger of a passive opponent reached runtime");
+                    }
+                    resolve_dracosaur_upkeep(&mut next, count, &land_token, &nonland_token)?;
+                }
+                // Trumpeting Carnosaur's discover (`resolve_discover`); the cast spell's entry
+                // triggers are queued below with `resolving_cast` set.
+                Effect::Discover { amount } => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("discover of a passive opponent reached runtime");
+                    }
+                    resolve_discover(&mut next, amount)?;
+                }
                 // Garruk's Uprising's draws; an empty library ends the game like every other
                 // goldfish draw.
                 Effect::DrawCards { amount } => {
@@ -506,6 +529,8 @@ fn resolve_top_ability(
     // Permanents put onto the battlefield by this ability trigger in turn; their triggers
     // go above everything still pending and resolve next.
     queue_entry_triggers(&mut next, &before)?;
+    // A discovered spell's "if you cast it" was answered while queueing.
+    next.resolving_cast = None;
     check_player_defeat(&mut next, ability.controller)?;
     next.state.validate_invariants()?;
     *simulation = next;
@@ -629,13 +654,24 @@ fn queue_entry_triggers(
                 let Some(trigger) = &ability.trigger else {
                     continue;
                 };
-                let TriggerEvent::ControlledCreatureEnters { minimum_power } = trigger.event else {
-                    continue;
+                // Vaultborn Tyrant's "whenever this or another creature with power 4 or
+                // greater you control enters" (XMage `EntersBattlefieldThisOrAnotherTriggered
+                // Ability`): the source itself triggers whatever its power; another creature
+                // only with the minimum power.
+                let (minimum_power, this_triggers) = match trigger.event {
+                    TriggerEvent::ControlledCreatureEnters { minimum_power } => {
+                        (minimum_power, false)
+                    }
+                    TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power } => {
+                        (minimum_power, true)
+                    }
+                    _ => continue,
                 };
                 if ability.kind != AbilityKind::Triggered || trigger.condition.is_some() {
                     bail!("unsupported creature-enters trigger reached runtime");
                 }
-                if entering.power < i32::from(minimum_power) {
+                if !(this_triggers && watcher == card) && entering.power < i32::from(minimum_power)
+                {
                     continue;
                 }
                 simulation.ability_stack.push(PendingAbility {
@@ -671,7 +707,7 @@ fn goldfish_mode_effects(ability: &Ability) -> Result<Vec<Effect>> {
 /// Deterministic goldfish policy for "put any number of <type> cards from your hand onto the
 /// battlefield" (Ghalta's ETB trigger): put EVERY eligible card — each card in the goldfish
 /// player's hand that matches the filter, is a permanent card, and is not a held card
-/// (`is_castable_card`: held cards such as Bonehoard Dracosaur and Etali are never cast OR
+/// (`is_castable_card`: held cards such as Coercive Portal and Etali are never cast OR
 /// put onto the battlefield, the same rule the library-put policies apply) — at once. Putting a
 /// permanent for free never costs the goldfish anything it could otherwise use, so all is the
 /// best choice. The cards enter through the shared entry path (entry replacements apply;
@@ -1056,6 +1092,8 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         policy_activations: 0,
         #[cfg(test)]
         optional_payments: 0,
+        #[cfg(test)]
+        rings_copies: 0,
     })
 }
 
@@ -1245,6 +1283,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if card.abilities.iter().any(is_held_upkeep_draw_part)
             && !is_held_upkeep_draw_card(card)
             && !is_immortal_sun(card)
+            && !is_bonehoard_dracosaur(card)
         {
             bail!(
                 "{card_path}: unsupported exile-and-play, vote, loyalty-lock, or anthem configuration"
@@ -1257,10 +1296,11 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         {
             bail!("{card_path}: unsupported activate-as-sorcery, channel, or aura configuration");
         }
-        // Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are exact (checked above)
-        // and never cast or put onto the battlefield (`is_held_upkeep_draw_card`), so none of
-        // their abilities (the Dracosaur's first strike included) is ever used.
-        if is_held_upkeep_draw_card(card) || is_immortal_sun(card) {
+        // Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are exact (checked above).
+        // Coercive Portal is never cast (`is_held_upkeep_draw_card`); the Sun's and the
+        // Dracosaur's parts run through dedicated runtime code (`is_immortal_sun`,
+        // `is_bonehoard_dracosaur`: flying and first strike change nothing unblocked).
+        if is_held_upkeep_draw_card(card) || is_immortal_sun(card) || is_bonehoard_dracosaur(card) {
             continue;
         }
         // Deflecting Swat, Force of Vigor, and Untimely Malfunction are exact (their parts are
@@ -1282,25 +1322,38 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if crate::ir::is_portal_key_forge_card(card) {
             continue;
         }
-        // Conqueror's Flail and Vaultborn Tyrant are exact (their parts are only valid in their
-        // exact shapes) and never cast (`is_held_flail_fanatic_vaultborn_card`); Fanatic of
-        // Rhonas is cast and its abilities are validated below (eternalize skipped).
-        if is_held_flail_fanatic_vaultborn_card(card) {
+        // Conqueror's Flail is exact (its parts are only valid in its exact shape); its parts
+        // run through `dynamic_characteristics` and `activate_equip` (the cast prohibition
+        // never matters). Fanatic of Rhonas is validated below (eternalize
+        // skipped).
+        if crate::ir::is_conquerors_flail_card(card) {
+            continue;
+        }
+        // Vaultborn Tyrant is exact: its this-or-another enters trigger runs through
+        // `queue_entry_triggers` and `resolve_top_ability`, and its dies trigger can never
+        // trigger in a goldfish game (see `is_vaultborn_tyrant`).
+        if is_vaultborn_tyrant(card) {
             continue;
         }
         // The One Ring and Trumpeting Carnosaur are exact (their parts are only valid in their
-        // exact shapes) and never cast (`is_held_ring_carnosaur_card`).
+        // exact shapes); both are cast.
         if card
             .abilities
             .iter()
             .any(crate::ir::is_ring_carnosaur_family_part)
-            && !is_held_ring_carnosaur_card(card)
+            && !is_trumpeting_carnosaur(card)
             && !is_cast_only_ring(card)
         {
             bail!("{card_path}: unsupported player protection, burden, or discover configuration");
         }
         // The One Ring's parts run through dedicated runtime code (`is_cast_only_ring`).
-        if is_held_ring_carnosaur_card(card) || is_cast_only_ring(card) {
+        if is_cast_only_ring(card) {
+            continue;
+        }
+        // Trumpeting Carnosaur: trample is a plain static keyword, the discover ETB trigger
+        // runs through `resolve_discover`, and the hand-only damage ability is never
+        // activated (see `is_trumpeting_carnosaur`).
+        if is_trumpeting_carnosaur(card) {
             continue;
         }
         // Etali, Primal Conqueror and Urza's Saga are exact (their parts are only valid in
@@ -1360,29 +1413,18 @@ fn is_held_lands_part(ability: &Ability) -> bool {
         || crate::ir::is_hanweir_family_part(ability)
 }
 
-/// Bonehoard Dracosaur and Coercive Portal are never cast (`is_castable_card` is false; each
-/// card is exact, `ir::is_bonehoard_dracosaur_card`, `ir::is_coercive_portal_card`; The
-/// Immortal Sun shares their preflight family but is cast, `is_immortal_sun`). Conservative
-/// documented policy:
+/// Trumpeting Carnosaur is cast like any castable nonland permanent (exact,
+/// `ir::is_trumpeting_carnosaur_card`; a 7/6 trampler). Its parts:
 ///
-/// - Bonehoard Dracosaur: its upkeep trigger exiles two cards the goldfish could then play
-///   from exile; the goldfish has no play-from-exile model (land drop from exile, casting
-///   from exile, the Dinosaur/Treasure tokens), so the card stays in hand;
-/// - Coercive Portal: its upkeep vote is either a card (homage) or a board wipe (carnage);
-///   the goldfish has no vote model and no opponent, and a wipe would also destroy its own
-///   board, so it is never cast rather than approximated;
-///
-/// Both stay in hand (they still count toward hand size and discard choices); this is a pure
-/// under-use, never an illegal or approximated action.
-///
-/// Trumpeting Carnosaur is never cast and its hand ability is never activated
-/// (`is_castable_card` is false; exact, `ir::is_trumpeting_carnosaur_card`): its enters
-/// trigger discovers 5, whose random bottom order and cast-or-hand choice are explicit engine
-/// inputs the goldfish never draws (randomness is never sampled here), and its hand ability
-/// needs a creature target the goldfish never has worth shooting. It stays in hand (it still
-/// counts toward hand size and discard choices); this is a pure under-use, never an illegal or
-/// approximated action. (The One Ring is cast: `is_cast_only_ring`.)
-fn is_held_ring_carnosaur_card(card: &CardDefinition) -> bool {
+/// - trample: goldfish opponents never block, so it changes nothing;
+/// - "when this enters, discover 5": `resolve_discover` (cast the discovered permanent for
+///   free when it is one the goldfish casts, otherwise put it into the hand; the rest go to
+///   the bottom in a random order from the game RNG, like XMage's);
+/// - "{2}{R}, discard this card: it deals 3 damage to target creature or planeswalker" works
+///   only from the hand and its only legal targets would be the goldfish player's own
+///   creatures (passive opponents control none), so it is never activated (a legal under-use;
+///   on the battlefield `activate_next_ability` skips it).
+fn is_trumpeting_carnosaur(card: &CardDefinition) -> bool {
     crate::ir::is_trumpeting_carnosaur_card(card)
 }
 
@@ -1426,8 +1468,76 @@ fn is_held_etali_saga_card(card: &CardDefinition) -> bool {
     crate::ir::is_etali_card(card) || crate::ir::is_urzas_saga_card(card)
 }
 
+/// Coercive Portal is never cast (`is_castable_card` is false; exact,
+/// `ir::is_coercive_portal_card`; Bonehoard Dracosaur and The Immortal Sun share its preflight
+/// family but are cast, `is_bonehoard_dracosaur`, `is_immortal_sun`). Its upkeep vote is either
+/// a card (homage) or a board wipe (carnage); the goldfish has no vote model and its opponents
+/// would have to vote, and a wipe would also destroy its own board, so it is never cast rather
+/// than approximated. It stays in hand (it still counts toward hand size and discard choices);
+/// this is a pure under-use, never an illegal or approximated action.
 fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
-    crate::ir::is_bonehoard_dracosaur_card(card) || crate::ir::is_coercive_portal_card(card)
+    crate::ir::is_coercive_portal_card(card)
+}
+
+/// Bonehoard Dracosaur is cast like any castable nonland permanent (exact,
+/// `ir::is_bonehoard_dracosaur_card`; a 5/5). Every part runs as printed:
+///
+/// - flying and first strike: goldfish opponents never block, so all its combat damage
+///   reaches the player either way (first strike only moves it to an earlier damage step);
+/// - "at the beginning of your upkeep, exile the top two cards of your library. You may play
+///   them this turn. If you exiled a land card this way, create a 3/1 red Dinosaur creature
+///   token. If you exiled a nonland card this way, create a Treasure token.":
+///   `resolve_dracosaur_upkeep` exiles the cards (as many as the library holds), grants the
+///   play permission (`GameState::grant_play_from_exile`, ended in cleanup), and creates the
+///   tokens through the shared token-entry path. The goldfish then plays them like hand cards
+///   (`playable_cards`): an exiled land is its first choice for a land drop, and exiled
+///   castable cards join the cast order (ahead of equal-priority hand cards). Held cards
+///   exiled this way are never played, like held cards in hand.
+fn is_bonehoard_dracosaur(card: &CardDefinition) -> bool {
+    crate::ir::is_bonehoard_dracosaur_card(card)
+}
+
+/// Resolve Bonehoard Dracosaur's upkeep trigger for the goldfish player (see
+/// `is_bonehoard_dracosaur`). The created tokens' entry triggers are queued by the caller
+/// (`resolve_top_ability`).
+fn resolve_dracosaur_upkeep(
+    simulation: &mut Simulation,
+    count: u8,
+    land_token: &crate::ir::TokenDefinition,
+    nonland_token: &crate::ir::TokenDefinition,
+) -> Result<()> {
+    let exiled = exile_top_with_play_permission(simulation, count)?;
+    let mut land = false;
+    let mut nonland = false;
+    for card in &exiled {
+        if simulation.definitions[card]
+            .card_types
+            .contains(&CardType::Land)
+        {
+            land = true;
+        } else {
+            nonland = true;
+        }
+    }
+    for (create, token) in [(land, land_token), (nonland, nonland_token)] {
+        if !create {
+            continue;
+        }
+        let created = simulation
+            .state
+            .create_token(token.name.clone(), GOLDFISH_PLAYER)?;
+        let definition = token.card_definition();
+        Arc::make_mut(&mut simulation.definitions).insert(created, definition.clone());
+        simulation
+            .token_colors
+            .insert(created, token.colors.clone());
+        simulation.state.apply_token_entry_animations(
+            created,
+            &definition,
+            &simulation.definitions,
+        )?;
+    }
+    Ok(())
 }
 
 /// The Immortal Sun is cast like any castable nonland permanent (with Bello, Bard of the
@@ -1554,7 +1664,7 @@ fn is_land_trigger_overload_part(ability: &Ability) -> bool {
 /// - Mole Module's combat-damage trigger (`resolve_mole_module_trigger`): resolved after the
 ///   combat-damage draws, if an opponent is still alive. It mills four (fewer if the library
 ///   is smaller) and always puts the milled permanent card with the highest mana value
-///   (ties: the first milled; held cards such as Bonehoard Dracosaur and Urza's Saga are
+///   (ties: the first milled; held cards such as Etali and Urza's Saga are
 ///   never put) onto the battlefield through the shared entry path (first
 ///   legal entry choice, like the other put policies); its ETB triggers resolve next.
 fn is_vehicle_historic_part(ability: &Ability) -> bool {
@@ -1584,10 +1694,10 @@ fn is_vehicle_historic_part(ability: &Ability) -> bool {
 ///   through the shared entry path and its ETB triggers resolve. Combat damage then uses each
 ///   attacker's characteristics at the damage step (`combat_phase`), so anything the cast
 ///   changed applies.
-/// - Rings of Brighthearth is held and never cast (`is_castable_card` is false): the
-///   goldfish's activations resolve immediately rather than through a stack, so there is no
-///   faithful place for a copy, and choosing which activations are worth {2} is not modeled.
-///   Holding it under-uses the card; it never takes an illegal or approximated action.
+/// - Rings of Brighthearth is cast like any castable nonland permanent (mana value 3, never
+///   animated by Bello). Its trigger is resolved where the goldfish activates an ability whose
+///   copy it pays for (`brighthearth_rings`: fetch-land searches and Aggravated Assault);
+///   every other copy is declined, which "you may pay" always allows.
 fn is_cube_rings_part(ability: &Ability) -> bool {
     crate::ir::is_ward_ability(ability)
         || crate::ir::is_cosmic_cube_trigger(ability)
@@ -1653,10 +1763,10 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
     crate::ir::is_alt_cost_modal_card(card)
 }
 
-/// Tibalt's Trickery, Reckless Handling, Gamble, and Jeska's Will are held and never cast
-/// (`is_castable_card` is false for all; each card is exact, `ir::is_tibalts_trickery_card`,
-/// `ir::is_reckless_handling_card`, `ir::is_gamble_card`, `ir::is_jeskas_will_card`).
-/// Conservative documented policy:
+/// Tibalt's Trickery, Reckless Handling, and Gamble are held and never cast; Jeska's Will is
+/// not `is_castable_card` either but is cast as a last resort (`cast_last_resort_spell`). Each
+/// card is exact (`ir::is_tibalts_trickery_card`, `ir::is_reckless_handling_card`,
+/// `ir::is_gamble_card`, `ir::is_jeskas_will_card`). Conservative documented policy:
 ///
 /// - Tibalt's Trickery: its only effect counters a spell, and the goldfish never faces an
 ///   opponent's spell (its own instants are held too); countering its own spell would only
@@ -1664,9 +1774,6 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
 /// - Gamble: its tutor for any card is followed by a discard at random, which may throw away
 ///   the tutored card or a better card in hand; like Reckless Handling it would need the
 ///   random discard modelled as a policy decision, so it is never cast;
-/// - Jeska's Will: it needs a target opponent and a mode choice (both modes only with a
-///   commander), and playing its exiled cards needs the goldfish to plan a turn around cards
-///   it cannot see yet; the goldfish never casts it;
 /// - Reckless Handling: its artifact tutor is followed by a discard at random, which may throw
 ///   away the tutored card or the hand's best card; the 2 damage to each opponent happens
 ///   only if the random discard is an artifact. Choosing to cast it would require modelling
@@ -1697,46 +1804,67 @@ fn is_cast_only_portal_forge_card(card: &CardDefinition) -> bool {
     crate::ir::is_belbes_portal_card(card) || crate::ir::is_mystic_forge_card(card)
 }
 
-/// Conqueror's Flail and Vaultborn Tyrant are held and never cast (`is_castable_card` is
-/// false; each card is exact, `ir::is_flail_fanatic_vaultborn_card`), following the
-/// portal/key/forge precedent. Fanatic of Rhonas is cast: its two `{T}` mana abilities run
-/// through the ordinary mana planner (the Ferocious `{G}{G}{G}{G}` ability only while the
-/// goldfish controls a creature with power 4 or greater, `activation_condition_holds`) and
-/// its eternalize works only from the graveyard, so it is never activated. Conservative
-/// documented policy for the others:
+/// Conqueror's Flail, Fanatic of Rhonas, and Vaultborn Tyrant are all cast (each card is
+/// exact, `ir::is_flail_fanatic_vaultborn_card`). Fanatic of Rhonas's two `{T}` mana abilities
+/// run through the ordinary mana planner (the Ferocious `{G}{G}{G}{G}` ability only while the
+/// goldfish controls a creature with power 4 or greater, `activation_condition_holds`) and its
+/// eternalize works only from the graveyard, so it is never activated. Vaultborn Tyrant: see
+/// `is_vaultborn_tyrant`. Conqueror's Flail (a mana value 2 Equipment, never animated by
+/// Bello, Bard of the Brambles):
 ///
-/// - Conqueror's Flail: its value is equip timing and target choice (which creature, when to
-///   move it) plus a cast prohibition that only matters against opponents; the goldfish has no
-///   equip policy and no opponent casting, so it is never cast;
-/// - Vaultborn Tyrant: its enters trigger (gain 3, draw) and its dies token copy are not part
-///   of the goldfish's creature model, so casting it as a vanilla 6/6 would misstate the deck;
-///   it is never cast.
+/// - "equipped creature gets +1/+1 for each color among permanents you control": layer 7c in
+///   `dynamic_characteristics` (`colors_among_permanents`: the union of the colors of the
+///   goldfish player's permanents, from mana costs, tokens by their recorded colors);
+/// - "as long as this is attached to a creature, your opponents can't cast spells during your
+///   turn": passive opponents never cast spells, so it never changes anything;
+/// - "equip {2}": `activate_equip` (sorcery timing, the policy and its target choice are
+///   documented there). An Equipment attached to an illegal or departed permanent becomes
+///   unattached (`unattach_illegal_equipment`, CR 704.5n).
 ///
-/// The two held cards stay in hand (they still count toward hand size and discard choices) and
-/// are never tutored as castable cards; this is a pure under-use, never an illegal or
-/// approximated action.
-fn is_held_flail_fanatic_vaultborn_card(card: &CardDefinition) -> bool {
-    crate::ir::is_flail_fanatic_vaultborn_card(card) && !crate::ir::is_fanatic_of_rhonas_card(card)
+/// Vaultborn Tyrant is cast like any castable nonland permanent (exact,
+/// `ir::is_vaultborn_tyrant_card`). Every ability runs as printed:
+///
+/// - trample: goldfish opponents never block, so all its combat damage reaches the player;
+/// - "whenever this or another creature with power 4 or greater you control enters, you gain
+///   3 life and draw a card": `queue_entry_triggers` (Vaultborn itself always triggers; other
+///   creatures by their power as they enter, Bello's animated 4/4 artifacts and enchantments
+///   and Displaced Dinosaurs' 7/7 historic permanents included), resolved by
+///   `resolve_top_ability`;
+/// - "when this dies, if it's not a token, create a token copy (an artifact)": nothing in a
+///   goldfish game makes it die — opponents never block, deal damage, or remove anything, the
+///   sacrifice policies only ever sacrifice lands and ability-less tokens (`spare_land`,
+///   `expendable_token`), and the one destroy-all activation declines any wipe that would kill
+///   a permanent with a dies trigger (`choose_activation`) — so the trigger never fires.
+fn is_vaultborn_tyrant(card: &CardDefinition) -> bool {
+    crate::ir::is_vaultborn_tyrant_card(card)
 }
 
-/// Utility spells the goldfish holds and never casts (`is_castable_card` is false for them):
-/// Heroic Intervention (an instant) and Commune with Dinosaurs (a sorcery), `ir::is_utility_spell`
-/// as the single ability. Krosan Grip (`ir::is_krosan_grip_card`, split second) is held as a
-/// removal instant. Conservative documented policy:
+/// Whether the card has a "when this dies" trigger (Vaultborn Tyrant's), which the goldfish
+/// runtime never resolves: permanents with one are never destroyed by a goldfish policy.
+fn has_dies_trigger(card: &CardDefinition) -> bool {
+    card.abilities.iter().any(|ability| {
+        ability
+            .trigger
+            .as_ref()
+            .is_some_and(|trigger| trigger.event == TriggerEvent::Dies)
+    })
+}
+
+/// Utility spells (`is_castable_card` is false for them): Heroic Intervention (an instant,
+/// held and never cast) and Commune with Dinosaurs (a sorcery, cast only as a last resort,
+/// `cast_last_resort_spell`), `ir::is_utility_spell` as the single ability. Krosan Grip
+/// (`ir::is_krosan_grip_card`, split second) is held as a removal instant. Conservative
+/// documented policy:
 ///
 /// - Heroic Intervention: a goldfish opponent never targets or destroys anything, so
 ///   hexproof and indestructible protect against nothing and the card is never cast (it is
 ///   a pure response card);
-/// - Commune with Dinosaurs: casting it needs the reveal-or-decline choice among five looked-at
-///   cards and the bottom order, and tutoring a land or Dinosaur competes with the turn's
-///   mana for other plays; no simple rule makes that reliably beneficial, so it is not modeled
-///   as a choice and never cast;
 /// - Krosan Grip: a goldfish opponent has no artifacts or enchantments, so destroying its own
 ///   is never beneficial; split second has no effect without an opponent holding responses.
 ///
-/// They stay in hand (and still count toward hand size and discard choices) and are never
-/// tutored as castable cards. Like the other held spells this under-uses the cards; it never
-/// takes an illegal or approximated action.
+/// The held ones stay in hand (and still count toward hand size and discard choices) and are
+/// never tutored as castable cards. Like the other held spells this under-uses the cards; it
+/// never takes an illegal or approximated action.
 fn is_held_utility_spell(card: &CardDefinition) -> bool {
     matches!(
         (card.card_types.as_slice(), card.abilities.as_slice()),
@@ -1772,8 +1900,8 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     if is_held_lands_part(ability) {
         return Ok(());
     }
-    // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's held parts (card shape
-    // checked by the preflight; see `is_held_upkeep_draw_card`).
+    // Bonehoard Dracosaur's, Coercive Portal's, and The Immortal Sun's family parts (card
+    // shape checked by the preflight; see `is_held_upkeep_draw_card`).
     if is_held_upkeep_draw_part(ability) {
         return Ok(());
     }
@@ -1807,7 +1935,7 @@ fn validate_runtime_ability(ability: &Ability, path: &str) -> Result<()> {
     }
     // Cosmic Cube's and Rings of Brighthearth's parts (card shape checked by the preflight):
     // ward never triggers, the attack trigger runs through `resolve_cosmic_cube_trigger`, and
-    // Rings is held.
+    // Rings' trigger is resolved where its copies are paid for (`brighthearth_rings`).
     if is_cube_rings_part(ability) {
         return Ok(());
     }
@@ -2094,6 +2222,10 @@ fn validate_enters_trigger(ability: &Ability, path: &str) -> Result<()> {
         ),
         // Coveted Jewel: "when this enters, draw N cards".
         (None, [Effect::DrawCards { amount }]) if *amount > 0 => Ok(()),
+        // Trumpeting Carnosaur: "when this enters, discover 5" (`resolve_discover`).
+        (None, [Effect::Discover { .. }]) if crate::ir::is_carnosaur_discover_trigger(ability) => {
+            Ok(())
+        }
         // The Mightstone and Weakstone: "choose one — draw N; or target creature gets +X/+Y
         // until end of turn". Goldfish policy (`goldfish_mode_effects`): always draw.
         (None, [Effect::Modal { .. }]) if crate::ir::is_modal_draw_or_boost_trigger(ability) => {
@@ -2644,9 +2776,9 @@ fn largest_pending_cost(simulation: &Simulation) -> Result<u32> {
     if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
         candidates.push(simulation.commander);
     }
-    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
-        if is_castable_card(&simulation.definitions[card]) {
-            candidates.push(*card);
+    for card in playable_cards(simulation)? {
+        if is_castable_card(&simulation.definitions[&card]) {
+            candidates.push(card);
         }
     }
     let mut largest = 0u32;
@@ -3551,9 +3683,9 @@ fn castable_card_waiting_for_mana(simulation: &Simulation) -> Result<bool> {
     {
         candidates.push(simulation.commander);
     }
-    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
-        if is_castable_card(&simulation.definitions[card]) {
-            candidates.push(*card);
+    for card in playable_cards(simulation)? {
+        if is_castable_card(&simulation.definitions[&card]) {
+            candidates.push(card);
         }
     }
     for card in candidates {
@@ -3762,7 +3894,7 @@ fn choose_activation(
                 if !filter.matches(definition)
                     || !crate::game::is_permanent_card(definition)
                     || definition.card_types.contains(&CardType::Land)
-                    // Held cards (Etali, Bonehoard Dracosaur, ...) are never cast or put
+                    // Held cards (Etali, Coercive Portal, ...) are never cast or put
                     // onto the battlefield; `is_castable_card` covers every held family.
                     || !is_castable_card(definition)
                 {
@@ -3796,6 +3928,14 @@ fn choose_activation(
                 bail!("destroy-all policy reached a different effect");
             };
             let victims = destroy_all_victims(simulation, GOLDFISH_PLAYER, filter)?;
+            // A dies trigger (Vaultborn Tyrant's) has no goldfish runtime, so a
+            // wipe that would kill such a permanent is declined (a legal under-use).
+            if victims
+                .iter()
+                .any(|card| has_dies_trigger(&simulation.definitions[card]))
+            {
+                return Ok(None);
+            }
             let mut own = 0usize;
             let mut opposing = 0usize;
             for card in &victims {
@@ -3851,6 +3991,10 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !crate::ir::is_one_ring_draw_ability(ability)
                         // Fanatic of Rhonas's eternalize works only from the graveyard.
                         && !crate::ir::is_fanatic_of_rhonas_eternalize(ability)
+                        // Trumpeting Carnosaur's damage ability works only from the hand.
+                        && !crate::ir::is_carnosaur_hand_damage_ability(ability)
+                        // Conqueror's Flail's equip: `activate_equip` only.
+                        && !crate::ir::is_conquerors_flail_equip(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -3938,6 +4082,362 @@ fn power_after_untapping_creatures(simulation: &Simulation) -> Result<u32> {
     Ok(total)
 }
 
+/// Commune with Dinosaurs' exact shape: a {G} sorcery whose single spell ability is "look at
+/// the top five cards of your library; you may reveal a Dinosaur or land card from among them
+/// and put it into your hand; put the rest on the bottom of your library in any order."
+fn is_commune_with_dinosaurs(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.mana_cost == [ManaSymbol::Green]
+        && matches!(card.abilities.as_slice(), [ability]
+        if crate::ir::is_utility_spell(ability)
+            && ability.effects
+                == [Effect::LookAtTopCardsPickToHandRestToBottom {
+                    count: 5,
+                    filter: crate::ir::dinosaur_or_land_filter(),
+                }])
+}
+
+/// Sorceries the goldfish casts only as a last resort (`cast_last_resort_spell`): Commune with
+/// Dinosaurs and Jeska's Will. Neither is in `is_castable_card` (so no tutor, put, or free-cast
+/// policy treats them as castable permanents or ramp), but they are never "dead" cards either.
+fn is_last_resort_spell(card: &CardDefinition) -> bool {
+    is_commune_with_dinosaurs(card) || crate::ir::is_jeskas_will_card(card)
+}
+
+/// Goldfish policy for Commune with Dinosaurs and Jeska's Will, tried in a main phase of its
+/// own turn once nothing castable (`cast_next_permanent`) and no equip is left, so the mana they
+/// spend had no other use this turn. Jeska's Will is tried before Commune. The spell's cost
+/// (`GameState::casting_cost`) must be payable (`plan_spell_mana_sources`), and before combat
+/// the plan must not tap a creature that could still attack. Resolution:
+///
+/// - Commune with Dinosaurs (`resolve_commune`): of the top five cards (fewer if the library is
+///   smaller), take a land if no playable land is in hand (`hand_has_playable_land`), otherwise
+///   the castable Dinosaur card with the highest mana value; failing the preferred kind, the
+///   other (ties: nearest the top; Urza's Saga, never played, is not taken as a land and held
+///   Dinosaurs such as Etali are not taken); nothing if none qualifies. The rest go to the
+///   bottom in the order they were looked at ("in any order": the goldfish's choice);
+/// - Jeska's Will (`ir::is_jeskas_will_card`): "choose one; if you control a commander as you
+///   cast this spell, you may choose both instead — add {R} for each card in target opponent's
+///   hand; or exile the top three cards of your library, you may play them this turn". Goldfish
+///   opponents hold no cards, so the first mode would add nothing: the goldfish always chooses
+///   only the second (legal with or without a commander). The exiled cards (as many as the
+///   library holds) are played like Bonehoard Dracosaur's (`playable_cards`), and the
+///   permission ends in cleanup.
+///
+/// Returns whether a spell was cast.
+fn cast_last_resort_spell(simulation: &mut Simulation) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || !matches!(
+            simulation.state.turn.phase,
+            Phase::PrecombatMain | Phase::PostcombatMain
+        )
+        || simulation.state.turn.step != Step::Main
+        || !simulation.ability_stack.is_empty()
+        || simulation.outcome != GoldfishOutcome::TurnLimit
+    {
+        return Ok(false);
+    }
+    let mut candidates: Vec<CardInstanceId> = playable_cards(simulation)?
+        .into_iter()
+        .filter(|card| is_last_resort_spell(&simulation.definitions[card]))
+        .collect();
+    // Jeska's Will first (a stable sort keeps hand order otherwise).
+    candidates.sort_by_key(|card| !crate::ir::is_jeskas_will_card(&simulation.definitions[card]));
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        let Some(plan) =
+            plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+        else {
+            continue;
+        };
+        let mut attacker_tapped = false;
+        for (mana_source, _) in &plan {
+            attacker_tapped |= could_still_attack(simulation, *mana_source)?;
+        }
+        if attacker_tapped {
+            continue;
+        }
+        let mut next = simulation.clone();
+        for (mana_source, mana_ability) in plan {
+            if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+                bail!("validated spell mana plan became unpayable");
+            }
+            execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost.symbols))?;
+            check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+            resolve_pending_abilities(&mut next)?;
+            if next.outcome != GoldfishOutcome::TurnLimit {
+                next.state.validate_invariants()?;
+                *simulation = next;
+                return Ok(true);
+            }
+        }
+        pay_cost(
+            &mut next.state,
+            &cost.symbols,
+            cost.additional_generic,
+            false,
+        )?;
+        record_spell_cast(&mut next, &cost.symbols, cost.additional_generic)?;
+        next.state.move_card(card, Zone::Stack)?;
+        next.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+        if crate::ir::is_jeskas_will_card(&next.definitions[&card]) {
+            exile_top_with_play_permission(&mut next, 3)?;
+        } else {
+            resolve_commune(&mut next)?;
+        }
+        let owner = next.state.card(card)?.owner;
+        next.state.move_card(card, Zone::Graveyard(owner))?;
+        next.state.validate_invariants()?;
+        *simulation = next;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether the card has the Dinosaur creature type. Extracted cards spell it `DINOSAUR` (XMage
+/// `SubType.DINOSAUR`) while Commune's filter (`ir::dinosaur_or_land_filter`) spells it
+/// `Dinosaur`, so the comparison ignores case.
+fn is_dinosaur_card(definition: &CardDefinition) -> bool {
+    definition.subtypes.iter().any(
+        |subtype| matches!(subtype, Subtype::Named(name) if name.eq_ignore_ascii_case("dinosaur")),
+    )
+}
+
+/// Resolve Commune with Dinosaurs for the goldfish player (see `cast_last_resort_spell`).
+fn resolve_commune(simulation: &mut Simulation) -> Result<()> {
+    let looked: Vec<CardInstanceId> = simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .iter()
+        .rev()
+        .take(5)
+        .copied()
+        .collect();
+    let mut land = None;
+    let mut dinosaur: Option<(u32, CardInstanceId)> = None;
+    for card in &looked {
+        let definition = &simulation.definitions[card];
+        if definition.card_types.contains(&CardType::Land) {
+            if land.is_none() && is_playable_land(definition) {
+                land = Some(*card);
+            }
+        } else if is_dinosaur_card(definition) && is_castable_card(definition) {
+            let value = mana_value(&definition.mana_cost)?;
+            if dinosaur.is_none_or(|(best, _)| value > best) {
+                dinosaur = Some((value, *card));
+            }
+        }
+    }
+    let dinosaur = dinosaur.map(|(_, card)| card);
+    let pick = if hand_has_playable_land(simulation) {
+        dinosaur.or(land)
+    } else {
+        land.or(dinosaur)
+    };
+    if let Some(card) = pick {
+        simulation
+            .state
+            .move_card(card, Zone::Hand(GOLDFISH_PLAYER))?;
+    }
+    for card in looked {
+        if Some(card) != pick {
+            simulation
+                .state
+                .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
+        }
+    }
+    Ok(())
+}
+
+/// Exile the top `count` cards of the goldfish player's library (as many as it holds) and let
+/// the goldfish play them this turn (`GameState::grant_play_from_exile`; the permission ends in
+/// cleanup and the cards stay exiled). Returns the exiled cards, top first.
+fn exile_top_with_play_permission(
+    simulation: &mut Simulation,
+    count: u8,
+) -> Result<Vec<CardInstanceId>> {
+    let exiled: Vec<CardInstanceId> = simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .iter()
+        .rev()
+        .take(usize::from(count))
+        .copied()
+        .collect();
+    for card in &exiled {
+        simulation.state.move_card(*card, Zone::Exile)?;
+        simulation
+            .state
+            .grant_play_from_exile(*card, GOLDFISH_PLAYER)?;
+    }
+    Ok(exiled)
+}
+
+/// Goldfish policy for Conqueror's Flail's "equip {2}" (`ir::is_conquerors_flail_equip`),
+/// tried in a main phase of the goldfish player's turn with an empty stack (sorcery timing)
+/// once nothing more can be cast:
+///
+/// - only a Flail the goldfish controls, with its abilities, that is not already attached to
+///   one of its creatures is equipped (moving it gains nothing: no goldfish creature ever
+///   blocks or is blocked, so every attacker's power counts the same);
+/// - the target is a creature the goldfish controls that stays a creature on every turn — a
+///   printed creature (tokens included) or a permanent animated as it entered (Displaced
+///   Dinosaurs) — never one animated only during its own turn (Bello's 4/4s), which would
+///   become unattached as soon as that turn ends; before combat it must be able to attack
+///   this turn (untapped, not summoning sick unless it has haste); ties: the lowest card id;
+/// - the `{2}` must be payable (`plan_mana_sources`); before combat the plan must not tap a
+///   creature that could still attack (the boost would cost more damage than it adds).
+///
+/// Returns whether the Flail was equipped. Paying the mana resolves its triggers first, as for
+/// every goldfish activation.
+fn activate_equip(simulation: &mut Simulation) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || !matches!(
+            simulation.state.turn.phase,
+            Phase::PrecombatMain | Phase::PostcombatMain
+        )
+        || simulation.state.turn.step != Step::Main
+        || !simulation.ability_stack.is_empty()
+        || simulation.outcome != GoldfishOutcome::TurnLimit
+    {
+        return Ok(false);
+    }
+    let precombat = simulation.state.turn.phase == Phase::PrecombatMain;
+    for source in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let object = simulation.state.object(source)?;
+        let definition = &simulation.definitions[&source];
+        if object.controller != GOLDFISH_PLAYER
+            || object.abilities_removed
+            || !crate::ir::is_conquerors_flail_card(definition)
+        {
+            continue;
+        }
+        let attached = object
+            .attached_to
+            .and_then(|attached| simulation.state.card_for_object(attached))
+            .filter(|card| simulation.state.zone_of(*card) == Ok(Zone::Battlefield));
+        if let Some(card) = attached
+            && simulation.state.object(card)?.controller == GOLDFISH_PLAYER
+            && dynamic_characteristics(simulation, card)?
+                .card_types
+                .contains(&CardType::Creature)
+        {
+            continue;
+        }
+        let Some(target) = equip_target(simulation, precombat)? else {
+            return Ok(false);
+        };
+        let Cost::Mana(cost) = definition.abilities[2].cost.clone() else {
+            bail!("Conqueror's Flail's equip cost is not a mana cost");
+        };
+        let Some(plan) = plan_mana_sources(simulation, &cost, 0)? else {
+            return Ok(false);
+        };
+        if precombat {
+            for (mana_source, _) in &plan {
+                if could_still_attack(simulation, *mana_source)? {
+                    return Ok(false);
+                }
+            }
+        }
+        let target_object = simulation.state.card(target)?.object_id;
+        let mut next = simulation.clone();
+        for (mana_source, mana_ability) in plan {
+            if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+                bail!("validated equip mana plan became unpayable");
+            }
+            execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost))?;
+            check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+            resolve_pending_abilities(&mut next)?;
+            if next.outcome != GoldfishOutcome::TurnLimit {
+                next.state.validate_invariants()?;
+                *simulation = next;
+                return Ok(true);
+            }
+        }
+        pay_cost(&mut next.state, &cost, 0, false)?;
+        // CR 608.2b: a target that changed zones or stopped being a creature the goldfish
+        // controls is illegal and the ability does nothing; the Flail itself must still be
+        // on the battlefield to be attached.
+        let legal = next.state.zone_of(target)? == Zone::Battlefield
+            && next.state.card(target)?.object_id == target_object
+            && next.state.object(target)?.controller == GOLDFISH_PLAYER
+            && dynamic_characteristics(&next, target)?
+                .card_types
+                .contains(&CardType::Creature)
+            && next.state.zone_of(source)? == Zone::Battlefield;
+        if legal {
+            next.state.attach(source, target)?;
+        }
+        next.state.validate_invariants()?;
+        #[cfg(test)]
+        {
+            next.policy_activations += 1;
+        }
+        *simulation = next;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The creature `activate_equip` attaches Conqueror's Flail to (see there).
+fn equip_target(simulation: &Simulation, precombat: bool) -> Result<Option<CardInstanceId>> {
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        let lasting = simulation.definitions[card]
+            .card_types
+            .contains(&CardType::Creature)
+            || !object.entry_animations.is_empty();
+        if !characteristics.card_types.contains(&CardType::Creature) || !lasting {
+            continue;
+        }
+        if precombat && !could_still_attack(simulation, *card)? {
+            continue;
+        }
+        return Ok(Some(*card));
+    }
+    Ok(None)
+}
+
+/// State-based action for Equipment (CR 704.5n): a Conqueror's Flail attached to a permanent
+/// that left the battlefield or is no longer a creature becomes unattached (it stays on the
+/// battlefield). Checked with the Aura check after every resolution; the equip policy only
+/// attaches to permanents that stay creatures (`equip_target`), so no animation can end
+/// between checks.
+fn unattach_illegal_equipment(simulation: &mut Simulation) -> Result<()> {
+    for equipment in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        if !crate::ir::is_conquerors_flail_card(&simulation.definitions[&equipment]) {
+            continue;
+        }
+        let Some(attached) = simulation.state.object(equipment)?.attached_to else {
+            continue;
+        };
+        let legal = match simulation
+            .state
+            .card_for_object(attached)
+            .filter(|card| simulation.state.zone_of(*card) == Ok(Zone::Battlefield))
+        {
+            Some(card) => dynamic_characteristics(simulation, card)?
+                .card_types
+                .contains(&CardType::Creature),
+            None => false,
+        };
+        if !legal {
+            simulation.state.object_mut(equipment)?.attached_to = None;
+        }
+    }
+    Ok(())
+}
+
 /// Aggravated Assault policy (`is_aggravated_assault_card`): "{3}{R}{R}: Untap all creatures
 /// you control. After this main phase, there is an additional combat phase followed by an
 /// additional main phase. Activate only as a sorcery." The goldfish activates it at most once
@@ -4004,16 +4504,38 @@ fn activate_aggravated_assault(simulation: &mut Simulation) -> Result<bool> {
         }
     }
     pay_cost(&mut next.state, &cost, 0, false)?;
-    for card in next.state.cards_in(Zone::Battlefield).to_vec() {
-        if next.state.object(card)?.controller == GOLDFISH_PLAYER
-            && dynamic_characteristics(&next, card)?
-                .card_types
-                .contains(&CardType::Creature)
-        {
-            next.state.untap(card)?;
+    // Rings of Brighthearth: each paid copy resolves first, then the original
+    // (`brighthearth_rings`).
+    let mut resolutions = 1;
+    for _ in 0..brighthearth_rings(&next)? {
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        if pay_generic_mana(&mut next, &RINGS_COPY_COST)? {
+            resolutions += 1;
+            #[cfg(test)]
+            {
+                next.rings_copies += 1;
+            }
         }
     }
-    next.state.turn.add_combat_and_main()?;
+    if next.outcome != GoldfishOutcome::TurnLimit {
+        next.state.validate_invariants()?;
+        *simulation = next;
+        return Ok(true);
+    }
+    for _ in 0..resolutions {
+        for card in next.state.cards_in(Zone::Battlefield).to_vec() {
+            if next.state.object(card)?.controller == GOLDFISH_PLAYER
+                && dynamic_characteristics(&next, card)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            {
+                next.state.untap(card)?;
+            }
+        }
+        next.state.turn.add_combat_and_main()?;
+    }
     next.state.validate_invariants()?;
     *simulation = next;
     Ok(true)
@@ -4100,6 +4622,12 @@ fn activate_goldfish_ability(
             }
             (Effect::DestroyAll { filter, .. }, ActivationChoice::DestroyAll) => {
                 let victims = destroy_all_victims(&next, GOLDFISH_PLAYER, filter)?;
+                if victims
+                    .iter()
+                    .any(|card| has_dies_trigger(&next.definitions[card]))
+                {
+                    bail!("destroy-all would fire a dies trigger the goldfish cannot run");
+                }
                 next.state.destroy_permanents(&victims)?;
                 // A commander put into a graveyard may return to the command zone
                 // (CR 903.9a); the goldfish player always returns it.
@@ -4399,7 +4927,7 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
         if definition.card_types.contains(&CardType::Land) {
             lands += 1;
             land_playable |= !is_held_etali_saga_card(definition);
-        } else if is_castable_card(definition) {
+        } else if is_castable_card(definition) || is_last_resort_spell(definition) {
             candidates.push(*card);
         } else {
             dead += 1;
@@ -4480,7 +5008,7 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
                 if definition.card_types.contains(&CardType::Land) {
                     is_held_etali_saga_card(definition)
                 } else {
-                    !is_castable_card(definition)
+                    !is_castable_card(definition) && !is_last_resort_spell(definition)
                 }
             })
             .copied()
@@ -4562,6 +5090,14 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
+        // Each Flail is equipped at most once while it stays attached, so this terminates.
+        if activate_equip(simulation)? {
+            continue;
+        }
+        // Each cast moves a card from hand or exile to the graveyard, so this terminates.
+        if cast_last_resort_spell(simulation)? {
+            continue;
+        }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
         if !activate_next_ability(simulation)? {
             break;
@@ -4582,16 +5118,14 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
             .state
             .land_play_limit(GOLDFISH_PLAYER, &simulation.definitions)?
     {
-        let land = simulation
-            .state
-            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
-            .iter()
-            .find(|card| {
-                let definition = &simulation.definitions[card];
-                definition.card_types.contains(&CardType::Land)
-                    && !is_held_etali_saga_card(definition)
-            })
-            .copied();
+        // A land playable from exile (Bonehoard Dracosaur) goes first: its permission ends
+        // this turn, while a hand land keeps for a later land drop.
+        let mut playable = playable_cards(simulation)?;
+        playable.rotate_left(simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len());
+        let land = playable.into_iter().find(|card| {
+            let definition = &simulation.definitions[card];
+            definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
+        });
         let Some(land) = land else {
             break;
         };
@@ -4720,6 +5254,159 @@ fn choose_search_card(
     ))
 }
 
+/// Rings of Brighthearth's copies the goldfish pays for (see `is_cube_rings_part` for the
+/// card). "Whenever you activate an ability, if it isn't a mana ability, you may pay {2}. If you
+/// do, copy that ability." One trigger per Rings the goldfish controls with its abilities
+/// (`brighthearth_rings`); each is put on the stack above the activated ability and resolves
+/// first, so a paid copy resolves before the original. The goldfish pays only for:
+///
+/// - a fetch-land search (`activate_available_searches`): the copy is the same "search for a
+///   land card, put it onto the battlefield, then shuffle" with the same controller, resolved
+///   before the original with its own search choice (`choose_search_card`). Paid only when the
+///   library holds more matching cards than searches already pending for them (so the copy
+///   and the original each find a land) and the payment keeps this turn's best play: the
+///   highest mana value castable card (commander included) affordable before paying is still
+///   affordable after it (`best_affordable_mana_value`, the new lands not counted);
+/// - Aggravated Assault (`activate_aggravated_assault`): the copy untaps every creature the
+///   goldfish controls and adds one more additional combat and main phase, exactly as the
+///   original does. Paid whenever the {2} can be paid.
+///
+/// Every other activation's copy is declined (always legal: copying an equip, crew, tutor,
+/// untap, or token activation is not modeled as a choice). The {2} is paid with mana abilities
+/// like any goldfish payment (`pay_generic_mana`); their triggers resolve first.
+fn brighthearth_rings(simulation: &Simulation) -> Result<usize> {
+    let mut count = 0;
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller == GOLDFISH_PLAYER
+            && !object.abilities_removed
+            && crate::ir::is_rings_of_brighthearth_card(&simulation.definitions[card])
+        {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// The highest mana value among the castable cards the goldfish could pay for right now (the
+/// commander in the command zone, cards in hand, and cards playable from exile), 0 if none.
+fn best_affordable_mana_value(simulation: &Simulation) -> Result<u32> {
+    let mut candidates = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER)
+        && is_nonland_permanent(&simulation.definitions[&simulation.commander])
+    {
+        candidates.push(simulation.commander);
+    }
+    for card in playable_cards(simulation)? {
+        if is_castable_card(&simulation.definitions[&card]) {
+            candidates.push(card);
+        }
+    }
+    let mut best = 0;
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        if plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+            .is_some()
+        {
+            best = best.max(mana_value(&simulation.definitions[&card].mana_cost)?);
+        }
+    }
+    Ok(best)
+}
+
+/// Pay `cost` (generic mana) from the pool and the goldfish's mana sources
+/// (`plan_mana_sources`), resolving the mana abilities' triggers as they happen. Returns
+/// `Ok(false)` with nothing changed if it can't be planned or, before combat, the plan would
+/// tap a creature that could still attack. The pending stack is set aside during payment, so
+/// only the payment's own triggers resolve.
+fn pay_generic_mana(simulation: &mut Simulation, cost: &[ManaSymbol]) -> Result<bool> {
+    let Some(plan) = plan_mana_sources(simulation, cost, 0)? else {
+        return Ok(false);
+    };
+    for (mana_source, _) in &plan {
+        if could_still_attack(simulation, *mana_source)? {
+            return Ok(false);
+        }
+    }
+    let mut next = simulation.clone();
+    let pending = std::mem::take(&mut next.ability_stack);
+    for (mana_source, mana_ability) in plan {
+        if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+            bail!("validated payment plan became unpayable");
+        }
+        execute_mana_ability(&mut next, mana_source, &mana_ability, Some(cost))?;
+        check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.ability_stack = pending;
+            *simulation = next;
+            return Ok(true);
+        }
+    }
+    pay_cost(&mut next.state, cost, 0, false)?;
+    next.ability_stack = pending;
+    next.state.validate_invariants()?;
+    *simulation = next;
+    Ok(true)
+}
+
+const RINGS_COPY_COST: [ManaSymbol; 1] = [ManaSymbol::Generic(2)];
+
+/// Rings of Brighthearth's triggers for a fetch-land search just activated (its pending
+/// ability is on the stack): for each Rings, pay {2} and put a copy of the search on top of the
+/// stack when the policy (`brighthearth_rings`) says so.
+fn copy_search_with_rings(simulation: &mut Simulation, effects: &[Effect]) -> Result<()> {
+    let [Effect::SearchLibraryPut { filter, .. }] = effects else {
+        return Ok(());
+    };
+    for _ in 0..brighthearth_rings(simulation)? {
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
+        let pending_searches = simulation
+            .ability_stack
+            .iter()
+            .filter(|pending| pending.effects == effects)
+            .count();
+        let matches = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .iter()
+            .filter(|card| filter.matches(&simulation.definitions[card]))
+            .count();
+        if matches <= pending_searches {
+            return Ok(());
+        }
+        let best = best_affordable_mana_value(simulation)?;
+        let mut next = simulation.clone();
+        if !pay_generic_mana(&mut next, &RINGS_COPY_COST)? {
+            return Ok(());
+        }
+        if next.outcome == GoldfishOutcome::TurnLimit && best_affordable_mana_value(&next)? < best {
+            return Ok(());
+        }
+        let original = next
+            .ability_stack
+            .iter()
+            .rev()
+            .find(|pending| pending.effects == effects)
+            .context("copied search is not pending")?
+            .clone();
+        next.ability_stack.push(original);
+        #[cfg(test)]
+        {
+            next.rings_copies += 1;
+        }
+        *simulation = next;
+    }
+    Ok(())
+}
+
 fn activate_available_searches(simulation: &mut Simulation) -> Result<()> {
     for source in simulation.state.cards_in(Zone::Battlefield).to_vec() {
         let indices: Vec<_> = simulation.definitions[&source]
@@ -4741,6 +5428,10 @@ fn activate_available_searches(simulation: &mut Simulation) -> Result<()> {
                 continue;
             }
             activate_search(simulation, source, index, GOLDFISH_PLAYER)?;
+            let effects = simulation.definitions[&source].abilities[index]
+                .effects
+                .clone();
+            copy_search_with_rings(simulation, &effects)?;
             while !simulation.ability_stack.is_empty()
                 && simulation.outcome == GoldfishOutcome::TurnLimit
             {
@@ -5247,6 +5938,50 @@ fn definition_has_color(definition: &CardDefinition) -> bool {
                 | ManaSymbol::PhyrexianGreen
         )
     })
+}
+
+/// The colors of a battlefield permanent: a token's recorded colors (`Simulation::
+/// token_colors`; none recorded is colorless), a card's colors from its mana cost.
+fn permanent_colors(simulation: &Simulation, card: CardInstanceId) -> Vec<crate::ir::Color> {
+    use crate::ir::Color;
+    if simulation.state.is_token(card) {
+        return simulation
+            .token_colors
+            .get(&card)
+            .cloned()
+            .unwrap_or_default();
+    }
+    let mut colors = Vec::new();
+    for symbol in &simulation.definitions[&card].mana_cost {
+        let color = match symbol {
+            ManaSymbol::White => Color::White,
+            ManaSymbol::Blue => Color::Blue,
+            ManaSymbol::Black => Color::Black,
+            ManaSymbol::Red => Color::Red,
+            ManaSymbol::Green | ManaSymbol::PhyrexianGreen => Color::Green,
+            ManaSymbol::Colorless | ManaSymbol::Generic(_) | ManaSymbol::X => continue,
+        };
+        if !colors.contains(&color) {
+            colors.push(color);
+        }
+    }
+    colors
+}
+
+/// The number of colors among the battlefield permanents `controller` controls (XMage
+/// `ColorsAmongControlledPermanentsCount.ALL_PERMANENTS`: the union of their colors).
+fn colors_among_permanents(simulation: &Simulation, controller: PlayerId) -> Result<usize> {
+    let mut colors = BTreeSet::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller == controller {
+            colors.extend(
+                permanent_colors(simulation, *card)
+                    .into_iter()
+                    .map(color_index),
+            );
+        }
+    }
+    Ok(colors.len())
 }
 
 /// Whether a battlefield permanent has no color (a token's colors are recorded when it is
@@ -6127,7 +6862,7 @@ fn resolve_search_spell(
 /// Ties keep hand order. Policy only: which castable card to cast is the player's choice.
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
     let mut cards = Vec::new();
-    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+    for card in &playable_cards(simulation)? {
         let definition = &simulation.definitions[card];
         if !is_castable_card(definition) {
             continue;
@@ -6145,20 +6880,39 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
                 .iter()
                 .any(|ability| ability.kind == AbilityKind::Mana);
         let value = mana_value(&definition.mana_cost)?;
-        cards.push((std::cmp::Reverse((ramp, value)), *card));
+        // Among equal priorities, a card playable from exile goes first: its permission ends
+        // this turn, while a hand card keeps.
+        let from_exile = simulation.state.zone_of(*card)? == Zone::Exile;
+        cards.push((std::cmp::Reverse((ramp, value, from_exile)), *card));
     }
     // A stable sort keeps hand order among equal priorities.
     cards.sort_by_key(|(priority, _)| *priority);
     Ok(cards.into_iter().map(|(_, card)| card).collect())
 }
 
+/// The cards the goldfish player may play now from where they are: the hand, in hand order,
+/// then the exiled cards it may play this turn (Bonehoard Dracosaur's,
+/// `GameState::may_play_from_exile`), in exile order.
+fn playable_cards(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
+    let mut cards = simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .to_vec();
+    for card in simulation.state.cards_in(Zone::Exile) {
+        if simulation
+            .state
+            .may_play_from_exile(*card, GOLDFISH_PLAYER)?
+        {
+            cards.push(*card);
+        }
+    }
+    Ok(cards)
+}
+
 fn is_castable_card(card: &CardDefinition) -> bool {
     (is_nonland_permanent(card)
         && !is_held_land_trigger_overload_card(card)
-        && !crate::ir::is_rings_of_brighthearth_card(card)
         && !is_held_upkeep_draw_card(card)
-        && !is_held_flail_fanatic_vaultborn_card(card)
-        && !is_held_ring_carnosaur_card(card)
         && !is_held_etali_saga_card(card))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
@@ -6430,6 +7184,9 @@ fn dynamic_characteristics(
     let mut anthem = (0i32, 0i32);
     // "Colorless creatures you control get +N/+M" (layer 7c, Forsaken Monument).
     let mut colorless_anthem = (0i32, 0i32);
+    // "Equipped creature gets +1/+1 for each color among permanents you control" (layer 7c,
+    // Conqueror's Flail attached to this permanent).
+    let mut equipment_boost = 0i32;
 
     for source in simulation.state.cards_in(Zone::Battlefield) {
         let source_definition = &simulation.definitions[source];
@@ -6460,6 +7217,17 @@ fn dynamic_characteristics(
                             .1
                             .checked_add(*toughness)
                             .context("anthem overflow")?;
+                    }
+                    continue;
+                }
+                if *effect == Effect::BoostEquippedCreaturePerColorAmongPermanentsYouControl {
+                    if source_object.attached_to == Some(simulation.state.card(card)?.object_id) {
+                        let colors =
+                            i32::try_from(colors_among_permanents(simulation, source_controller)?)
+                                .context("color count exceeds i32")?;
+                        equipment_boost = equipment_boost
+                            .checked_add(colors)
+                            .context("equipment boost overflow")?;
                     }
                     continue;
                 }
@@ -6582,6 +7350,14 @@ fn dynamic_characteristics(
         result.toughness = result
             .toughness
             .checked_add(anthem.1)
+            .context("toughness overflow")?;
+        result.power = result
+            .power
+            .checked_add(equipment_boost)
+            .context("power overflow")?;
+        result.toughness = result
+            .toughness
+            .checked_add(equipment_boost)
             .context("toughness overflow")?;
         if colorless_anthem != (0, 0) && is_colorless_permanent(simulation, card) {
             result.power = result
@@ -6957,6 +7733,97 @@ fn crew_vehicles(simulation: &mut Simulation) -> Result<()> {
     Ok(())
 }
 
+/// A card the goldfish casts without paying its mana cost when an effect offers it (Cosmic
+/// Cube's attack trigger, Trumpeting Carnosaur's discover): a castable (`is_castable_card`)
+/// nonland permanent card with a mana cost without `{X}` that is not an Aura and has no other
+/// face. Instants, sorceries, Auras (whose target the free cast would need), and every other
+/// card are never cast this way (declining is always legal).
+fn is_free_castable_permanent(definition: &CardDefinition) -> bool {
+    is_castable_card(definition)
+        && is_nonland_permanent(definition)
+        && !definition.subtypes.contains(&crate::ir::Subtype::Aura)
+        && !definition.mana_cost.is_empty()
+        && !definition.mana_cost.contains(&ManaSymbol::X)
+        && definition.other_face.is_none()
+}
+
+/// Resolve a Discover N (Trumpeting Carnosaur's ETB trigger, `Effect::Discover`) for the
+/// goldfish player, in XMage's `DiscoverEffect` order:
+///
+/// 1. Cards are exiled from the top of the library one at a time until a nonland card with
+///    mana value N or less is exiled (or the library runs out).
+/// 2. Policy for that card: cast it without paying its mana cost if it is a free-castable
+///    permanent (`is_free_castable_permanent`: casting a permanent the goldfish would cast
+///    anyway for free saves its whole mana cost); otherwise put it into the hand (always
+///    legal: sorceries, Auras, and held cards).
+/// 3. The other exiled cards go to the bottom of the library in a random order drawn from the
+///    game RNG.
+///
+/// The cast spell then resolves (it is the top object): it enters through the shared entry
+/// path and `simulation.resolving_cast` is set, so the caller (`resolve_top_ability`) queues
+/// its "if you cast it" and other entry triggers above everything still pending and then
+/// clears it. Exiled cards are never anything but on their way to the hand, the stack, or the
+/// library bottom, and nothing in a goldfish game looks at exile in between, so the exile
+/// step is left implicit: the cards stay in the library until they are moved (the same final
+/// zones and order).
+fn resolve_discover(simulation: &mut Simulation, amount: u8) -> Result<()> {
+    let library: Vec<CardInstanceId> = simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .iter()
+        .rev()
+        .copied()
+        .collect();
+    let mut exiled = Vec::new();
+    let mut discovered = None;
+    for card in library {
+        let definition = &simulation.definitions[&card];
+        if simulation.state.card(card)?.commander {
+            bail!("a commander in the library has no goldfish discover support");
+        }
+        if !definition.card_types.contains(&CardType::Land)
+            && mana_value(&definition.mana_cost)? <= u32::from(amount)
+        {
+            discovered = Some(card);
+            break;
+        }
+        exiled.push(card);
+    }
+    let cast = discovered.filter(|card| is_free_castable_permanent(&simulation.definitions[card]));
+    match (discovered, cast) {
+        (Some(card), Some(_)) => {
+            simulation.state.move_card(card, Zone::Stack)?;
+            simulation.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+            // A cast: Forsaken Monument's "whenever you cast a colorless spell" triggers.
+            resolve_colorless_cast_triggers(simulation, card)?;
+        }
+        (Some(card), None) => {
+            simulation
+                .state
+                .move_card(card, Zone::Hand(GOLDFISH_PLAYER))?;
+        }
+        (None, _) => {}
+    }
+    simulation.state.rng.shuffle(&mut exiled)?;
+    for card in exiled {
+        simulation
+            .state
+            .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
+    }
+    if let Some(card) = cast {
+        simulation.state.enter_battlefield(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            EntryChoice::FirstLegal,
+            false,
+        )?;
+        simulation.permanents_cast += 1;
+        simulation.resolving_cast = Some(card);
+    }
+    Ok(())
+}
+
 /// Resolve one Cosmic Cube attack trigger (see `is_cube_rings_part` for the policy).
 fn resolve_cosmic_cube_trigger(
     simulation: &mut Simulation,
@@ -6988,12 +7855,7 @@ fn resolve_cosmic_cube_trigger(
     let mut best: Option<(u32, CardInstanceId)> = None;
     for card in &looked {
         let definition = &simulation.definitions[card];
-        if !is_castable_card(definition)
-            || !is_nonland_permanent(definition)
-            || definition.subtypes.contains(&crate::ir::Subtype::Aura)
-            || definition.mana_cost.is_empty()
-            || definition.mana_cost.contains(&ManaSymbol::X)
-        {
+        if !is_free_castable_permanent(definition) {
             continue;
         }
         let value = mana_value(&definition.mana_cost)?;
@@ -7048,7 +7910,7 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
     for card in milled {
         let definition = &simulation.definitions[&card];
         // Held cards are never cast or put onto the battlefield: nonland held permanents
-        // (`is_castable_card`, e.g. Bonehoard Dracosaur) and Urza's Saga (never played or
+        // (`is_castable_card`, e.g. Etali) and Urza's Saga (never played or
         // put, like `play_available_lands`) stay in the graveyard.
         if simulation.state.zone_of(card)? != Zone::Graveyard(GOLDFISH_PLAYER)
             || !crate::game::is_permanent_card(definition)
@@ -9283,10 +10145,10 @@ mod tests {
                 .unwrap();
         }
         let oldest = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
-        // Conqueror's Flail is held (never cast), so it is the never-played card.
+        // Coercive Portal is held (never cast), so it is the never-played card.
         let held = hand_card(
             &mut simulation,
-            crate::generated::conquerors_flail::definition().clone(),
+            crate::generated::coercive_portal::definition().clone(),
         );
 
         cleanup_hand(&mut simulation).unwrap();
@@ -11251,16 +12113,11 @@ mod tests {
     #[test]
     fn ghalta_never_puts_held_creature_cards_from_hand() {
         // Held cards are never cast or put onto the battlefield (`is_castable_card`): Ghalta's
-        // put-all must leave Bonehoard Dracosaur and Etali in hand while still putting an
-        // ordinary creature.
+        // put-all must leave Etali in hand while still putting an ordinary creature.
         let mut simulation = activation_game(20);
         let tyrant = hand_card(&mut simulation, ghalta());
         let bear = hand_card(&mut simulation, creature("Bear", 2));
-        let held = [
-            crate::generated::bonehoard_dracosaur::definition().clone(),
-            crate::generated::etali_primal_conqueror::definition().clone(),
-        ]
-        .map(|card| {
+        let held = [crate::generated::etali_primal_conqueror::definition().clone()].map(|card| {
             assert!(!is_castable_card(&card), "{}", card.name);
             hand_card(&mut simulation, card)
         });
@@ -11319,18 +12176,14 @@ mod tests {
 
     #[test]
     fn quicksilver_amulet_never_puts_held_creature_cards() {
-        // Only held creatures in hand: the Amulet finds nothing to put (Bonehoard Dracosaur
-        // and Trumpeting Carnosaur are never cast or put onto the battlefield).
+        // Only a held creature in hand: the Amulet finds nothing to put (Etali is never cast
+        // or put onto the battlefield).
         let mut simulation = activation_game(20);
         register_battlefield(&mut simulation, quicksilver_amulet());
         for index in 0..4 {
             register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
         }
-        let held = [
-            crate::generated::bonehoard_dracosaur::definition().clone(),
-            crate::generated::trumpeting_carnosaur::definition().clone(),
-        ]
-        .map(|card| {
+        let held = [crate::generated::etali_primal_conqueror::definition().clone()].map(|card| {
             assert!(!is_castable_card(&card), "{}", card.name);
             hand_card(&mut simulation, card)
         });
@@ -12746,12 +13599,12 @@ mod tests {
     }
 
     #[test]
-    fn cube_rings_preflight_accepts_only_exact_shapes_and_holds_rings() {
+    fn cube_rings_preflight_accepts_only_exact_shapes_and_both_are_cast() {
         let cube = crate::generated::cosmic_cube::definition().clone();
         let rings = crate::generated::rings_of_brighthearth::definition().clone();
         validate_runtime_capabilities(&[cube.clone(), rings.clone()]).unwrap();
         assert!(is_castable_card(&cube));
-        assert!(!is_castable_card(&rings));
+        assert!(is_castable_card(&rings));
         let mut ward_rock = mana_rock("Warded rock", 2);
         ward_rock.abilities.push(cube.abilities[0].clone());
         assert!(validate_runtime_capabilities(&[ward_rock]).is_err());
@@ -13022,7 +13875,7 @@ mod tests {
     fn upkeep_draw_cards_follow_their_documented_policy() {
         for card in upkeep_draw_cards()
             .into_iter()
-            .filter(|card| !is_immortal_sun(card))
+            .filter(|card| !is_immortal_sun(card) && !is_bonehoard_dracosaur(card))
         {
             assert!(!is_castable_card(&card), "{}", card.name);
             let mut simulation = uprising_game(8);
@@ -13342,12 +14195,12 @@ mod tests {
         simulation.state.object_mut(mole).unwrap().summoning_sick = false;
         let pilot = register_battlefield(&mut simulation, creature("Pilot", 2));
         simulation.state.object_mut(pilot).unwrap().summoning_sick = true;
-        // Bonehoard Dracosaur has the highest mana value and Urza's Saga is a permanent card,
-        // but both are held: the lower-value rock is put instead.
+        // Etali and Coercive Portal have higher mana values and Urza's Saga is a permanent
+        // card, but all are held: the lower-value rock is put instead.
         let held = [
-            crate::generated::bonehoard_dracosaur::definition().clone(),
+            crate::generated::etali_primal_conqueror::definition().clone(),
             crate::generated::urzas_saga::definition().clone(),
-            crate::generated::trumpeting_carnosaur::definition().clone(),
+            crate::generated::coercive_portal::definition().clone(),
         ]
         .map(|card| {
             register_zone(
@@ -13549,7 +14402,7 @@ mod tests {
     }
 
     #[test]
-    fn ring_and_carnosaur_pass_preflight_and_only_the_ring_is_cast() {
+    fn ring_and_carnosaur_pass_preflight_and_both_are_cast() {
         let ring = crate::generated::the_one_ring::definition().clone();
         let carnosaur = crate::generated::trumpeting_carnosaur::definition().clone();
         validate_runtime_capabilities(&[ring.clone(), carnosaur.clone()]).unwrap();
@@ -13562,16 +14415,270 @@ mod tests {
         assert!(validate_runtime_capabilities(&[changed]).is_err());
         let mut simulation = uprising_game(8);
         assert!(is_castable_card(&ring));
-        assert!(!is_castable_card(&carnosaur));
+        assert!(is_castable_card(&carnosaur));
         let ring = hand_card(&mut simulation, ring);
         let carnosaur = hand_card(&mut simulation, carnosaur);
-        add_green(&mut simulation, 10);
+        add_green(&mut simulation, 4);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 6)
+            .unwrap();
         while cast_next_permanent(&mut simulation).unwrap() {}
         assert_eq!(simulation.state.zone_of(ring).unwrap(), Zone::Battlefield);
         assert_eq!(
             simulation.state.zone_of(carnosaur).unwrap(),
+            Zone::Battlefield
+        );
+        // The library held only lands: discover found nothing and kept all eight.
+        assert_eq!(library_size(&simulation), 8);
+        assert!(simulation.ability_stack.is_empty());
+    }
+
+    /// A game whose goldfish library is, top first, `cards`.
+    fn library_top_first(
+        simulation: &mut Simulation,
+        cards: Vec<CardDefinition>,
+    ) -> Vec<CardInstanceId> {
+        let ids: Vec<CardInstanceId> = cards
+            .into_iter()
+            .rev()
+            .map(|card| {
+                register_zone(
+                    simulation,
+                    card,
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                )
+            })
+            .collect();
+        ids.into_iter().rev().collect()
+    }
+
+    fn carnosaur_card() -> CardDefinition {
+        crate::generated::trumpeting_carnosaur::definition().clone()
+    }
+
+    #[test]
+    fn carnosaur_discover_casts_the_first_cheap_permanent_free_and_bottoms_the_rest() {
+        let mut simulation = uprising_game(3);
+        let mut forest_a = forest();
+        forest_a.name = "Top Forest".into();
+        let pricey = mana_rock("Pricey rock", 6);
+        let rock = mana_rock("Cheap rock", 5);
+        let below = mana_rock("Below rock", 1);
+        let [top, pricey, rock, below] =
+            library_top_first(&mut simulation, vec![forest_a, pricey, rock, below])
+                .try_into()
+                .unwrap();
+        let carnosaur = hand_card(&mut simulation, carnosaur_card());
+        add_green(&mut simulation, 4);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 2)
+            .unwrap();
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(carnosaur).unwrap(),
+            Zone::Battlefield
+        );
+        // The mana value 5 rock is the first nonland card with mana value 5 or less: cast for
+        // free (the pool was spent on the Carnosaur alone).
+        assert_eq!(simulation.state.zone_of(rock).unwrap(), Zone::Battlefield);
+        assert_eq!(pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(), 0);
+        assert_eq!(simulation.permanents_cast, 2);
+        // The land and the mana value 6 rock went to the bottom; the card below the hit stays
+        // on top.
+        let library = simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER));
+        assert_eq!(library.len(), 6);
+        assert_eq!(*library.last().unwrap(), below);
+        let bottom: BTreeSet<_> = library[..2].iter().copied().collect();
+        assert_eq!(bottom, BTreeSet::from([top, pricey]));
+        assert!(simulation.ability_stack.is_empty());
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn carnosaur_discover_puts_spells_and_held_cards_into_the_hand() {
+        for hit in [
+            search_spells()[2].clone(),
+            crate::generated::coercive_portal::definition().clone(),
+            crate::generated::wild_growth::definition().clone(),
+        ] {
+            let mut simulation = uprising_game(2);
+            let [hit] = library_top_first(&mut simulation, vec![hit.clone()])
+                .try_into()
+                .unwrap();
+            let before = battlefield_objects(&simulation).unwrap();
+            let carnosaur = hand_card(&mut simulation, carnosaur_card());
+            simulation
+                .state
+                .move_card(carnosaur, Zone::Battlefield)
+                .unwrap();
+            queue_entry_triggers(&mut simulation, &before).unwrap();
+            assert_eq!(simulation.ability_stack.len(), 1);
+            resolve_pending_abilities(&mut simulation).unwrap();
+            assert_eq!(
+                simulation.state.zone_of(hit).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER),
+                "{}",
+                simulation.definitions[&hit].name
+            );
+            assert_eq!(library_size(&simulation), 2);
+        }
+    }
+
+    #[test]
+    fn carnosaur_discover_of_the_one_ring_is_a_cast() {
+        // The Ring's "if you cast it" protection triggers when discover casts it, and the
+        // Ring's entry triggers resolve before anything below the discover.
+        let mut simulation = uprising_game(2);
+        let [ring] = library_top_first(
+            &mut simulation,
+            vec![crate::generated::the_one_ring::definition().clone()],
+        )
+        .try_into()
+        .unwrap();
+        let before = battlefield_objects(&simulation).unwrap();
+        let carnosaur = hand_card(&mut simulation, carnosaur_card());
+        simulation
+            .state
+            .move_card(carnosaur, Zone::Battlefield)
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(ring).unwrap(), Zone::Battlefield);
+        assert!(simulation.protected_until_next_turn);
+        assert_eq!(simulation.resolving_cast, None);
+        // An empty library discovers nothing.
+        let mut simulation = uprising_game(0);
+        let before = battlefield_objects(&simulation).unwrap();
+        let carnosaur = hand_card(&mut simulation, carnosaur_card());
+        simulation
+            .state
+            .move_card(carnosaur, Zone::Battlefield)
+            .unwrap();
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
+        assert!(
+            simulation
+                .state
+                .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn carnosaur_hand_damage_ability_is_never_activated() {
+        let mut simulation = uprising_game(2);
+        let carnosaur = register_battlefield(&mut simulation, carnosaur_card());
+        simulation
+            .state
+            .object_mut(carnosaur)
+            .unwrap()
+            .summoning_sick = false;
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, 6)
+            .unwrap();
+        hand_card(&mut simulation, carnosaur_card());
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+    }
+
+    fn dracosaur() -> CardDefinition {
+        crate::generated::bonehoard_dracosaur::definition().clone()
+    }
+
+    fn token_names(simulation: &Simulation) -> Vec<String> {
+        simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| simulation.state.is_token(**card))
+            .map(|card| simulation.definitions[card].name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn dracosaur_upkeep_exiles_two_makes_tokens_by_kind_and_they_are_played() {
+        let mut simulation = uprising_game(2);
+        let [land, rock] =
+            library_top_first(&mut simulation, vec![forest(), mana_rock("Exiled rock", 2)])
+                .try_into()
+                .unwrap();
+        register_battlefield(&mut simulation, dracosaur());
+        let mut hand_land = forest();
+        hand_land.name = "Hand Forest".into();
+        let hand_land = hand_card(&mut simulation, hand_land);
+        transition_to(&mut simulation, Phase::Beginning, Step::Upkeep).unwrap();
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        for card in [land, rock] {
+            assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Exile);
+            assert!(
+                simulation
+                    .state
+                    .may_play_from_exile(card, GOLDFISH_PLAYER)
+                    .unwrap()
+            );
+        }
+        let mut tokens = token_names(&simulation);
+        tokens.sort();
+        assert_eq!(tokens, ["Dinosaur Token", "Treasure Token"]);
+        assert_eq!(library_size(&simulation), 2);
+
+        // The exiled land is the land drop (the hand land keeps); the rock is cast from exile.
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        play_available_lands(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(hand_land).unwrap(),
             Zone::Hand(GOLDFISH_PLAYER)
         );
+        add_green(&mut simulation, 2);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(rock).unwrap(), Zone::Battlefield);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn dracosaur_tokens_depend_on_the_exiled_kinds_and_permission_ends_in_cleanup() {
+        for (cards, expected) in [
+            (vec![forest(), forest()], vec!["Dinosaur Token"]),
+            (
+                vec![mana_rock("A", 2), mana_rock("B", 2)],
+                vec!["Treasure Token"],
+            ),
+        ] {
+            let mut simulation = uprising_game(0);
+            let exiled = library_top_first(&mut simulation, cards);
+            register_battlefield(&mut simulation, dracosaur());
+            transition_to(&mut simulation, Phase::Beginning, Step::Upkeep).unwrap();
+            run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+            assert_eq!(token_names(&simulation), expected);
+            simulation.state.finish_turn().unwrap();
+            for card in exiled {
+                assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Exile);
+                assert!(
+                    !simulation
+                        .state
+                        .may_play_from_exile(card, GOLDFISH_PLAYER)
+                        .unwrap()
+                );
+            }
+        }
+        // An empty library exiles nothing, makes nothing, and does not lose the game.
+        let mut simulation = uprising_game(0);
+        register_battlefield(&mut simulation, dracosaur());
+        transition_to(&mut simulation, Phase::Beginning, Step::Upkeep).unwrap();
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        assert!(token_names(&simulation).is_empty());
+        assert_eq!(simulation.outcome, GoldfishOutcome::TurnLimit);
     }
 
     fn alt_cost_modal_instants() -> [CardDefinition; 3] {
@@ -13918,32 +15025,104 @@ mod tests {
     }
 
     #[test]
-    fn flail_and_vaultborn_are_held_never_cast_but_fanatic_is_cast() {
+    fn flail_fanatic_and_vaultborn_are_all_cast() {
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
-        let mut held = Vec::new();
-        let mut fanatic_card = None;
+        let mut cast = Vec::new();
         for card in flail_fanatic_vaultborn() {
-            if crate::ir::is_fanatic_of_rhonas_card(&card) {
-                assert!(is_castable_card(&card));
-                fanatic_card = Some(hand_card(&mut simulation, card));
-            } else {
-                assert!(!is_castable_card(&card), "{}", card.name);
-                held.push(hand_card(&mut simulation, card));
-            }
+            assert!(is_castable_card(&card), "{}", card.name);
+            cast.push(hand_card(&mut simulation, card));
         }
         add_green(&mut simulation, 12);
         while cast_next_permanent(&mut simulation).unwrap() {}
-        for card in held {
+        for card in cast {
+            assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Battlefield);
+        }
+    }
+
+    fn vaultborn() -> CardDefinition {
+        crate::generated::vaultborn_tyrant::definition().clone()
+    }
+
+    #[test]
+    fn vaultborn_gains_and_draws_for_itself_and_each_big_creature_entering() {
+        // Cast: it triggers for itself (6 power).
+        let mut simulation = uprising_game(5);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        let tyrant = hand_card(&mut simulation, vaultborn());
+        add_green(&mut simulation, 7);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(tyrant).unwrap(), Zone::Battlefield);
+        assert!(simulation.ability_stack.is_empty());
+        assert_eq!(simulation.cards_drawn, 1);
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life + 3
+        );
+
+        // Another creature with power 4 or greater triggers it; power 3 does not.
+        for (power, expected) in [(4, 1), (3, 0)] {
+            let mut simulation = uprising_game(5);
+            register_battlefield(&mut simulation, vaultborn());
+            let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+            hand_card(&mut simulation, big("Other", power));
+            add_green(&mut simulation, 2);
+            assert!(cast_next_permanent(&mut simulation).unwrap());
+            assert_eq!(simulation.cards_drawn, expected, "power {power}");
             assert_eq!(
-                simulation.state.zone_of(card).unwrap(),
-                Zone::Hand(GOLDFISH_PLAYER)
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                life + 3 * i32::try_from(expected).unwrap()
             );
         }
-        assert_eq!(
-            simulation.state.zone_of(fanatic_card.unwrap()).unwrap(),
-            Zone::Battlefield
-        );
+
+        // "This" triggers whatever its own power; an opponent's big creature never does.
+        let mut weak = vaultborn();
+        weak.power = 1;
+        let mut simulation = uprising_game(5);
+        let rival = register_battlefield(&mut simulation, big("Rival", 6));
+        simulation.state.object_mut(rival).unwrap().controller = OPPONENTS[0];
+        hand_card(&mut simulation, weak);
+        add_green(&mut simulation, 7);
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.cards_drawn, 1);
+
+        // Two Tyrants entering together: each triggers for itself and for the other.
+        let mut simulation = uprising_game(5);
+        let first = hand_card(&mut simulation, vaultborn());
+        let mut second = vaultborn();
+        second.name = "Vaultborn Tyrant 2".into();
+        let second = hand_card(&mut simulation, second);
+        let before = battlefield_objects(&simulation).unwrap();
+        for card in [first, second] {
+            simulation.state.move_card(card, Zone::Battlefield).unwrap();
+        }
+        queue_entry_triggers(&mut simulation, &before).unwrap();
+        assert_eq!(simulation.ability_stack.len(), 4);
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.cards_drawn, 4);
+    }
+
+    #[test]
+    fn vaultborn_is_never_destroyed_by_the_disk_policy() {
+        let mut simulation = activation_game(20);
+        let disk = register_battlefield(&mut simulation, nevinyrrals_disk());
+        simulation.state.set_tapped(disk, false).unwrap();
+        register_battlefield(&mut simulation, forest());
+        register_battlefield(&mut simulation, vaultborn());
+        for index in 0..3 {
+            register_zone(
+                &mut simulation,
+                mana_rock(&format!("Opposing {index}"), 2),
+                OPPONENTS[0],
+                Zone::Battlefield,
+            );
+        }
+        // Without the Tyrant the wipe would fire (3 opposing > 2 own); with it, declined.
+        let before = simulation.state.clone();
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before);
+        assert!(has_dies_trigger(&vaultborn()));
+        assert!(!has_dies_trigger(&garruk()));
     }
 
     #[test]
@@ -13971,6 +15150,533 @@ mod tests {
                 pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(),
                 expected
             );
+        }
+    }
+
+    fn flail_card() -> CardDefinition {
+        crate::generated::conquerors_flail::definition().clone()
+    }
+
+    fn colored(name: &str, cost: Vec<ManaSymbol>, creature_card: bool) -> CardDefinition {
+        let mut card = if creature_card {
+            creature(name, 1)
+        } else {
+            mana_rock(name, 1)
+        };
+        card.mana_cost = cost;
+        card
+    }
+
+    fn untapped_forests(simulation: &mut Simulation, count: usize) {
+        for index in 0..count {
+            let mut land = forest();
+            land.name = format!("Pay Forest {index}");
+            register_battlefield(simulation, land);
+        }
+    }
+
+    #[test]
+    fn flail_boosts_its_creature_by_the_colors_among_own_permanents() {
+        let mut simulation = activation_game(20);
+        let flail = register_battlefield(&mut simulation, flail_card());
+        let bear = register_battlefield(
+            &mut simulation,
+            colored("Green Bear", vec![ManaSymbol::Green], true),
+        );
+        let other = register_battlefield(&mut simulation, creature("Other", 2));
+        let base = dynamic_characteristics(&simulation, bear).unwrap().power;
+        // Unattached: no boost.
+        assert_eq!(
+            colors_among_permanents(&simulation, GOLDFISH_PLAYER).unwrap(),
+            1
+        );
+        simulation.state.attach(flail, bear).unwrap();
+        let boosted = dynamic_characteristics(&simulation, bear).unwrap();
+        assert_eq!(boosted.power, base + 1);
+        assert_eq!(
+            dynamic_characteristics(&simulation, other).unwrap().power,
+            3
+        );
+        // A red-green permanent adds red once; a second green permanent adds nothing; an
+        // opponent's blue permanent does not count.
+        register_battlefield(
+            &mut simulation,
+            colored(
+                "Gruul rock",
+                vec![ManaSymbol::Red, ManaSymbol::Green],
+                false,
+            ),
+        );
+        register_battlefield(
+            &mut simulation,
+            colored("Green rock", vec![ManaSymbol::Green], false),
+        );
+        register_zone(
+            &mut simulation,
+            colored("Blue rock", vec![ManaSymbol::Blue], false),
+            OPPONENTS[0],
+            Zone::Battlefield,
+        );
+        let boosted = dynamic_characteristics(&simulation, bear).unwrap();
+        assert_eq!(boosted.power, base + 2);
+        assert_eq!(boosted.toughness, 3 + 2);
+        // A red token's recorded color counts too.
+        let token = simulation
+            .state
+            .create_token("Red Token", GOLDFISH_PLAYER)
+            .unwrap();
+        Arc::make_mut(&mut simulation.definitions).insert(token, mana_rock("Red Token", 0));
+        simulation
+            .token_colors
+            .insert(token, vec![crate::ir::Color::White]);
+        assert_eq!(
+            dynamic_characteristics(&simulation, bear).unwrap().power,
+            base + 3
+        );
+    }
+
+    #[test]
+    fn flail_equips_an_attack_ready_creature_once_before_combat() {
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let flail = register_battlefield(&mut simulation, flail_card());
+        let sick = register_battlefield(
+            &mut simulation,
+            colored("Sick Bear", vec![ManaSymbol::Green], true),
+        );
+        simulation.state.object_mut(sick).unwrap().summoning_sick = true;
+        let ready = register_battlefield(
+            &mut simulation,
+            colored("Ready Bear", vec![ManaSymbol::Green], true),
+        );
+        simulation.state.object_mut(ready).unwrap().summoning_sick = false;
+        untapped_forests(&mut simulation, 2);
+        assert!(activate_equip(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.object(flail).unwrap().attached_to,
+            Some(simulation.state.card(ready).unwrap().object_id)
+        );
+        assert_eq!(
+            dynamic_characteristics(&simulation, ready).unwrap().power,
+            3 + 1
+        );
+        // Already attached to a creature: never moved or re-equipped.
+        untapped_forests(&mut simulation, 2);
+        assert!(!activate_equip(&mut simulation).unwrap());
+        simulation.state.validate_invariants().unwrap();
+
+        // Only a summoning-sick creature: not before combat, but after it.
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let flail = register_battlefield(&mut simulation, flail_card());
+        let sick = register_battlefield(&mut simulation, creature("Sick", 1));
+        simulation.state.object_mut(sick).unwrap().summoning_sick = true;
+        untapped_forests(&mut simulation, 2);
+        assert!(!activate_equip(&mut simulation).unwrap());
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        assert!(activate_equip(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.object(flail).unwrap().attached_to,
+            Some(simulation.state.card(sick).unwrap().object_id)
+        );
+
+        // No mana or no creature: nothing happens.
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        register_battlefield(&mut simulation, flail_card());
+        register_battlefield(&mut simulation, creature("Bear", 1));
+        let before = simulation.state.clone();
+        assert!(!activate_equip(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before);
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        register_battlefield(&mut simulation, flail_card());
+        untapped_forests(&mut simulation, 2);
+        assert!(!activate_equip(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn flail_never_equips_a_temporary_creature_or_taps_an_attacker_before_combat() {
+        // A crewed Vehicle is a creature only until end of turn: never a target.
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        register_battlefield(&mut simulation, flail_card());
+        let mole = register_battlefield(
+            &mut simulation,
+            crate::generated::mole_module::definition().clone(),
+        );
+        simulation.state.object_mut(mole).unwrap().crewed = true;
+        assert!(
+            dynamic_characteristics(&simulation, mole)
+                .unwrap()
+                .card_types
+                .contains(&CardType::Creature)
+        );
+        untapped_forests(&mut simulation, 2);
+        assert!(!activate_equip(&mut simulation).unwrap());
+
+        // Before combat, a plan that would tap an attacker (a creature with a mana ability)
+        // is declined.
+        let mut simulation = activation_game(20);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        register_battlefield(&mut simulation, flail_card());
+        let mut dork = mana_rock("Dork", 1);
+        dork.card_types = vec![CardType::Creature];
+        dork.power = 2;
+        dork.toughness = 2;
+        let mut second = dork.clone();
+        second.name = "Dork 2".into();
+        for card in [dork, second] {
+            let card = register_battlefield(&mut simulation, card);
+            simulation.state.object_mut(card).unwrap().summoning_sick = false;
+        }
+        let before = simulation.state.clone();
+        assert!(!activate_equip(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before);
+    }
+
+    #[test]
+    fn flail_becomes_unattached_when_its_creature_leaves() {
+        let mut simulation = activation_game(20);
+        let flail = register_battlefield(&mut simulation, flail_card());
+        let bear = register_battlefield(&mut simulation, creature("Bear", 1));
+        simulation.state.attach(flail, bear).unwrap();
+        simulation.state.move_card(bear, Zone::Exile).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.state.object(flail).unwrap().attached_to, None);
+        assert_eq!(simulation.state.zone_of(flail).unwrap(), Zone::Battlefield);
+    }
+
+    fn rings_of_brighthearth() -> CardDefinition {
+        crate::generated::rings_of_brighthearth::definition().clone()
+    }
+
+    /// A goldfish game with Rings of Brighthearth, one fetch land, `lands` matching lands in the
+    /// library, `forests` untapped Forests, and an unaffordable commander.
+    fn rings_fetch_game(lands: usize, forests: usize) -> (Simulation, CardInstanceId) {
+        let mut simulation = prepare_game(
+            &[commander_named("Commander", vec![ManaSymbol::Generic(9)])],
+            0,
+            71,
+        )
+        .unwrap();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let fetch = fetches()[0].clone();
+        for index in 0..lands {
+            let mut land = fetch_test_land(&fetch);
+            land.name = format!("Eligible {index}");
+            register_zone(
+                &mut simulation,
+                land,
+                GOLDFISH_PLAYER,
+                Zone::Library(GOLDFISH_PLAYER),
+            );
+        }
+        let fetch = register_battlefield(&mut simulation, fetch);
+        register_battlefield(&mut simulation, rings_of_brighthearth());
+        untapped_forests(&mut simulation, forests);
+        (simulation, fetch)
+    }
+
+    fn eligible_on_battlefield(simulation: &Simulation) -> usize {
+        simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| simulation.definitions[*card].name.starts_with("Eligible"))
+            .count()
+    }
+
+    #[test]
+    fn rings_copies_a_fetch_search_when_two_lands_remain_and_mana_is_spare() {
+        let (mut simulation, fetch) = rings_fetch_game(2, 2);
+        activate_available_searches(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(fetch).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(simulation.rings_copies, 1);
+        assert_eq!(eligible_on_battlefield(&simulation), 2);
+        assert!(simulation.ability_stack.is_empty());
+        // The {2} was paid by the two Forests; the life was paid once.
+        assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 39);
+        let tapped_forests = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| {
+                simulation.definitions[*card].name.starts_with("Pay Forest")
+                    && simulation.state.object(**card).unwrap().tapped
+            })
+            .count();
+        assert_eq!(tapped_forests, 2);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn rings_declines_useless_unpayable_or_costly_fetch_copies() {
+        // One eligible land: the copy would leave the original with nothing to find.
+        let (mut simulation, _) = rings_fetch_game(1, 2);
+        activate_available_searches(&mut simulation).unwrap();
+        assert_eq!(simulation.rings_copies, 0);
+        assert_eq!(eligible_on_battlefield(&simulation), 1);
+        // No mana for the {2}.
+        let (mut simulation, _) = rings_fetch_game(2, 1);
+        activate_available_searches(&mut simulation).unwrap();
+        assert_eq!(simulation.rings_copies, 0);
+        assert_eq!(eligible_on_battlefield(&simulation), 1);
+        // Paying would make this turn's best castable card unaffordable.
+        let (mut simulation, _) = rings_fetch_game(2, 2);
+        hand_card(&mut simulation, creature("Bear", 2));
+        activate_available_searches(&mut simulation).unwrap();
+        assert_eq!(simulation.rings_copies, 0);
+        assert_eq!(eligible_on_battlefield(&simulation), 1);
+        // Without Rings nothing is copied.
+        let (mut simulation, _) = rings_fetch_game(2, 2);
+        let rings = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .find(|card| crate::ir::is_rings_of_brighthearth_card(&simulation.definitions[card]))
+            .unwrap();
+        simulation.state.move_card(rings, Zone::Exile).unwrap();
+        activate_available_searches(&mut simulation).unwrap();
+        assert_eq!(simulation.rings_copies, 0);
+        assert_eq!(eligible_on_battlefield(&simulation), 1);
+    }
+
+    #[test]
+    fn rings_copies_aggravated_assault_for_a_second_extra_combat() {
+        let (mut simulation, _, attacker) = assault_board(2, 5);
+        register_battlefield(&mut simulation, rings_of_brighthearth());
+        assert!(is_castable_card(&rings_of_brighthearth()));
+        simulation.state.set_tapped(attacker, true).unwrap();
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        assert!(activate_aggravated_assault(&mut simulation).unwrap());
+        assert_eq!(simulation.rings_copies, 1);
+        assert!(!simulation.state.object(attacker).unwrap().tapped);
+        assert_eq!(simulation.state.turn.additional_combat_main_pairs, 2);
+
+        // Only the Assault's own {3}{R}{R}: the copy is declined, one extra combat.
+        let (mut simulation, _, _) = assault_board(2, 3);
+        register_battlefield(&mut simulation, rings_of_brighthearth());
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        assert!(activate_aggravated_assault(&mut simulation).unwrap());
+        assert_eq!(simulation.rings_copies, 0);
+        assert_eq!(simulation.state.turn.additional_combat_main_pairs, 1);
+    }
+
+    #[test]
+    fn decks_with_rings_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..4 {
+            let mut rings = rings_of_brighthearth();
+            rings.name = format!("Rings {index}");
+            deck.push(rings);
+            for (offset, mut fetch) in fetches().into_iter().enumerate() {
+                fetch.name = format!("{} {index} {offset}", fetch.name);
+                deck.push(fetch);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 10).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 10).unwrap());
+        }
+    }
+
+    fn commune() -> CardDefinition {
+        crate::generated::commune_with_dinosaurs::definition().clone()
+    }
+
+    fn jeskas_will() -> CardDefinition {
+        crate::generated::jeskas_will::definition().clone()
+    }
+
+    #[test]
+    fn last_resort_spells_are_exact_and_never_ordinary_castables() {
+        assert!(is_commune_with_dinosaurs(&commune()));
+        assert!(is_last_resort_spell(&jeskas_will()));
+        for card in [commune(), jeskas_will()] {
+            assert!(!is_castable_card(&card), "{}", card.name);
+            assert!(is_last_resort_spell(&card));
+        }
+        let mut changed = commune();
+        changed.mana_cost = vec![ManaSymbol::Generic(1)];
+        assert!(!is_last_resort_spell(&changed));
+        assert!(is_dinosaur_card(&vaultborn()));
+        assert!(!is_dinosaur_card(&creature("Bear", 2)));
+        validate_runtime_capabilities(&[commune(), jeskas_will()]).unwrap();
+    }
+
+    #[test]
+    fn commune_takes_a_land_without_one_in_hand_otherwise_the_best_dinosaur() {
+        for (land_in_hand, expect_land) in [(false, true), (true, false)] {
+            let mut simulation = uprising_game(3);
+            transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+            let [rock, land, small, big, saga] = library_top_first(
+                &mut simulation,
+                vec![
+                    mana_rock("Rock", 2),
+                    forest(),
+                    vaultborn(),
+                    carnosaur_card(),
+                    crate::generated::urzas_saga::definition().clone(),
+                ],
+            )
+            .try_into()
+            .unwrap();
+            if land_in_hand {
+                let mut hand_land = forest();
+                hand_land.name = "Hand Forest".into();
+                hand_card(&mut simulation, hand_land);
+            }
+            let spell = hand_card(&mut simulation, commune());
+            untapped_forests(&mut simulation, 1);
+            assert!(cast_last_resort_spell(&mut simulation).unwrap());
+            assert_eq!(
+                simulation.state.zone_of(spell).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+            // Vaultborn Tyrant (7) beats Trumpeting Carnosaur (6).
+            let (taken, kept_small) = if expect_land {
+                (land, big)
+            } else {
+                (small, land)
+            };
+            assert_eq!(
+                simulation.state.zone_of(taken).unwrap(),
+                Zone::Hand(GOLDFISH_PLAYER)
+            );
+            assert_eq!(
+                simulation.state.zone_of(kept_small).unwrap(),
+                Zone::Library(GOLDFISH_PLAYER)
+            );
+            // The rest go to the bottom in the order they were looked at; the three cards
+            // below them are now on top.
+            let library = simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER));
+            assert_eq!(library.len(), 7);
+            let expected: Vec<_> = [rock, land, small, big, saga]
+                .into_iter()
+                .filter(|card| *card != taken)
+                .rev()
+                .collect();
+            assert_eq!(&library[..4], expected.as_slice());
+        }
+        // Never without its {G}.
+        let mut simulation = uprising_game(5);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        hand_card(&mut simulation, commune());
+        let before = simulation.state.clone();
+        assert!(!cast_last_resort_spell(&mut simulation).unwrap());
+        assert_eq!(simulation.state, before);
+    }
+
+    #[test]
+    fn jeskas_will_exiles_three_playable_this_turn() {
+        let mut simulation = uprising_game(2);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let exiled = library_top_first(
+            &mut simulation,
+            vec![
+                forest(),
+                mana_rock("Cheap rock", 1),
+                mana_rock("Big rock", 9),
+            ],
+        );
+        let spell = hand_card(&mut simulation, jeskas_will());
+        for index in 0..3 {
+            let mut land = mountain();
+            land.name = format!("Pay Mountain {index}");
+            register_battlefield(&mut simulation, land);
+        }
+        untapped_forests(&mut simulation, 1);
+        assert!(cast_last_resort_spell(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(spell).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        // The first mode is never chosen: no mana is added.
+        assert_eq!(pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(), 0);
+        for card in &exiled {
+            assert_eq!(simulation.state.zone_of(*card).unwrap(), Zone::Exile);
+            assert!(
+                simulation
+                    .state
+                    .may_play_from_exile(*card, GOLDFISH_PLAYER)
+                    .unwrap()
+            );
+        }
+        assert_eq!(library_size(&simulation), 2);
+        // The main-phase loop then plays the land and the affordable rock from exile.
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(exiled[0]).unwrap(),
+            Zone::Battlefield
+        );
+        assert_eq!(
+            simulation.state.zone_of(exiled[1]).unwrap(),
+            Zone::Battlefield
+        );
+        assert_eq!(simulation.state.zone_of(exiled[2]).unwrap(), Zone::Exile);
+        simulation.state.validate_invariants().unwrap();
+    }
+
+    #[test]
+    fn last_resort_spells_wait_for_ordinary_casts_and_survive_cleanup_first() {
+        // A castable creature is cast first; Commune only with the mana left over.
+        let mut simulation = uprising_game(5);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let spell = hand_card(&mut simulation, commune());
+        let bear = hand_card(&mut simulation, creature("Bear", 2));
+        untapped_forests(&mut simulation, 2);
+        main_phase(&mut simulation, Phase::PrecombatMain).unwrap();
+        assert_eq!(simulation.state.zone_of(bear).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(spell).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // Cleanup discards a held card before a last-resort spell.
+        let mut simulation = uprising_game(5);
+        let spell = hand_card(&mut simulation, commune());
+        for index in 0..6 {
+            hand_card(&mut simulation, creature(&format!("Filler {index}"), 2));
+        }
+        let held = hand_card(
+            &mut simulation,
+            crate::generated::coercive_portal::definition().clone(),
+        );
+        cleanup_hand(&mut simulation).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(held).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(spell).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn decks_with_last_resort_spells_simulate_deterministically() {
+        let mut deck = deterministic_deck();
+        for index in 0..4 {
+            for mut card in [
+                commune(),
+                jeskas_will(),
+                vaultborn(),
+                carnosaur_card(),
+                dracosaur(),
+            ] {
+                card.name = format!("{} {index}", card.name);
+                deck.push(card);
+            }
+        }
+        validate_runtime_capabilities(&deck).unwrap();
+        for seed in 1..=10 {
+            let first = simulate(&deck, 0, seed, 12).unwrap();
+            assert_eq!(first, simulate(&deck, 0, seed, 12).unwrap());
         }
     }
 
