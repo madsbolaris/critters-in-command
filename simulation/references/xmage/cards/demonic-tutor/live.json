@@ -1,0 +1,69 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3365cf7914525ccf8703a391075ddb04050ec1f2ae6572e1a1e57fa56fcc2ad2",
+  "adapter_source_sha256": "ede9cc5fa6e784f49673fc73441745dc0d2beb267e0fd19ee81c1eb1f994ed5f",
+  "prompt_sha256": "9d6089f031b2a38a7f37b65c866a1b6918f333c959b66a23967f7c9902c15734",
+  "scenarios": {
+    "tutor-artifact": {
+      "method": "tutorsAnArtifactIntoHand",
+      "status": "passed",
+      "semantics": [
+        "search your library for a card and put that card into your hand",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "tutor-creature": {
+      "method": "tutorsACreatureIntoHand",
+      "status": "passed",
+      "semantics": [
+        "the search is for any card: a creature card can be found"
+      ]
+    },
+    "tutor-land": {
+      "method": "tutorsALandIntoHand",
+      "status": "passed",
+      "semantics": [
+        "the search is for any card: a land card can be found"
+      ]
+    },
+    "no-discard": {
+      "method": "otherHandCardsAreKept",
+      "status": "passed",
+      "semantics": [
+        "nothing is discarded",
+        "the other hand cards stay in hand"
+      ]
+    },
+    "empty-library": {
+      "method": "emptyLibraryFindsNothingAndResolves",
+      "status": "passed",
+      "semantics": [
+        "with no card in the library the search finds nothing",
+        "the spell still resolves to the graveyard"
+      ]
+    },
+    "cost": {
+      "method": "costsOneAndBlack",
+      "status": "passed",
+      "semantics": [
+        "mana cost {1}{B}",
+        "two lands are tapped to cast it"
+      ]
+    },
+    "sorcery-timing": {
+      "method": "cannotBeCastInCombat",
+      "status": "passed",
+      "semantics": [
+        "sorcery: not castable outside a main phase"
+      ]
+    },
+    "no-life-change": {
+      "method": "tutorChangesNoLifeTotal",
+      "status": "passed",
+      "semantics": [
+        "the spell deals no damage and gains no life"
+      ]
+    }
+  }
+}

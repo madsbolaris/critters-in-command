@@ -1,0 +1,12 @@
+{
+  "name": "Demonic Tutor",
+  "slug": "demonic-tutor",
+  "xmage_class": "DemonicTutor",
+  "xmage_package": "mage.cards.d",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3365cf7914525ccf8703a391075ddb04050ec1f2ae6572e1a1e57fa56fcc2ad2",
+  "generated_module": "demonic_tutor",
+  "adapter_class": "CicGeneratedDemonicTutorTest"
+}

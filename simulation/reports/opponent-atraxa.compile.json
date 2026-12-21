@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 22,
-  "unsupported_cards": 78,
+  "supported_cards": 23,
+  "unsupported_cards": 77,
   "cards": [
     {
       "name": "Atraxa, Praetors' Voice",
@@ -1375,9 +1375,45 @@
     {
       "name": "Demonic Tutor",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Demonic Tutor",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Black"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": false
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Farewell",

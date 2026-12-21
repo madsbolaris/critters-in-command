@@ -198,11 +198,22 @@ const GAMBLE_STATEMENTS: &[&str] = &[
     "this.getSpellAbility().addEffect(effect)",
 ];
 
+const DEMONIC_TUTOR_IMPORTS: &[&str] = &[
+    "mage.abilities.effects.common.search.SearchLibraryPutInHandEffect",
+    "mage.target.common.TargetCardInLibrary",
+];
+
+const DEMONIC_TUTOR_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.SORCERY}, "{1}{B}")"#,
+    "this.getSpellAbility().addEffect(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true))",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Trickery,
     Reckless,
     Gamble,
+    DemonicTutor,
 }
 
 fn spell(targets: Vec<crate::ir::TargetSpec>, effects: Vec<Effect>) -> Ability {
@@ -235,6 +246,9 @@ pub fn extract_random_spells(
     if card_class(source).is_ok_and(|class| class == "Gamble") {
         claimed.push(Shape::Gamble);
     }
+    if card_class(source).is_ok_and(|class| class == "DemonicTutor") {
+        claimed.push(Shape::DemonicTutor);
+    }
     let shape = match claimed.as_slice() {
         [] => return Ok(None),
         [shape] => *shape,
@@ -249,6 +263,7 @@ pub fn extract_random_spells(
         Shape::Trickery => TRICKERY_STATEMENTS,
         Shape::Reckless => RECKLESS_STATEMENTS,
         Shape::Gamble => GAMBLE_STATEMENTS,
+        Shape::DemonicTutor => DEMONIC_TUTOR_STATEMENTS,
     };
     let statements = split_statements(&body)?;
     if statements.len() != templates.len() {
@@ -276,12 +291,13 @@ pub fn extract_random_spells(
     let local = match shape {
         Shape::Trickery => Some((TRICKERY_EFFECT_NAME, TRICKERY_EFFECT)),
         Shape::Reckless => Some((RECKLESS_EFFECT_NAME, RECKLESS_EFFECT)),
-        Shape::Gamble => None,
+        Shape::Gamble | Shape::DemonicTutor => None,
     };
     let imports = match shape {
         Shape::Trickery => TRICKERY_IMPORTS,
         Shape::Reckless => RECKLESS_IMPORTS,
         Shape::Gamble => GAMBLE_IMPORTS,
+        Shape::DemonicTutor => DEMONIC_TUTOR_IMPORTS,
     };
     for import in imports {
         if !source.contains(&format!("import {import};")) {
@@ -360,6 +376,19 @@ pub fn extract_random_spells(
                 "TargetCardInLibrary",
                 "DiscardControllerEffect",
             ]
+        }
+        Shape::DemonicTutor => {
+            card.abilities = vec![spell(
+                vec![],
+                vec![Effect::SearchLibraryPutInHand {
+                    filter: crate::ir::any_card_search_filter(),
+                    reveal: false,
+                }],
+            )];
+            if !crate::ir::is_demonic_tutor_card(&card) {
+                bail!("unmapped Demonic Tutor card shape");
+            }
+            &["SearchLibraryPutInHandEffect", "TargetCardInLibrary"]
         }
     };
     Ok(Some((

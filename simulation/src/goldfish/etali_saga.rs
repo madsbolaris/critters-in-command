@@ -56,12 +56,14 @@
 //! - **What may be cast.** A hit is cast if its compiled definition passes the goldfish runtime
 //!   preflight (`validate_runtime_capabilities`; an opponent card needs a supported definition
 //!   in its profile's compile report, `reports/opponent-<id>.compile.json`) and it is a card the
-//!   goldfish would cast: a free-castable permanent (`is_free_castable_permanent`) or a
-//!   castable land-search sorcery. Casting such a card for free never costs anything, so it is
-//!   always beneficial. Every other hit stays exiled: unsupported opponent cards (no compiled
-//!   definition: what is missing is listed in the report), held cards, instants.
-//!   Permanents are cast first (highest mana value first), then sorceries; each spell resolves
-//!   with its own entry triggers before the next.
+//!   goldfish would cast: a free-castable permanent (`is_free_castable_permanent`), a
+//!   castable land-search sorcery, or Demonic Tutor (its pick:
+//!   `random_spells::choose_free_tutor_target`). Casting such a card for free never costs
+//!   anything, so it is always beneficial. Every other hit stays exiled: unsupported opponent
+//!   cards (no compiled definition: what is missing is listed in the report), held cards,
+//!   instants. Permanents are cast first (highest mana value first), then land-search
+//!   sorceries, then Demonic Tutor (it sees the board the other hits made); each spell
+//!   resolves with its own entry triggers before the next.
 //! - Cards owned by an opponent leave the game with that opponent (CR 800.4a,
 //!   `remove_cards_of_eliminated_owners`).
 //! - **Transform** `{9}{G/P}` (sorcery speed, `activate_etali_transform`): before combat, when
@@ -614,13 +616,27 @@ fn materialize_opponent_libraries(simulation: &mut Simulation) -> Result<()> {
     Ok(())
 }
 
-/// A card the goldfish casts for free: a free-castable permanent or a castable land-search
-/// sorcery.
-fn free_cast_kind(definition: &CardDefinition) -> Option<bool> {
+/// How the goldfish casts a card for free (`free_cast_kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum FreeCast {
+    /// Demonic Tutor (`ir::is_demonic_tutor_card`): its search picks
+    /// `random_spells::choose_free_tutor_target`.
+    Tutor,
+    /// A castable land-search sorcery.
+    SearchSorcery,
+    /// A free-castable permanent.
+    Permanent,
+}
+
+/// A card the goldfish casts for free: a free-castable permanent, a castable land-search
+/// sorcery, or Demonic Tutor.
+fn free_cast_kind(definition: &CardDefinition) -> Option<FreeCast> {
     if is_free_castable_permanent(definition) {
-        Some(true)
+        Some(FreeCast::Permanent)
     } else if definition.card_types == [CardType::Sorcery] && is_castable_card(definition) {
-        Some(false)
+        Some(FreeCast::SearchSorcery)
+    } else if crate::ir::is_demonic_tutor_card(definition) {
+        Some(FreeCast::Tutor)
     } else {
         None
     }
@@ -635,8 +651,7 @@ pub(super) fn resolve_etali_trigger(
         bail!("Etali trigger of a passive opponent reached runtime");
     }
     count(simulation, "etali_triggers");
-    // (card, is_permanent)
-    let mut hits: Vec<(CardInstanceId, bool)> = Vec::new();
+    let mut hits: Vec<(CardInstanceId, FreeCast)> = Vec::new();
     // The goldfish's own library.
     while let Some(&top) = simulation
         .state
@@ -650,7 +665,7 @@ pub(super) fn resolve_etali_trigger(
             continue;
         }
         match free_cast_kind(definition) {
-            Some(permanent) => hits.push((top, permanent)),
+            Some(kind) => hits.push((top, kind)),
             None => count(simulation, "etali_own_hit_not_cast"),
         }
         break;
@@ -694,18 +709,19 @@ pub(super) fn resolve_etali_trigger(
             simulation
                 .state
                 .register_card(card.name.clone(), opponent, Zone::Exile, false)?;
-        let permanent = free_cast_kind(&definition) == Some(true);
+        let kind = free_cast_kind(&definition).context("castable hit has no free-cast kind")?;
         Arc::make_mut(&mut simulation.definitions).insert(registered, definition);
-        hits.push((registered, permanent));
+        hits.push((registered, kind));
     }
-    // Permanents first (highest mana value first), then sorceries; stable otherwise.
+    // Permanents first (highest mana value first), then land-search sorceries, then Demonic
+    // Tutor last (it sees the board the other hits made); stable otherwise.
     let mut ordered = Vec::new();
-    for (card, permanent) in hits {
+    for (card, kind) in hits {
         let value = mana_value(&simulation.definitions[&card].mana_cost)?;
-        ordered.push((std::cmp::Reverse((permanent, value)), card, permanent));
+        ordered.push((std::cmp::Reverse((kind, value)), card, kind));
     }
     ordered.sort_by_key(|(key, _, _)| *key);
-    for (_, card, permanent) in ordered {
+    for (_, card, kind) in ordered {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
@@ -723,7 +739,7 @@ pub(super) fn resolve_etali_trigger(
             },
         );
         let before = battlefield_objects(simulation)?;
-        if permanent {
+        if kind == FreeCast::Permanent {
             simulation.state.enter_battlefield(
                 card,
                 GOLDFISH_PLAYER,
@@ -733,6 +749,8 @@ pub(super) fn resolve_etali_trigger(
             )?;
             simulation.permanents_cast += 1;
             simulation.resolving_cast = Some(card);
+        } else if kind == FreeCast::Tutor {
+            super::random_spells::resolve_free_tutor(simulation, card)?;
         } else {
             let effects = simulation.definitions[&card].abilities[0].effects.clone();
             resolve_search_spell(simulation, card, GOLDFISH_PLAYER, &effects, false)?;

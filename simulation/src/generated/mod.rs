@@ -32,6 +32,7 @@ pub mod cosmic_cube;
 pub mod coveted_jewel;
 pub mod cragcrown_pathway;
 pub mod deflecting_swat;
+pub mod demonic_tutor;
 pub mod displaced_dinosaurs;
 pub mod etali_primal_conqueror;
 pub mod exploration;

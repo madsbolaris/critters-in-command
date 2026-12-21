@@ -18492,6 +18492,66 @@ mod tests {
     }
 
     #[test]
+    fn free_demonic_tutor_puts_its_pick_into_hand_and_goes_to_the_graveyard() {
+        let tutor_card = crate::generated::demonic_tutor::definition().clone();
+        validate_runtime_capabilities(std::slice::from_ref(&tutor_card)).unwrap();
+        let mut simulation = uprising_game(0);
+        let library = library_top_first(&mut simulation, vec![forest(), sol_ring_card(), forest()]);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let hand_before = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        let library_before = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .len();
+        let pick = random_spells::choose_free_tutor_target(&simulation)
+            .unwrap()
+            .unwrap();
+        assert!(library.contains(&pick));
+        let tutor = hand_card(&mut simulation, tutor_card.clone());
+        simulation.state.move_card(tutor, Zone::Stack).unwrap();
+        random_spells::resolve_free_tutor(&mut simulation, tutor).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(pick).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(tutor).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand_before + 1
+        );
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .len(),
+            library_before - 1
+        );
+        assert_eq!(simulation.metrics.etali_saga["etali_free_tutors"], 1);
+        // An empty library: nothing is found, the tutor still resolves.
+        for card in simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .to_vec()
+        {
+            simulation.state.move_card(card, Zone::Exile).unwrap();
+        }
+        let second = hand_card(&mut simulation, tutor_card);
+        simulation.state.move_card(second, Zone::Stack).unwrap();
+        random_spells::resolve_free_tutor(&mut simulation, second).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(second).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand_before + 1
+        );
+    }
+
+    #[test]
     fn opponent_libraries_are_seed_pure_and_skip_eliminated_opponents() {
         let order = |extra_shuffles: usize, eliminate: bool| {
             let mut simulation = uprising_game(1);
@@ -18582,7 +18642,8 @@ mod tests {
                 names
             })
             .collect();
-        let ramp = ["Farseek", "Nature's Lore", "Three Visits"];
+        // Ur-Dragon and Atraxa: Demonic Tutor, then the land-search sorceries.
+        let ramp = ["Demonic Tutor", "Farseek", "Nature's Lore", "Three Visits"];
         let expected: [Vec<&str>; 3] = [
             [
                 &[
@@ -18600,6 +18661,7 @@ mod tests {
                 "Sol Ring",
                 "Talisman of Dominance",
                 "Ornithopter",
+                "Demonic Tutor",
             ],
             [
                 &[

@@ -144,6 +144,78 @@ fn choose_random_tutor_target(
     Ok(best.map(|(gain, card)| (card, gain)))
 }
 
+/// Demonic Tutor's pick when Etali casts it for free (the tutor is on the stack; nothing is
+/// discarded): among library cards worth anything in hand (`hand_value` of the hand plus the
+/// card, over the hand alone), a card castable now with the mana still available first, then
+/// the greatest gain, then the lowest instance id. `None` if no card adds value; any card must
+/// still be taken if the library has one (an unqualified search cannot fail to find), so the
+/// caller then takes the lowest instance id.
+pub(super) fn choose_free_tutor_target(simulation: &Simulation) -> Result<Option<CardInstanceId>> {
+    let hand = simulation
+        .state
+        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .to_vec();
+    let before = hand_value(simulation, &hand)?;
+    let mut best: Option<((bool, u32), CardInstanceId)> = None;
+    let mut seen = std::collections::BTreeSet::new();
+    for card in simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if is_never_played_card(definition) || !seen.insert(definition.name.clone()) {
+            continue;
+        }
+        let mut after = hand.clone();
+        after.push(*card);
+        let gain = hand_value(simulation, &after)?.saturating_sub(before);
+        if gain == 0 {
+            continue;
+        }
+        let key = (castable_now(simulation, *card)?, gain);
+        if best.is_none_or(|(best_key, best_card)| {
+            key > best_key || (key == best_key && *card < best_card)
+        }) {
+            best = Some((key, *card));
+        }
+    }
+    Ok(best.map(|(_, card)| card))
+}
+
+/// Resolve a Demonic Tutor the goldfish cast for free (Etali): search for
+/// `choose_free_tutor_target` (or, if no card adds value, the lowest instance id; nothing
+/// only from an empty library), put it into the hand, shuffle, and move the tutor to its
+/// owner's graveyard.
+pub(super) fn resolve_free_tutor(simulation: &mut Simulation, card: CardInstanceId) -> Result<()> {
+    let definition = simulation.definitions[&card].clone();
+    let [search @ Effect::SearchLibraryPutInHand { .. }] =
+        definition.abilities[0].effects.as_slice()
+    else {
+        bail!("free tutor has an unexpected shape");
+    };
+    let selected = match choose_free_tutor_target(simulation)? {
+        Some(target) => Some(target),
+        None => simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .iter()
+            .copied()
+            .min(),
+    };
+    let choice = match selected {
+        Some(target) => LibrarySearchChoice::Select(vec![target]),
+        None => LibrarySearchChoice::Decline,
+    };
+    simulation.state.search_library_put_in_hand(
+        GOLDFISH_PLAYER,
+        search,
+        &simulation.definitions,
+        choice,
+    )?;
+    super::etali_saga::count(simulation, "etali_free_tutors");
+    let owner = simulation.state.card(card)?.owner;
+    simulation.state.move_card(card, Zone::Graveyard(owner))?;
+    simulation.state.validate_invariants()?;
+    Ok(())
+}
+
 /// Sorcery-timing check shared by both policies.
 fn own_main_phase_with_empty_stack(simulation: &Simulation) -> bool {
     simulation.state.turn.active_player == GOLDFISH_PLAYER

@@ -1,0 +1,14 @@
+{
+  "card": "Demonic Tutor",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "tutor-artifact", "method": "tutorsAnArtifactIntoHand", "semantics": ["search your library for a card and put that card into your hand", "the spell goes to the graveyard"]},
+    {"id": "tutor-creature", "method": "tutorsACreatureIntoHand", "semantics": ["the search is for any card: a creature card can be found"]},
+    {"id": "tutor-land", "method": "tutorsALandIntoHand", "semantics": ["the search is for any card: a land card can be found"]},
+    {"id": "no-discard", "method": "otherHandCardsAreKept", "semantics": ["nothing is discarded", "the other hand cards stay in hand"]},
+    {"id": "empty-library", "method": "emptyLibraryFindsNothingAndResolves", "semantics": ["with no card in the library the search finds nothing", "the spell still resolves to the graveyard"]},
+    {"id": "cost", "method": "costsOneAndBlack", "semantics": ["mana cost {1}{B}", "two lands are tapped to cast it"]},
+    {"id": "sorcery-timing", "method": "cannotBeCastInCombat", "semantics": ["sorcery: not castable outside a main phase"]},
+    {"id": "no-life-change", "method": "tutorChangesNoLifeTotal", "semantics": ["the spell deals no damage and gains no life"]}
+  ]
+}

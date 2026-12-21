@@ -1294,6 +1294,43 @@ pub fn flail_fanatic_vaultborn_mutations(card: &CardDefinition) -> Vec<SemanticM
                 card.abilities[0].targets = vec![crate::ir::stack_object_target()];
             }),
         ]
+    } else if crate::ir::is_demonic_tutor_card(card) {
+        structural_edits = vec![("Demonic Tutor costs {B}", |card| {
+            card.mana_cost = vec![ManaSymbol::Black];
+        })];
+        vec![
+            ("it tutors an artifact", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::artifact_card_search_filter(),
+                    reveal: false,
+                };
+            }),
+            ("it tutors a creature", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Creature],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: false,
+                };
+            }),
+            ("the tutored card is revealed", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::any_card_search_filter(),
+                    reveal: true,
+                };
+            }),
+            ("it also discards at random", |card| {
+                card.abilities[0].effects.push(E::DiscardAtRandom);
+            }),
+            ("it never tutors", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("it targets a spell", |card| {
+                card.abilities[0].targets = vec![crate::ir::stack_object_target()];
+            }),
+        ]
     } else {
         return vec![];
     };

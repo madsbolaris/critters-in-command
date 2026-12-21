@@ -4261,9 +4261,39 @@ pub fn is_gamble_card(card: &CardDefinition) -> bool {
         && matches!(card.abilities.as_slice(), [spell] if is_gamble_spell(spell))
 }
 
-/// One of Tibalt's Trickery, Reckless Handling, or Gamble.
+/// Demonic Tutor's spell ability: "Search your library for a card and put that card into
+/// your hand. Then shuffle." (`SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false,
+/// true)`: no reveal; the third argument only changes the rules text); untargeted.
+pub fn is_demonic_tutor_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::SearchLibraryPutInHand {
+                filter: any_card_search_filter(),
+                reveal: false,
+            }]
+}
+
+/// Demonic Tutor: a nonlegendary {1}{B} sorcery whose only ability is
+/// `is_demonic_tutor_spell`. It is in no goldfish deck; it reaches the goldfish only as an
+/// Etali, Primal Conqueror hit from an opponent's library.
+pub fn is_demonic_tutor_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Black]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_demonic_tutor_spell(spell))
+}
+
+/// One of Tibalt's Trickery, Reckless Handling, Gamble, or Demonic Tutor (the tutor shares
+/// the family's search-to-hand resolution, without the random discard).
 pub fn is_random_spell_card(card: &CardDefinition) -> bool {
-    is_tibalts_trickery_card(card) || is_reckless_handling_card(card) || is_gamble_card(card)
+    is_tibalts_trickery_card(card)
+        || is_reckless_handling_card(card)
+        || is_gamble_card(card)
+        || is_demonic_tutor_card(card)
 }
 
 /// One of the spell abilities of `is_random_spell_card`.
@@ -4271,6 +4301,7 @@ pub fn is_random_spell(ability: &Ability) -> bool {
     is_tibalts_trickery_spell(ability)
         || is_reckless_handling_spell(ability)
         || is_gamble_spell(ability)
+        || is_demonic_tutor_spell(ability)
 }
 
 /// XMage's `TargetOpponent()`: exactly one opponent player. Players are not objects in any

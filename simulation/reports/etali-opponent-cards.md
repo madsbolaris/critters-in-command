@@ -24,6 +24,7 @@ definition (cast, or supported and deliberately not cast), measured from the ben
 |-------|-------|-------------|---------------------|---------|------------|
 | Baseline (72998bc) | 28 supported | - | 148 / 1,555 = 9.5% | 8.815 | 8.831 |
 | 1 | Talisman of Dominance, Ornithopter (Yuriko) | 10/10, 7/7 | 166 / 1,555 = 10.7% | 8.8145 | 8.8308 |
+| 2 | Demonic Tutor (all three) | 8/8 | 183 / 1,555 = 11.8% | 8.8135 | 8.8301 |
 
 ### Slice 1: Talisman of Dominance, Ornithopter
 
@@ -32,3 +33,22 @@ verification bundle. Added pinned bundles, XMage live suites (Talisman 10 scenar
 Ornithopter 7) and the generated Rust definitions. Both pass the goldfish runtime preflight and
 are free-castable permanents, so Etali casts them. Effect on the mean is nil (a {2} mana rock
 and a 0/2 flier arrive with Etali's 7 mana already spent).
+
+### Slice 2: Demonic Tutor
+
+The top-weighted card (1.53% of hits: it is in all three libraries). Extracted as an exact
+shape next to Gamble (`xmage_random_spells.rs`: `SearchLibraryPutInHandEffect(new
+TargetCardInLibrary(), false, true)`; the third argument only changes rules text), with
+engine scenarios for any-card tutoring without a discard, unqualified search (cannot be
+declined while the library has a card), empty library, and a three-player world; 6 semantic
+mutations. Live suite 8/8.
+
+Goldfish: Etali casts it last among the free hits (`FreeCast::Tutor`), so it sees the board
+the other hits made. The pick (`random_spells::choose_free_tutor_target`): among library
+cards that add hand value (the same values as Gamble's policy), a card castable now with the
+mana still available first, then the greatest value. A/B against "greatest value first":
+8.8135 vs 8.8140 on 2k (flat); the castable-first rule was kept. Never cast from hand: it is
+in no goldfish deck.
+
+2k: 17 free tutors, mean 8.8145 -> 8.8135 (hash 1f8c4956). 9,999: 102 free tutors, mean
+8.8308 -> 8.8301 (hash 2c896fc7).

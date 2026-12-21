@@ -103,6 +103,9 @@ pub enum RsStep {
         search: Option<usize>,
         discard: Option<usize>,
     },
+    /// Resolve the top Demonic Tutor with its search answer: tutor world card `search`
+    /// (`None` declines, legal only when nothing can be found).
+    Tutor { search: Option<usize> },
     /// The player casts world Jeska's Will `index` from their hand choosing the first mode
     /// with this opponent as its target (`None`: not chosen) and the second mode if `exile`.
     CastJeskasWill {
@@ -137,6 +140,7 @@ enum Shape {
     Trickery,
     Reckless,
     Gamble,
+    DemonicTutor,
     Jeska,
 }
 
@@ -157,6 +161,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_gamble_card(card) {
         return Some(Some(Shape::Gamble));
+    }
+    if crate::ir::is_demonic_tutor_card(card) {
+        return Some(Some(Shape::DemonicTutor));
     }
     if crate::ir::is_jeskas_will_card(card) {
         return Some(Some(Shape::Jeska));
@@ -716,6 +723,73 @@ fn reckless_cases() -> Vec<Case> {
     ]
 }
 
+/// Demonic Tutor's cases: the Gamble world, resolved with a plain search answer: any card is
+/// tutored (unrevealed, the library shuffled), nothing is discarded, and the search cannot be
+/// declined while the library has a card.
+fn demonic_tutor_cases() -> Vec<Case> {
+    use RsRole::*;
+    use RsStep::*;
+    let run = |players: usize, world: Vec<RsCard>, resolve: RsStep| RsScenario {
+        players,
+        world,
+        steps: vec![cast(0, 0, vec![]), resolve],
+    };
+    let tutor = |search: Option<usize>| Tutor { search };
+    // Library (from index 1 + hand size): Island, Bears, Trinket, Island.
+    let stocked = [Island, Bears, Trinket, Island];
+    vec![
+        (
+            "tutors-a-land",
+            run(2, reckless_world(&[], &stocked), tutor(Some(1))),
+            vec!["effect.tutor", "filter.any"],
+        ),
+        (
+            "tutors-a-creature-and-keeps-the-hand",
+            run(2, reckless_world(&[Lion], &stocked), tutor(Some(3))),
+            vec!["effect.tutor", "filter.any", "effect.no-discard"],
+        ),
+        (
+            "tutors-an-artifact",
+            run(2, reckless_world(&[Construct], &stocked), tutor(Some(4))),
+            vec!["effect.tutor", "filter.any", "effect.no-discard"],
+        ),
+        (
+            "unqualified-search-cannot-decline",
+            run(2, reckless_world(&[Lion], &stocked), tutor(None)),
+            vec!["effect.tutor", "filter.any"],
+        ),
+        (
+            "fail-to-find-from-empty-library",
+            run(2, reckless_world(&[Lion], &[]), tutor(None)),
+            vec!["effect.tutor", "library.empty"],
+        ),
+        (
+            "search-hand-card-rejected",
+            run(2, reckless_world(&[Lion], &stocked), tutor(Some(1))),
+            vec!["effect.tutor"],
+        ),
+        (
+            "plain-resolution-takes-a-card",
+            run(2, reckless_world(&[Lion], &stocked), Resolve),
+            vec!["effect.tutor"],
+        ),
+        (
+            "random-discard-answer-rejected",
+            run(
+                2,
+                reckless_world(&[Lion], &stocked),
+                reckless(Some(3), Some(1)),
+            ),
+            vec!["effect.no-discard"],
+        ),
+        (
+            "three-players-only-the-caster-searches",
+            run(3, reckless_world(&[], &stocked), tutor(Some(2))),
+            vec!["effect.tutor", "player.controller"],
+        ),
+    ]
+}
+
 /// Gamble's cases: the same world and resolution step as Reckless Handling's, but any card is
 /// tutored (unrevealed) and the random discard never deals damage.
 fn gamble_cases() -> Vec<Case> {
@@ -1192,6 +1266,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Trickery => ("tibalts-trickery", trickery_cases()),
         Shape::Reckless => ("reckless-handling", reckless_cases()),
         Shape::Gamble => ("gamble", gamble_cases()),
+        Shape::DemonicTutor => ("demonic-tutor", demonic_tutor_cases()),
         Shape::Jeska => ("jeskas-will", jeska_cases()),
     };
     Some(
@@ -1330,6 +1405,13 @@ fn step_error(
                     bottom_order,
                 })
                 .err()
+        }
+        RsStep::Tutor { search } => {
+            let search = match search {
+                Some(index) => LibrarySearchChoice::Select(vec![world_card(world, *index)?]),
+                None => LibrarySearchChoice::Decline,
+            };
+            state.resolve_top_with_search_choice(None, search).err()
         }
         RsStep::Reckless { search, discard } => {
             let search = match search {
