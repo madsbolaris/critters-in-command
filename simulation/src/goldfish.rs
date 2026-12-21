@@ -5085,6 +5085,22 @@ struct OpeningHand {
     mulligans_taken: usize,
 }
 
+/// Mulligans taken before which a weak hand is still mulliganed (`london_mulligan`): the free
+/// first one and the one to six cards. Measured on 2k same seeds: 1 -> mean 9.280, 2 -> 9.230,
+/// 3 -> 9.238 own turns.
+const SELECTIVE_MULLIGANS: usize = 2;
+
+/// Commander London mulligan (CR 103.5, 103.5c: a multiplayer game's first mulligan is free,
+/// so the hand after it is again seven cards; each later one bottoms one more card). Keeping or
+/// mulliganing is the player's free choice; the goldfish policy:
+///
+/// - always mulligan a hand with fewer than 2 or more than 5 playable lands (`count_lands_in_hand`);
+/// - with fewer than `SELECTIVE_MULLIGANS` mulligans taken (the free one, then the one to six
+///   cards), also mulligan a weak hand (`is_weak_opening_hand`): exactly 2 playable lands and no
+///   cheap ramp, or 3 or more cards the goldfish never plays. Measured on the Bello deck (2k
+///   seeds, kept seven-card hands under the plain land rule): those hands won on mean own turn
+///   10.39 and 10.51, against 9.36 after one free mulligan and 9.81 after two;
+/// - the last allowed mulligan is always kept, as is any hand once the library is empty.
 fn london_mulligan(
     state: &mut GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
@@ -5094,7 +5110,9 @@ fn london_mulligan(
             OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len());
         state.draw_cards(GOLDFISH_PLAYER, draw_count)?;
         let land_count = count_lands_in_hand(state, definitions);
-        let keep = (2..=5).contains(&land_count)
+        let keep = ((2..=5).contains(&land_count)
+            && !(mulligans_taken < SELECTIVE_MULLIGANS
+                && is_weak_opening_hand(state, definitions)?))
             || mulligans_taken == MAX_PAID_MULLIGANS + 1
             || state.cards_in(Zone::Library(GOLDFISH_PLAYER)).is_empty();
         if keep {
@@ -5111,6 +5129,42 @@ fn london_mulligan(
         state.shuffle_library(GOLDFISH_PLAYER)?;
     }
     unreachable!("the final Commander London mulligan is always kept")
+}
+
+/// A kept-but-weak opening hand (`london_mulligan`): exactly 2 playable lands and no cheap ramp
+/// (`is_cheap_ramp`), or at least 3 cards the goldfish never plays (`is_never_played_card`).
+fn is_weak_opening_hand(
+    state: &GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Result<bool> {
+    let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+    let mut cheap_ramp = 0usize;
+    for card in hand {
+        if is_cheap_ramp(&definitions[card])? {
+            cheap_ramp += 1;
+        }
+    }
+    let never_played = hand
+        .iter()
+        .filter(|card| is_never_played_card(&definitions[card]))
+        .count();
+    Ok((count_lands_in_hand(state, definitions) == 2 && cheap_ramp == 0) || never_played >= 3)
+}
+
+/// Ramp the goldfish casts first (`is_ramp_card`) that costs at most 2 mana value: Sol Ring,
+/// Lotus Petal, Birds of Paradise, Fanatic of Rhonas, Wild Growth, Utopia Sprawl, and the
+/// two-mana land searches in the Bello deck.
+fn is_cheap_ramp(card: &CardDefinition) -> Result<bool> {
+    Ok(is_castable_card(card) && is_ramp_card(card) && mana_value(&card.mana_cost)? <= 2)
+}
+
+/// A card the goldfish never plays from its hand: a held nonland card (`is_castable_card` and
+/// `is_policy_cast_spell` both false) or a held land (Urza's Saga, `is_playable_land` false).
+fn is_never_played_card(card: &CardDefinition) -> bool {
+    if card.card_types.contains(&CardType::Land) {
+        return !is_playable_land(card);
+    }
+    !is_castable_card(card) && !is_policy_cast_spell(card)
 }
 
 /// Lands in hand the goldfish will actually play (`play_available_lands`): held lands such as
@@ -5139,11 +5193,17 @@ fn bottom_after_mulligan(
     for _ in 0..count.min(state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len()) {
         let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
         let land_count = count_lands_in_hand(state, definitions);
-        // Prefer bottoming a land from a flooded hand and a spell from a land-light one; a
-        // hand of only playable lands (deep mulligans) bottoms its first card.
+        // Prefer bottoming a land from a flooded hand, otherwise a card the goldfish never
+        // plays (`is_never_played_card`), then a spell from a land-light hand; a hand of only
+        // playable lands (deep mulligans) bottoms its first card.
         let selected = if land_count > 5 {
             hand.iter()
                 .find(|card| is_playable_land(&definitions[card]))
+        } else if let Some(card) = hand
+            .iter()
+            .find(|card| is_never_played_card(&definitions[card]))
+        {
+            Some(card)
         } else if land_count <= 2 {
             hand.iter()
                 .find(|card| !is_playable_land(&definitions[card]))
@@ -7292,12 +7352,7 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         {
             continue;
         }
-        let ramp = definition.card_types.contains(&CardType::Sorcery)
-            || is_aura_ramp_card(definition)
-            || definition
-                .abilities
-                .iter()
-                .any(|ability| ability.kind == AbilityKind::Mana);
+        let ramp = is_ramp_card(definition);
         let value = mana_value(&definition.mana_cost)?;
         // Among equal priorities, a card playable from exile goes first: its permission ends
         // this turn, while a hand card keeps.
@@ -7326,6 +7381,17 @@ fn playable_cards(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         }
     }
     Ok(cards)
+}
+
+/// Ramp among castable cards (`cast_priority_order` casts it first): the castable sorceries
+/// (all land searches), Wild Growth and Utopia Sprawl, and permanents with a mana ability.
+fn is_ramp_card(definition: &CardDefinition) -> bool {
+    definition.card_types.contains(&CardType::Sorcery)
+        || is_aura_ramp_card(definition)
+        || definition
+            .abilities
+            .iter()
+            .any(|ability| ability.kind == AbilityKind::Mana)
 }
 
 fn is_castable_card(card: &CardDefinition) -> bool {
@@ -16669,6 +16735,116 @@ mod tests {
         assert_eq!(
             simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
             1
+        );
+    }
+
+    fn definitions_map(simulation: &Simulation) -> BTreeMap<CardInstanceId, CardDefinition> {
+        simulation
+            .definitions
+            .iter()
+            .map(|(card, definition)| (card, definition.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn weak_opening_hand_is_two_lands_without_cheap_ramp_or_three_never_played_cards() {
+        // Two lands and five non-ramp spells: weak; one cheap ramp card makes it keepable.
+        let mut simulation = uprising_game(0);
+        hand_card(&mut simulation, forest());
+        hand_card(&mut simulation, forest());
+        for index in 0..4 {
+            hand_card(&mut simulation, creature(&format!("Beater {index}"), 3));
+        }
+        let big_rock = hand_card(&mut simulation, mana_rock("Big Rock", 3));
+        assert!(!is_cheap_ramp(&simulation.definitions[&big_rock]).unwrap());
+        assert!(is_weak_opening_hand(&simulation.state, &definitions_map(&simulation)).unwrap());
+        let sol_ring = crate::generated::sol_ring::definition().clone();
+        assert!(is_cheap_ramp(&sol_ring).unwrap());
+        hand_card(&mut simulation, sol_ring);
+        assert!(!is_weak_opening_hand(&simulation.state, &definitions_map(&simulation)).unwrap());
+
+        // Three lands with three never-played cards (held artifact, sorcery, instant): weak;
+        // with two of them it is kept.
+        let mut simulation = uprising_game(0);
+        for _ in 0..3 {
+            hand_card(&mut simulation, forest());
+        }
+        hand_card(&mut simulation, creature("Beater", 3));
+        let held = [
+            crate::generated::coercive_portal::definition().clone(),
+            crate::generated::gamble::definition().clone(),
+        ];
+        for card in held {
+            assert!(is_never_played_card(&card));
+            hand_card(&mut simulation, card);
+        }
+        assert!(!is_weak_opening_hand(&simulation.state, &definitions_map(&simulation)).unwrap());
+        let abrade = crate::generated::abrade::definition().clone();
+        assert!(is_never_played_card(&abrade));
+        hand_card(&mut simulation, abrade);
+        assert!(is_weak_opening_hand(&simulation.state, &definitions_map(&simulation)).unwrap());
+        // Playable lands and castable spells are never "never played".
+        assert!(!is_never_played_card(&forest()));
+        assert!(!is_never_played_card(&creature("Beater", 3)));
+        assert!(is_never_played_card(
+            crate::generated::urzas_saga::definition()
+        ));
+    }
+
+    #[test]
+    fn selective_mulligans_reject_weak_hands_only_while_cheap() {
+        // No cheap ramp anywhere: every two-land hand is weak.
+        let mut deck = vec![commander_named(
+            "Test Commander",
+            vec![ManaSymbol::Generic(2), ManaSymbol::Green],
+        )];
+        for index in 0..38 {
+            deck.push(basic_land(
+                &format!("Forest {index}"),
+                Subtype::Forest,
+                ManaSymbol::Green,
+            ));
+        }
+        for index in 0..61 {
+            deck.push(creature(&format!("Beater {index}"), 3));
+        }
+        let mut late_two_land = false;
+        for seed in 1..400 {
+            let simulation = prepare_game(&deck, 0, seed).unwrap();
+            let lands = count_lands_in_hand(&simulation.state, &definitions_map(&simulation));
+            assert!((2..=5).contains(&lands), "seed {seed}: {lands} lands kept");
+            if simulation.mulligans_taken < SELECTIVE_MULLIGANS {
+                assert_ne!(lands, 2, "seed {seed}: weak hand kept on a cheap mulligan");
+            } else if lands == 2 {
+                late_two_land = true;
+            }
+        }
+        assert!(
+            late_two_land,
+            "a two-land hand is kept once mulligans cost cards"
+        );
+    }
+
+    #[test]
+    fn bottoming_prefers_a_never_played_card() {
+        let mut simulation = uprising_game(0);
+        hand_card(&mut simulation, creature("Beater", 3));
+        for _ in 0..3 {
+            hand_card(&mut simulation, forest());
+        }
+        let gamble = hand_card(
+            &mut simulation,
+            crate::generated::gamble::definition().clone(),
+        );
+        let definitions = definitions_map(&simulation);
+        bottom_after_mulligan(&mut simulation.state, &definitions, 1).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(gamble).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            4
         );
     }
 }

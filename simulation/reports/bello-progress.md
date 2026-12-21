@@ -1,3 +1,32 @@
+## Bello goldfish state Dec 21, 2026 — median 9, mean 9.45 -> 9.23 (2k)
+Slices since Dec 20 (all pushed main + branch, Bello 100/100 each):
+a1b94c3 held ramp cast (Wild Growth, Utopia Sprawl, Fanatic, Forsaken
+Monument, Moonsilver Key) mean 10.52->9.83; 2653c02 Vaultborn, Carnosaur
+(discover), Bonehoard, Flail, Rings, Commune/Jeska's Will last resort
+mean 9.83->9.55; eecf131 Finale of Devastation mean 9.55->9.45;
+goldfish-levers (this slice) selective mulligans mean 9.45->9.23.
+Lever analysis at eecf131 (2k, temporary diagnostics, not committed):
+mana spent ~95% of produced, missed land drop with land in hand 0%,
+attack allocation fine; tapped-for-mana attacker power 15.9/game but a
+lethal-holdback policy is worth <=0.06 mean; Hanweir haste 47 useful
+turns/2000 games. Biggest lever was mulligans: free first mulligan games
+won mean 9.36, kept 7s with 2 lands + no cheap ramp 10.39 (11.5% of
+games), 3+ never-played cards 10.51.
+Change: mulligan weak hands (2 lands and no MV<=2 ramp, or 3+ never-played
+cards) on the free mulligan and the one to six; bottom never-played cards
+first. 2k same seeds: mean 9.4475->9.2295, by t10 83.7%->88.4%, median 9,
+p95 12, hash 7f96709d. 9,999: mean 9.424->9.242, by t10 87.9%, p95 12,
+81 s (60 s 10k gate still exceeds on this VM under load, unchanged gate).
+Still held / decisions pending: Coercive Portal (opponent vote rule),
+Etali (opponent libraries not wired), Urza's Saga (no Saga model),
+Gamble / Reckless Handling / Tibalt's Trickery (random discard/counter as
+a policy decision — Matthew's call); interaction with no useful target vs
+passive opponents: Abrade, Beast Within, Chaos Warp, Krosan Grip,
+Deflecting Swat, Force of Vigor, Untimely Malfunction, Heroic
+Intervention, Vandalblast, Burgeoning, Subterranean Tremors; unused
+activations: Hanweir haste/meld, Horizon, Command Beacon, Belbe's Portal,
+Mystic Forge. Remaining levers are small (<0.1 mean each).
+
 ## Bello goldfish policy Dec 20, 2026 — median win turn 12 -> 10
 Matthew paused Baylen (38/100, partial ETB slice untouched in main tree)
 and prioritized goldfish speed after dev-tunnel check (blocked: login
