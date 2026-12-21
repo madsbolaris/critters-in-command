@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod metrics;
+mod opponent;
 
 pub use metrics::{ManaUtilization, TurnUtilization};
 
@@ -510,6 +511,18 @@ fn resolve_top_ability(
                         bail!("discover of a passive opponent reached runtime");
                     }
                     resolve_discover(&mut next, amount)?;
+                }
+                // Coercive Portal's will-of-the-council vote: every player's vote comes from
+                // the opponent predictor (`opponent::predict_portal_votes`).
+                Effect::VoteCarnageOrHomage => {
+                    if ability.controller != GOLDFISH_PLAYER {
+                        bail!("vote trigger of a passive opponent reached runtime");
+                    }
+                    let source = ability.source.context("vote trigger has no source")?;
+                    opponent::resolve_portal_vote(&mut next, source)?;
+                    if next.outcome != GoldfishOutcome::TurnLimit {
+                        break;
+                    }
                 }
                 // Garruk's Uprising's draws; an empty library ends the game like every other
                 // goldfish draw.
@@ -1297,7 +1310,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             bail!("{card_path}: unsupported activate-as-sorcery, channel, or aura configuration");
         }
         // Bonehoard Dracosaur, Coercive Portal, and The Immortal Sun are exact (checked above).
-        // Coercive Portal is never cast (`is_held_upkeep_draw_card`); the Sun's and the
+        // Coercive Portal is cast by `cast_coercive_portal`, its vote resolved by `opponent`; the Sun's and the
         // Dracosaur's parts run through dedicated runtime code (`is_immortal_sun`,
         // `is_bonehoard_dracosaur`: flying and first strike change nothing unblocked).
         if is_held_upkeep_draw_card(card) || is_immortal_sun(card) || is_bonehoard_dracosaur(card) {
@@ -1469,13 +1482,13 @@ fn is_held_etali_saga_card(card: &CardDefinition) -> bool {
     crate::ir::is_etali_card(card) || crate::ir::is_urzas_saga_card(card)
 }
 
-/// Coercive Portal is never cast (`is_castable_card` is false; exact,
-/// `ir::is_coercive_portal_card`; Bonehoard Dracosaur and The Immortal Sun share its preflight
-/// family but are cast, `is_bonehoard_dracosaur`, `is_immortal_sun`). Its upkeep vote is either
-/// a card (homage) or a board wipe (carnage); the goldfish has no vote model and its opponents
-/// would have to vote, and a wipe would also destroy its own board, so it is never cast rather
-/// than approximated. It stays in hand (it still counts toward hand size and discard choices);
-/// this is a pure under-use, never an illegal or approximated action.
+/// Coercive Portal (exact, `ir::is_coercive_portal_card`; Bonehoard Dracosaur and The Immortal
+/// Sun share its preflight family, `is_bonehoard_dracosaur`, `is_immortal_sun`) is not
+/// `is_castable_card`: no tutor, put, or free-cast policy picks it, and it is cast only by
+/// `cast_coercive_portal`, which consults the opponent predictor (`opponent`). Its upkeep
+/// vote resolves through `opponent::resolve_portal_vote`: each living player's vote is
+/// predicted from the board (`opponent::predict_portal_votes`) and the result is applied
+/// exactly (`opponent::apply_portal_outcome`).
 fn is_held_upkeep_draw_card(card: &CardDefinition) -> bool {
     crate::ir::is_coercive_portal_card(card)
 }
@@ -4214,7 +4227,109 @@ fn is_finale_of_devastation(card: &CardDefinition) -> bool {
 /// Cards the goldfish may still cast although they are not `is_castable_card`: never "dead"
 /// cards for the discard policy and the instrumentation.
 fn is_policy_cast_spell(card: &CardDefinition) -> bool {
-    is_last_resort_spell(card) || is_finale_of_devastation(card)
+    is_last_resort_spell(card) || is_finale_of_devastation(card) || is_held_upkeep_draw_card(card)
+}
+
+/// Goldfish policy for Coercive Portal (`is_held_upkeep_draw_card`), tried in a main phase of
+/// its own turn once nothing else castable is left (`cast_next_permanent`), from the hand or
+/// an exile play permission. The cost must be payable (`plan_spell_mana_sources`). The cast is
+/// made on a copy of the game and kept only if, on the resulting board:
+///
+/// - the opponent predictor expects homage at the next upkeep (`opponent::predict_portal_votes`
+///   evaluated on the board right after the cast — the board at that upkeep is unknown; a
+///   named approximation), and before combat the payment tapped no creature that could still
+///   attack; or
+/// - before combat, the attack becomes lethal (`attack_would_be_lethal`) when it was not
+///   before: with Bello the Portal is a hasty 4/4, and the game ends before its vote.
+///
+/// Otherwise it stays in hand: a predicted carnage would destroy the goldfish's own
+/// non-indestructible permanents (its commander included) and sacrifice the Portal.
+/// Returns whether the Portal was cast.
+fn cast_coercive_portal(simulation: &mut Simulation) -> Result<bool> {
+    if simulation.state.turn.active_player != GOLDFISH_PLAYER
+        || !matches!(
+            simulation.state.turn.phase,
+            Phase::PrecombatMain | Phase::PostcombatMain
+        )
+        || simulation.state.turn.step != Step::Main
+        || !simulation.ability_stack.is_empty()
+        || simulation.outcome != GoldfishOutcome::TurnLimit
+    {
+        return Ok(false);
+    }
+    let candidates: Vec<CardInstanceId> = playable_cards(simulation)?
+        .into_iter()
+        .filter(|card| is_held_upkeep_draw_card(&simulation.definitions[card]))
+        .collect();
+    let lethal_before = attack_would_be_lethal(simulation)?;
+    for card in candidates {
+        let cost = simulation.state.casting_cost(
+            card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        let Some(plan) =
+            plan_spell_mana_sources(simulation, card, &cost.symbols, cost.additional_generic)?
+        else {
+            continue;
+        };
+        let mut attacker_tapped = false;
+        for (mana_source, _) in &plan {
+            attacker_tapped |= could_still_attack(simulation, *mana_source)?;
+        }
+        let mut next = simulation.clone();
+        for (mana_source, mana_ability) in plan {
+            if !pay_mana_activation_cost(&mut next, mana_source, &mana_ability.cost)? {
+                bail!("validated spell mana plan became unpayable");
+            }
+            execute_mana_ability(&mut next, mana_source, &mana_ability, Some(&cost.symbols))?;
+            check_player_defeat(&mut next, GOLDFISH_PLAYER)?;
+            resolve_pending_abilities(&mut next)?;
+            if next.outcome != GoldfishOutcome::TurnLimit {
+                // Paying for it would end the game (life payments): never cast.
+                return Ok(false);
+            }
+        }
+        pay_cost(
+            &mut next.state,
+            &cost.symbols,
+            cost.additional_generic,
+            spell_may_spend_restricted_mana(&next.definitions[&card]),
+        )?;
+        record_spell_cast(&mut next, &cost.symbols, cost.additional_generic)?;
+        next.state.move_card(card, Zone::Stack)?;
+        next.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
+        resolve_colorless_cast_triggers(&mut next, card)?;
+        let before = battlefield_objects(&next)?;
+        next.state.enter_battlefield(
+            card,
+            GOLDFISH_PLAYER,
+            &next.definitions,
+            EntryChoice::FirstLegal,
+            false,
+        )?;
+        next.permanents_cast += 1;
+        next.resolving_cast = Some(card);
+        queue_entry_triggers(&mut next, &before)?;
+        next.resolving_cast = None;
+        resolve_pending_abilities(&mut next)?;
+        if next.outcome != GoldfishOutcome::TurnLimit {
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(true);
+        }
+        let homage = !opponent::carnage_wins(&opponent::predict_portal_votes(&next, card)?);
+        let precombat = simulation.state.turn.phase == Phase::PrecombatMain;
+        let lethal = precombat && !lethal_before && attack_would_be_lethal(&next)?;
+        if (homage && !(precombat && attacker_tapped)) || lethal {
+            next.metrics.portal_casts += 1;
+            next.state.validate_invariants()?;
+            *simulation = next;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// When `cast_finale` tries Finale of Devastation.
@@ -5161,11 +5276,15 @@ fn is_cheap_ramp(card: &CardDefinition) -> Result<bool> {
 
 /// A card the goldfish never plays from its hand: a held nonland card (`is_castable_card` and
 /// `is_policy_cast_spell` both false) or a held land (Urza's Saga, `is_playable_land` false).
+/// Coercive Portal also counts for the mulligan and the bottoming: the opponent predictor
+/// votes carnage whenever it can win, so `cast_coercive_portal` casts it only once a homage
+/// tie is certain (one opponent left) or for a lethal attack — an end-game card that does not
+/// make an opening hand (measured 2k same seeds: mean 9.2025 counted, 9.2095 not counted).
 fn is_never_played_card(card: &CardDefinition) -> bool {
     if card.card_types.contains(&CardType::Land) {
         return !is_playable_land(card);
     }
-    !is_castable_card(card) && !is_policy_cast_spell(card)
+    (!is_castable_card(card) && !is_policy_cast_spell(card)) || is_held_upkeep_draw_card(card)
 }
 
 /// Lands in hand the goldfish will actually play (`play_available_lands`): held lands such as
@@ -5566,6 +5685,13 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             break;
         }
         if activate_available_mana(simulation)? && cast_next_permanent(simulation)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        // Each cast moves a Coercive Portal to the battlefield, so this terminates.
+        if cast_coercive_portal(simulation)? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -10882,10 +11008,10 @@ mod tests {
                 .unwrap();
         }
         let oldest = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER))[0];
-        // Coercive Portal is held (never cast), so it is the never-played card.
+        // Burgeoning is held (never cast), so it is the never-played card.
         let held = hand_card(
             &mut simulation,
-            crate::generated::coercive_portal::definition().clone(),
+            crate::generated::burgeoning::definition().clone(),
         );
 
         cleanup_hand(&mut simulation).unwrap();
@@ -16643,7 +16769,7 @@ mod tests {
         }
         let held = hand_card(
             &mut simulation,
-            crate::generated::coercive_portal::definition().clone(),
+            crate::generated::burgeoning::definition().clone(),
         );
         cleanup_hand(&mut simulation).unwrap();
         assert_eq!(
@@ -17086,5 +17212,319 @@ mod tests {
             simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
             4
         );
+    }
+
+    // ---- Opponent predictor: Coercive Portal's will-of-the-council vote ----
+
+    fn coercive_portal() -> CardDefinition {
+        crate::generated::coercive_portal::definition().clone()
+    }
+
+    /// Bello (cast once, so recasting costs {1}{R}{G} + {2}) on the battlefield with a
+    /// Coercive Portal and six basic lands, during the goldfish's upkeep.
+    fn portal_board(seed: u64) -> (Simulation, CardInstanceId) {
+        let mut deck = deterministic_deck();
+        deck[0] = bello();
+        let mut simulation = prepare_game(&deck, 0, seed).unwrap();
+        let commander = simulation.commander;
+        simulation
+            .state
+            .cast_commander(commander, GOLDFISH_PLAYER)
+            .unwrap();
+        simulation
+            .state
+            .enter_battlefield(
+                commander,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        for _ in 0..3 {
+            register_battlefield(&mut simulation, forest());
+            register_battlefield(&mut simulation, mountain());
+        }
+        let portal = register_battlefield(&mut simulation, coercive_portal());
+        // Everything has been on the battlefield since an earlier turn.
+        simulation
+            .state
+            .object_mut(commander)
+            .unwrap()
+            .summoning_sick = false;
+        transition_to(&mut simulation, Phase::Beginning, Step::Upkeep).unwrap();
+        (simulation, portal)
+    }
+
+    /// Three mana value 5 artifacts: Bello makes them indestructible hasty 4/4s on the
+    /// goldfish's turn, so carnage leaves them (as noncreature artifacts until Bello returns).
+    fn add_indestructible_relics(simulation: &mut Simulation) -> Vec<CardInstanceId> {
+        (0..3)
+            .map(|index| register_battlefield(simulation, mana_rock(&format!("Relic {index}"), 5)))
+            .collect()
+    }
+
+    /// Three mana value 5 non-artifact 3/3 creatures: Bello does not animate them, so carnage
+    /// destroys them.
+    fn add_fragile_creatures(simulation: &mut Simulation) -> Vec<CardInstanceId> {
+        (0..3)
+            .map(|index| {
+                let beast =
+                    register_battlefield(simulation, creature(&format!("Beast {index}"), 5));
+                simulation.state.object_mut(beast).unwrap().summoning_sick = false;
+                beast
+            })
+            .collect()
+    }
+
+    /// Give every opponent four 3/3 creatures and a mana value 3 mana rock.
+    fn add_opponent_boards(simulation: &mut Simulation) -> Vec<CardInstanceId> {
+        let mut cards = Vec::new();
+        for opponent in OPPONENTS {
+            for index in 0..4 {
+                cards.push(register_zone(
+                    simulation,
+                    creature(&format!("Opposing bear {index}"), 3),
+                    opponent,
+                    Zone::Battlefield,
+                ));
+            }
+            cards.push(register_zone(
+                simulation,
+                mana_rock("Opposing rock", 3),
+                opponent,
+                Zone::Battlefield,
+            ));
+        }
+        cards
+    }
+
+    fn opponent_votes(votes: &[opponent::PortalVote]) -> Vec<bool> {
+        votes
+            .iter()
+            .filter(|vote| vote.player != GOLDFISH_PLAYER)
+            .map(|vote| vote.carnage)
+            .collect()
+    }
+
+    #[test]
+    fn predictor_votes_homage_against_indestructible_board_with_easy_bello_recast() {
+        // Carnage would kill only Bello (recast for 5 of the 6 lands, the relics then hasty
+        // 4/4s again) and the Portal, but it would cost every opponent its own board.
+        let (mut simulation, portal) = portal_board(71);
+        add_indestructible_relics(&mut simulation);
+        add_opponent_boards(&mut simulation);
+        let votes = opponent::predict_portal_votes(&simulation, portal).unwrap();
+        assert_eq!(votes.len(), 4);
+        assert_eq!(votes[0].player, GOLDFISH_PLAYER);
+        // The goldfish itself would gladly trade Bello's tempo and the Portal for three
+        // opposing boards, but it is outvoted 3-1.
+        assert!(votes[0].carnage);
+        assert_eq!(opponent_votes(&votes), vec![false, false, false]);
+        assert!(!opponent::carnage_wins(&votes));
+    }
+
+    #[test]
+    fn predictor_votes_carnage_when_the_goldfish_board_is_fragile() {
+        // Same opponent boards, but carnage now wipes three 3/3s the goldfish can't recast.
+        let (mut simulation, portal) = portal_board(71);
+        add_fragile_creatures(&mut simulation);
+        add_opponent_boards(&mut simulation);
+        let votes = opponent::predict_portal_votes(&simulation, portal).unwrap();
+        assert_eq!(opponent_votes(&votes), vec![true, true, true]);
+        assert!(opponent::carnage_wins(&votes));
+    }
+
+    #[test]
+    fn predictor_passive_opponents_vote_carnage_even_against_indestructible_board() {
+        // Goldfish opponents have no permanents, so carnage costs them nothing and still
+        // removes Bello's tempo and the Portal: carnage is their strictly better vote.
+        let (mut simulation, portal) = portal_board(71);
+        add_indestructible_relics(&mut simulation);
+        let homage = opponent::portal_outcome_state(&simulation, portal, false).unwrap();
+        let carnage = opponent::portal_outcome_state(&simulation, portal, true).unwrap();
+        assert!(
+            opponent::player_value(&carnage, GOLDFISH_PLAYER).unwrap()
+                < opponent::player_value(&homage, GOLDFISH_PLAYER).unwrap()
+        );
+        let votes = opponent::predict_portal_votes(&simulation, portal).unwrap();
+        assert!(!votes[0].carnage);
+        assert_eq!(opponent_votes(&votes), vec![true, true, true]);
+        assert!(opponent::carnage_wins(&votes));
+    }
+
+    #[test]
+    fn predictor_tie_with_one_opponent_left_is_homage() {
+        let (mut simulation, portal) = portal_board(71);
+        add_fragile_creatures(&mut simulation);
+        for opponent in [OPPONENTS[1], OPPONENTS[2]] {
+            simulation.living_opponents.remove(&opponent);
+            simulation.state.player_mut(opponent).unwrap().eliminated = true;
+        }
+        let votes = opponent::predict_portal_votes(&simulation, portal).unwrap();
+        assert_eq!(
+            votes
+                .iter()
+                .map(|vote| (vote.player, vote.carnage))
+                .collect::<Vec<_>>(),
+            vec![(GOLDFISH_PLAYER, false), (OPPONENTS[0], true)]
+        );
+        // 1-1 is a tie, and a tie is homage.
+        assert!(!opponent::carnage_wins(&votes));
+    }
+
+    #[test]
+    fn portal_carnage_keeps_indestructible_and_lands_and_returns_bello() {
+        let (mut simulation, portal) = portal_board(71);
+        let relics = add_indestructible_relics(&mut simulation);
+        let rock = register_battlefield(&mut simulation, mana_rock("Small rock", 2));
+        let opposing = add_opponent_boards(&mut simulation);
+        let lands: Vec<CardInstanceId> = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .filter(|card| simulation.definitions[card].card_types == [CardType::Land])
+            .collect();
+        opponent::apply_portal_outcome(&mut simulation, portal, true).unwrap();
+        assert_eq!(
+            simulation.state.zone_of(portal).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(simulation.commander).unwrap(),
+            Zone::Command(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(rock).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        for relic in relics {
+            assert_eq!(simulation.state.zone_of(relic).unwrap(), Zone::Battlefield);
+        }
+        for land in lands {
+            assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Battlefield);
+        }
+        for card in opposing {
+            assert!(matches!(
+                simulation.state.zone_of(card).unwrap(),
+                Zone::Graveyard(_)
+            ));
+        }
+        // Bello can be recast for {1}{R}{G} + {2} tax from the six lands.
+        assert_eq!(simulation.state.commander_tax(simulation.commander), Ok(2));
+    }
+
+    #[test]
+    fn portal_carnage_runs_vaultborn_tyrant_dies_trigger() {
+        let (mut simulation, portal) = portal_board(71);
+        let tyrant = register_battlefield(&mut simulation, vaultborn());
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        let outcome = opponent::portal_outcome_state(&simulation, portal, true).unwrap();
+        assert_eq!(
+            outcome.state.zone_of(tyrant).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        let copies: Vec<CardInstanceId> = outcome
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .filter(|card| crate::ir::is_vaultborn_tyrant_token_copy(&outcome.definitions[card]))
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert!(outcome.state.is_token(copies[0]));
+        // The copy is a power-6 creature entering: its own trigger gains 3 and draws.
+        assert_eq!(
+            outcome.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life + 3
+        );
+        assert_eq!(
+            outcome.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand + 1
+        );
+    }
+
+    #[test]
+    fn portal_upkeep_vote_resolves_through_predictor() {
+        let (mut simulation, portal) = portal_board(71);
+        let beasts = add_fragile_creatures(&mut simulation);
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        assert_eq!(simulation.metrics.portal_carnage, 1);
+        assert_eq!(simulation.metrics.portal_homage, 0);
+        assert_eq!(
+            simulation.state.zone_of(portal).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        for beast in beasts {
+            assert_eq!(
+                simulation.state.zone_of(beast).unwrap(),
+                Zone::Graveyard(GOLDFISH_PLAYER)
+            );
+        }
+
+        // With one opponent left the tie is homage: the Portal stays and draws.
+        let (mut simulation, portal) = portal_board(71);
+        for opponent in [OPPONENTS[1], OPPONENTS[2]] {
+            simulation.living_opponents.remove(&opponent);
+            simulation.state.player_mut(opponent).unwrap().eliminated = true;
+        }
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        run_step_triggers(&mut simulation, TriggerEvent::Upkeep).unwrap();
+        assert_eq!(simulation.metrics.portal_homage, 1);
+        assert_eq!(simulation.state.zone_of(portal).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand + 1
+        );
+    }
+
+    /// Bello and three relics on the battlefield, six lands, Coercive Portal in hand, in a
+    /// main phase of the goldfish's turn.
+    fn portal_cast_board(phase: Phase) -> (Simulation, CardInstanceId) {
+        let (mut simulation, portal) = portal_board(71);
+        simulation
+            .state
+            .move_card(portal, Zone::Hand(GOLDFISH_PLAYER))
+            .unwrap();
+        add_indestructible_relics(&mut simulation);
+        transition_to(&mut simulation, phase, Step::Main).unwrap();
+        (simulation, portal)
+    }
+
+    #[test]
+    fn portal_is_held_when_carnage_is_predicted() {
+        let (mut simulation, portal) = portal_cast_board(Phase::PostcombatMain);
+        assert!(!cast_coercive_portal(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(portal).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn portal_is_cast_when_homage_is_certain() {
+        let (mut simulation, portal) = portal_cast_board(Phase::PostcombatMain);
+        for opponent in [OPPONENTS[1], OPPONENTS[2]] {
+            simulation.living_opponents.remove(&opponent);
+            simulation.state.player_mut(opponent).unwrap().eliminated = true;
+        }
+        assert!(cast_coercive_portal(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(portal).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.metrics.portal_casts, 1);
+    }
+
+    #[test]
+    fn portal_is_cast_for_a_lethal_attack_despite_predicted_carnage() {
+        // The relics deal 12; the opponents need 4 + 4 + 8 = 16: the hasty Portal's 4 is lethal.
+        let (mut simulation, portal) = portal_cast_board(Phase::PrecombatMain);
+        for (opponent, life) in OPPONENTS.into_iter().zip([4, 4, 8]) {
+            simulation.state.player_mut(opponent).unwrap().life = life;
+        }
+        assert!(!attack_would_be_lethal(&simulation).unwrap());
+        assert!(cast_coercive_portal(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(portal).unwrap(), Zone::Battlefield);
+        assert!(attack_would_be_lethal(&simulation).unwrap());
     }
 }

@@ -48,6 +48,11 @@ pub(super) struct GameMetrics {
     pub turns: Vec<TurnMetrics>,
     pub commander_first_cast_turn: Option<u8>,
     pub mulligans: usize,
+    /// Coercive Portals cast (`cast_coercive_portal`).
+    pub portal_casts: usize,
+    /// Coercive Portal votes won by homage / by carnage (`opponent::resolve_portal_vote`).
+    pub portal_homage: usize,
+    pub portal_carnage: usize,
 }
 
 impl GameMetrics {
@@ -90,6 +95,9 @@ pub struct ManaUtilization {
     pub total_overkill: u64,
     pub avg_mana_produced_per_turn: f64,
     pub avg_mana_unspent_sources_per_turn: f64,
+    pub total_portal_casts: usize,
+    pub total_portal_homage: usize,
+    pub total_portal_carnage: usize,
 }
 
 /// Turns reported individually; later turns are rare and noisy.
@@ -106,6 +114,9 @@ pub(super) fn aggregate(games: &[GameMetrics]) -> ManaUtilization {
             .map_or_else(|| "never".to_string(), |turn| format!("{turn:02}"));
         *out.commander_first_cast_turn.entry(key).or_default() += 1;
         *out.mulligan_histogram.entry(game.mulligans).or_default() += 1;
+        out.total_portal_casts += game.portal_casts;
+        out.total_portal_homage += game.portal_homage;
+        out.total_portal_carnage += game.portal_carnage;
         for turn in &game.turns {
             all_turns += 1;
             all_produced += u64::from(turn.mana_produced);
@@ -170,11 +181,13 @@ mod tests {
                 turns: vec![turn(1, true), turn(3, false)],
                 commander_first_cast_turn: Some(2),
                 mulligans: 0,
+                ..GameMetrics::default()
             },
             GameMetrics {
                 turns: vec![turn(2, false)],
                 commander_first_cast_turn: None,
                 mulligans: 1,
+                ..GameMetrics::default()
             },
         ];
         let report = aggregate(&games);

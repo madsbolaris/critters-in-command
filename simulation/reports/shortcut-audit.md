@@ -1,0 +1,126 @@
+# Bello goldfish: shortcut audit (Dec 21, 2026)
+
+Scope: every place where the goldfish runtime (`simulation/src/goldfish.rs`,
+`simulation/src/goldfish/opponent.rs`) does something other than play the best legal
+line against real opponents. Each entry says where it lives, why it exists, which way it
+pushes the win-turn numbers, and what removing it would take.
+
+Direction key:
+- **faster**: the shortcut makes Bello look faster than in a real game (optimistic).
+- **slower**: the shortcut makes Bello look slower (pessimistic: it under-uses a card).
+- **±**: a heuristic that may be right or wrong. Its error makes Bello *slower* than
+  perfect play, but by an unknown amount.
+
+Baseline numbers (2k same seeds) are mean 9.2065 before this slice and 9.2025 after it.
+"Measured" means an A/B on the same 2k seeds. Every other estimate is labelled as one.
+
+## Summary table
+
+| # | Shortcut | Where | Direction | Estimated size | Removal cost |
+|---|----------|-------|-----------|----------------|--------------|
+| 1 | Passive opponents: no permanents, hands, libraries, spells, blocks, attacks, or turns of their own | whole runtime (`OPPONENTS`, `combat_phase`, `living_opponents`) | **faster** | largest by far; likely several turns (unmeasured) | very high: opponent agents (decks, mana, casting, combat, removal policy) or head-to-head with the Baylen / opponent decks |
+| 2 | No blockers: attacks are split assuming every point of damage connects | `assign_attack_targets`, `minimal_lethal_subset`, `combat_phase` | **faster** | part of #1 | blocker predictor (`opponent::choose_option` over block assignments) plus opposing creatures |
+| 3 | No interaction: no removal, counters, wipes, or theft against Bello's board (Coveted Jewel never stolen, ward never triggers, The One Ring's protection never matters) | throughout; docs on each card | **faster** | part of #1 | opponent spells + predictor for targets |
+| 4 | Opponents at 40 life each, no life gain beyond Grove of the Burnwillows, no poison loss | `prepare_game`, `GameState::new` | ± (40 is correct for Commander) | – | none needed |
+| 5 | Toxic (Tyrranax Rex) poison not tracked | `DynamicCharacteristics::add_keyword` | **slower** | tiny (one card, poison 10 is rarely the faster kill) | poison counters on players + SBA |
+| 6 | Held interaction cards: Abrade, Beast Within, Chaos Warp, Krosan Grip, Deflecting Swat, Force of Vigor, Untimely Malfunction, Heroic Intervention, Vandalblast, Burgeoning, Subterranean Tremors | `is_held_removal_instant`, `is_held_alt_cost_modal_card`, `is_held_utility_spell`, `is_held_land_trigger_overload_card`, `is_held_x_sorcery` | **slower**, but exact vs passive opponents (no legal useful target) | ~0 in goldfish; they matter only once #1 is removed | comes with #1 (needs targets) |
+| 7 | Held random spells: Gamble, Reckless Handling, Tibalt's Trickery | `is_held_random_spell_card` | **slower** | small (<0.05 mean each, estimated) | random-discard policy: expected-value choice over the hand; Tibalt needs an opposing spell (#1) |
+| 8 | Etali, Primal Conqueror never cast | `is_held_etali_saga_card` | **slower** | small to moderate: a 7-drop that free-casts from every library (estimated ≤0.1) | opponent libraries (#1), a free-cast ordering policy, and the Phyrexian-mana transform |
+| 9 | Urza's Saga never played | `is_held_etali_saga_card` | **slower** | small (a land drop is lost; Construct tokens and the chapter III tutor are missing; estimated ≤0.1) | Saga model: lore counters, chapters, gained abilities, Construct tokens, sacrifice |
+| 10 | Unused activations: Horizon of Progress (all three), Command Beacon, Hanweir Battlements meld, Belbe's Portal put, Mystic Forge exile and top-of-library casting, The One Ring burden draw, Trumpeting Carnosaur hand damage, Fanatic of Rhonas eternalize, Boseiju / Sokenzan channel | `is_held_lands_part`, `activate_next_ability` filters, `is_cast_only_portal_forge_card`, `is_cast_only_ring` | **slower** (each optional, so legal) | small each (<0.05 estimated); Mystic Forge and the Ring draw are the most useful | per-card policies (Forge: play from top when castable; Ring: draw instead of attacking when no lethal) |
+| 11 | Two-faced cards: Cragcrown Pathway always the {R} face; Monster Manual's adventure never cast | `validate_runtime_capabilities` docs | **slower** | tiny | face choice by colour demand (`color_demand` already exists); a mill-five choice policy |
+| 12 | Coercive Portal is never tutored, put, or free-cast (Cosmic Cube, discover, Mole Module, Quicksilver Amulet, Finale, Ring of Three Wishes skip it) | `is_castable_card` (Portal excluded); cast only by `cast_coercive_portal` | **slower** (tiny) | tiny: the predictor makes it a late-game card | route every put/free-cast path through the same predictor gate |
+| 13 | Coercive Portal counts as never-played for mulligans and bottoming | `is_never_played_card` | ± | measured: mean 9.2025 counted vs 9.2095 not counted | – (a measured policy choice) |
+| 14 | Mulligan heuristic: free mulligan plus one to six for 2-land/no-cheap-ramp or 3+ never-played hands | `is_weak_opening_hand`, `SELECTIVE_MULLIGANS` | ± | measured +0.22 mean gain over always-keep | a hand evaluator (simulate N goldfish turns per candidate hand; costly) |
+| 15 | Cast order: commander first, then ramp, then highest mana value; exile-permission cards first on ties | `cast_priority_order`, `cast_next_permanent` | ± | unknown; mana use is already ~95% of mana produced | search over cast sequences per turn (expensive), or a rollout policy |
+| 16 | Single-turn greedy policies: Finale only when the pump is lethal, otherwise as a tutor; Hanweir haste only for lethal; lethal holdback; Aggravated Assault once per main phase; Nevinyrral's Disk only when it hits more opposing permanents | `cast_finale`, `activate_hanweir_haste_for_lethal`, `attack_would_be_lethal`, `activate_aggravated_assault`, `choose_activation` | ± | each A/B measured at <0.05 | a multi-turn lookahead |
+| 17 | Choice policies: Mole Module puts the highest mana value; Cosmic Cube casts the highest mana value it can; discover casts free; Commune takes a land only if none is in hand; Mightstone always draws; first legal entry choice; Rings of Brighthearth copies only searches and Aggravated Assault | `resolve_mole_module_trigger`, `resolve_cosmic_cube_trigger`, `resolve_discover`, `resolve_commune`, `goldfish_mode_effects`, `brighthearth_rings` | ± | unknown, likely small | per-choice evaluation (the predictor's `player_value` could score options) |
+| 18 | Discard: never-played cards first, then the oldest card | `cleanup_hand` | ± | tiny | a hand-value ranking |
+| 19 | No stack and no priority: triggers resolve at once and nothing responds | `resolve_pending_abilities` | **faster** (part of #1) | part of #1 | opponent responses (#1, #3) |
+| 20 | Vaultborn Tyrant's dies trigger runs only under Coercive Portal carnage; Nevinyrral's Disk still declines any wipe that would kill it | `opponent::apply_portal_outcome`, `choose_activation` | **slower** (tiny) | tiny | route the Disk through `apply_portal_outcome`'s dies-trigger code |
+
+## Opponent predictor approximations (new this slice, `goldfish/opponent.rs`)
+
+Each of these is a named approximation in the predictor:
+
+- **P1. Value function.** Each player's position is a damage-equivalent number over a
+  two-turn horizon (`HORIZON_TURNS = 2`):
+  - each creature counts its power once for each turn in which it can attack;
+  - each noncreature nonland permanent counts its mana value;
+  - each card in hand counts `CARD_WEIGHT = 3`;
+  - a Coercive Portal on the battlefield counts +`CARD_WEIGHT`;
+  - the goldfish's commander in the command zone counts max(0, recast board gain − cost
+    including tax).
+  Life totals, tapped state, and what is actually in the hand are ignored. Hidden
+  information is respected: the predictor never reads hand contents or library order.
+- **P2. Position score.** A voter's score is its own value minus its share of every
+  other living player's value, with each threat split evenly over that player's
+  opponents. This symmetric threat split ignores politics and who is closest to dying.
+- **P3. Sincere voting.** Each player votes for the outcome it scores higher (homage on
+  ties), even when its vote cannot change the result. There is no strategic voting and
+  no deal-making.
+- **P4. Commander recast only for the goldfish's commander.** Opponents have no
+  commanders in the goldfish runtime.
+- **P5. Portal cast gate.** The cast-time prediction is evaluated on the board right
+  after the cast, not on the unknown board at the next upkeep.
+
+Sensitivity: against passive opponents the vote does **not** depend on these weights.
+An opponent's score change from carnage is exactly minus the goldfish's value change,
+because the opponents have nothing to lose. So opponents vote carnage whenever carnage
+lowers the goldfish's value at all, which it always does: carnage sacrifices the Portal
+and kills or taxes Bello. The weights only matter in head-to-head play, when opponents
+have boards.
+
+## What the predictor concluded about Coercive Portal
+
+Matthew asked whether opponents would refuse carnage when the goldfish has a board of
+indestructible artifacts and can easily recast Bello. The predictor's answer depends on
+the opponents' own boards:
+
+- **Opponents with boards (head-to-head):** they vote **homage**. This is unit-tested
+  (`predictor_votes_homage_against_indestructible_board_with_easy_bello_recast`): carnage
+  would cost each opponent its four 3/3s and a rock, and the goldfish only loses Bello's
+  tempo and the Portal. The goldfish itself would vote carnage there, but it is outvoted
+  3–1. With a fragile goldfish board, the same opponents vote **carnage**
+  (`predictor_votes_carnage_when_the_goldfish_board_is_fragile`).
+- **Passive goldfish opponents (no boards):** carnage costs them nothing, so they always
+  vote carnage (`predictor_passive_opponents_vote_carnage_even_against_indestructible_board`).
+  Carnage needs strictly more votes, so it wins with 3 or 2 opponents alive. With one
+  opponent left the vote is 1–1, and a tie is homage.
+
+As a result, `cast_coercive_portal` casts the Portal only:
+
+- when homage is certain (one opponent left); or
+- when the Portal, a hasty 4/4 under Bello, turns the attack lethal.
+
+In 2k games it was cast 234 times. Its upkeep vote resolved 81 times, all homage. Carnage
+never resolved, because the goldfish never walks into a vote it would lose.
+
+## Measured delta (this slice)
+
+| Run | Mean | Median | p95 | By turn 10 | Hash |
+|-----|------|--------|-----|------------|------|
+| 2k before (656818c) | 9.2065 | 9 | 12 | 88.55% | 9a43ba9c |
+| 2k after | 9.2025 | 9 | 12 | 88.55% | b15995ea |
+| 9,999 before | 9.224 | 9 | 12 | 88.0% | – |
+| 9,999 after | 9.2169 | 9 | 12 | 88.16% | 83a647cb |
+
+In the 9,999-game run, the Portal was cast 1,193 times and its vote resolved 404 times,
+all homage, 0 carnage. That run took 57.1 s. The gain is small (−0.004 to −0.007 mean)
+because, against passive opponents, the predictor correctly turns Coercive Portal into a
+late-game card.
+
+## Remaining shortcuts ranked by impact
+
+1. **Passive opponents (#1–#3, #19):** the dominant optimism. Removal cost is very high:
+   opponent agents or head-to-head play. The predictor interface (`choose_option` over
+   outcome states) is the hook for blockers and removal targeting once opponents have
+   permanents.
+2. **Etali and Urza's Saga (#8, #9):** the two biggest under-used cards. Saga: a medium
+   model (lore counters, chapters, Constructs). Etali: needs opponent libraries.
+3. **Mystic Forge and The One Ring draw (#10):** card advantage the goldfish leaves on the
+   table. Low to medium cost: per-card policies.
+4. **Random spells (#7):** low to medium cost (an expected-value discard model). Small gain.
+5. **Cast order and choice heuristics (#15–#17):** a rollout-based policy would replace
+   most of them. It is costly at 10k games under the 60-second gate.
+6. **Everything else (#5, #11, #12, #18, #20):** tiny.

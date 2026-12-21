@@ -1,3 +1,21 @@
+## Opponent predictor + shortcut audit Dec 21, 2026 — Coercive Portal cast; mean 9.2065 -> 9.2025 (2k)
+Matthew: model what opponents would do from the board instead of holding Portal, and
+list every shortcut. New `src/goldfish/opponent.rs`: outcome-based predictor (apply
+each option's rules effect to a clone, score with `position_score` = own value minus
+share of others' two-turn damage-equivalent value; `choose_option` is the hook for
+future blockers/interaction). Portal's vote now resolves exactly
+(`apply_portal_outcome`: sacrifice, destroy non-indestructible nonland permanents,
+Bello to command zone, Vaultborn dies -> artifact token copy). Findings: with
+opponent boards and an indestructible Bello board, opponents vote homage (unit-tested);
+passive goldfish opponents always vote carnage (it costs them nothing), so carnage wins
+with 2-3 opponents alive and a 1-1 tie is homage. `cast_coercive_portal` casts only when
+homage is certain or for lethal. 2k: mean 9.2065->9.2025, hash b15995ea, 234 casts, 81
+homage, 0 carnage. 9,999: mean 9.224->9.2169, by t10 88.16%, 57.1 s. Audit with 20
+shortcuts, predictor approximations P1-P5, ranking: reports/shortcut-audit.md. Gates:
+fmt, clippy -D warnings, cargo test (672 lib + integration suites, 729 passed, 1 ignored),
+Python adapter 35/35, verify-phase1 OK, compile 100/100. Re-verified after restart: both
+hashes reproduced exactly (9,999 run 57.6 s, close to the 60 s gate).
+
 ## Bello goldfish small levers Dec 21, 2026 — mean 9.23 -> 9.21 (2k), flattened
 goldfish-small-levers: (a) lethal holdback — before combat, when the
 creatures that would attack now (same filter and assign_attack_targets as
