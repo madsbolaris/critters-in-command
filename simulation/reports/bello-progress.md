@@ -1,3 +1,22 @@
+## Oracle optimal-line analysis Dec 21, 2026 — seed-pure RNG; land-drop ranking + Immortal Sun/Monument first; mean 9.204 -> 9.107 (2k)
+Matthew: full-information oracle line per seed, mine where it beats the policy, adopt
+only behaviors that pass a same-seed A/B and need no future knowledge. RNG redesigned
+first: every outcome is a pure function of (seed, stream, index) with split streams
+(library shuffle per player, bottom order, choice) and keyed shuffles, so counterfactual
+branches don't re-randomize unrelated draws (replay + branch-isolation tests). New
+`src/goldfish/oracle.rs` (decision tape) + `oracle_search.rs` (beam search over
+deviations, resampled expected-gain check), `scripts/oracle_analysis.py`. 200-seed pilot:
+oracle 1.375 turns earlier, almost all foresight (resampled positive gain <= ~0.38/seed).
+Adopted: land-drop ranking, Immortal Sun / Forsaken Monument first. Rejected as noise:
+search ranking vs battlefield colors, Mightstone after other ramp. New-RNG baseline 2k
+9.204 (7d6db03d) -> 9.107, by t10 88.4%, hash 105b3e8f (--max-turns 20); 9,999 9.223 ->
+9.113, by t10 88.96%, p95 12, hash 4165446b (--max-turns 25), ~52-57 s. Resume fixes:
+RNG counters JSON-serializable (35 snapshot tests), RNG replay test, isolation test
+tolerates decision-placed cards (LCS), latent Mana Vault bug (untap payment resolved a
+second Vault's trigger mid-payment; Bello hashes unchanged). Gates: fmt, clippy -D
+warnings, cargo test (677 lib + integration suites, 1 ignored), Python 35/35,
+verify-phase1 OK, compile 100/100. Report: reports/oracle-line-analysis.md.
+
 ## Opponent predictor + shortcut audit Dec 21, 2026 — Coercive Portal cast; mean 9.2065 -> 9.2025 (2k)
 Matthew: model what opponents would do from the board instead of holding Portal, and
 list every shortcut. New `src/goldfish/opponent.rs`: outcome-based predictor (apply

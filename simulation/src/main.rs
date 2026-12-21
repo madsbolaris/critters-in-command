@@ -5,7 +5,7 @@ use cic_sim::{
     catalog::{CardBundle, all_cards, card_bundle},
     codegen::generate_rust,
     engine::{ColoredMana, GameState, Permanent},
-    goldfish::benchmark_compiled_deck,
+    goldfish::{OracleConfig, benchmark_compiled_deck, oracle_compiled_deck},
     importer::{audit_repository_cards, compile_deck, import_xmage_card},
     mutation::{baylen_mutations, bello_mutations, mana_permanent_mutations},
     scenario::generate_scenarios,
@@ -82,6 +82,28 @@ enum Command {
         games: usize,
         #[arg(long, default_value_t = 10)]
         max_turns: u8,
+    },
+    /// Full-information oracle line search per seed (beam over deviations from the policy).
+    OracleGoldfish {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 1)]
+        first_seed: u64,
+        #[arg(long, default_value_t = 200)]
+        seeds: usize,
+        #[arg(long, default_value_t = 6)]
+        beam: usize,
+        #[arg(long, default_value_t = 3)]
+        depth: usize,
+        #[arg(long, default_value_t = 3000)]
+        budget: usize,
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        #[arg(long, default_value_t = 16)]
+        salts: u64,
+        #[arg(long)]
+        output: PathBuf,
     },
     VerifyPhase1,
 }
@@ -216,6 +238,29 @@ fn run() -> Result<()> {
         } => {
             let report = benchmark_compiled_deck(&compiled_deck, &commander, games, max_turns)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::OracleGoldfish {
+            compiled_deck,
+            commander,
+            first_seed,
+            seeds,
+            beam,
+            depth,
+            budget,
+            threads,
+            salts,
+            output,
+        } => {
+            let config = OracleConfig {
+                first_seed,
+                seeds,
+                beam,
+                depth,
+                budget,
+                threads,
+                salts,
+            };
+            oracle_compiled_deck(&compiled_deck, &commander, &config, &output)?;
         }
         Command::VerifyPhase1 => {
             for bundle in all_cards() {

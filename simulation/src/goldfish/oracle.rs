@@ -1,0 +1,226 @@
+//! Decision tape for oracle (full-information) line search.
+//!
+//! The goldfish policy makes its choices at a fixed set of decision points (`DecisionKind`).
+//! At each one it lists its options with its own choice first (option 0) and asks
+//! `decide`. With no tape installed (the benchmark), `decide` returns 0 without building any
+//! labels, so the policy is unchanged and pays nothing. With a tape installed on this thread,
+//! `decide` replays an override script: decision `i` takes `script[i]` (clamped to the options
+//! present), and every decision past the script takes the policy's choice. Because all
+//! randomness is a pure function of the seed (`crate::game::DeterministicRng` streams), a
+//! script determines the whole game: same seed + same script = identical game.
+//!
+//! The oracle search (`search_seed`) therefore represents a line as a script prefix and
+//! evaluates it by replay, knowing the library order only through the replays themselves.
+
+use std::cell::RefCell;
+
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DecisionKind {
+    /// Keep or mulligan an opening hand (option 0 = the policy's call).
+    Mulligan,
+    /// Which card to put on the bottom after a mulligan.
+    Bottom,
+    /// Which land to play for the land drop.
+    Land,
+    /// Which affordable spell (commander included) to cast next, or hold the rest of the phase.
+    Cast,
+    /// Which matching library card a search finds.
+    Search,
+    /// Which card to discard to hand size.
+    Discard,
+    /// Do or skip a policy action this phase (`gate` kinds below carry the action name).
+    Gate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Decision {
+    pub kind: DecisionKind,
+    /// Goldfish own turn the decision was made in (0 = opening hand).
+    pub turn: u8,
+    /// Option labels, the policy's choice first.
+    pub options: Vec<String>,
+    pub chosen: u16,
+}
+
+#[derive(Debug, Default)]
+struct Tape {
+    script: Vec<u16>,
+    log: Vec<Decision>,
+    turn: u8,
+    /// Suspended (probe): every decision takes the policy choice and nothing is recorded.
+    suspended: usize,
+    /// Per main phase: casting held, and gate actions skipped.
+    hold_casts: bool,
+    skipped_gates: Vec<&'static str>,
+    /// Damage-progress score at the end of each own turn (`record_progress`).
+    progress: Vec<u32>,
+    /// Library shuffles so far at the end of each own turn (`record_progress`).
+    shuffles: Vec<u64>,
+    /// Library order (card ids, top first) at the end of each own turn.
+    libraries: Vec<Vec<u64>>,
+    /// Counterfactual resampling: once decision `.0` is made, the library is reshuffled with
+    /// salt `.1` at the next point the policy holds the game state (`take_resample`), and
+    /// every later library shuffle is salted too.
+    resample: Option<(usize, u64)>,
+    resample_pending: Option<u64>,
+}
+
+thread_local! {
+    static TAPE: RefCell<Option<Tape>> = const { RefCell::new(None) };
+}
+
+/// Install a tape replaying `script` on this thread (replacing any previous one), optionally
+/// resampling the unknown library after decision `resample.0` with
+/// salt `resample.1` (expected-value evaluation of a decision without future knowledge).
+pub(super) fn install_resampled(script: Vec<u16>, resample: Option<(usize, u64)>) {
+    TAPE.with(|tape| {
+        *tape.borrow_mut() = Some(Tape {
+            script,
+            resample,
+            ..Tape::default()
+        });
+    });
+}
+
+/// A resample salt that became due (the resample decision was just made), at most once.
+pub(super) fn take_resample() -> Option<u64> {
+    TAPE.with(|tape| {
+        tape.borrow_mut()
+            .as_mut()
+            .and_then(|tape| tape.resample_pending.take())
+    })
+}
+
+/// What a finished tape recorded.
+pub(super) struct Recording {
+    pub decisions: Vec<Decision>,
+    pub progress: Vec<u32>,
+    pub shuffles: Vec<u64>,
+    pub libraries: Vec<Vec<u64>>,
+}
+
+/// Remove this thread's tape, returning what it recorded.
+pub(super) fn take() -> Option<Recording> {
+    TAPE.with(|tape| tape.borrow_mut().take())
+        .map(|tape| Recording {
+            decisions: tape.log,
+            progress: tape.progress,
+            shuffles: tape.shuffles,
+            libraries: tape.libraries,
+        })
+}
+
+/// True when a tape is recording (oracle mode) and not suspended by a probe.
+pub(super) fn active() -> bool {
+    TAPE.with(|tape| {
+        tape.borrow()
+            .as_ref()
+            .is_some_and(|tape| tape.suspended == 0)
+    })
+}
+
+/// Ask for a decision among `count` options (option 0 = the policy's choice). `labels` is
+/// called only in oracle mode and must return `count` labels.
+pub(super) fn decide(
+    kind: DecisionKind,
+    count: usize,
+    labels: impl FnOnce() -> Vec<String>,
+) -> usize {
+    if count <= 1 {
+        return 0;
+    }
+    TAPE.with(|tape| {
+        let mut tape = tape.borrow_mut();
+        let Some(tape) = tape.as_mut().filter(|tape| tape.suspended == 0) else {
+            return 0;
+        };
+        let index = tape.log.len();
+        let chosen = tape
+            .script
+            .get(index)
+            .map_or(0, |choice| usize::from(*choice).min(count - 1));
+        let options = labels();
+        debug_assert_eq!(options.len(), count);
+        tape.log.push(Decision {
+            kind,
+            turn: tape.turn,
+            options,
+            chosen: u16::try_from(chosen).unwrap_or(u16::MAX),
+        });
+        if let Some((position, salt)) = tape.resample
+            && position == index
+        {
+            tape.resample_pending = Some(salt);
+        }
+        chosen
+    })
+}
+
+/// Start of a goldfish own turn.
+pub(super) fn begin_turn(turn: u8) {
+    with_tape(|tape| tape.turn = turn);
+}
+
+/// Start of a main phase: clears held casting and skipped gates.
+pub(super) fn begin_main_phase() {
+    with_tape(|tape| {
+        tape.hold_casts = false;
+        tape.skipped_gates.clear();
+    });
+}
+
+pub(super) fn hold_casts() {
+    with_tape(|tape| tape.hold_casts = true);
+}
+
+pub(super) fn casts_held() -> bool {
+    TAPE.with(|tape| {
+        tape.borrow()
+            .as_ref()
+            .is_some_and(|tape| tape.suspended == 0 && tape.hold_casts)
+    })
+}
+
+pub(super) fn skip_gate(name: &'static str) {
+    with_tape(|tape| tape.skipped_gates.push(name));
+}
+
+pub(super) fn gate_skipped(name: &'static str) -> bool {
+    TAPE.with(|tape| {
+        tape.borrow()
+            .as_ref()
+            .is_some_and(|tape| tape.suspended == 0 && tape.skipped_gates.contains(&name))
+    })
+}
+
+/// Run `probe` with the tape suspended (policy choices only, nothing recorded).
+pub(super) fn suspended<T>(probe: impl FnOnce() -> T) -> T {
+    with_tape(|tape| tape.suspended += 1);
+    let result = probe();
+    with_tape(|tape| tape.suspended -= 1);
+    result
+}
+
+/// End of an own turn: the damage progress, the library shuffle count so far, and the
+/// library order.
+pub(super) fn record_progress(progress: impl FnOnce() -> (u32, u64, Vec<u64>)) {
+    if active() {
+        let (value, shuffles, library) = progress();
+        with_tape(|tape| {
+            tape.progress.push(value);
+            tape.shuffles.push(shuffles);
+            tape.libraries.push(library);
+        });
+    }
+}
+
+fn with_tape(update: impl FnOnce(&mut Tape)) {
+    TAPE.with(|tape| {
+        if let Some(tape) = tape.borrow_mut().as_mut() {
+            update(tape);
+        }
+    });
+}

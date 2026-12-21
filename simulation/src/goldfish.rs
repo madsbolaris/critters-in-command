@@ -25,6 +25,10 @@ use crate::{
 
 mod metrics;
 mod opponent;
+pub(crate) mod oracle;
+mod oracle_search;
+
+pub use oracle_search::{OracleConfig, oracle_compiled_deck};
 
 pub use metrics::{ManaUtilization, TurnUtilization};
 
@@ -790,11 +794,13 @@ fn pay_to_untap_source(
         }
         execute_mana_ability(simulation, mana_source, &mana_ability, Some(symbols))?;
         check_player_defeat(simulation, GOLDFISH_PLAYER)?;
-        resolve_pending_abilities(simulation)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             return Ok(());
         }
     }
+    // Mana-ability triggers (painland damage) wait on the ability stack until the payment is
+    // complete; resolving them mid-payment would also resolve other pending upkeep triggers
+    // (a second Mana Vault's untap), which could tap sources this plan still needs.
     pay_cost(&mut simulation.state, symbols, 0, false)?;
     simulation.state.untap(source)?;
     #[cfg(test)]
@@ -5195,6 +5201,49 @@ fn activate_goldfish_ability(
     Ok(())
 }
 
+/// Oracle resampling (`oracle::take_resample`): once the resampled decision is made, salt every
+/// later library shuffle and reshuffle the library now, so what follows is drawn from a fresh
+/// sample of the library the player cannot see.
+fn apply_oracle_resample(state: &mut GameState) -> Result<()> {
+    if let Some(salt) = oracle::take_resample() {
+        state.rng.set_salt(salt);
+        state.shuffle_library(GOLDFISH_PLAYER)?;
+    }
+    Ok(())
+}
+
+/// Alternatives (distinct card names) a library search offers the oracle besides its pick.
+const ORACLE_SEARCH_ALTERNATIVES: usize = 8;
+
+/// Oracle decision among cards (`oracle::decide`): the policy's `default` first, then one card
+/// per other distinct name in `cards` order (at most `limit` alternatives). Returns `None`
+/// outside oracle mode, so the policy path stays unchanged.
+fn choose_by_name(
+    kind: oracle::DecisionKind,
+    default: CardInstanceId,
+    cards: &[CardInstanceId],
+    name: impl Fn(&CardInstanceId) -> String,
+    limit: Option<usize>,
+) -> Option<CardInstanceId> {
+    if !oracle::active() {
+        return None;
+    }
+    let mut options = vec![(default, name(&default))];
+    for card in cards {
+        let card_name = name(card);
+        if options.iter().all(|(_, seen)| *seen != card_name) {
+            if limit.is_some_and(|limit| options.len() > limit) {
+                break;
+            }
+            options.push((*card, card_name));
+        }
+    }
+    let index = oracle::decide(kind, options.len(), || {
+        options.iter().map(|(_, label)| label.clone()).collect()
+    });
+    Some(options[index].0)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OpeningHand {
     cards_drawn: usize,
@@ -5226,11 +5275,31 @@ fn london_mulligan(
             OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len());
         state.draw_cards(GOLDFISH_PLAYER, draw_count)?;
         let land_count = count_lands_in_hand(state, definitions);
-        let keep = ((2..=5).contains(&land_count)
-            && !(mulligans_taken < SELECTIVE_MULLIGANS
-                && is_weak_opening_hand(state, definitions)?))
-            || mulligans_taken == MAX_PAID_MULLIGANS + 1
+        let forced = mulligans_taken == MAX_PAID_MULLIGANS + 1
             || state.cards_in(Zone::Library(GOLDFISH_PLAYER)).is_empty();
+        let policy_keep = (2..=5).contains(&land_count)
+            && !(mulligans_taken < SELECTIVE_MULLIGANS
+                && is_weak_opening_hand(state, definitions)?);
+        let keep = forced
+            || policy_keep
+                ^ (oracle::decide(oracle::DecisionKind::Mulligan, 2, || {
+                    let hand = state
+                        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                        .iter()
+                        .map(|card| definitions[card].name.clone())
+                        .collect::<Vec<_>>()
+                        .join("|");
+                    let (first, second) = if policy_keep {
+                        ("keep", "mulligan")
+                    } else {
+                        ("mulligan", "keep")
+                    };
+                    vec![
+                        format!("{first} #{mulligans_taken} [{hand}]"),
+                        format!("{second} #{mulligans_taken} [{hand}]"),
+                    ]
+                }) == 1);
+        apply_oracle_resample(state)?;
         if keep {
             bottom_after_mulligan(state, definitions, mulligans_taken.saturating_sub(1))?;
             return Ok(OpeningHand {
@@ -5333,6 +5402,15 @@ fn bottom_after_mulligan(
         .or_else(|| hand.first())
         .copied()
         .context("cannot bottom a card from an empty hand")?;
+        let selected = choose_by_name(
+            oracle::DecisionKind::Bottom,
+            selected,
+            hand,
+            |card| definitions[card].name.clone(),
+            None,
+        )
+        .unwrap_or(selected);
+        apply_oracle_resample(state)?;
         state.move_card_with(
             selected,
             Zone::Library(GOLDFISH_PLAYER),
@@ -5348,6 +5426,7 @@ fn bottom_after_mulligan(
 fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
     for _ in 0..max_turns {
         simulation.turns_played += 1;
+        oracle::begin_turn(simulation.turns_played);
         simulation
             .metrics
             .turns
@@ -5487,6 +5566,21 @@ fn record_spell_cast(
 /// Instrumentation snapshot at the end of the goldfish player's turn (before Treasure banking
 /// and cleanup). Observes state only; never changes a decision.
 fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
+    oracle::record_progress(|| {
+        (
+            oracle_progress(simulation),
+            simulation
+                .state
+                .rng
+                .draws(crate::game::RngStream::LibraryShuffle(GOLDFISH_PLAYER)),
+            simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .iter()
+                .map(|card| card.get())
+                .collect(),
+        )
+    });
     let mut unspent = 0u32;
     for card in simulation.state.cards_in(Zone::Battlefield) {
         if tap_symbol_available(simulation, *card, GOLDFISH_PLAYER)? {
@@ -5550,6 +5644,30 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
     Ok(())
 }
 
+/// Oracle tiebreak: damage progress toward defeating every opponent (an opponent defeated
+/// counts 1000; otherwise the larger of life lost and commander damage scaled to 40).
+fn oracle_progress(simulation: &Simulation) -> u32 {
+    OPPONENTS
+        .iter()
+        .map(|opponent| {
+            if !simulation.living_opponents.contains(opponent) {
+                return 1000;
+            }
+            let life = simulation
+                .state
+                .player(*opponent)
+                .map_or(40, |player| player.life);
+            let lost = u32::try_from((40 - life).clamp(0, 40)).unwrap_or(0);
+            let commander = simulation
+                .commander_damage
+                .get(opponent)
+                .copied()
+                .unwrap_or(0);
+            lost.max(commander.min(21) * 40 / 21)
+        })
+        .sum()
+}
+
 fn finish_active_turn(simulation: &mut Simulation) -> Result<()> {
     transition_to(simulation, Phase::Ending, Step::End)?;
     transition_to(simulation, Phase::Ending, Step::Cleanup)?;
@@ -5599,6 +5717,15 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
             })
             .copied()
             .unwrap_or(hand[0]);
+        let card = choose_by_name(
+            oracle::DecisionKind::Discard,
+            card,
+            hand,
+            |card| simulation.definitions[card].name.clone(),
+            None,
+        )
+        .unwrap_or(card);
+        apply_oracle_resample(&mut simulation.state)?;
         let is_commander = simulation.state.card(card)?.commander;
         simulation.state.move_card_with(
             card,
@@ -5637,6 +5764,7 @@ fn beginning_phase(simulation: &mut Simulation) -> Result<bool> {
     {
         return Ok(false);
     }
+    apply_oracle_resample(&mut simulation.state)?;
     // The turn-based draw happens first; "beginning of your draw step" triggers follow it.
     simulation.state.draw_card(GOLDFISH_PLAYER)?;
     simulation.cards_drawn += 1;
@@ -5656,6 +5784,7 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         run_first_main_triggers(simulation)?;
     }
 
+    oracle::begin_main_phase();
     let mut activations = 0usize;
     let mut assault_activated = false;
     loop {
@@ -5666,19 +5795,31 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
-        if !assault_activated && activate_aggravated_assault(simulation)? {
+        if !assault_activated
+            && gated(
+                simulation,
+                "aggravated-assault",
+                activate_aggravated_assault,
+            )?
+        {
             assault_activated = true;
             continue;
         }
         // Each activation taps a Hanweir Battlements, so this terminates.
-        if activate_hanweir_haste_for_lethal(simulation)? {
+        if gated(
+            simulation,
+            "hanweir-haste",
+            activate_hanweir_haste_for_lethal,
+        )? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
         // Each cast moves Finale of Devastation to the graveyard, so this terminates.
-        if cast_finale(simulation, FinaleMode::Pump)? {
+        if gated(simulation, "finale-pump", |simulation| {
+            cast_finale(simulation, FinaleMode::Pump)
+        })? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -5691,28 +5832,30 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             break;
         }
         // Each cast moves a Coercive Portal to the battlefield, so this terminates.
-        if cast_coercive_portal(simulation)? {
+        if gated(simulation, "coercive-portal", cast_coercive_portal)? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
-        if cast_finale(simulation, FinaleMode::Tutor)? {
+        if gated(simulation, "finale-tutor", |simulation| {
+            cast_finale(simulation, FinaleMode::Tutor)
+        })? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
         // Each Flail is equipped at most once while it stays attached, so this terminates.
-        if activate_equip(simulation)? {
+        if gated(simulation, "equip", activate_equip)? {
             continue;
         }
         // Each cast moves a card from hand or exile to the graveyard, so this terminates.
-        if cast_last_resort_spell(simulation)? {
+        if gated(simulation, "last-resort", cast_last_resort_spell)? {
             continue;
         }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
-        if !activate_next_ability(simulation)? {
+        if !gated(simulation, "activation", activate_next_ability)? {
             break;
         }
         activations += 1;
@@ -5725,6 +5868,36 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     Ok(())
 }
 
+/// Run a policy action, or (oracle mode) offer the oracle to skip it for the rest of this main
+/// phase when the policy would take it. A probe on a clone, with the tape suspended, finds
+/// whether the action would happen; the decision is recorded before the real action's own
+/// decisions, so a script reads in game order.
+fn gated(
+    simulation: &mut Simulation,
+    name: &'static str,
+    action: impl Fn(&mut Simulation) -> Result<bool>,
+) -> Result<bool> {
+    if !oracle::active() {
+        return action(simulation);
+    }
+    if oracle::gate_skipped(name) {
+        return Ok(false);
+    }
+    let mut probe = simulation.clone();
+    if !oracle::suspended(|| action(&mut probe))? {
+        return Ok(false);
+    }
+    let skip = oracle::decide(oracle::DecisionKind::Gate, 2, || {
+        vec![name.to_owned(), format!("skip {name}")]
+    }) == 1;
+    apply_oracle_resample(&mut simulation.state)?;
+    if skip {
+        oracle::skip_gate(name);
+        return Ok(false);
+    }
+    action(simulation)
+}
+
 fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
     while simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used
         < simulation
@@ -5735,13 +5908,33 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
         // this turn, while a hand land keeps for a later land drop.
         let mut playable = playable_cards(simulation)?;
         playable.rotate_left(simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len());
-        let land = playable.into_iter().find(|card| {
-            let definition = &simulation.definitions[card];
-            definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
-        });
-        let Some(land) = land else {
+        let lands: Vec<CardInstanceId> = playable
+            .into_iter()
+            .filter(|card| {
+                let definition = &simulation.definitions[card];
+                definition.card_types.contains(&CardType::Land)
+                    && !is_held_etali_saga_card(definition)
+            })
+            .collect();
+        let Some(&land) = lands.first() else {
             break;
         };
+        // A land playable from exile keeps its place; otherwise the land drop is ranked
+        // (`best_land_drop`).
+        let land = if simulation.state.zone_of(land)? == Zone::Exile {
+            land
+        } else {
+            best_land_drop(simulation, &lands)?
+        };
+        let land = choose_by_name(
+            oracle::DecisionKind::Land,
+            land,
+            &lands,
+            |card| simulation.definitions[card].name.clone(),
+            None,
+        )
+        .unwrap_or(land);
+        apply_oracle_resample(&mut simulation.state)?;
         let entry = EntryChoice::ConserveLife;
         let before = battlefield_objects(simulation)?;
         simulation.state.play_land(
@@ -5759,6 +5952,139 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The mana a land (or any permanent) can add (`supported_mana_ability` effects; colorless
+/// included) and whether it would enter tapped now (`SelfEntry` replacements).
+/// Land drop ranking (`play_available_lands`): the hand land that enters untapped, adds the most
+/// colored symbols the castable hand (and the commander in the command zone) needs that no
+/// permanent of the goldfish's already adds, then the most colors; hand order breaks ties. A
+/// fetch land counts the colors of the lands it can find in the library now.
+///
+/// Found by the oracle line search (`reports/oracle-line-analysis.md`): the policy used to
+/// play the first land in hand order, and a different non-fetch land drop was the oracle's
+/// most reliable no-foresight gain (+0.14 own turns per resampled check). Measured same seeds:
+/// 2k mean 9.204 -> 9.146, 9,999 mean 9.223 -> 9.144 (held-out seeds 2001-9999: 9.228 ->
+/// 9.144).
+fn best_land_drop(simulation: &Simulation, lands: &[CardInstanceId]) -> Result<CardInstanceId> {
+    let mut desired_cost = Vec::new();
+    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
+        desired_cost.extend(&simulation.definitions[&simulation.commander].mana_cost);
+    }
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        if is_castable_card(&simulation.definitions[card]) {
+            desired_cost.extend(&simulation.definitions[card].mana_cost);
+        }
+    }
+    let available = battlefield_mana(simulation, GOLDFISH_PLAYER)?;
+    let mut best = None;
+    for card in lands {
+        let definition = &simulation.definitions[card];
+        let (mut colors, enters_tapped) =
+            land_mana_profile(simulation, GOLDFISH_PLAYER, definition)?;
+        for ability in &definition.abilities {
+            if !supported_search_activation(ability) {
+                continue;
+            }
+            for effect in &ability.effects {
+                if let Effect::SearchLibraryPut { filter, .. } = effect {
+                    for found in simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)) {
+                        let found = &simulation.definitions[found];
+                        if filter.matches(found) {
+                            colors.extend(land_mana_profile(simulation, GOLDFISH_PLAYER, found)?.0);
+                        }
+                    }
+                }
+            }
+        }
+        colors.remove(&Mana::Colorless);
+        let needed = desired_cost
+            .iter()
+            .filter(|symbol| {
+                game_mana(**symbol)
+                    .is_some_and(|mana| colors.contains(&mana) && !available.contains(&mana))
+            })
+            .count();
+        let key = (!enters_tapped, needed, colors.len());
+        if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
+            best = Some((key, *card));
+        }
+    }
+    best.map(|(_, card)| card)
+        .context("land drop ranking needs a land")
+}
+
+/// The mana the permanents `controller` controls can add (`land_mana_profile`).
+fn battlefield_mana(simulation: &Simulation, controller: PlayerId) -> Result<BTreeSet<Mana>> {
+    let mut available = BTreeSet::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller == controller {
+            available.extend(
+                land_mana_profile(simulation, controller, &simulation.definitions[card])?.0,
+            );
+        }
+    }
+    Ok(available)
+}
+
+fn land_mana_profile(
+    simulation: &Simulation,
+    controller: PlayerId,
+    definition: &CardDefinition,
+) -> Result<(BTreeSet<Mana>, bool)> {
+    let mut colors = BTreeSet::new();
+    let mut enters_tapped = false;
+    for ability in &definition.abilities {
+        if supported_mana_ability(ability) {
+            for effect in &ability.effects {
+                match effect {
+                    Effect::AddMana { mana, .. } => {
+                        if let Some(mana) = game_mana(*mana) {
+                            colors.insert(mana);
+                        }
+                    }
+                    Effect::AddManaChoice { choices, .. } => {
+                        colors.extend(choices.iter().filter_map(|mana| game_mana(*mana)));
+                    }
+                    Effect::AddManaAnyColor { .. } => {
+                        colors.extend([
+                            Mana::White,
+                            Mana::Blue,
+                            Mana::Black,
+                            Mana::Red,
+                            Mana::Green,
+                        ]);
+                    }
+                    Effect::AddManaCommanderIdentity { .. } => {
+                        colors.extend(commander_colors(simulation));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(Effect::SelfEntry {
+            replacement: crate::ir::EntryReplacement::AlwaysTapped,
+        }) = ability.effects.first()
+        {
+            enters_tapped = true;
+        }
+        if let Some(Effect::SelfEntry {
+            replacement: crate::ir::EntryReplacement::TappedUnless { condition },
+        }) = ability.effects.first()
+        {
+            enters_tapped |= !simulation
+                .state
+                .entry_condition_matches(controller, condition)?;
+        }
+        if let Some(Effect::SelfEntry {
+            replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount },
+        }) = ability.effects.first()
+        {
+            let player = simulation.state.player(controller)?;
+            enters_tapped |= player.life_payments_prohibited || player.life <= i32::from(*amount);
+        }
+    }
+    Ok((colors, enters_tapped))
 }
 
 fn choose_search_card(
@@ -5791,59 +6117,7 @@ fn choose_search_card(
         if !filter.matches(definition) {
             continue;
         }
-        let mut colors = BTreeSet::new();
-        let mut enters_tapped = false;
-        for ability in &definition.abilities {
-            if supported_mana_ability(ability) {
-                for effect in &ability.effects {
-                    match effect {
-                        Effect::AddMana { mana, .. } => {
-                            if let Some(mana) = game_mana(*mana) {
-                                colors.insert(mana);
-                            }
-                        }
-                        Effect::AddManaChoice { choices, .. } => {
-                            colors.extend(choices.iter().filter_map(|mana| game_mana(*mana)));
-                        }
-                        Effect::AddManaAnyColor { .. } => {
-                            colors.extend([
-                                Mana::White,
-                                Mana::Blue,
-                                Mana::Black,
-                                Mana::Red,
-                                Mana::Green,
-                            ]);
-                        }
-                        Effect::AddManaCommanderIdentity { .. } => {
-                            colors.extend(commander_colors(simulation));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if let Some(Effect::SelfEntry {
-                replacement: crate::ir::EntryReplacement::AlwaysTapped,
-            }) = ability.effects.first()
-            {
-                enters_tapped = true;
-            }
-            if let Some(Effect::SelfEntry {
-                replacement: crate::ir::EntryReplacement::TappedUnless { condition },
-            }) = ability.effects.first()
-            {
-                enters_tapped |= !simulation
-                    .state
-                    .entry_condition_matches(controller, condition)?;
-            }
-            if let Some(Effect::SelfEntry {
-                replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { amount },
-            }) = ability.effects.first()
-            {
-                let player = simulation.state.player(controller)?;
-                enters_tapped |=
-                    player.life_payments_prohibited || player.life <= i32::from(*amount);
-            }
-        }
+        let (colors, enters_tapped) = land_mana_profile(simulation, controller, definition)?;
         let needed = desired_cost
             .iter()
             .filter(|symbol| {
@@ -5858,13 +6132,29 @@ fn choose_search_card(
         ));
     }
     ranked.sort_by_key(|candidate| std::cmp::Reverse(candidate.1));
-    Ok(LibrarySearchChoice::Select(
-        ranked
-            .into_iter()
-            .take(*maximum)
-            .map(|(card, _)| card)
-            .collect(),
-    ))
+    let mut selected: Vec<CardInstanceId> = ranked
+        .iter()
+        .take(*maximum)
+        .map(|(card, _)| *card)
+        .collect();
+    // Oracle: the first found card may be any matching card (one alternative per name).
+    if *maximum >= 1
+        && let Some(&first) = selected.first()
+    {
+        let rest: Vec<CardInstanceId> = ranked.iter().map(|(card, _)| *card).collect();
+        if let Some(chosen) = choose_by_name(
+            oracle::DecisionKind::Search,
+            first,
+            &rest,
+            |card| simulation.definitions[card].name.clone(),
+            Some(ORACLE_SEARCH_ALTERNATIVES),
+        ) && chosen != first
+        {
+            selected.retain(|card| *card != chosen);
+            selected[0] = chosen;
+        }
+    }
+    Ok(LibrarySearchChoice::Select(selected))
 }
 
 /// Rings of Brighthearth's copies the goldfish pays for (see `is_cube_rings_part` for the
@@ -7328,58 +7618,17 @@ fn commander_colors(simulation: &Simulation) -> Vec<Mana> {
 }
 
 fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
-    let commander_definition = &simulation.definitions[&simulation.commander];
-    if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER)
-        && is_nonland_permanent(commander_definition)
-    {
-        let cost = simulation.state.casting_cost(
-            simulation.commander,
-            GOLDFISH_PLAYER,
-            &simulation.definitions,
-            &crate::game::CostReductionChoice::Maximum,
-        )?;
-        let restricted = spell_may_spend_restricted_mana(commander_definition);
-        if can_pay(
-            &simulation.state,
-            &cost.symbols,
-            cost.additional_generic,
-            restricted,
-        )? {
-            pay_cost(
-                &mut simulation.state,
-                &cost.symbols,
-                cost.additional_generic,
-                restricted,
-            )?;
-            simulation
-                .state
-                .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
-            resolve_colorless_cast_triggers(simulation, simulation.commander)?;
-            record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
-            if simulation.metrics.commander_first_cast_turn.is_none() {
-                simulation.metrics.commander_first_cast_turn = Some(simulation.turns_played);
-            }
-            let before = battlefield_objects(simulation)?;
-            simulation.state.enter_battlefield(
-                simulation.commander,
-                GOLDFISH_PLAYER,
-                &simulation.definitions,
-                EntryChoice::FirstLegal,
-                false,
-            )?;
-            simulation.permanents_cast += 1;
-            simulation.resolving_cast = Some(simulation.commander);
-            queue_entry_triggers(simulation, &before)?;
-            simulation.resolving_cast = None;
-            resolve_pending_abilities(simulation)?;
-            return Ok(true);
-        }
+    if oracle::casts_held() {
+        return Ok(false);
     }
-
-    let mut selected = None;
-    for card in cast_priority_order(simulation)? {
-        let definition = &simulation.definitions[&card];
-        {
+    let oracle_mode = oracle::active();
+    let mut candidates = Vec::new();
+    if commander_castable_now(simulation)? {
+        candidates.push(simulation.commander);
+    }
+    if candidates.is_empty() || oracle_mode {
+        for card in cast_priority_order(simulation)? {
+            let definition = &simulation.definitions[&card];
             let cost = simulation.state.casting_cost(
                 card,
                 GOLDFISH_PLAYER,
@@ -7392,14 +7641,117 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
                 cost.additional_generic,
                 spell_may_spend_restricted_mana(definition),
             )? {
-                selected = Some((card, cost));
-                break;
+                candidates.push(card);
+                if !oracle_mode {
+                    break;
+                }
             }
         }
     }
-    let Some((card, cost)) = selected else {
+    let Some(&default) = candidates.first() else {
         return Ok(false);
     };
+    let mut chosen = default;
+    if oracle_mode {
+        // Oracle: any affordable card (one per name) or hold casting for the rest of the phase.
+        let mut options: Vec<(CardInstanceId, String)> = Vec::new();
+        for card in &candidates {
+            let name = simulation.definitions[card].name.clone();
+            if options.iter().all(|(_, seen)| *seen != name) {
+                options.push((*card, name));
+            }
+        }
+        let index = oracle::decide(oracle::DecisionKind::Cast, options.len() + 1, || {
+            options
+                .iter()
+                .map(|(_, name)| name.clone())
+                .chain(["hold".to_owned()])
+                .collect()
+        });
+        apply_oracle_resample(&mut simulation.state)?;
+        if index == options.len() {
+            oracle::hold_casts();
+            return Ok(false);
+        }
+        chosen = options[index].0;
+    }
+    if chosen == simulation.commander {
+        cast_commander_now(simulation)?;
+        return Ok(true);
+    }
+    cast_card_now(simulation, chosen)
+}
+
+/// The commander is in the command zone, is a nonland permanent, and its cost is payable now.
+fn commander_castable_now(simulation: &Simulation) -> Result<bool> {
+    let commander_definition = &simulation.definitions[&simulation.commander];
+    if simulation.state.zone_of(simulation.commander)? != Zone::Command(GOLDFISH_PLAYER)
+        || !is_nonland_permanent(commander_definition)
+    {
+        return Ok(false);
+    }
+    let cost = simulation.state.casting_cost(
+        simulation.commander,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        &crate::game::CostReductionChoice::Maximum,
+    )?;
+    can_pay(
+        &simulation.state,
+        &cost.symbols,
+        cost.additional_generic,
+        spell_may_spend_restricted_mana(commander_definition),
+    )
+}
+
+/// Cast the commander from the command zone (`commander_castable_now` must hold).
+fn cast_commander_now(simulation: &mut Simulation) -> Result<()> {
+    let commander_definition = &simulation.definitions[&simulation.commander];
+    let cost = simulation.state.casting_cost(
+        simulation.commander,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        &crate::game::CostReductionChoice::Maximum,
+    )?;
+    let restricted = spell_may_spend_restricted_mana(commander_definition);
+    pay_cost(
+        &mut simulation.state,
+        &cost.symbols,
+        cost.additional_generic,
+        restricted,
+    )?;
+    simulation
+        .state
+        .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
+    resolve_colorless_cast_triggers(simulation, simulation.commander)?;
+    record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
+    if simulation.metrics.commander_first_cast_turn.is_none() {
+        simulation.metrics.commander_first_cast_turn = Some(simulation.turns_played);
+    }
+    let before = battlefield_objects(simulation)?;
+    simulation.state.enter_battlefield(
+        simulation.commander,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        EntryChoice::FirstLegal,
+        false,
+    )?;
+    simulation.permanents_cast += 1;
+    simulation.resolving_cast = Some(simulation.commander);
+    queue_entry_triggers(simulation, &before)?;
+    simulation.resolving_cast = None;
+    resolve_pending_abilities(simulation)?;
+    Ok(())
+}
+
+/// Cast `card` (affordable, from `cast_priority_order`) and resolve it.
+fn cast_card_now(simulation: &mut Simulation, card: CardInstanceId) -> Result<bool> {
+    let cost = simulation.state.casting_cost(
+        card,
+        GOLDFISH_PLAYER,
+        &simulation.definitions,
+        &crate::game::CostReductionChoice::Maximum,
+    )?;
     let definition = &simulation.definitions[&card];
     pay_cost(
         &mut simulation.state,
@@ -7628,6 +7980,16 @@ fn resolve_search_spell(
 /// first, so the turn's mana goes to the biggest play (with Bello, mana value 4+ artifacts and
 /// enchantments are hasty 4/4 attackers) rather than whichever card was drawn first.
 /// Ties keep hand order. Policy only: which castable card to cast is the player's choice.
+/// Engines cast before everything else (`cast_priority_order`): The Immortal Sun (spells cost
+/// {1} less, creatures +1/+1) and Forsaken Monument (colorless creatures +2/+2, an extra {C}
+/// per {C} tapped). Found by the oracle line search (casting these ahead of the policy's pick
+/// was the top no-foresight cast deviation); measured same seeds: 2k mean 9.204 -> 9.166
+/// (Immortal Sun alone 9.1825), 9,999 9.223 -> 9.188; with the land drop ranking 2k 9.107,
+/// 9,999 9.113 (held-out seeds 2001-9999: 9.228 -> 9.114).
+fn is_engine_first_card(definition: &CardDefinition) -> bool {
+    is_immortal_sun(definition) || crate::ir::is_forsaken_monument_card(definition)
+}
+
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
     let mut cards = Vec::new();
     for card in &playable_cards(simulation)? {
@@ -7642,11 +8004,12 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
             continue;
         }
         let ramp = is_ramp_card(definition);
+        let engine = is_engine_first_card(definition);
         let value = mana_value(&definition.mana_cost)?;
         // Among equal priorities, a card playable from exile goes first: its permission ends
         // this turn, while a hand card keeps.
         let from_exile = simulation.state.zone_of(*card)? == Zone::Exile;
-        cards.push((std::cmp::Reverse((ramp, value, from_exile)), *card));
+        cards.push((std::cmp::Reverse((engine, ramp, value, from_exile)), *card));
     }
     // A stable sort keeps hand order among equal priorities.
     cards.sort_by_key(|(priority, _)| *priority);
@@ -8590,7 +8953,10 @@ fn resolve_discover(simulation: &mut Simulation, amount: u8) -> Result<()> {
         }
         (None, _) => {}
     }
-    simulation.state.rng.shuffle(&mut exiled)?;
+    simulation
+        .state
+        .rng
+        .shuffle_keyed(crate::game::RngStream::BottomOrder, &mut exiled);
     for card in exiled {
         simulation
             .state
@@ -8659,7 +9025,10 @@ fn resolve_cosmic_cube_trigger(
         .into_iter()
         .filter(|card| best.is_none_or(|(_, cast)| cast != *card))
         .collect();
-    simulation.state.rng.shuffle(&mut rest)?;
+    simulation
+        .state
+        .rng
+        .shuffle_keyed(crate::game::RngStream::BottomOrder, &mut rest);
     for card in rest {
         simulation
             .state

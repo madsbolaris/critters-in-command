@@ -426,34 +426,89 @@ impl TurnState {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeterministicRng {
-    state: u64,
+/// A named random stream (`DeterministicRng`). Every random outcome is a pure function of
+/// `(seed, stream, index)`, where `index` counts the draws from that stream only, so a
+/// counterfactual line that consumes one stream more or less often never perturbs another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum RngStream {
+    /// Shuffles of one player's library (the opening shuffle, mulligans, searches).
+    LibraryShuffle(PlayerId),
+    /// "Put the rest on the bottom in a random order" (discover, Cosmic Cube).
+    BottomOrder,
+    /// Any other bounded random choice.
+    Choice,
 }
 
-impl DeterministicRng {
-    const NONZERO_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
-
-    pub fn new(seed: u64) -> Self {
-        Self {
-            state: if seed == 0 { Self::NONZERO_SEED } else { seed },
+impl RngStream {
+    const fn id(self) -> u64 {
+        match self {
+            Self::LibraryShuffle(player) => 0x100 + player.0 as u64,
+            Self::BottomOrder => 0x200,
+            Self::Choice => 0x300,
         }
     }
+}
 
-    pub const fn state(&self) -> u64 {
-        self.state
+/// Seeded randomness with stream splitting (`RngStream`): no hidden sequential state, only the
+/// seed and a draw counter per stream. Shuffles of card ids are keyed (`shuffle_keyed`): each
+/// card gets the key `hash(seed, stream, index, card)` and the cards are sorted by key, a
+/// uniform permutation in which two branches that shuffle different card sets at the same
+/// stream index still agree on the relative order of every card they share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeterministicRng {
+    seed: u64,
+    #[serde(with = "stream_counters")]
+    counters: BTreeMap<RngStream, u64>,
+    /// Counterfactual resampling (oracle analysis only): library shuffles drawn after the
+    /// salt was set use `(seed, salt)` instead of the seed, so the library order past that
+    /// point is an independent sample while everything before it is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    salt: Option<u64>,
+}
+
+/// JSON object keys must be strings, so the per-stream counters serialize as a list of
+/// `(stream, draws)` pairs in stream order.
+mod stream_counters {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::RngStream;
+
+    pub fn serialize<S: Serializer>(
+        counters: &BTreeMap<RngStream, u64>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let pairs: Vec<(&RngStream, &u64)> = counters.iter().collect();
+        pairs.serialize(serializer)
     }
 
-    pub fn next_u64(&mut self) -> u64 {
-        let mut value = self.state;
-        value ^= value >> 12;
-        value ^= value << 25;
-        value ^= value >> 27;
-        self.state = value;
-        value.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<RngStream, u64>, D::Error> {
+        let pairs = Vec::<(RngStream, u64)>::deserialize(deserializer)?;
+        Ok(pairs.into_iter().collect())
+    }
+}
+
+/// SplitMix64 finalizer: a bijective avalanche mix of a 64-bit value.
+pub const fn mix64(value: u64) -> u64 {
+    let mut z = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// A one-outcome generator derived from `(seed, stream, index)`.
+struct DerivedRng(u64);
+
+impl DerivedRng {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mix64(self.0)
     }
 
-    pub fn choose_index(&mut self, upper_exclusive: usize) -> Result<usize, GameError> {
+    fn choose_index(&mut self, upper_exclusive: usize) -> Result<usize, GameError> {
         if upper_exclusive == 0 {
             return Err(GameError::EmptyChoice);
         }
@@ -466,19 +521,86 @@ impl DeterministicRng {
             }
         }
     }
+}
 
-    pub fn shuffle<T>(&mut self, values: &mut [T]) -> Result<(), GameError> {
+impl DeterministicRng {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            counters: BTreeMap::new(),
+            salt: None,
+        }
+    }
+
+    /// Salt every later library shuffle (see the `salt` field).
+    pub fn set_salt(&mut self, salt: u64) {
+        self.salt = Some(salt);
+    }
+
+    pub const fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// Draws taken so far from `stream`.
+    pub fn draws(&self, stream: RngStream) -> u64 {
+        self.counters.get(&stream).copied().unwrap_or(0)
+    }
+
+    /// A fingerprint of the generator's position in every stream (changes on any draw).
+    pub fn state(&self) -> u64 {
+        self.counters
+            .iter()
+            .fold(mix64(self.seed), |hash, (stream, count)| {
+                mix64(hash ^ mix64(stream.id()) ^ count.rotate_left(17))
+            })
+    }
+
+    fn base(&self, stream: RngStream, index: u64) -> u64 {
+        let seed = match (stream, self.salt) {
+            (RngStream::LibraryShuffle(_), Some(salt)) => mix64(self.seed ^ mix64(!salt)),
+            _ => self.seed,
+        };
+        mix64(mix64(seed) ^ mix64(stream.id().wrapping_mul(0x632b_e59b_d9b4_e019)) ^ index)
+    }
+
+    fn take(&mut self, stream: RngStream) -> DerivedRng {
+        let counter = self.counters.entry(stream).or_insert(0);
+        let index = *counter;
+        *counter += 1;
+        DerivedRng(self.base(stream, index))
+    }
+
+    pub fn choose_index(&mut self, upper_exclusive: usize) -> Result<usize, GameError> {
+        self.take(RngStream::Choice).choose_index(upper_exclusive)
+    }
+
+    /// Fisher-Yates over a draw from `stream` (positional: for values without stable ids).
+    pub fn shuffle_in<T>(&mut self, stream: RngStream, values: &mut [T]) -> Result<(), GameError> {
+        let mut derived = self.take(stream);
         for index in (1..values.len()).rev() {
-            let selected = self.choose_index(index + 1)?;
+            let selected = derived.choose_index(index + 1)?;
             values.swap(index, selected);
         }
         Ok(())
+    }
+
+    pub fn shuffle<T>(&mut self, values: &mut [T]) -> Result<(), GameError> {
+        self.shuffle_in(RngStream::Choice, values)
+    }
+
+    /// Keyed shuffle of card ids (see the type docs): one draw from `stream`.
+    pub fn shuffle_keyed(&mut self, stream: RngStream, cards: &mut [CardInstanceId]) {
+        let counter = self.counters.entry(stream).or_insert(0);
+        let index = *counter;
+        *counter += 1;
+        let base = self.base(stream, index);
+        cards.sort_by_cached_key(|card| (mix64(base ^ mix64(card.get())), card.get()));
     }
 }
 
 impl Default for DeterministicRng {
     fn default() -> Self {
-        Self::new(Self::NONZERO_SEED)
+        Self::new(0)
     }
 }
 
@@ -2131,7 +2253,9 @@ impl GameState {
     pub fn shuffle_library(&mut self, player: PlayerId) -> Result<(), GameError> {
         self.require_player(player)?;
         let library = self.zones.entry(Zone::Library(player)).or_default();
-        self.rng.shuffle(library)
+        self.rng
+            .shuffle_keyed(RngStream::LibraryShuffle(player), library);
+        Ok(())
     }
 
     pub fn cast_commander(
@@ -2663,6 +2787,68 @@ mod tests {
         );
         assert_eq!(first.rng.choose_index(17), second.rng.choose_index(17));
         assert_eq!(first.rng.choose_index(0), Err(GameError::EmptyChoice));
+    }
+
+    /// Every random outcome is a pure function of (seed, stream, index): drawing from one
+    /// stream never changes another stream's outcomes, a replay reproduces every outcome, and
+    /// a keyed shuffle of a subset keeps the subset's relative order (branch isolation).
+    #[test]
+    fn rng_streams_are_split_and_keyed_shuffles_are_branch_isolated() {
+        let cards: Vec<CardInstanceId> = (1..=40).map(CardInstanceId).collect();
+        let stream = RngStream::LibraryShuffle(ALICE);
+
+        let mut plain = DeterministicRng::new(7);
+        let mut first = cards.clone();
+        plain.shuffle_keyed(stream, &mut first);
+        let mut second = cards.clone();
+        plain.shuffle_keyed(stream, &mut second);
+        assert_ne!(first, cards);
+        assert_ne!(first, second);
+
+        // Replay: the same seed and the same draws reproduce every outcome.
+        let mut replay = DeterministicRng::new(7);
+        let mut again = cards.clone();
+        replay.shuffle_keyed(stream, &mut again);
+        assert_eq!(again, first);
+        let mut replay_clone = replay.clone();
+        assert_eq!(replay.choose_index(1000), replay_clone.choose_index(1000));
+
+        // Stream isolation: other streams' draws leave the library shuffles unchanged.
+        let mut busy = DeterministicRng::new(7);
+        let mut bottom = cards[..5].to_vec();
+        busy.shuffle_keyed(RngStream::BottomOrder, &mut bottom);
+        busy.choose_index(17).unwrap();
+        busy.shuffle(&mut [1, 2, 3, 4]).unwrap();
+        let mut isolated = cards.clone();
+        busy.shuffle_keyed(stream, &mut isolated);
+        assert_eq!(isolated, first);
+        assert_eq!(busy.draws(stream), 1);
+        assert_eq!(busy.draws(RngStream::BottomOrder), 1);
+        assert_ne!(busy.state(), replay.state());
+
+        // Branch isolation: shuffling a library missing some cards (another branch found
+        // them) keeps every shared card in the same relative order.
+        let mut branch = DeterministicRng::new(7);
+        let mut subset: Vec<CardInstanceId> = cards
+            .iter()
+            .copied()
+            .filter(|card| card.get() % 3 != 0)
+            .collect();
+        branch.shuffle_keyed(stream, &mut subset);
+        let expected: Vec<CardInstanceId> = first
+            .iter()
+            .copied()
+            .filter(|card| card.get() % 3 != 0)
+            .collect();
+        assert_eq!(subset, expected);
+
+        // Different seeds give different shuffles; player streams are independent.
+        let mut other_seed = cards.clone();
+        DeterministicRng::new(8).shuffle_keyed(stream, &mut other_seed);
+        assert_ne!(other_seed, first);
+        let mut other_player = cards.clone();
+        DeterministicRng::new(7).shuffle_keyed(RngStream::LibraryShuffle(BOB), &mut other_player);
+        assert_ne!(other_player, first);
     }
 
     #[test]
