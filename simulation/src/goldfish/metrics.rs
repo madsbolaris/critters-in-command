@@ -53,6 +53,14 @@ pub(super) struct GameMetrics {
     /// Coercive Portal votes won by homage / by carnage (`opponent::resolve_portal_vote`).
     pub portal_homage: usize,
     pub portal_carnage: usize,
+    /// Gamble / Reckless Handling casts (`random_spells::cast_random_tutor`), casts whose random
+    /// discard hit the tutored card, and Reckless Handling artifact discards (damage dealt).
+    pub random_tutor_casts: usize,
+    pub random_tutor_target_discarded: usize,
+    pub reckless_damage_triggers: usize,
+    /// Tibalt's Trickery self-counters (`random_spells::cast_trickery_flip`) and their free casts.
+    pub trickery_flips: usize,
+    pub trickery_free_casts: usize,
 }
 
 impl GameMetrics {
@@ -98,6 +106,11 @@ pub struct ManaUtilization {
     pub total_portal_casts: usize,
     pub total_portal_homage: usize,
     pub total_portal_carnage: usize,
+    pub total_random_tutor_casts: usize,
+    pub total_random_tutor_target_discarded: usize,
+    pub total_reckless_damage_triggers: usize,
+    pub total_trickery_flips: usize,
+    pub total_trickery_free_casts: usize,
 }
 
 /// Turns reported individually; later turns are rare and noisy.
@@ -117,6 +130,11 @@ pub(super) fn aggregate(games: &[GameMetrics]) -> ManaUtilization {
         out.total_portal_casts += game.portal_casts;
         out.total_portal_homage += game.portal_homage;
         out.total_portal_carnage += game.portal_carnage;
+        out.total_random_tutor_casts += game.random_tutor_casts;
+        out.total_random_tutor_target_discarded += game.random_tutor_target_discarded;
+        out.total_reckless_damage_triggers += game.reckless_damage_triggers;
+        out.total_trickery_flips += game.trickery_flips;
+        out.total_trickery_free_casts += game.trickery_free_casts;
         for turn in &game.turns {
             all_turns += 1;
             all_produced += u64::from(turn.mana_produced);

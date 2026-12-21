@@ -44,7 +44,9 @@ re-randomized the whole future. Every use of randomness:
 | Discover: rest on the bottom in a random order | `resolve_discover` | `RngStream::BottomOrder`, keyed |
 | Cosmic Cube: rest on the bottom in a random order | `resolve_cosmic_cube_trigger` | `RngStream::BottomOrder`, keyed |
 | Mulligan bottoming | `bottom_after_mulligan` | deterministic policy rule (no randomness) |
-| Random discards (Gamble, Reckless Handling), Chaos Warp, Tibalt's Trickery | — | these cards are never cast (`is_held_random_spell_card`), so they draw no randomness |
+| Random discards (Gamble, Reckless Handling) | `random_spells::cast_random_tutor` | `RngStream::RandomDiscard`, keyed pick (`choose_keyed`; added Dec 21 in the random-spells slice) |
+| Tibalt's Trickery: 1, 2, or 3 at random; exiled cards to the bottom | `random_spells::resolve_trickery` | `RngStream::RandomNumber`; `RngStream::BottomOrder`, keyed |
+| Chaos Warp | — | never cast (`is_held_removal_instant`), so it draws no randomness |
 | Bounded random choice | `DeterministicRng::choose_index` | `RngStream::Choice`. The goldfish never calls it; it exists for engine/tests |
 | Opponent predictor, every policy choice | `opponent.rs`, `goldfish.rs` | deterministic (no sampling anywhere) |
 

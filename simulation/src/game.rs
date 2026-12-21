@@ -437,6 +437,10 @@ pub enum RngStream {
     BottomOrder,
     /// Any other bounded random choice.
     Choice,
+    /// "Discard a card at random" (Gamble, Reckless Handling): keyed picks (`choose_keyed`).
+    RandomDiscard,
+    /// "Choose 1, 2, or 3 at random" (Tibalt's Trickery).
+    RandomNumber,
 }
 
 impl RngStream {
@@ -445,6 +449,8 @@ impl RngStream {
             Self::LibraryShuffle(player) => 0x100 + player.0 as u64,
             Self::BottomOrder => 0x200,
             Self::Choice => 0x300,
+            Self::RandomDiscard => 0x400,
+            Self::RandomNumber => 0x500,
         }
     }
 }
@@ -572,6 +578,32 @@ impl DeterministicRng {
 
     pub fn choose_index(&mut self, upper_exclusive: usize) -> Result<usize, GameError> {
         self.take(RngStream::Choice).choose_index(upper_exclusive)
+    }
+
+    /// A uniform index below `upper_exclusive` from one draw of `stream`.
+    pub fn choose_index_in(
+        &mut self,
+        stream: RngStream,
+        upper_exclusive: usize,
+    ) -> Result<usize, GameError> {
+        self.take(stream).choose_index(upper_exclusive)
+    }
+
+    /// A uniform keyed pick among card ids (one draw from `stream`): the card with the least
+    /// key `hash(seed, stream, index, card)`, so the pick depends only on the seed, the
+    /// stream index, and the set of cards, never on their order. `None` for no cards (and no
+    /// draw is taken).
+    pub fn choose_keyed(
+        &mut self,
+        stream: RngStream,
+        cards: &[CardInstanceId],
+    ) -> Option<CardInstanceId> {
+        if cards.is_empty() {
+            return None;
+        }
+        let mut sorted = cards.to_vec();
+        self.shuffle_keyed(stream, &mut sorted);
+        sorted.first().copied()
     }
 
     /// Fisher-Yates over a draw from `stream` (positional: for values without stable ids).
@@ -2792,6 +2824,24 @@ mod tests {
     /// Every random outcome is a pure function of (seed, stream, index): drawing from one
     /// stream never changes another stream's outcomes, a replay reproduces every outcome, and
     /// a keyed shuffle of a subset keeps the subset's relative order (branch isolation).
+    #[test]
+    fn keyed_choice_ignores_card_order_and_other_streams() {
+        let cards: Vec<CardInstanceId> = (1..=6).map(CardInstanceId::from_index).collect();
+        let mut reversed = cards.clone();
+        reversed.reverse();
+        let mut first = DeterministicRng::new(11);
+        let mut second = DeterministicRng::new(11);
+        second.shuffle_keyed(RngStream::BottomOrder, &mut reversed.clone());
+        second.choose_index_in(RngStream::RandomNumber, 3).unwrap();
+        assert_eq!(
+            first.choose_keyed(RngStream::RandomDiscard, &cards),
+            second.choose_keyed(RngStream::RandomDiscard, &reversed)
+        );
+        assert_eq!(first.draws(RngStream::RandomDiscard), 1);
+        assert_eq!(first.choose_keyed(RngStream::RandomDiscard, &[]), None);
+        assert_eq!(first.draws(RngStream::RandomDiscard), 1);
+    }
+
     #[test]
     fn rng_streams_are_split_and_keyed_shuffles_are_branch_isolated() {
         let cards: Vec<CardInstanceId> = (1..=40).map(CardInstanceId).collect();

@@ -27,6 +27,7 @@ mod metrics;
 mod opponent;
 pub(crate) mod oracle;
 mod oracle_search;
+mod random_spells;
 
 pub use oracle_search::{OracleConfig, oracle_compiled_deck};
 
@@ -1328,9 +1329,9 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_held_alt_cost_modal_card(card) {
             continue;
         }
-        // Tibalt's Trickery and Reckless Handling are exact (their parts are only valid in
-        // their exact shapes, `CardDefinition::validate`) and never cast
-        // (`is_held_random_spell_card`), so none of their abilities is ever used.
+        // Tibalt's Trickery, Reckless Handling, and Gamble are exact (their parts are only
+        // valid in their exact shapes, `CardDefinition::validate`) and run only through
+        // `random_spells` (`is_held_random_spell_card`).
         if is_held_random_spell_card(card) {
             continue;
         }
@@ -1783,26 +1784,23 @@ fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
     crate::ir::is_alt_cost_modal_card(card)
 }
 
-/// Tibalt's Trickery, Reckless Handling, and Gamble are held and never cast; Jeska's Will is
-/// not `is_castable_card` either but is cast as a last resort (`cast_last_resort_spell`). Each
-/// card is exact (`ir::is_tibalts_trickery_card`, `ir::is_reckless_handling_card`,
-/// `ir::is_gamble_card`, `ir::is_jeskas_will_card`). Conservative documented policy:
+/// Tibalt's Trickery, Reckless Handling, and Gamble are not `is_castable_card` (no tutor, put,
+/// or free-cast path treats them as castable) and are cast only by their own policies in
+/// `random_spells`; Jeska's Will is cast as a last resort (`cast_last_resort_spell`). Each card
+/// is exact (`ir::is_tibalts_trickery_card`, `ir::is_reckless_handling_card`,
+/// `ir::is_gamble_card`, `ir::is_jeskas_will_card`). Policies:
 ///
-/// - Tibalt's Trickery: its only effect counters a spell, and the goldfish never faces an
-///   opponent's spell (its own instants are held too); countering its own spell would only
-///   trade it for a random mill and a random free cast — a gamble, never taken;
-/// - Gamble: its tutor for any card is followed by a discard at random, which may throw away
-///   the tutored card or a better card in hand; like Reckless Handling it would need the
-///   random discard modelled as a policy decision, so it is never cast;
-/// - Reckless Handling: its artifact tutor is followed by a discard at random, which may throw
-///   away the tutored card or the hand's best card; the 2 damage to each opponent happens
-///   only if the random discard is an artifact. Choosing to cast it would require modelling
-///   that randomness as a policy decision, so the goldfish never casts it (randomness is an
-///   explicit choice input of the engine, never drawn by the goldfish).
+/// - Gamble / Reckless Handling (`random_spells::cast_random_tutor`): once nothing castable is
+///   left, tutor the card castable right now with the greatest expected hand-value gain over
+///   the exact random-discard distribution of the actual hand; cast only if that gain is
+///   positive. The random discard is a keyed draw on `RngStream::RandomDiscard`.
+/// - Tibalt's Trickery (`random_spells::cast_trickery_flip`): with only leftover mana, counter
+///   the goldfish's own cheapest dead card to flip a free permanent; the random number is drawn
+///   on `RngStream::RandomNumber`.
 ///
-/// They stay in hand (and still count toward hand size and discard choices) and are never
-/// tutored as castable cards. Like the other held spells this under-uses the cards; it never
-/// takes an illegal or approximated action.
+/// For mulligans, bottoming, cleanup discards, and the tutor's hand values they stay
+/// "never-played" (`is_never_played_card`): counting them as live cards measured slower
+/// (2k same-seed mean 9.127 against 9.1025, before the castable-now target rule).
 fn is_held_random_spell_card(card: &CardDefinition) -> bool {
     crate::ir::is_random_spell_card(card) || crate::ir::is_jeskas_will_card(card)
 }
@@ -5838,6 +5836,13 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
+        // Each cast moves a Gamble or Reckless Handling to the graveyard, so this terminates.
+        if gated(simulation, "random-tutor", random_spells::cast_random_tutor)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
         if gated(simulation, "finale-tutor", |simulation| {
             cast_finale(simulation, FinaleMode::Tutor)
         })? {
@@ -5856,6 +5861,15 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
         if !gated(simulation, "activation", activate_next_ability)? {
+            // Only leftover mana remains: Tibalt's Trickery flips a free card off a dead one.
+            // Each flip moves a Trickery to the graveyard, so this terminates.
+            if gated(
+                simulation,
+                "trickery-flip",
+                random_spells::cast_trickery_flip,
+            )? {
+                continue;
+            }
             break;
         }
         activations += 1;
@@ -15873,7 +15887,7 @@ mod tests {
     }
 
     #[test]
-    fn random_spells_are_held_never_cast() {
+    fn random_spells_are_never_cast_as_permanents() {
         let mut simulation = uprising_game(8);
         register_battlefield(&mut simulation, creature("Own Creature", 2));
         let held: Vec<_> = random_spells()
@@ -15892,6 +15906,207 @@ mod tests {
             );
         }
         assert!(simulation.state.cards_in(Zone::Exile).is_empty());
+    }
+
+    /// A postcombat main phase (no attacker constraints) with `red` red and `green` green mana.
+    fn random_spell_game(red: u32, green: u32) -> Simulation {
+        let mut simulation = uprising_game(6);
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        add_green(&mut simulation, green);
+        simulation
+            .state
+            .player_mut(GOLDFISH_PLAYER)
+            .unwrap()
+            .add_mana(Mana::Red, red)
+            .unwrap();
+        simulation
+    }
+
+    #[test]
+    fn gamble_tutors_a_castable_card_then_discards_one_card_at_random_deterministically() {
+        let mut simulation = random_spell_game(1, 3);
+        let gamble = hand_card(
+            &mut simulation,
+            crate::generated::gamble::definition().clone(),
+        );
+        let land = hand_card(&mut simulation, forest());
+        let target = register_zone(
+            &mut simulation,
+            creature("Library Bear", 3),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        // Gain over the hand {Forest}: discards leave Bear (3) or Forest (2), 5 > 2 x 2.
+        let before = simulation.clone();
+        assert!(random_spells::cast_random_tutor(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(gamble).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        let graveyard = simulation.state.cards_in(Zone::Graveyard(GOLDFISH_PLAYER));
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+        assert_eq!(graveyard.len(), 2);
+        assert_eq!(hand.len(), 1);
+        assert!(hand[0] == land || hand[0] == target);
+        assert_eq!(
+            simulation
+                .state
+                .rng
+                .draws(crate::game::RngStream::RandomDiscard),
+            1
+        );
+        assert_eq!(simulation.metrics.random_tutor_casts, 1);
+        // Same seed, same decisions: the same discard.
+        let mut replay = before;
+        assert!(random_spells::cast_random_tutor(&mut replay).unwrap());
+        assert_eq!(replay.state, simulation.state);
+    }
+
+    #[test]
+    fn gamble_is_held_when_the_hand_is_worth_more_than_the_pick_or_nothing_is_castable_now() {
+        // A 9-drop in hand outweighs a castable 3-drop: 3 + 9 < 2 x 9.
+        let mut simulation = random_spell_game(1, 3);
+        let gamble = hand_card(
+            &mut simulation,
+            crate::generated::gamble::definition().clone(),
+        );
+        hand_card(&mut simulation, creature("Hand Titan", 9));
+        register_zone(
+            &mut simulation,
+            creature("Library Bear", 3),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        assert!(!random_spells::cast_random_tutor(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(gamble).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // Only a 5-drop to fetch with one mana left after Gamble: nothing castable now.
+        let mut simulation = random_spell_game(1, 1);
+        let gamble = hand_card(
+            &mut simulation,
+            crate::generated::gamble::definition().clone(),
+        );
+        hand_card(&mut simulation, forest());
+        register_zone(
+            &mut simulation,
+            creature("Library Giant", 5),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        assert!(!random_spells::cast_random_tutor(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(gamble).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+        // An empty hand always discards the tutored card: Gamble is held.
+        let mut simulation = random_spell_game(1, 3);
+        let gamble = hand_card(
+            &mut simulation,
+            crate::generated::gamble::definition().clone(),
+        );
+        register_zone(
+            &mut simulation,
+            creature("Library Bear", 3),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        assert!(!random_spells::cast_random_tutor(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(gamble).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn reckless_handling_with_an_empty_hand_burns_out_low_opponents() {
+        let mut simulation = random_spell_game(2, 0);
+        let reckless = hand_card(
+            &mut simulation,
+            crate::generated::reckless_handling::definition().clone(),
+        );
+        let ring = register_zone(
+            &mut simulation,
+            crate::generated::sol_ring::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        for opponent in OPPONENTS {
+            simulation.state.player_mut(opponent).unwrap().life = 2;
+        }
+        assert!(random_spells::cast_random_tutor(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(reckless).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(ring).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert!(simulation.living_opponents.is_empty());
+        assert_eq!(simulation.outcome, GoldfishOutcome::OpponentsDefeated);
+        assert_eq!(simulation.metrics.reckless_damage_triggers, 1);
+    }
+
+    #[test]
+    fn tibalts_trickery_counters_a_dead_card_and_casts_the_flipped_permanent_free() {
+        let mut simulation = random_spell_game(1, 3);
+        let trickery = hand_card(
+            &mut simulation,
+            crate::generated::tibalts_trickery::definition().clone(),
+        );
+        let fodder = hand_card(
+            &mut simulation,
+            crate::generated::heroic_intervention::definition().clone(),
+        );
+        let mut top = Vec::new();
+        for index in 0..3 {
+            let mut land = forest();
+            land.name = format!("Top Forest {index}");
+            top.push(land);
+        }
+        top.push(creature("Flipped Bear", 5));
+        let ids = library_top_first(&mut simulation, top);
+        let library_before = library_size(&simulation);
+        assert!(random_spells::cast_trickery_flip(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(trickery).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(fodder).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        // 1-3 lands milled; the rest were exiled and went to the bottom; the 5-drop was cast.
+        assert_eq!(simulation.state.zone_of(ids[3]).unwrap(), Zone::Battlefield);
+        let milled = ids[..3]
+            .iter()
+            .filter(|card| {
+                simulation.state.zone_of(**card).unwrap() == Zone::Graveyard(GOLDFISH_PLAYER)
+            })
+            .count();
+        assert!((1..=3).contains(&milled));
+        assert_eq!(library_size(&simulation), library_before - milled - 1);
+        assert_eq!(
+            simulation
+                .state
+                .rng
+                .draws(crate::game::RngStream::RandomNumber),
+            1
+        );
+        assert_eq!(simulation.metrics.trickery_free_casts, 1);
+        // Without a dead card to counter, Trickery is held.
+        let mut simulation = random_spell_game(1, 3);
+        let trickery = hand_card(
+            &mut simulation,
+            crate::generated::tibalts_trickery::definition().clone(),
+        );
+        assert!(!random_spells::cast_trickery_flip(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(trickery).unwrap(),
+            Zone::Hand(GOLDFISH_PLAYER)
+        );
     }
 
     #[test]
