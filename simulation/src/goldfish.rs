@@ -23,6 +23,7 @@ use crate::{
     },
 };
 
+mod etali_saga;
 mod metrics;
 mod opponent;
 pub(crate) mod oracle;
@@ -289,6 +290,16 @@ struct Simulation {
     /// Colors of creature tokens the goldfish created (a token's `CardDefinition` has no mana
     /// cost, so its colors cannot be read from it); absent means colorless.
     token_colors: BTreeMap<CardInstanceId, Vec<crate::ir::Color>>,
+    /// Abilities a permanent gained for as long as it stays the same object (Urza's Saga's
+    /// chapters I and II, `etali_saga::gain_ability`), keyed by card, with the object id.
+    gained_abilities: BTreeMap<CardInstanceId, (u64, Vec<Ability>)>,
+    /// Transformed permanents (Etali, Primal Sickness) with their object id and front face.
+    transformed: BTreeMap<CardInstanceId, (u64, CardDefinition)>,
+    /// Opponent libraries (seat order), shuffled the first time an Etali needs them
+    /// (`etali_saga::materialize_opponent_libraries`); empty until then.
+    opponent_libraries: Vec<etali_saga::OpponentLibrary>,
+    /// Cards each opponent has drawn (7 opening + 1 per turn), seat order.
+    opponent_draws: [u32; 3],
     /// Observation-only instrumentation (`metrics`); never read by a policy decision.
     metrics: metrics::GameMetrics,
     #[cfg(test)]
@@ -342,11 +353,21 @@ fn tap_permanent(simulation: &mut Simulation, source: CardInstanceId) -> Result<
 
 fn resolve_pending_abilities(simulation: &mut Simulation) -> Result<()> {
     while !simulation.ability_stack.is_empty() {
+        // Urza's Saga's chapter III response window (`etali_saga::respond_to_chapter_three`).
+        if let Some(saga) = etali_saga::top_is_chapter_three(simulation) {
+            etali_saga::respond_to_chapter_three(simulation, saga)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                break;
+            }
+        }
         resolve_top_ability(simulation, LibrarySearchChoice::FirstLegal, false)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
     }
+    etali_saga::saga_state_based_actions(simulation)?;
+    etali_saga::restore_transformed(simulation)?;
+    etali_saga::remove_cards_of_eliminated_owners(simulation)?;
     put_illegal_auras_into_graveyards(simulation)?;
     unattach_illegal_equipment(simulation)?;
     Ok(())
@@ -364,7 +385,7 @@ fn resolve_top_ability(
         .clone();
     let mut next = simulation.clone();
     next.ability_stack.pop();
-    let before = battlefield_objects(&next)?;
+    let mut before = battlefield_objects(&next)?;
     let condition_holds = match (&ability.intervening_if, ability.source) {
         (None, _) => true,
         // The ability's controller (fixed when it triggered), even if the source has left.
@@ -540,6 +561,27 @@ fn resolve_top_ability(
                         break;
                     }
                 }
+                // Urza's Saga's chapters I and II.
+                Effect::SourceGainsAbility { ability: gained } => {
+                    let source = ability
+                        .source
+                        .context("gained-ability trigger has no source")?;
+                    etali_saga::gain_ability(&mut next, source, &gained)?;
+                }
+                // Urza's Saga's chapter III; the found artifact's entry triggers are queued
+                // below.
+                Effect::SearchLibraryPutArtifactWithManaCost { costs } => {
+                    etali_saga::resolve_saga_search(&mut next, ability.controller, &costs)?;
+                }
+                // Etali, Primal Conqueror's enters trigger: its free spells resolve (with their
+                // own entry triggers) inside, so the entry snapshot is taken again after it.
+                Effect::EachPlayerExilesUntilNonlandYouMayCastFree => {
+                    etali_saga::resolve_etali_trigger(&mut next, ability.controller)?;
+                    before = battlefield_objects(&next)?;
+                    if next.outcome != GoldfishOutcome::TurnLimit {
+                        break;
+                    }
+                }
                 _ => bail!("unsupported pending ability effect reached runtime"),
             }
         }
@@ -625,7 +667,10 @@ fn queue_entry_triggers(
             continue;
         }
         let controller = object.controller;
-        if !object.abilities_removed {
+        let abilities_removed = object.abilities_removed;
+        // "As this Saga enters, add a lore counter" (Urza's Saga's chapter I).
+        etali_saga::saga_entered(simulation, card)?;
+        if !abilities_removed {
             for ability in &simulation.definitions[&card].abilities {
                 let Some(trigger) = ability.trigger.as_ref().filter(|trigger| {
                     ability.kind == AbilityKind::Triggered
@@ -725,7 +770,7 @@ fn goldfish_mode_effects(ability: &Ability) -> Result<Vec<Effect>> {
 /// Deterministic goldfish policy for "put any number of <type> cards from your hand onto the
 /// battlefield" (Ghalta's ETB trigger): put EVERY eligible card — each card in the goldfish
 /// player's hand that matches the filter, is a permanent card, and is not a held card
-/// (`is_castable_card`: held cards such as Coercive Portal and Etali are never cast OR
+/// (`is_castable_card`: held cards such as Coercive Portal are never cast OR
 /// put onto the battlefield, the same rule the library-put policies apply) — at once. Putting a
 /// permanent for free never costs the goldfish anything it could otherwise use, so all is the
 /// best choice. The cards enter through the shared entry path (entry replacements apply;
@@ -1102,6 +1147,10 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         resolving_cast: None,
         protected_until_next_turn: false,
         token_colors: BTreeMap::new(),
+        gained_abilities: BTreeMap::new(),
+        transformed: BTreeMap::new(),
+        opponent_libraries: Vec::new(),
+        opponent_draws: [OPENING_HAND_SIZE as u32; 3],
         metrics: metrics::GameMetrics {
             mulligans: opening_hand.mulligans_taken,
             ..metrics::GameMetrics::default()
@@ -1377,15 +1426,15 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             continue;
         }
         // Etali, Primal Conqueror and Urza's Saga are exact (their parts are only valid in
-        // their exact shapes) and never cast or played (`is_held_etali_saga_card`).
+        // their exact shapes) and run through `etali_saga`.
         if card.abilities.iter().any(|ability| {
             crate::ir::is_etali_family_part(ability)
                 || crate::ir::is_urzas_saga_family_part(ability)
-        }) && !is_held_etali_saga_card(card)
+        }) && !is_etali_or_saga_card(card)
         {
             bail!("{card_path}: unsupported transform, exile-and-cast, or Saga configuration");
         }
-        if is_held_etali_saga_card(card) {
+        if is_etali_or_saga_card(card) {
             continue;
         }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
@@ -1469,23 +1518,13 @@ fn is_cast_only_ring(card: &CardDefinition) -> bool {
     crate::ir::is_the_one_ring_card(card)
 }
 
-/// Etali, Primal Conqueror is never cast and Urza's Saga is never played or put onto the
-/// battlefield by a goldfish policy (`is_castable_card` is false, `play_available_lands` and
-/// the put-from-hand policy skip both; each card is exact, `ir::is_etali_card`,
-/// `ir::is_urzas_saga_card`). Conservative documented policy:
-///
-/// - Etali: its enters trigger exiles from every library and lets its controller cast any
-///   number of the exiled nonland cards for free — an ordered cast choice the goldfish has
-///   no policy for (and its opponents' libraries do not exist) — and its `{9}{G/P}` transform
-///   needs a Phyrexian-mana payment choice the engines do not model; it stays in hand;
-/// - Urza's Saga: as a land drop it would need the Saga's lore counters, chapter triggers,
-///   gained abilities, Construct tokens, and its chapter III search in the goldfish runtime,
-///   and it is sacrificed after chapter III, so playing it without that model would
-///   approximate; it stays in hand (it still counts toward hand size, discard choices, and
-///   the mulligan's land count).
-///
-/// Both are a pure under-use, never an illegal or approximated action.
-fn is_held_etali_saga_card(card: &CardDefinition) -> bool {
+/// Etali, Primal Conqueror and Urza's Saga (each exact, `ir::is_etali_card`,
+/// `ir::is_urzas_saga_card`) run through dedicated runtime code (`etali_saga`): Etali is cast
+/// like any castable permanent, its enters trigger exiles from every library (the opponents'
+/// pinned decklists) and casts the supported hits for free, and it transforms for an attack;
+/// Urza's Saga is played as a land with its lore counters, chapters, Constructs, and chapter
+/// III search.
+fn is_etali_or_saga_card(card: &CardDefinition) -> bool {
     crate::ir::is_etali_card(card) || crate::ir::is_urzas_saga_card(card)
 }
 
@@ -1685,8 +1724,8 @@ fn is_land_trigger_overload_part(ability: &Ability) -> bool {
 /// - Mole Module's combat-damage trigger (`resolve_mole_module_trigger`): resolved after the
 ///   combat-damage draws, if an opponent is still alive. It mills four (fewer if the library
 ///   is smaller) and always puts the milled permanent card with the highest mana value
-///   (ties: the first milled; held cards such as Etali and Urza's Saga are
-///   never put) onto the battlefield through the shared entry path (first
+///   (ties: the first milled; held cards such as Coercive Portal are never put; Etali and
+///   Urza's Saga are put and run `etali_saga`) onto the battlefield through the shared entry path (first
 ///   legal entry choice, like the other put policies); its ETB triggers resolve next.
 fn is_vehicle_historic_part(ability: &Ability) -> bool {
     crate::ir::is_menace_ability(ability)
@@ -3416,10 +3455,7 @@ fn hand_has_playable_land(simulation: &Simulation) -> bool {
         .state
         .cards_in(Zone::Hand(GOLDFISH_PLAYER))
         .iter()
-        .any(|card| {
-            let definition = &simulation.definitions[card];
-            definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
-        })
+        .any(|card| is_playable_land(&simulation.definitions[card]))
 }
 
 /// The card Moonsilver Key's search fetches, among library cards that are legal
@@ -3911,7 +3947,7 @@ fn choose_activation(
                 if !filter.matches(definition)
                     || !crate::game::is_permanent_card(definition)
                     || definition.card_types.contains(&CardType::Land)
-                    // Held cards (Etali, Coercive Portal, ...) are never cast or put
+                    // Held cards (Coercive Portal, ...) are never cast or put
                     // onto the battlefield; `is_castable_card` covers every held family.
                     || !is_castable_card(definition)
                 {
@@ -4012,6 +4048,8 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !crate::ir::is_carnosaur_hand_damage_ability(ability)
                         // Conqueror's Flail's equip: `activate_equip` only.
                         && !crate::ir::is_conquerors_flail_equip(ability)
+                        // Etali's transform: `etali_saga::activate_etali_transform` only.
+                        && !crate::ir::is_etali_family_part(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -4130,8 +4168,8 @@ fn is_last_resort_spell(card: &CardDefinition) -> bool {
 /// - Commune with Dinosaurs (`resolve_commune`): of the top five cards (fewer if the library is
 ///   smaller), take a land if no playable land is in hand (`hand_has_playable_land`), otherwise
 ///   the castable Dinosaur card with the highest mana value; failing the preferred kind, the
-///   other (ties: nearest the top; Urza's Saga, never played, is not taken as a land and held
-///   Dinosaurs such as Etali are not taken); nothing if none qualifies. The rest go to the
+///   other (ties: nearest the top; Urza's Saga counts as a land and Etali as a castable
+///   Dinosaur); nothing if none qualifies. The rest go to the
 ///   bottom in the order they were looked at ("in any order": the goldfish's choice);
 /// - Jeska's Will (`ir::is_jeskas_will_card`): "choose one; if you control a commander as you
 ///   cast this spell, you may choose both instead — add {R} for each card in target opponent's
@@ -4575,7 +4613,7 @@ fn largest_payable_x(
 /// The creature card Finale of Devastation fetches with this X, and whether it is in the
 /// library (`false`: the graveyard). Eligible: a creature card the goldfish owns in its library
 /// or graveyard with mana value at most X that it would cast (`is_castable_card`: never held
-/// cards such as Etali, whose entry has no goldfish policy). Best first: before combat a
+/// cards). Best first: before combat a
 /// creature with haste (it attacks this turn), then the highest power, then the highest mana
 /// value; ties: the library first, then zone order. `None` if nothing is eligible.
 fn choose_finale_creature(
@@ -5342,7 +5380,8 @@ fn is_cheap_ramp(card: &CardDefinition) -> Result<bool> {
 }
 
 /// A card the goldfish never plays from its hand: a held nonland card (`is_castable_card` and
-/// `is_policy_cast_spell` both false) or a held land (Urza's Saga, `is_playable_land` false).
+/// `is_policy_cast_spell` both false) or a held land (`is_playable_land` false; none since
+/// Urza's Saga is played, `etali_saga`).
 /// Coercive Portal also counts for the mulligan and the bottoming: the opponent predictor
 /// votes carnage whenever it can win, so `cast_coercive_portal` casts it only once a homage
 /// tie is certain (one opponent left) or for a lethal attack — an end-game card that does not
@@ -5354,9 +5393,9 @@ fn is_never_played_card(card: &CardDefinition) -> bool {
     (!is_castable_card(card) && !is_policy_cast_spell(card)) || is_held_upkeep_draw_card(card)
 }
 
-/// Lands in hand the goldfish will actually play (`play_available_lands`): held lands such as
-/// Urza's Saga (`is_held_etali_saga_card`) never make a land drop, so they don't count toward
-/// the mulligan's land count and are bottomed like spells.
+/// Lands in hand the goldfish will actually play (`play_available_lands`, `is_playable_land`):
+/// a held land would never make a land drop, so it would not count toward the mulligan's land
+/// count and would be bottomed like spells (Urza's Saga counts since it is played).
 fn count_lands_in_hand(
     state: &GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
@@ -5369,7 +5408,7 @@ fn count_lands_in_hand(
 }
 
 fn is_playable_land(definition: &CardDefinition) -> bool {
-    definition.card_types.contains(&CardType::Land) && !is_held_etali_saga_card(definition)
+    definition.card_types.contains(&CardType::Land)
 }
 
 fn bottom_after_mulligan(
@@ -5489,6 +5528,10 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
             simulation
                 .state
                 .perform_untap_step(&simulation.definitions)?;
+            // The passive opponent's draw step: its library is real only for Etali
+            // (`etali_saga::opponent_draws`); nothing else reads it.
+            let active = simulation.state.turn.active_player;
+            etali_saga::opponent_draws(simulation, active, 1);
             // The passive opponent's precombat main phase: they do nothing, but "each
             // player's first main phase" triggers still fire (see `run_first_main_triggers`).
             transition_to(simulation, Phase::PrecombatMain, Step::Main)?;
@@ -5601,7 +5644,7 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
         let definition = &simulation.definitions[card];
         if definition.card_types.contains(&CardType::Land) {
             lands += 1;
-            land_playable |= !is_held_etali_saga_card(definition);
+            land_playable |= is_playable_land(definition);
         } else if is_castable_card(definition) || is_policy_cast_spell(definition) {
             candidates.push(*card);
         } else {
@@ -5697,7 +5740,7 @@ fn transition_to(simulation: &mut Simulation, phase: Phase, step: Step) -> Resul
 }
 
 /// Cleanup discard policy: discard cards the goldfish never plays first (held nonland cards and
-/// held lands such as Urza's Saga, `is_castable_card` / `is_held_etali_saga_card`), then the
+/// held lands, `is_castable_card` / `is_playable_land`), then the
 /// oldest card in hand. Discarding is a free choice of the player (CR 514.1); no held card is
 /// ever cast, tutored, or otherwise used, so discarding one never loses an option.
 fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
@@ -5708,7 +5751,7 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
             .find(|card| {
                 let definition = &simulation.definitions[*card];
                 if definition.card_types.contains(&CardType::Land) {
-                    is_held_etali_saga_card(definition)
+                    !is_playable_land(definition)
                 } else {
                     !is_castable_card(definition) && !is_policy_cast_spell(definition)
                 }
@@ -5777,6 +5820,8 @@ fn precombat_main_phase(simulation: &mut Simulation) -> Result<()> {
 fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     transition_to(simulation, phase, Step::Main)?;
     if phase == Phase::PrecombatMain {
+        // Lore counters first (a turn-based action, CR 714.3b), then the phase's triggers.
+        etali_saga::add_precombat_lore(simulation)?;
         // Triggers resolve before the goldfish player acts, after the pool was emptied by
         // the phase change, so their mana is available to this phase's spender.
         run_first_main_triggers(simulation)?;
@@ -5808,6 +5853,17 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             simulation,
             "hanweir-haste",
             activate_hanweir_haste_for_lethal,
+        )? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        // Each transform turns an Etali into its back face, so this terminates.
+        if gated(
+            simulation,
+            "etali-transform",
+            etali_saga::activate_etali_transform,
         )? {
             continue;
         }
@@ -5858,6 +5914,17 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         // Each cast moves a card from hand or exile to the graveyard, so this terminates.
         if gated(simulation, "last-resort", cast_last_resort_spell)? {
             continue;
+        }
+        // Leftover mana: an Urza's Saga Construct (each taps the Saga, so this terminates).
+        if gated(
+            simulation,
+            "saga-construct",
+            etali_saga::activate_saga_construct,
+        )? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
         }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
         if !gated(simulation, "activation", activate_next_ability)? {
@@ -5924,11 +5991,7 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
         playable.rotate_left(simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len());
         let lands: Vec<CardInstanceId> = playable
             .into_iter()
-            .filter(|card| {
-                let definition = &simulation.definitions[card];
-                definition.card_types.contains(&CardType::Land)
-                    && !is_held_etali_saga_card(definition)
-            })
+            .filter(|card| is_playable_land(&simulation.definitions[card]))
             .collect();
         let Some(&land) = lands.first() else {
             break;
@@ -6020,6 +6083,13 @@ fn best_land_drop(simulation: &Simulation, lands: &[CardInstanceId]) -> Result<C
             })
             .count();
         let key = (!enters_tapped, needed, colors.len());
+        // Urza's Saga is played first (`etali_saga`: its chapter III Sol Ring comes two turns
+        // after it enters, and its Constructs need it early).
+        let key = if crate::ir::is_urzas_saga_card(definition) {
+            (true, usize::MAX, usize::MAX)
+        } else {
+            key
+        };
         if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
             best = Some((key, *card));
         }
@@ -6583,11 +6653,22 @@ fn attack_outvalues_tap_activation(
 /// `assign_attack_targets`, each opponent dying at 0 life or 21 commander damage. Goldfish
 /// opponents never block. Only in the goldfish's precombat main phase.
 fn attack_would_be_lethal(simulation: &Simulation) -> Result<bool> {
+    if simulation.living_opponents.is_empty() {
+        return Ok(false);
+    }
+    Ok(attack_kills(simulation)?.len() == simulation.living_opponents.len())
+}
+
+/// The opponents an attack declared now (the goldfish's precombat main phase, every creature
+/// that could attack, `assign_attack_targets`) would eliminate: by life, commander damage, or
+/// poison (Etali, Primal Sickness, `etali_saga::is_poison_attacker`).
+fn attack_kills(simulation: &Simulation) -> Result<BTreeSet<PlayerId>> {
+    let mut killed = BTreeSet::new();
     if simulation.living_opponents.is_empty()
         || simulation.state.turn.active_player != GOLDFISH_PLAYER
         || simulation.state.turn.phase != Phase::PrecombatMain
     {
-        return Ok(false);
+        return Ok(killed);
     }
     let mut attackers = Vec::new();
     for card in simulation.state.cards_in(Zone::Battlefield) {
@@ -6602,20 +6683,25 @@ fn attack_would_be_lethal(simulation: &Simulation) -> Result<bool> {
         }
     }
     if attackers.is_empty() {
-        return Ok(false);
+        return Ok(killed);
     }
     let targets = assign_attack_targets(simulation, &attackers)?;
     let mut damage: BTreeMap<PlayerId, i64> = BTreeMap::new();
     let mut commander_damage: BTreeMap<PlayerId, u64> = BTreeMap::new();
+    let mut poison: BTreeMap<PlayerId, u64> = BTreeMap::new();
     for ((card, characteristics), target) in attackers.iter().zip(targets) {
         let dealt = i64::from(characteristics.power.max(0));
         *damage.entry(target).or_default() += dealt;
         if *card == simulation.commander {
             *commander_damage.entry(target).or_default() += dealt as u64;
         }
+        if etali_saga::is_poison_attacker(simulation, *card) {
+            *poison.entry(target).or_default() += dealt as u64;
+        }
     }
     for opponent in &simulation.living_opponents {
-        let life = i64::from(simulation.state.player(*opponent)?.life);
+        let player = simulation.state.player(*opponent)?;
+        let life = i64::from(player.life);
         let commander = u64::from(
             simulation
                 .commander_damage
@@ -6623,12 +6709,19 @@ fn attack_would_be_lethal(simulation: &Simulation) -> Result<bool> {
                 .copied()
                 .unwrap_or_default(),
         ) + commander_damage.get(opponent).copied().unwrap_or_default();
-        if life - damage.get(opponent).copied().unwrap_or_default() > 0 && commander < 21 {
-            return Ok(false);
+        let poisoned = u64::from(player.poison) + poison.get(opponent).copied().unwrap_or_default();
+        if life - damage.get(opponent).copied().unwrap_or_default() <= 0
+            || commander >= 21
+            || poisoned >= u64::from(POISON_LIMIT)
+        {
+            killed.insert(*opponent);
         }
     }
-    Ok(true)
+    Ok(killed)
 }
+
+/// Ten or more poison counters: the player loses (CR 104.3d).
+const POISON_LIMIT: u32 = 10;
 
 /// Hanweir Battlements' "{R},{T}: Target creature gains haste until end of turn." Policy:
 /// activated in the goldfish's precombat main phase only when it turns a non-lethal attack
@@ -6753,6 +6846,7 @@ fn battlefield_mana_abilities(
     card: CardInstanceId,
 ) -> Result<Vec<Ability>> {
     let mut abilities = simulation.definitions[&card].abilities.clone();
+    abilities.extend(etali_saga::gained_mana_abilities(simulation, card)?);
     let forest = crate::ir::forest_mana_ability();
     if abilities.contains(&forest)
         || !all_lands_are_forests(simulation)?
@@ -8064,7 +8158,8 @@ fn is_castable_card(card: &CardDefinition) -> bool {
     (is_nonland_permanent(card)
         && !is_held_land_trigger_overload_card(card)
         && !is_held_upkeep_draw_card(card)
-        && !is_held_etali_saga_card(card))
+        // Urza's Saga is a land (an enchantment land), played, never cast.
+        && !card.card_types.contains(&CardType::Land))
         || (card.card_types == vec![CardType::Sorcery]
             && !is_held_random_spell_card(card)
             && !is_held_x_sorcery(card)
@@ -8359,6 +8454,16 @@ fn dynamic_characteristics(
                 if let Effect::StaticSourceKeyword { keyword } = effect {
                     if *source == card {
                         result.add_keyword(*keyword);
+                    }
+                    continue;
+                }
+                // The Construct token's "+1/+1 for each artifact you control" (layer 7c).
+                if *effect == Effect::BoostSourcePerArtifactYouControl {
+                    if *source == card {
+                        let artifacts =
+                            etali_saga::artifacts_controlled(simulation, source_controller)?;
+                        anthem.0 = anthem.0.checked_add(artifacts).context("boost overflow")?;
+                        anthem.1 = anthem.1.checked_add(artifacts).context("boost overflow")?;
                     }
                     continue;
                 }
@@ -8667,6 +8772,15 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         let life = simulation.state.player(target)?.life;
         simulation.state.player_mut(target)?.life =
             life.checked_sub(damage).context("life total underflow")?;
+        // Etali, Primal Sickness: "that player gets that many poison counters".
+        if etali_saga::is_poison_attacker(simulation, card) {
+            let player = simulation.state.player_mut(target)?;
+            player.poison = player
+                .poison
+                .checked_add(damage as u32)
+                .context("poison overflow")?;
+            etali_saga::count(simulation, "etali_poison_hits");
+        }
         if card == simulation.commander {
             let current = simulation.commander_damage.entry(target).or_default();
             *current = current
@@ -8683,7 +8797,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         let after = simulation.state.player(defender)?.life;
         dealt = dealt.saturating_add(before.saturating_sub(after).max(0));
         overkill = overkill.saturating_add((-after).max(0));
-        let life_lost = after <= 0;
+        let life_lost = after <= 0 || simulation.state.player(defender)?.poison >= POISON_LIMIT;
         let commander_lost = simulation
             .commander_damage
             .get(&defender)
@@ -8695,6 +8809,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             simulation.state.player_mut(defender)?.eliminated = true;
         }
     }
+    etali_saga::remove_cards_of_eliminated_owners(simulation)?;
     let living_after = simulation.living_opponents.len();
     if let Some(turn) = simulation.metrics.current() {
         turn.combat_damage = turn
@@ -8762,6 +8877,37 @@ fn assign_attack_targets(
         .map(|(_, characteristics)| u32::try_from(characteristics.power.max(0)).unwrap_or(0))
         .collect();
     let mut assigned: Vec<Option<PlayerId>> = vec![None; attackers.len()];
+    // Poison attackers (Etali, Primal Sickness) first: each alone kills the opponent with the
+    // most life whose poison count its power completes (`POISON_LIMIT`), so life damage is
+    // spent on the others.
+    let mut poisoned = BTreeSet::new();
+    let mut poison_attackers: Vec<usize> = (0..attackers.len())
+        .filter(|index| etali_saga::is_poison_attacker(simulation, attackers[*index].0))
+        .collect();
+    poison_attackers.sort_by_key(|index| std::cmp::Reverse(powers[*index]));
+    for index in poison_attackers {
+        let mut best: Option<(i32, PlayerId)> = None;
+        for (life, opponent) in &opponents {
+            let poison = simulation.state.player(*opponent)?.poison;
+            if poisoned.contains(opponent)
+                || powers[index] < POISON_LIMIT.saturating_sub(poison)
+                || u32::try_from(*life).is_ok_and(|life| life <= powers[index])
+            {
+                continue;
+            }
+            if best.is_none_or(|(best_life, _)| *life > best_life) {
+                best = Some((*life, *opponent));
+            }
+        }
+        if let Some((_, opponent)) = best {
+            assigned[index] = Some(opponent);
+            poisoned.insert(opponent);
+        }
+    }
+    let opponents: Vec<(i32, PlayerId)> = opponents
+        .into_iter()
+        .filter(|(_, opponent)| !poisoned.contains(opponent))
+        .collect();
     let mut next_standing = None;
     for (life, opponent) in opponents {
         let unassigned: Vec<usize> = (0..attackers.len())
@@ -9079,12 +9225,13 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
     for card in milled {
         let definition = &simulation.definitions[&card];
         // Held cards are never cast or put onto the battlefield: nonland held permanents
-        // (`is_castable_card`, e.g. Etali) and Urza's Saga (never played or
-        // put, like `play_available_lands`) stay in the graveyard.
+        // (`is_castable_card`, e.g. Coercive Portal) stay in the graveyard. Urza's Saga (a
+        // land) and Etali are put and run `etali_saga`.
         if simulation.state.zone_of(card)? != Zone::Graveyard(GOLDFISH_PLAYER)
             || !crate::game::is_permanent_card(definition)
-            || (is_nonland_permanent(definition) && !is_castable_card(definition))
-            || is_held_etali_saga_card(definition)
+            || (is_nonland_permanent(definition)
+                && !definition.card_types.contains(&CardType::Land)
+                && !is_castable_card(definition))
         {
             continue;
         }
@@ -13359,11 +13506,16 @@ mod tests {
     #[test]
     fn ghalta_never_puts_held_creature_cards_from_hand() {
         // Held cards are never cast or put onto the battlefield (`is_castable_card`): Ghalta's
-        // put-all must leave Etali in hand while still putting an ordinary creature.
+        // put-all must leave a held creature in hand while still putting an ordinary creature
+        // and Etali (castable since the Etali slice; its enters trigger resolves).
         let mut simulation = activation_game(20);
         let tyrant = hand_card(&mut simulation, ghalta());
         let bear = hand_card(&mut simulation, creature("Bear", 2));
-        let held = [crate::generated::etali_primal_conqueror::definition().clone()].map(|card| {
+        let etali = hand_card(&mut simulation, etali_card());
+        let held = [crate::generated::tyrranax_rex::definition().clone()].map(|mut card| {
+            card.name = "Held Rex".into();
+            card.abilities.clear();
+            card.card_types = vec![CardType::Creature, CardType::Land];
             assert!(!is_castable_card(&card), "{}", card.name);
             hand_card(&mut simulation, card)
         });
@@ -13375,9 +13527,10 @@ mod tests {
             .unwrap();
         assert!(cast_next_permanent(&mut simulation).unwrap());
         assert!(simulation.ability_stack.is_empty());
-        for card in [tyrant, bear] {
+        for card in [tyrant, bear, etali] {
             assert_eq!(simulation.state.zone_of(card).unwrap(), Zone::Battlefield);
         }
+        assert_eq!(simulation.metrics.etali_saga["etali_triggers"], 1);
         for card in held {
             assert_eq!(
                 simulation.state.zone_of(card).unwrap(),
@@ -13422,24 +13575,18 @@ mod tests {
 
     #[test]
     fn quicksilver_amulet_never_puts_held_creature_cards() {
-        // Only a held creature in hand: the Amulet finds nothing to put (Etali is never cast
-        // or put onto the battlefield).
+        // Etali (castable since the Etali slice) is put by the Amulet when the colorless rocks
+        // can't cast it; its enters trigger resolves.
         let mut simulation = activation_game(20);
         register_battlefield(&mut simulation, quicksilver_amulet());
         for index in 0..4 {
             register_battlefield(&mut simulation, mana_rock(&format!("Rock {index}"), 1));
         }
-        let held = [crate::generated::etali_primal_conqueror::definition().clone()].map(|card| {
-            assert!(!is_castable_card(&card), "{}", card.name);
-            hand_card(&mut simulation, card)
-        });
-        assert!(!activate_next_ability(&mut simulation).unwrap());
-        for card in held {
-            assert_eq!(
-                simulation.state.zone_of(card).unwrap(),
-                Zone::Hand(GOLDFISH_PLAYER)
-            );
-        }
+        let etali = hand_card(&mut simulation, etali_card());
+        assert!(is_castable_card(&simulation.definitions[&etali]));
+        assert!(activate_next_ability(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(etali).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.metrics.etali_saga["etali_triggers"], 1);
         simulation.state.validate_invariants().unwrap();
     }
 
@@ -15702,10 +15849,9 @@ mod tests {
         simulation.state.object_mut(mole).unwrap().summoning_sick = false;
         let pilot = register_battlefield(&mut simulation, creature("Pilot", 2));
         simulation.state.object_mut(pilot).unwrap().summoning_sick = true;
-        // Etali and Coercive Portal have higher mana values and Urza's Saga is a permanent
-        // card, but all are held: the lower-value rock is put instead.
+        // Coercive Portal has a higher mana value but is held, and Urza's Saga (mana value
+        // 0) loses to the rock: the rock is put.
         let held = [
-            crate::generated::etali_primal_conqueror::definition().clone(),
             crate::generated::urzas_saga::definition().clone(),
             crate::generated::coercive_portal::definition().clone(),
         ]
@@ -17653,10 +17799,11 @@ mod tests {
     }
 
     #[test]
-    fn mulligan_land_count_ignores_lands_the_goldfish_never_plays() {
+    fn mulligan_land_count_counts_urzas_saga() {
+        // Urza's Saga is played as a land since the Saga slice, so it counts.
         let mut simulation = uprising_game(0);
         let saga = crate::generated::urzas_saga::definition().clone();
-        assert!(!is_playable_land(&saga));
+        assert!(is_playable_land(&saga));
         hand_card(&mut simulation, saga);
         hand_card(&mut simulation, forest());
         let definitions: BTreeMap<_, _> = simulation
@@ -17664,7 +17811,7 @@ mod tests {
             .iter()
             .map(|(card, definition)| (card, definition.clone()))
             .collect();
-        assert_eq!(count_lands_in_hand(&simulation.state, &definitions), 1);
+        assert_eq!(count_lands_in_hand(&simulation.state, &definitions), 2);
     }
 
     #[test]
@@ -17736,8 +17883,11 @@ mod tests {
         // Playable lands and castable spells are never "never played".
         assert!(!is_never_played_card(&forest()));
         assert!(!is_never_played_card(&creature("Beater", 3)));
-        assert!(is_never_played_card(
+        assert!(!is_never_played_card(
             crate::generated::urzas_saga::definition()
+        ));
+        assert!(!is_never_played_card(
+            crate::generated::etali_primal_conqueror::definition()
         ));
     }
 
@@ -18110,5 +18260,357 @@ mod tests {
         assert!(cast_coercive_portal(&mut simulation).unwrap());
         assert_eq!(simulation.state.zone_of(portal).unwrap(), Zone::Battlefield);
         assert!(attack_would_be_lethal(&simulation).unwrap());
+    }
+
+    fn saga_card() -> CardDefinition {
+        crate::generated::urzas_saga::definition().clone()
+    }
+
+    fn etali_card() -> CardDefinition {
+        crate::generated::etali_primal_conqueror::definition().clone()
+    }
+
+    fn sol_ring_card() -> CardDefinition {
+        crate::generated::sol_ring::definition().clone()
+    }
+
+    fn lore_count(simulation: &Simulation, card: CardInstanceId) -> u32 {
+        simulation
+            .state
+            .object(card)
+            .unwrap()
+            .counters
+            .get("lore")
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn constructs(simulation: &Simulation) -> Vec<CardInstanceId> {
+        simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .filter(|card| simulation.definitions[card].name == "Construct Token")
+            .collect()
+    }
+
+    #[test]
+    fn urzas_saga_counts_lore_makes_constructs_tutors_and_is_sacrificed() {
+        validate_runtime_capabilities(&[saga_card()]).unwrap();
+        let mut simulation = uprising_game(0);
+        let [key, sol, petal] = library_top_first(
+            &mut simulation,
+            vec![
+                crate::generated::voltaic_key::definition().clone(),
+                sol_ring_card(),
+                crate::generated::lotus_petal::definition().clone(),
+            ],
+        )
+        .try_into()
+        .unwrap();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let saga = hand_card(&mut simulation, saga_card());
+        assert!(is_playable_land(&simulation.definitions[&saga]));
+        play_available_lands(&mut simulation).unwrap();
+        // Chapter I: one lore counter and "{T}: Add {C}".
+        assert_eq!(simulation.state.zone_of(saga).unwrap(), Zone::Battlefield);
+        assert_eq!(lore_count(&simulation, saga), 1);
+        assert!(
+            battlefield_mana_abilities(&simulation, saga)
+                .unwrap()
+                .contains(&crate::ir::urzas_saga_mana_ability())
+        );
+        // Chapter II (next precombat main): the Construct ability, used with leftover mana
+        // postcombat only.
+        etali_saga::add_precombat_lore(&mut simulation).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(lore_count(&simulation, saga), 2);
+        add_green(&mut simulation, 2);
+        assert!(!etali_saga::activate_saga_construct(&mut simulation).unwrap());
+        transition_to(&mut simulation, Phase::PostcombatMain, Step::Main).unwrap();
+        add_green(&mut simulation, 2);
+        assert!(etali_saga::activate_saga_construct(&mut simulation).unwrap());
+        assert!(simulation.state.object(saga).unwrap().tapped);
+        let [construct] = constructs(&simulation).try_into().unwrap();
+        // 0/0 plus one per artifact: the Construct itself.
+        assert_eq!(
+            dynamic_characteristics(&simulation, construct)
+                .unwrap()
+                .power,
+            1
+        );
+        // Chapter III with no other mana: the Saga floats its {C} in response, then the
+        // search puts Sol Ring (the best renewable source) onto the battlefield and the Saga
+        // is sacrificed.
+        simulation.state.set_tapped(saga, false).unwrap();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        etali_saga::add_precombat_lore(&mut simulation).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.state.zone_of(sol).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(key).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(petal).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(
+            simulation.state.zone_of(saga).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        assert_eq!(pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(), 1);
+        assert_eq!(simulation.metrics.etali_saga["saga_float_response"], 1);
+        assert_eq!(
+            dynamic_characteristics(&simulation, construct)
+                .unwrap()
+                .power,
+            2
+        );
+        // The lost object keeps no gained ability.
+        assert!(
+            etali_saga::gained_mana_abilities(&simulation, saga)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn urzas_saga_chapter_three_response_makes_a_construct_when_the_mana_is_spare() {
+        let mut simulation = uprising_game(0);
+        library_top_first(&mut simulation, vec![sol_ring_card()]);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let saga = hand_card(&mut simulation, saga_card());
+        play_available_lands(&mut simulation).unwrap();
+        etali_saga::add_precombat_lore(&mut simulation).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        // {2} floating and nothing to cast: the response makes a Construct.
+        add_green(&mut simulation, 2);
+        etali_saga::add_precombat_lore(&mut simulation).unwrap();
+        resolve_pending_abilities(&mut simulation).unwrap();
+        assert_eq!(simulation.metrics.etali_saga["saga_construct_response"], 1);
+        let [construct] = constructs(&simulation).try_into().unwrap();
+        assert_eq!(
+            simulation.state.zone_of(saga).unwrap(),
+            Zone::Graveyard(GOLDFISH_PLAYER)
+        );
+        // Construct + the fetched Sol Ring.
+        assert_eq!(
+            dynamic_characteristics(&simulation, construct)
+                .unwrap()
+                .power,
+            2
+        );
+    }
+
+    fn etali_enters(simulation: &mut Simulation) -> CardInstanceId {
+        let etali = hand_card(simulation, etali_card());
+        let before = battlefield_objects(simulation).unwrap();
+        simulation
+            .state
+            .enter_battlefield(
+                etali,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        queue_entry_triggers(simulation, &before).unwrap();
+        resolve_pending_abilities(simulation).unwrap();
+        etali
+    }
+
+    #[test]
+    fn etali_exiles_until_nonland_from_every_library_and_casts_supported_hits_free() {
+        validate_runtime_capabilities(&[etali_card()]).unwrap();
+        let mut simulation = uprising_game(0);
+        let [land, ring, below] =
+            library_top_first(&mut simulation, vec![forest(), sol_ring_card(), forest()])
+                .try_into()
+                .unwrap();
+        // The opponents took two turns (7 + 2 cards drawn each).
+        for opponent in OPPONENTS {
+            etali_saga::opponent_draws(&mut simulation, opponent, 2);
+        }
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        etali_enters(&mut simulation);
+        assert_eq!(simulation.state.zone_of(land).unwrap(), Zone::Exile);
+        assert_eq!(simulation.state.zone_of(ring).unwrap(), Zone::Battlefield);
+        assert_eq!(
+            simulation.state.zone_of(below).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        assert_eq!(simulation.metrics.etali_saga["etali_own_free_casts"], 1);
+        // Each opponent exiled from position 9 down to its first nonland card.
+        assert_eq!(simulation.opponent_libraries.len(), 3);
+        for (index, library) in simulation.opponent_libraries.iter().enumerate() {
+            let profile = &etali_saga::OPPONENT_PROFILES[index];
+            assert!(library.position > 9);
+            let exiled = &library.order[9..library.position];
+            let (last, lands) = exiled.split_last().unwrap();
+            assert!(!profile.library[usize::from(*last)].land);
+            assert!(
+                lands
+                    .iter()
+                    .all(|card| profile.library[usize::from(*card)].land)
+            );
+        }
+        // Opponent cards cast for free are owned by the opponent, controlled by the goldfish,
+        // and leave the game with their owner.
+        let stolen: Vec<CardInstanceId> = simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .copied()
+            .filter(|card| simulation.state.card(*card).unwrap().owner != GOLDFISH_PLAYER)
+            .collect();
+        assert_eq!(
+            stolen.len(),
+            simulation
+                .metrics
+                .etali_saga
+                .get("etali_opponent_free_casts")
+                .copied()
+                .unwrap_or_default()
+        );
+        for card in &stolen {
+            let owner = simulation.state.card(*card).unwrap().owner;
+            assert_eq!(
+                simulation.state.object(*card).unwrap().controller,
+                GOLDFISH_PLAYER
+            );
+            simulation.state.player_mut(owner).unwrap().eliminated = true;
+            simulation.living_opponents.remove(&owner);
+        }
+        etali_saga::remove_cards_of_eliminated_owners(&mut simulation).unwrap();
+        for card in &stolen {
+            assert_eq!(simulation.state.zone_of(*card).unwrap(), Zone::Exile);
+        }
+    }
+
+    #[test]
+    fn opponent_libraries_are_seed_pure_and_skip_eliminated_opponents() {
+        let order = |extra_shuffles: usize, eliminate: bool| {
+            let mut simulation = uprising_game(1);
+            for _ in 0..extra_shuffles {
+                simulation.state.shuffle_library(GOLDFISH_PLAYER).unwrap();
+            }
+            if eliminate {
+                simulation
+                    .state
+                    .player_mut(OPPONENTS[1])
+                    .unwrap()
+                    .eliminated = true;
+                simulation.living_opponents.remove(&OPPONENTS[1]);
+            }
+            transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+            etali_enters(&mut simulation);
+            simulation.opponent_libraries
+        };
+        let base = order(0, false);
+        // Other streams (library shuffles) do not move the opponent library order.
+        let shuffled = order(3, false);
+        assert_eq!(base, shuffled);
+        let eliminated = order(0, true);
+        assert_eq!(eliminated[1].position, 7);
+        assert_eq!(eliminated[0], base[0]);
+        assert_eq!(eliminated[1].order, base[1].order);
+    }
+
+    #[test]
+    fn etali_transforms_for_a_poison_kill() {
+        let mut simulation = uprising_game(0);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let etali = etali_enters(&mut simulation);
+        simulation.state.object_mut(etali).unwrap().summoning_sick = false;
+        // 7 damage kills nobody at 40 life.
+        assert!(attack_kills(&simulation).unwrap().is_empty());
+        let pool = simulation.state.player_mut(GOLDFISH_PLAYER).unwrap();
+        pool.mana_pool.clear();
+        pool.add_mana(Mana::Colorless, 9).unwrap();
+        pool.add_mana(Mana::Green, 1).unwrap();
+        assert!(etali_saga::activate_etali_transform(&mut simulation).unwrap());
+        let definition = &simulation.definitions[&etali];
+        assert_eq!(definition.name, "Etali, Primal Sickness");
+        assert_eq!(mana_value(&definition.mana_cost).unwrap(), 7);
+        assert_eq!(
+            permanent_colors(&simulation, etali),
+            vec![crate::ir::Color::Red, crate::ir::Color::Green]
+        );
+        assert_eq!(attack_kills(&simulation).unwrap().len(), 1);
+        combat_phase(&mut simulation).unwrap();
+        let poisoned: Vec<PlayerId> = OPPONENTS
+            .into_iter()
+            .filter(|opponent| simulation.state.player(*opponent).unwrap().poison == 11)
+            .collect();
+        assert_eq!(poisoned.len(), 1);
+        assert!(simulation.state.player(poisoned[0]).unwrap().eliminated);
+        assert_eq!(simulation.state.player(poisoned[0]).unwrap().life, 29);
+        assert_eq!(simulation.living_opponents.len(), 2);
+        // Without {G}, the {G/P} costs 2 life.
+        let mut simulation = uprising_game(0);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let etali = etali_enters(&mut simulation);
+        simulation.state.object_mut(etali).unwrap().summoning_sick = false;
+        let pool = simulation.state.player_mut(GOLDFISH_PLAYER).unwrap();
+        pool.mana_pool.clear();
+        pool.add_mana(Mana::Colorless, 9).unwrap();
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert!(etali_saga::activate_etali_transform(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 2
+        );
+    }
+
+    #[test]
+    fn opponent_profiles_load_99_card_libraries_with_their_castable_cards() {
+        let castable: Vec<Vec<String>> = etali_saga::OPPONENT_PROFILES
+            .iter()
+            .map(|profile| {
+                assert_eq!(profile.library.len(), 99);
+                let mut names: Vec<String> = profile
+                    .library
+                    .iter()
+                    .filter(|card| card.castable)
+                    .map(|card| card.name.clone())
+                    .collect();
+                names.dedup();
+                names
+            })
+            .collect();
+        let ramp = ["Farseek", "Nature's Lore", "Three Visits"];
+        let expected: [Vec<&str>; 3] = [
+            [
+                &[
+                    "Arcane Signet",
+                    "Sol Ring",
+                    "Birds of Paradise",
+                    "Garruk's Uprising",
+                ][..],
+                &ramp[..],
+            ]
+            .concat(),
+            vec!["Arcane Signet", "Lotus Petal", "Sol Ring"],
+            [
+                &[
+                    "Arcane Signet",
+                    "Rings of Brighthearth",
+                    "Sol Ring",
+                    "Birds of Paradise",
+                ][..],
+                &ramp[..],
+            ]
+            .concat(),
+        ];
+        assert_eq!(castable, expected);
+        let nonland: Vec<usize> = etali_saga::OPPONENT_PROFILES
+            .iter()
+            .map(|profile| profile.library.iter().filter(|card| !card.land).count())
+            .collect();
+        assert_eq!(nonland, vec![64, 68, 64]);
     }
 }

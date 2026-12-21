@@ -1,3 +1,20 @@
+## Etali, Primal Conqueror + Urza's Saga Dec 21, 2026 — both played; mean 9.055 -> 8.815 (2k)
+Shortcut audit #8/#9 removed. New `src/goldfish/etali_saga.rs`: full Saga model (lore
+counters, chapters I-III, gained abilities per object, chapter III {0}/{1} artifact search
+-> Sol Ring first, sacrifice, Construct tokens +1/+1 per artifact); Saga is the first land
+drop, Constructs postcombat from leftover mana, chapter III response keeps the best play.
+Etali: opponents' libraries are their pinned decklists (seeded per-seat stream, opening
+hands + draws; new `opponent-library-types` CLI -> `opponents/library-types.json`), exile
+until nonland from every library, free-casts hits that pass the runtime preflight,
+opponent-owned permanents leave with their owner; transform {9}{G/P} only for an extra
+poison kill. Opponent compile reports regenerated. 2k: 9.055 -> 8.815, by t10 92.35%, hash
+478d985b (--max-turns 20); 9,999: 9.059 -> 8.831, by t10 92.77%, p95 11, hash b62273aa
+(--max-turns 25); both reproduced exactly after the runtime restart. Ablations: Etali
+alone -0.14, Saga alone -0.07, Saga played first -0.029, transform ~2/3 of Etali's gain.
+90% of opponent hits have no supported definition (pessimistic). Gates: fmt, clippy -D
+warnings, cargo test (688 lib + integration suites, 1 ignored), Python 35/35,
+verify-phase1 OK, compile 100/100. Report: reports/etali-saga.md.
+
 ## Oracle optimal-line analysis Dec 21, 2026 — seed-pure RNG; land-drop ranking + Immortal Sun/Monument first; mean 9.204 -> 9.107 (2k)
 Matthew: full-information oracle line per seed, mine where it beats the policy, adopt
 only behaviors that pass a same-seed A/B and need no future knowledge. RNG redesigned

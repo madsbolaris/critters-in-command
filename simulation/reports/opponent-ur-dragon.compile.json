@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 17,
-  "unsupported_cards": 83,
+  "supported_cards": 28,
+  "unsupported_cards": 72,
   "cards": [
     {
       "name": "The Ur-Dragon",
@@ -14,36 +14,66 @@
     {
       "name": "Arcane Signet",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Arcane Signet requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Arcane Signet",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaCommanderIdentity": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Chromatic Lantern",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped semantic statements in recognized mana family: [\"ContinuousEffect effect = new GainAbilityControlledEffect(new AnyColorManaAbility(), Duration.WhileOnBattlefield, StaticFilters.FILTER_LANDS, false)\", \"effect.getDependedToTypes().add(DependencyType.BecomeNonbasicLand)\"]",
+      "detail": "unmapped GainAbilityControlledEffect statement: ContinuousEffect effect = new GainAbilityControlledEffect(new AnyColorManaAbility(), Duration.WhileOnBattlefield, StaticFilters.FILTER_LANDS, false)",
       "definition": null
     },
     {
       "name": "Dragon's Hoard",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "unmapped RemoveCountersSourceCost arguments: CounterType.GOLD.createInstance()",
       "definition": null
     },
     {
       "name": "Fellwar Stone",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
+      "detail": "unmapped Horizon constructor: expected exactly 11 statements in order, found 2",
       "definition": null
     },
     {
       "name": "Herald's Horn",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "failed to parse BeginningOfUpkeepTriggeredAbility",
       "definition": null
     },
     {
@@ -168,9 +198,74 @@
     {
       "name": "Blood Crypt",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Blood Crypt",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "SWAMP"
+          },
+          "Mountain"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Bloodstained Mire",
@@ -235,15 +330,80 @@
     {
       "name": "Breeding Pool",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Breeding Pool",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest",
+          {
+            "Named": "ISLAND"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cavern of Souls",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped XMage mana ability constructor ConditionalAnyColorManaAbility",
       "definition": null
     },
     {
@@ -283,7 +443,7 @@
       "name": "Exotic Orchard",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
+      "detail": "unmapped Horizon constructor: expected exactly 11 statements in order, found 2",
       "definition": null
     },
     {
@@ -342,14 +502,14 @@
       "name": "Island",
       "quantity": 2,
       "status": "unsupported",
-      "detail": "unsupported basic land class Island",
+      "detail": "Island requires verification artifact card.json",
       "definition": null
     },
     {
       "name": "Ketria Triome",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTappedAbility\", \"CyclingAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CyclingAbility\"]",
       "definition": null
     },
     {
@@ -460,9 +620,74 @@
     {
       "name": "Overgrown Tomb",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Overgrown Tomb",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "SWAMP"
+          },
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Path of Ancestry",
@@ -474,9 +699,42 @@
     {
       "name": "Plains",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unsupported basic land class Plains",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Plains",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Plains"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Polluted Delta",
@@ -489,15 +747,80 @@
       "name": "Reflecting Pool",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
+      "detail": "unmapped Horizon constructor: expected exactly 11 statements in order, found 2",
       "definition": null
     },
     {
       "name": "Sacred Foundry",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Sacred Foundry",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Scalding Tarn",
@@ -562,30 +885,223 @@
     {
       "name": "Steam Vents",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Steam Vents",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "ISLAND"
+          },
+          "Mountain"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Stomping Ground",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Stomping Ground requires verification artifact live.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Stomping Ground",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Mountain",
+          "Forest"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Red",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Swamp",
       "quantity": 2,
       "status": "unsupported",
-      "detail": "unsupported basic land class Swamp",
+      "detail": "Swamp requires verification artifact card.json",
       "definition": null
     },
     {
       "name": "Temple Garden",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Temple Garden",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          "Forest",
+          {
+            "Named": "PLAINS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "The World Tree",
@@ -658,7 +1174,7 @@
       "name": "Watery Grave",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
+      "detail": "Watery Grave requires verification artifact card.json",
       "definition": null
     },
     {
@@ -804,7 +1320,7 @@
       "name": "Atarka, World Render",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"TrampleAbility\", \"AttacksAllTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"AttacksAllTriggeredAbility\"]",
       "definition": null
     },
     {
@@ -871,14 +1387,14 @@
       "name": "Bladewing the Risen",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility statement: Ability ability = new EntersBattlefieldTriggeredAbility(new ReturnFromGraveyardToBattlefieldTargetEffect(), true)",
       "definition": null
     },
     {
       "name": "Dragonlord Dromoka",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"CantBeCounteredSourceAbility\", \"LifelinkAbility\", \"SimpleStaticAbility\"]",
+      "detail": "unmapped Rex statement (expected `this.subtype.add(SubType.PHYREXIAN)`): this.supertype.add(SuperType.LEGENDARY)",
       "definition": null
     },
     {
@@ -899,14 +1415,14 @@
       "name": "Goldspan Dragon",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "failed to parse SimpleManaAbility: unmapped arguments for SimpleManaAbility: Zone.BATTLEFIELD, new AddManaOfAnyColorEffect(2), new TapSourceCost()",
+      "detail": "unmapped GainAbilityControlledEffect ability ability (only TrampleAbility and HasteAbility are mapped)",
       "definition": null
     },
     {
       "name": "Hellkite Courser",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility overload (2 arguments; only (effect) is mapped)",
       "definition": null
     },
     {
@@ -934,7 +1450,7 @@
       "name": "Morophon, the Boundless",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped Portal constructor: expected exactly 7 statements in order, found 9",
       "definition": null
     },
     {
@@ -948,14 +1464,14 @@
       "name": "Ramos, Dragon Engine",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped XMage mana ability constructor LimitedTimesPerTurnActivatedManaAbility",
       "definition": null
     },
     {
       "name": "Rith, Liberated Primeval",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect overload (4 arguments; only (ability, duration, filter) is mapped)",
       "definition": null
     },
     {
@@ -1004,7 +1520,7 @@
       "name": "Scourge of Valkas",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
@@ -1018,14 +1534,14 @@
       "name": "Terror of the Peaks",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
       "name": "Tiamat",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility modifier (no modifiers are mapped for this effect): .withInterveningIf(CastFromEverywhereSourceCondition.instance))",
       "definition": null
     },
     {
@@ -1053,7 +1569,7 @@
       "name": "Call the Spirit Dragons",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped GainAbilityControlledEffect ability IndestructibleAbility.getInstance() (only TrampleAbility and HasteAbility are mapped)",
       "definition": null
     },
     {
@@ -1067,15 +1583,89 @@
       "name": "Dragon Tempest",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (5 arguments; only (zone, effect, filter, optional) is mapped)",
       "definition": null
     },
     {
       "name": "Garruk's Uprising",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Garruk's Uprising",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": {
+                "ControlsCreatureWithPowerAtLeast": 4
+              },
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToCreatures": {
+                  "keyword": "Trample",
+                  "controller": "You"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "ControlledCreatureEnters": {
+                  "minimum_power": 4
+                }
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Rhystic Study",
@@ -1088,7 +1678,7 @@
       "name": "Rhythm of the Wild",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed addEffect constructor expression",
+      "detail": "unmapped GainAbilityControlledEffect statement: ability.addEffect(new GainAbilityControlledEffect(\n                new RiotAbility(), Duration.WhileOnBattlefield,\n                StaticFilters.FILTER_CONTROLLED_CREATURE_NON_TOKEN\n        ).setText(\"\"))",
       "definition": null
     },
     {
@@ -1102,56 +1692,92 @@
       "name": "Temur Ascendancy",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped EntersBattlefieldAllTriggeredAbility overload (3 arguments; only (zone, effect, filter, optional) is mapped)",
       "definition": null
     },
     {
       "name": "Counterspell",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "definition": null
     },
     {
       "name": "Cyclonic Rift",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped land-type, land-played, or overload statement: OverloadAbility.implementOverloadAbility(this, new ManaCostsImpl<>(\"{6}{U}\"),\n                new TargetPermanent(filter), new ReturnToHandTargetEffect())",
       "definition": null
     },
     {
       "name": "Heroic Intervention",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Heroic Intervention",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Hexproof"
+                }
+              },
+              {
+                "GrantKeywordToControlledPermanentsUntilEndOfTurn": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Path to Exile",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ExileTargetEffect()",
       "definition": null
     },
     {
       "name": "Sarkhan's Triumph",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true)",
       "definition": null
     },
     {
       "name": "Swords to Plowshares",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ExileAndGainLifeEqualPowerTargetEffect()",
       "definition": null
     },
     {
       "name": "Teferi's Protection",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped expression after LifeTotalCantChangeControllerEffect constructor",
       "definition": null
     },
     {
@@ -1165,21 +1791,21 @@
       "name": "Crux of Fate",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect DestroyAllEffect(new FilterCreaturePermanent(SubType.DRAGON, \"Dragon creatures\"))",
       "definition": null
     },
     {
       "name": "Cultivate",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOntoBattlefieldTappedRestInHandEffect(\n                new TargetCardInLibrary(0, 2, StaticFilters.FILTER_CARD_BASIC_LANDS))",
       "definition": null
     },
     {
       "name": "Demonic Tutor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true)",
       "definition": null
     },
     {
@@ -1249,7 +1875,7 @@
       "name": "Kodama's Reach",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.subtype.add(SubType.ARCANE)",
       "definition": null
     },
     {

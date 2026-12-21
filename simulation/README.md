@@ -179,8 +179,15 @@ color identity were checked independently. The manifest retains the original
 source hashes and records the substitution separately from the curated-list
 hash; this does not change the player's deck or admit unverified semantics.
 
-These profiles are pinned inputs, not yet wired into the goldfish runtime.
-Opponent-library effects must use real library state once implemented.
+These profiles are the goldfish runtime's opponent libraries for Etali, Primal
+Conqueror (`src/goldfish/etali_saga.rs`): each is shuffled from its own seeded
+stream, with opening hands and draws taken from the top. Land / nonland comes
+from `opponents/library-types.json`, extracted from the pinned XMage source:
+
+```bash
+cargo run --release --manifest-path simulation/Cargo.toml -- \
+  opponent-library-types --xmage /path/to/mage
+```
 Casting a card stolen from an opponent still requires complete, verified
 native semantics; these lists do not bypass the compiler or runtime gates.
 

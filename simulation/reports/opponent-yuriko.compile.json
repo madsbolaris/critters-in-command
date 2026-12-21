@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 3,
-  "unsupported_cards": 97,
+  "supported_cards": 4,
+  "unsupported_cards": 96,
   "cards": [
     {
       "name": "Yuriko, the Tiger's Shadow",
@@ -14,9 +14,39 @@
     {
       "name": "Arcane Signet",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Arcane Signet requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Arcane Signet",
+        "mana_cost": [
+          {
+            "Generic": 2
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddManaCommanderIdentity": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Dimir Signet",
@@ -71,14 +101,14 @@
       "name": "Scroll Rack",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor ScrollRackEffect",
       "definition": null
     },
     {
       "name": "Sensei's Divining Top",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "unmapped XMage mana rider constructor SenseisDiviningTopEffect",
       "definition": null
     },
     {
@@ -137,7 +167,7 @@
       "name": "Clearwater Pathway",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "missing mana cost",
+      "detail": "Clearwater Pathway requires verification artifact card.json",
       "definition": null
     },
     {
@@ -191,14 +221,14 @@
       "name": "Exotic Orchard",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped XMage mana ability constructor AnyColorLandsProduceManaAbility",
+      "detail": "unmapped Horizon constructor: expected exactly 11 statements in order, found 2",
       "definition": null
     },
     {
       "name": "Island",
       "quantity": 9,
       "status": "unsupported",
-      "detail": "unsupported basic land class Island",
+      "detail": "Island requires verification artifact card.json",
       "definition": null
     },
     {
@@ -212,7 +242,7 @@
       "name": "Otawara, Soaring City",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addEffect called on unknown ability variable ability",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ChannelAbility(\"{3}{U}\", new ReturnToHandTargetEffect())",
       "definition": null
     },
     {
@@ -233,14 +263,14 @@
       "name": "Rogue's Passage",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CantBeBlockedTargetEffect",
       "definition": null
     },
     {
       "name": "Shizo, Death's Storehouse",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addCost called on unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped GainAbilityTargetEffect ability FearAbility.getInstance()",
       "definition": null
     },
     {
@@ -254,7 +284,7 @@
       "name": "Swamp",
       "quantity": 7,
       "status": "unsupported",
-      "detail": "unsupported basic land class Swamp",
+      "detail": "Swamp requires verification artifact card.json",
       "definition": null
     },
     {
@@ -268,14 +298,14 @@
       "name": "Watery Grave",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "recognized family requires exactly one mapped superclass constructor",
+      "detail": "Watery Grave requires verification artifact card.json",
       "definition": null
     },
     {
       "name": "Baleful Strix",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"DeathtouchAbility\", \"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unrepresented XMage abilities prevent complete extraction: [\"DeathtouchAbility\"]",
       "definition": null
     },
     {
@@ -289,7 +319,7 @@
       "name": "Faerie Seer",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unrepresented XMage abilities prevent complete extraction: [\"EntersBattlefieldTriggeredAbility\"]",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new ScryEffect(2)",
       "definition": null
     },
     {
@@ -310,7 +340,7 @@
       "name": "Higure, the Still Wind",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "failed to parse SimpleActivatedAbility: unmapped XMage activated effect constructor CantBeBlockedTargetEffect",
       "definition": null
     },
     {
@@ -324,7 +354,7 @@
       "name": "Ink-Eyes, Servant of Oni",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
@@ -345,7 +375,7 @@
       "name": "Mistblade Shinobi",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
@@ -429,7 +459,7 @@
       "name": "Skullsnatcher",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
@@ -464,7 +494,7 @@
       "name": "Throat Slitter",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "addTarget called on unknown ability variable ability",
       "definition": null
     },
     {
@@ -513,126 +543,126 @@
       "name": "Smoke Shroud",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "addAbility called with unknown ability variable ability",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: this.getSpellAbility().addTarget(auraTarget)",
       "definition": null
     },
     {
       "name": "An Offer You Can't Refuse",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "definition": null
     },
     {
       "name": "Brainstorm",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect BrainstormEffect()",
       "definition": null
     },
     {
       "name": "Commandeer",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(new ExileFromHandCost(new TargetCardInHand(2, filter))))",
       "definition": null
     },
     {
       "name": "Counterspell",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect CounterTargetEffect()",
       "definition": null
     },
     {
       "name": "Dark Ritual",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect BasicManaEffect(Mana.BlackMana(3))",
       "definition": null
     },
     {
       "name": "Deadly Rollick",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "definition": null
     },
     {
       "name": "Dig Through Time",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new DelveAbility(false))",
       "definition": null
     },
     {
       "name": "Fell the Profane",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "missing mana cost",
+      "detail": "face Fell the Profane",
       "definition": null
     },
     {
       "name": "Fierce Guardianship",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
       "definition": null
     },
     {
       "name": "Flare of Denial",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(new SacrificeTargetCost(filter)))",
       "definition": null
     },
     {
       "name": "Lim-Dûl's Vault",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LimDulsVaultEffect()",
       "definition": null
     },
     {
       "name": "Misdirection",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped Malfunction constructor: expected exactly 5 statements in order, found 4",
       "definition": null
     },
     {
       "name": "Mystical Tutor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOnLibraryEffect(new TargetCardInLibrary(filter), true)",
       "definition": null
     },
     {
       "name": "Negate",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell target TargetSpell(StaticFilters.FILTER_SPELL_NON_CREATURE)",
       "definition": null
     },
     {
       "name": "Sink into Stupor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "missing mana cost",
+      "detail": "face Sink into Stupor",
       "definition": null
     },
     {
       "name": "Snuff Out",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(\n                new PayLifeCost(4),\n                new PermanentsOnTheBattlefieldCondition(filterSwamp), null))",
       "definition": null
     },
     {
       "name": "Vampiric Tutor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutOnLibraryEffect(new TargetCardInLibrary(), false)",
       "definition": null
     },
     {
@@ -646,56 +676,56 @@
       "name": "Agadeem's Awakening",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "missing mana cost",
+      "detail": "unmapped class declarations: expected 1, found 2",
       "definition": null
     },
     {
       "name": "Demonic Tutor",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true)",
       "definition": null
     },
     {
       "name": "Ponder",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect LookLibraryControllerEffect(3)",
       "definition": null
     },
     {
       "name": "Preordain",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect ScryEffect(2, false)",
       "definition": null
     },
     {
       "name": "Sea Gate Restoration",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "missing mana cost",
+      "detail": "face Sea Gate Restoration",
       "definition": null
     },
     {
       "name": "Temporal Mastery",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell effect AddExtraTurnControllerEffect()",
       "definition": null
     },
     {
       "name": "Temporal Trespass",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new DelveAbility(false))",
       "definition": null
     },
     {
       "name": "Treasure Cruise",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": "unmapped spell statement: this.addAbility(new DelveAbility(false))",
       "definition": null
     }
   ]

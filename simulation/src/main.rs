@@ -105,6 +105,16 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Extract the card types of every opponent profile decklist card from the pinned XMage
+    /// source (Etali's opponent libraries).
+    OpponentLibraryTypes {
+        #[arg(long)]
+        xmage: PathBuf,
+        #[arg(long, default_value = "simulation/opponents")]
+        opponents: PathBuf,
+        #[arg(long, default_value = "simulation/opponents/library-types.json")]
+        output: PathBuf,
+    },
     VerifyPhase1,
 }
 
@@ -261,6 +271,24 @@ fn run() -> Result<()> {
                 salts,
             };
             oracle_compiled_deck(&compiled_deck, &commander, &config, &output)?;
+        }
+        Command::OpponentLibraryTypes {
+            xmage,
+            opponents,
+            output,
+        } => {
+            let profiles = ["ur-dragon", "yuriko", "atraxa"]
+                .map(|id| (id.to_owned(), opponents.join(format!("{id}.txt"))));
+            let types = cic_sim::importer::opponent_library_types(&profiles, &xmage, &output)?;
+            for (id, cards) in &types.profiles {
+                let nonland: usize = cards
+                    .iter()
+                    .filter(|card| !card.card_types.contains(&cic_sim::ir::CardType::Land))
+                    .map(|card| card.quantity)
+                    .sum();
+                let total: usize = cards.iter().map(|card| card.quantity).sum();
+                println!("{id}: cards={total} nonland={nonland}");
+            }
         }
         Command::VerifyPhase1 => {
             for bundle in all_cards() {

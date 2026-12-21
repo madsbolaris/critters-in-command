@@ -11,22 +11,23 @@ Direction key:
 - **±**: a heuristic that may be right or wrong. Its error makes Bello *slower* than
   perfect play, but by an unknown amount.
 
-Baseline numbers (2k same seeds) are mean 9.2065 before this slice and 9.2025 after it.
+Baseline numbers (2k same seeds) were mean 9.2065 before the audit slice and 9.2025 after it.
+Current (Dec 21, after the Etali / Urza's Saga slice): 2k mean 8.815, 9,999 mean 8.831.
 "Measured" means an A/B on the same 2k seeds. Every other estimate is labelled as one.
 
 ## Summary table
 
 | # | Shortcut | Where | Direction | Estimated size | Removal cost |
 |---|----------|-------|-----------|----------------|--------------|
-| 1 | Passive opponents: no permanents, hands, libraries, spells, blocks, attacks, or turns of their own | whole runtime (`OPPONENTS`, `combat_phase`, `living_opponents`) | **faster** | largest by far; likely several turns (unmeasured) | very high: opponent agents (decks, mana, casting, combat, removal policy) or head-to-head with the Baylen / opponent decks |
+| 1 | Passive opponents: no permanents, spells, blocks, attacks, or turns of their own (since Dec 21 they have libraries, opening hands and draws, used only by Etali's exile) | whole runtime (`OPPONENTS`, `combat_phase`, `living_opponents`) | **faster** | largest by far; likely several turns (unmeasured) | very high: opponent agents (decks, mana, casting, combat, removal policy) or head-to-head with the Baylen / opponent decks |
 | 2 | No blockers: attacks are split assuming every point of damage connects | `assign_attack_targets`, `minimal_lethal_subset`, `combat_phase` | **faster** | part of #1 | blocker predictor (`opponent::choose_option` over block assignments) plus opposing creatures |
 | 3 | No interaction: no removal, counters, wipes, or theft against Bello's board (Coveted Jewel never stolen, ward never triggers, The One Ring's protection never matters) | throughout; docs on each card | **faster** | part of #1 | opponent spells + predictor for targets |
 | 4 | Opponents at 40 life each, no life gain beyond Grove of the Burnwillows, no poison loss | `prepare_game`, `GameState::new` | ± (40 is correct for Commander) | – | none needed |
-| 5 | Toxic (Tyrranax Rex) poison not tracked | `DynamicCharacteristics::add_keyword` | **slower** | tiny (one card, poison 10 is rarely the faster kill) | poison counters on players + SBA |
+| 5 | Toxic (Tyrranax Rex) poison not tracked (poison counters and the 10-counter loss exist since Dec 21, for Etali, Primal Sickness only) | `DynamicCharacteristics::add_keyword` | **slower** | tiny (one card, poison 10 is rarely the faster kill) | add toxic's counters in `combat_phase` (the counters, `attack_kills` and the SBA already exist) |
 | 6 | Held interaction cards: Abrade, Beast Within, Chaos Warp, Krosan Grip, Deflecting Swat, Force of Vigor, Untimely Malfunction, Heroic Intervention, Vandalblast, Burgeoning, Subterranean Tremors | `is_held_removal_instant`, `is_held_alt_cost_modal_card`, `is_held_utility_spell`, `is_held_land_trigger_overload_card`, `is_held_x_sorcery` | **slower**, but exact vs passive opponents (no legal useful target) | ~0 in goldfish; they matter only once #1 is removed | comes with #1 (needs targets) |
 | 7 | Random spells (policy since Dec 21; was "held, never cast"): Gamble / Reckless Handling cast only for a target castable the same turn, after the turn's other casts, when the expected hand-value gain over the exact random-discard distribution is positive (mana value per nonland card, 2 per land for the first two lands, 0 for never-played cards); Tibalt's Trickery only counters the goldfish's own dead card to flip a free permanent | `random_spells::cast_random_tutor`, `random_spells::cast_trickery_flip` | ± (Trickery: **slower**, it is never held up as a counterspell, which only matters with #1) | measured: 2k mean 9.107 -> 9.055, 9,999 mean 9.113 -> 9.059 (`reports/random-spells.md`) | a rollout-based hand evaluation instead of mana-value card values; Trickery as interaction needs opposing spells (#1) |
-| 8 | Etali, Primal Conqueror never cast | `is_held_etali_saga_card` | **slower** | small to moderate: a 7-drop that free-casts from every library (estimated ≤0.1) | opponent libraries (#1), a free-cast ordering policy, and the Phyrexian-mana transform |
-| 9 | Urza's Saga never played | `is_held_etali_saga_card` | **slower** | small (a land drop is lost; Construct tokens and the chapter III tutor are missing; estimated ≤0.1) | Saga model: lore counters, chapters, gained abilities, Construct tokens, sacrifice |
+| 8 | Etali, Primal Conqueror (policy since Dec 21; was "never cast"): cast like any castable permanent. Its enters trigger exiles until nonland from every library; the opponents' libraries are their pinned decklists, shuffled from a seeded stream, with opening hands and draws taken. It casts the hits whose compiled definition passes the runtime preflight (free-castable permanents and land-search sorceries) and leaves the rest exiled: 90% of opponent hits have no supported definition. It transforms for {9}{G/P} only when the 11/11 poison attack kills more opponents this turn | `etali_saga::resolve_etali_trigger`, `etali_saga::activate_etali_transform`, `attack_kills` | **slower** (unsupported opponent hits stay exiled; single-turn transform gate) | measured with item 9: 2k mean 9.055 -> 8.815, 9,999 9.059 -> 8.831; Etali alone -0.14 (2k) (`reports/etali-saga.md`) | compiled semantics for the opponent cards (list in `reports/etali-saga.md` §4) |
+| 9 | Urza's Saga (policy since Dec 21; was "never played"): full Saga model (lore counters, chapters I-III, gained abilities per object, chapter III {0}/{1} artifact search, sacrifice) and the Construct token. Policy: the first land played; Constructs from leftover mana postcombat; at chapter III, a Construct if it keeps the turn's best castable play, otherwise the Saga floats {C} | `etali_saga` (Saga half), `best_land_drop`, `dynamic_characteristics` | ± (Rings of Brighthearth never copies the Construct activation: **slower**) | measured with item 8; Saga alone -0.07 (2k); play-first -0.029; response, timing and reservation variants flat | Rings copy of the Construct activation |
 | 10 | Unused activations: Horizon of Progress (all three), Command Beacon, Hanweir Battlements meld, Belbe's Portal put, Mystic Forge exile and top-of-library casting, The One Ring burden draw, Trumpeting Carnosaur hand damage, Fanatic of Rhonas eternalize, Boseiju / Sokenzan channel | `is_held_lands_part`, `activate_next_ability` filters, `is_cast_only_portal_forge_card`, `is_cast_only_ring` | **slower** (each optional, so legal) | small each (<0.05 estimated); Mystic Forge and the Ring draw are the most useful | per-card policies (Forge: play from top when castable; Ring: draw instead of attacking when no lethal) |
 | 11 | Two-faced cards: Cragcrown Pathway always the {R} face; Monster Manual's adventure never cast | `validate_runtime_capabilities` docs | **slower** | tiny | face choice by colour demand (`color_demand` already exists); a mill-five choice policy |
 | 12 | Coercive Portal is never tutored, put, or free-cast (Cosmic Cube, discover, Mole Module, Quicksilver Amulet, Finale, Ring of Three Wishes skip it) | `is_castable_card` (Portal excluded); cast only by `cast_coercive_portal` | **slower** (tiny) | tiny: the predictor makes it a late-game card | route every put/free-cast path through the same predictor gate |
@@ -116,10 +117,9 @@ late-game card.
    opponent agents or head-to-head play. The predictor interface (`choose_option` over
    outcome states) is the hook for blockers and removal targeting once opponents have
    permanents.
-2. **Etali and Urza's Saga (#8, #9):** the two biggest under-used cards. Saga: a medium
-   model (lore counters, chapters, Constructs). Etali: needs opponent libraries.
-3. **Mystic Forge and The One Ring draw (#10):** card advantage the goldfish leaves on the
+2. **Mystic Forge and The One Ring draw (#10):** card advantage the goldfish leaves on the
    table. Low to medium cost: per-card policies.
-4. **Cast order and choice heuristics (#15–#17):** a rollout-based policy would replace
+3. **Cast order and choice heuristics (#15–#17):** a rollout-based policy would replace
    most of them. It is costly at 10k games under the 60-second gate.
-5. **Everything else (#5, #11, #12, #18, #20):** tiny.
+4. **Everything else (#5, #11, #12, #18, #20):** tiny. Etali's unsupported opponent hits
+   (#8) need opponent-card semantics, not a policy change.

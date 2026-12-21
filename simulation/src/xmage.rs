@@ -1122,7 +1122,7 @@ pub(crate) fn parse_mana_symbols(raw: &str) -> Result<Vec<ManaSymbol>> {
         .collect()
 }
 
-fn extract_card_types(source: &str) -> Result<Vec<CardType>> {
+pub(crate) fn extract_card_types(source: &str) -> Result<Vec<CardType>> {
     let raw = Regex::new(r"new\s+CardType\s*\[\s*\]\s*\{([^}]+)\}")?
         .captures(source)
         .context("missing card types")?[1]

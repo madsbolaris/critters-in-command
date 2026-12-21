@@ -15,7 +15,7 @@ use walkdir::WalkDir;
 use crate::{
     catalog::CardMetadata,
     codegen::generate_rust,
-    xmage::{extract_card, verify_pinned_source},
+    xmage::{extract_card, extract_card_types, verify_pinned_source},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -481,6 +481,74 @@ fn deck_card_names(decks: &Path) -> Result<BTreeSet<String>> {
         }
     }
     Ok(names)
+}
+
+/// One opponent library card's printed card types (front face), as extracted from the pinned
+/// XMage source (`opponent_library_types`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpponentLibraryCard {
+    pub name: String,
+    pub quantity: usize,
+    pub card_types: Vec<crate::ir::CardType>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpponentLibraryTypes {
+    pub xmage_commit: String,
+    /// Profile id -> every decklist entry (commander included, first), in decklist order.
+    pub profiles: BTreeMap<String, Vec<OpponentLibraryCard>>,
+}
+
+/// The card types of every card in each opponent decklist (`opponents/<id>.txt`), read from the
+/// pinned XMage source: the first `new CardType[]{...}` of the card's class (its front face;
+/// a modal double-faced card's front face is the face it has in the library, CR 712.8a), and
+/// `Land` for the five basic lands (their classes inherit `BasicLand`). Only the type line is
+/// extracted, never abilities: it tells a library land from a nonland card (Etali, Primal
+/// Conqueror's "exile until a nonland card"); casting still requires a supported compiled
+/// definition. A name with no single matching class fails.
+pub fn opponent_library_types(
+    profiles: &[(String, PathBuf)],
+    xmage: &Path,
+    output: &Path,
+) -> Result<OpponentLibraryTypes> {
+    let index = xmage_source_index(xmage)?;
+    let mut result = BTreeMap::new();
+    for (id, decklist) in profiles {
+        let mut cards = Vec::new();
+        for (name, quantity) in deck_entries(decklist)? {
+            let card_types =
+                if ["Plains", "Island", "Swamp", "Mountain", "Forest"].contains(&name.as_str()) {
+                    vec![crate::ir::CardType::Land]
+                } else {
+                    let candidates = index
+                        .get(&normalized_identifier(&name))
+                        .cloned()
+                        .unwrap_or_default();
+                    let [path] = candidates.as_slice() else {
+                        bail!("{id}: {name}: {} matching XMage classes", candidates.len());
+                    };
+                    let source = fs::read_to_string(path)
+                        .with_context(|| format!("read {}", path.display()))?;
+                    extract_card_types(&source).with_context(|| format!("{id}: {name}"))?
+                };
+            cards.push(OpponentLibraryCard {
+                name,
+                quantity,
+                card_types,
+            });
+        }
+        result.insert(id.clone(), cards);
+    }
+    let types = OpponentLibraryTypes {
+        xmage_commit: git_commit(xmage)?,
+        profiles: result,
+    };
+    fs::write(
+        output,
+        format!("{}\n", serde_json::to_string_pretty(&types)?),
+    )
+    .with_context(|| format!("write {}", output.display()))?;
+    Ok(types)
 }
 
 pub fn deck_entries(decklist: &Path) -> Result<Vec<(String, usize)>> {

@@ -1,0 +1,1950 @@
+{
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "profiles": {
+    "atraxa": [
+      {
+        "name": "Atraxa, Praetors' Voice",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Arcane Signet",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Astral Cornucopia",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Chromatic Lantern",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Everflowing Chalice",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Fellwar Stone",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Ichormoon Gauntlet",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Rings of Brighthearth",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Sol Ring",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "The Chain Veil",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Breeding Pool",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Command Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Exotic Orchard",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Flooded Strand",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Forest",
+        "quantity": 3,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Godless Shrine",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Hallowed Fountain",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Indatha Triome",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Interplanar Beacon",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Island",
+        "quantity": 3,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Karn's Bastion",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Mana Confluence",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Marsh Flats",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Misty Rainforest",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Overgrown Tomb",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Plains",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Polluted Delta",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Raffine's Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Reflecting Pool",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Rejuvenating Springs",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Reliquary Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Sea of Clouds",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Spara's Headquarters",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Swamp",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Temple Garden",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Verdant Catacombs",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Watery Grave",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Windswept Heath",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Zagoth Triome",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Birds of Paradise",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Carth the Lion",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Deepglow Skate",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Dreamtide Whale",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Evolution Sage",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ezuri, Stalker of Spheres",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Flux Channeler",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Lae'zel, Vlaakith's Champion",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Djeru, With Eyes Open",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Shalai, Voice of Plenty",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Spark Double",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Tekuthal, Inquiry Dominus",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Thrummingbird",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Vorinclex, Monstrous Raider",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Brokers Ascendancy",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Doubling Season",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Inexorable Tide",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Oath of Nissa",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Oath of Teferi",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Rhystic Study",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Smothering Tithe",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Assassin's Trophy",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Counterspell",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Cyclonic Rift",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Loyal Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Path to Exile",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Ripples of Potential",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Swords to Plowshares",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Teferi's Protection",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Ashiok, Dream Render",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Elspeth, Sun's Champion",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Kaya the Inexorable",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Liliana, Dreadhorde General",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Narset Transcendent",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Narset, Parter of Veils",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Oko, Thief of Crowns",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Tamiyo, Field Researcher",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Tamiyo, the Moon Sage",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Teferi, Hero of Dominaria",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Teferi, Master of Time",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Teferi, Temporal Archmage",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Teferi, Time Raveler",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Teferi, Who Slows the Sunset",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "The Eternal Wanderer",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Ugin, the Spirit Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Vraska, Betrayal's Sting",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Wrenn and Realmbreaker",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Cultivate",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Demonic Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Farewell",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Farseek",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Nature's Lore",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Supreme Verdict",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Tezzeret's Gambit",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Three Visits",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      }
+    ],
+    "ur-dragon": [
+      {
+        "name": "The Ur-Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Arcane Signet",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Chromatic Lantern",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Dragon's Hoard",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Fellwar Stone",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Herald's Horn",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Lightning Greaves",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Mox Jasper",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Sol Ring",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Urza's Incubator",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Arid Mesa",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Blood Crypt",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Bloodstained Mire",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Breeding Pool",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Cavern of Souls",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Command Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Exotic Orchard",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Flooded Strand",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Forest",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Haven of the Spirit Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Island",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Ketria Triome",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Maelstrom of the Spirit Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Misty Rainforest",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Mountain",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Overgrown Tomb",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Path of Ancestry",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Plains",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Polluted Delta",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Reflecting Pool",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Sacred Foundry",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Scalding Tarn",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Steam Vents",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Stomping Ground",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Swamp",
+        "quantity": 2,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Temple Garden",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "The World Tree",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Verdant Catacombs",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Watery Grave",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Windswept Heath",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Wooded Foothills",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Ancient Copper Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ancient Gold Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ancient Silver Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Atarka, World Render",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Balefire Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Birds of Paradise",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Bladewing the Risen",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Dragonlord Dromoka",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Dragonlord's Servant",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Dragonspeaker Shaman",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Goldspan Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Hellkite Courser",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Klauth, Unrivaled Ancient",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Lathliss, Dragon Queen",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Miirym, Sentinel Wyrm",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Morophon, the Boundless",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Old Gnawbone",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ramos, Dragon Engine",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Rith, Liberated Primeval",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Rivaz of the Claw",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Roaming Throne",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Sarkhan, Soul Aflame",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Savage Ventmaw",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Scion of Draco",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Scion of the Ur-Dragon",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Scourge of Valkas",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Silumgar, the Drifting Death",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Terror of the Peaks",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Tiamat",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Twinflame Tyrant",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ureni of the Unwritten",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Utvara Hellkite",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Call the Spirit Dragons",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Dracogenesis",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Dragon Tempest",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Garruk's Uprising",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Rhystic Study",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Rhythm of the Wild",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Smothering Tithe",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Temur Ascendancy",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Counterspell",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Cyclonic Rift",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Heroic Intervention",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Path to Exile",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Sarkhan's Triumph",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Swords to Plowshares",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Teferi's Protection",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Sarkhan Unbroken",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Crux of Fate",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Cultivate",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Demonic Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Farseek",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Kodama's Reach",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Nature's Lore",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Three Visits",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      }
+    ],
+    "yuriko": [
+      {
+        "name": "Yuriko, the Tiger's Shadow",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Arcane Signet",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Dimir Signet",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Lotus Petal",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Scroll Rack",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Sensei's Divining Top",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Sol Ring",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Talisman of Dominance",
+        "quantity": 1,
+        "card_types": [
+          "Artifact"
+        ]
+      },
+      {
+        "name": "Choked Estuary",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Clearwater Pathway",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Command Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Darkwater Catacombs",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Drowned Catacomb",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Exotic Orchard",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Island",
+        "quantity": 9,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Morphic Pool",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Otawara, Soaring City",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Polluted Delta",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Reliquary Tower",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Rogue's Passage",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Shizo, Death's Storehouse",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Sunken Hollow",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Swamp",
+        "quantity": 7,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Underground River",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Watery Grave",
+        "quantity": 1,
+        "card_types": [
+          "Land"
+        ]
+      },
+      {
+        "name": "Baleful Strix",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Changeling Outcast",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Faerie Seer",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Fallen Shinobi",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Gingerbrute",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Higure, the Still Wind",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ingenious Infiltrator",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ink-Eyes, Servant of Oni",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Mist-Cloaked Herald",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Mist-Syndicate Naga",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Mistblade Shinobi",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Moon-Circuit Hacker",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Mothdust Changeling",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Nashi, Moon Sage's Scion",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ninja of the Deep Hours",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Ornithopter",
+        "quantity": 1,
+        "card_types": [
+          "Artifact",
+          "Creature"
+        ]
+      },
+      {
+        "name": "Prosperous Thief",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Sakashima's Student",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Satoru, the Infiltrator",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Shadow of Mortality",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Silent-Blade Oni",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Silver-Fur Master",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Skullsnatcher",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Slither Blade",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Spectral Sailor",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Tetsuko Umezawa, Fugitive",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Thousand-Faced Shadow",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Throat Slitter",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Tormented Soul",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Triton Shorestalker",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Wingcrafter",
+        "quantity": 1,
+        "card_types": [
+          "Creature"
+        ]
+      },
+      {
+        "name": "Cover of Darkness",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Mystic Remora",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Rhystic Study",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "Smoke Shroud",
+        "quantity": 1,
+        "card_types": [
+          "Enchantment"
+        ]
+      },
+      {
+        "name": "An Offer You Can't Refuse",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Brainstorm",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Commandeer",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Counterspell",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Dark Ritual",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Deadly Rollick",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Dig Through Time",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Fell the Profane",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Fierce Guardianship",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Flare of Denial",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Lim-Dûl's Vault",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Misdirection",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Mystical Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Negate",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Sink into Stupor",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Snuff Out",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Vampiric Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Instant"
+        ]
+      },
+      {
+        "name": "Kaito, Bane of Nightmares",
+        "quantity": 1,
+        "card_types": [
+          "Planeswalker"
+        ]
+      },
+      {
+        "name": "Agadeem's Awakening",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Demonic Tutor",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Ponder",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Preordain",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Sea Gate Restoration",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Temporal Mastery",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Temporal Trespass",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      },
+      {
+        "name": "Treasure Cruise",
+        "quantity": 1,
+        "card_types": [
+          "Sorcery"
+        ]
+      }
+    ]
+  }
+}

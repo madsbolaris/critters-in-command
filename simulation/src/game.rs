@@ -441,6 +441,9 @@ pub enum RngStream {
     RandomDiscard,
     /// "Choose 1, 2, or 3 at random" (Tibalt's Trickery).
     RandomNumber,
+    /// The shuffled library of a goldfish opponent's pinned decklist (Etali, Primal
+    /// Conqueror's exile; drawn once, the first time an Etali needs it).
+    OpponentLibrary(PlayerId),
 }
 
 impl RngStream {
@@ -451,6 +454,7 @@ impl RngStream {
             Self::Choice => 0x300,
             Self::RandomDiscard => 0x400,
             Self::RandomNumber => 0x500,
+            Self::OpponentLibrary(player) => 0x600 + player.0 as u64,
         }
     }
 }
