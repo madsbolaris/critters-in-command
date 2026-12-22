@@ -11,12 +11,14 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | before (HEAD c77908a) | 8.7885 | 9 | 11 | 8.8031 | 9 | 11 | e1ebcce3 / 11e127f1 |
 | + opening-hand model (mulligan + bottoms) | 8.5950 | 8 | 10 | 8.5976 | 8 | 10 | 45848c5d / da46e58c |
 | + Horizon of Progress makes mana | 8.5550 | 8 | 10 | 8.5610 | 8 | 10 | 280d57f4 / 1da45a30 |
-| + Moonsilver Key: Forsaken Monument over Coveted Jewel (final) | **8.5390** | **8** | **10** | **8.5460** | **8** | **10** | db82eeeb / 8c17d9d6 |
+| + Moonsilver Key: Forsaken Monument over Coveted Jewel (baa4e87) | 8.5390 | 8 | 10 | 8.5460 | 8 | 10 | db82eeeb / 8c17d9d6 |
+| + oracle-fit cleanup-discard table (final) | **8.5320** | **8** | **10** | **8.5357** | **8** | **10** | efed5fb1 / 4a893e99 |
 
 Matthew's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.25 turns (2k) / 0.26 turns (9,999). Wins by turn 10: 92.6% → 95.5% (2k),
-93.05% → 95.47% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly; with the
+fell 0.26 turns (2k) / 0.27 turns (9,999). Wins by turn 10: 92.6% → 95.35% (2k),
+93.05% → 95.44% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
 ## 1. Mulligan audit
@@ -65,18 +67,19 @@ scored on the other half (`scripts/mulligan_analysis.py audit|gap`).
 ### Pre-fix vs post-fix (honest split-salt estimates)
 
 Pre-fix audit: seeds 100001.., 2,000 seeds × steps 0/1 × 24 salts, 891 six-card hands × 16 salts.
-Post-fix audit: fresh seeds 300001.., 400 seeds × steps 0/1/2 × 12 salts. V(3) = 9.65 (measured).
+Post-fix audit: fresh seeds 300001.., 400 seeds × steps 0/1/2 × 12 salts, re-run on the
+baa4e87 code. V(3) = 9.65 (measured).
 
 | step | pre: keep policy / oracle | pre: policy − oracle per hand | post: keep policy / oracle | post: policy − oracle per hand |
 |---|---|---|---|---|
-| 0 (7 cards, free) | 0.630 / 0.397 | **+0.125 ± 0.008** | 0.310 / 0.435 | −0.006 ± 0.016 |
-| 1 (7 cards) | 0.620 / 0.514 | **+0.062 ± 0.008** | 0.535 / 0.627 | −0.021 ± 0.013 |
-| 2 (6 cards, 1 bottom) | 0.747 / 0.736 | **+0.112 ± 0.019** | 0.693 / 0.733 | −0.054 ± 0.022 |
-| step-2 bottoms | | **+0.079 ± 0.016** | | −0.033 ± 0.021 |
+| 0 (7 cards, free) | 0.630 / 0.397 | **+0.125 ± 0.008** | 0.310 / 0.393 | +0.001 ± 0.015 |
+| 1 (7 cards) | 0.620 / 0.514 | **+0.062 ± 0.008** | 0.535 / 0.600 | −0.002 ± 0.012 |
+| 2 (6 cards, 1 bottom) | 0.747 / 0.736 | **+0.112 ± 0.019** | 0.693 / 0.785 | −0.024 ± 0.024 |
+| step-2 bottoms | | **+0.079 ± 0.016** | | −0.009 ± 0.020 |
 
 After the fix the honest oracle no longer beats the policy at any step. Measured continuation
 values, policy from step k: V(0..5) pre-fix = 8.80, 8.93, 9.20, 9.65, 10.28, 10.98;
-post-fix V(0..2) = 8.65, 8.75, 8.98.
+post-fix V(0..2) = 8.65, 8.78, 9.08.
 
 ### EV by hand type (pre-fix, step 0; lands L, cheap ramp R, never-played N)
 
@@ -140,7 +143,25 @@ is resampled right after the decision (12 salts), and everything afterwards is p
 gap is the honest split-salt estimate per decision; per game = gap × decisions per game. Runs:
 seeds 400001.. (150) and 500001.. (200).
 
-*Gap table: being regenerated on the final code (next slice).*
+Gap table on the baa4e87 code (gap1 + gap2, 350 seeds; decisions per game from a 300-seed
+census). Negative rows mean the honest oracle does not beat the policy (the split-salt
+estimate is biased slightly against the oracle).
+
+| kind | n | honest gap per decision | decisions per game | gap per game |
+|---|---|---|---|---|
+| attack-target | 700 | +0.003 ± 0.002 | 4.85 | +0.016 ± 0.007 |
+| bottom | 115 | −0.054 ± 0.046 | 0.41 | −0.022 ± 0.019 |
+| cast | 700 | +0.001 ± 0.007 | 11.42 | +0.008 ± 0.084 |
+| color | 100 | +0.000 ± 0.005 | 0.31 | +0.000 ± 0.001 |
+| discard | 482 | +0.015 ± 0.004 | 3.64 | +0.054 ± 0.015 |
+| gate | 524 | +0.015 ± 0.005 | 2.73 | +0.042 ± 0.015 |
+| land | 677 | +0.031 ± 0.010 | 4.55 | +0.142 ± 0.045 |
+| mulligan | 582 | −0.039 ± 0.019 | 2.10 | −0.082 ± 0.040 |
+| search | 651 | +0.004 ± 0.004 | 3.43 | +0.014 ± 0.015 |
+| tutor | 239 | +0.106 ± 0.028 | 0.60 | +0.064 ± 0.017 |
+
+A per-game gap is an upper bound on what a rule can recover: each decision is scored with
+everything after it played by the policy, and gaps from different decisions overlap.
 
 ### Oracled decision points
 
@@ -223,11 +244,18 @@ analysis notes. The baseline is shown in each row.
 | Horizon of Progress as a mana source (Critic A, round 1) | Critic A's deck proxy: −0.043 (9,999) | 8.5950 / 8.5976 | 8.5550 / 8.5610 | **adopted** |
 | Tutor picks (Key, Inventors' Fair, search-to-hand) ranked by the hand model's card weight | combined tutor gap +0.152 ± 0.031 per decision (gap2+gap3, n=178) | 8.5550 / 8.5610 | 8.5575 / 8.5627 | rejected |
 | Key: Forsaken Monument ranks above Coveted Jewel | when the Key took the Jewel (n=38) Monument was the most common better pick; Monument picks (n=6) were never beaten | 8.5550 / 8.5610 | 8.5390 / 8.5460 | **adopted** |
+| Land: play Urza's Saga first only when no land is in play (`CIC_SAGA_ARM` experiment) | land gap +0.142 ± 0.045 per game; Saga-first was the most common policy land pick the oracle beat | 8.5390 / – | 8.5460 / – | rejected (worse at 2k) |
+| Cleanup discard: per-card score table fit on the gap discard decisions (`scripts/discard_table.py`, `src/goldfish/discard_table.rs`; shrunk mean, k = 5, of each card's centred win turn when discarded); discard the lowest score when below the default pick | discard gap +0.054 ± 0.015 per game | 8.5390 / 8.5460 | 8.5320 / 8.5357 | **adopted**: paired on fresh seeds 20001..40000, −0.0133 ± 0.0019 per game (1,340 of 19,998 games changed) |
+
+The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
+only applies when every card in hand has an opening-hand model weight (the Bello deck), so
+other decks keep the old rule. Paired A/B runs use the new diagnostic
+`CIC_SEED_OFFSET` / `CIC_GAME_LOG` benchmark variables (seeds n+1..n+games, one line per game).
 
 The rest of the tutor gap has no stable structure. Akroma's Memorial, Monster Manual and
 Belbe's Portal picks each lose to a different card on each seed (see the per-pick table in
-the analysis). The discard gap is spread over many card pairs, each seen too rarely to
-support a rule without overfitting.
+the analysis). A first discard rule (highest mana value) failed, but a shrunk per-card score table
+captured part of the discard gap (above).
 
 ## 3. Critic review
 
@@ -244,5 +272,8 @@ cic-sim mulligan-audit reports/dumpster-dig.compile.json --first-seed 300001 --s
 python3 scripts/mulligan_analysis.py audit post.jsonl --v3 9.65
 cic-sim oracle-gap reports/dumpster-dig.compile.json --first-seed 400001 --seeds 150 --per-kind 2 --max-options 6 --salts 12 --output gap.jsonl
 python3 scripts/mulligan_analysis.py gap gap.jsonl
+python3 ../scripts/discard_table.py gap1.jsonl gap2.jsonl --rust src/goldfish/discard_table.rs
 CIC_MULL=off cic-sim benchmark-goldfish ...   # the old land rule, for A/B
+CIC_DISCARD=off cic-sim benchmark-goldfish ...   # the old discard rule, for A/B
+CIC_SEED_OFFSET=20000 CIC_GAME_LOG=g.tsv cic-sim benchmark-goldfish ... --games 9999   # paired A/B on fresh seeds
 ```

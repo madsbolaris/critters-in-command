@@ -23,6 +23,7 @@ use crate::{
     },
 };
 
+mod discard_table;
 mod etali_saga;
 mod forge_ring;
 mod hand_model;
@@ -270,22 +271,33 @@ fn run_benchmark(
     let mut hasher = Sha256::new();
     let mut results = Vec::with_capacity(games);
     let mut game_metrics = Vec::with_capacity(games);
+    // Diagnostics for paired A/B runs on fresh seeds: `CIC_SEED_OFFSET=n` plays seeds n+1..n+games
+    // (the result hash then differs from the gate's seeds 1..games), and `CIC_GAME_LOG=path`
+    // writes one `seed<TAB>own_turns` line per game.
+    let seed_offset: u64 = std::env::var("CIC_SEED_OFFSET")
+        .ok()
+        .map(|value| value.parse().expect("CIC_SEED_OFFSET"))
+        .unwrap_or(0);
+    let game_log_path = std::env::var("CIC_GAME_LOG").ok();
+    let mut game_log = String::new();
     for game_number in 0..games {
         let game_started = Instant::now();
-        let (result, metrics) = simulate_mode(
-            &definitions,
-            commander_index,
-            game_number as u64 + 1,
-            max_turns,
-            versus_mode,
-        )
-        .with_context(|| format!("game seed {}", game_number + 1))?;
+        let seed = seed_offset + game_number as u64 + 1;
+        let (result, metrics) =
+            simulate_mode(&definitions, commander_index, seed, max_turns, versus_mode)
+                .with_context(|| format!("game seed {seed}"))?;
+        if game_log_path.is_some() {
+            game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
+        }
         durations.push(game_started.elapsed());
         hasher.update(serde_json::to_vec(&result)?);
         results.push(result);
         game_metrics.push(metrics);
     }
     let elapsed = started.elapsed();
+    if let Some(path) = &game_log_path {
+        fs::write(path, &game_log).with_context(|| format!("write {path}"))?;
+    }
     durations.sort_unstable();
     let aggregation = aggregate_results(&results)?;
     let benchmark = GoldfishBenchmark {
@@ -5749,6 +5761,19 @@ fn hand_model_thresholds() -> Option<[f64; 3]> {
     })
 }
 
+/// The cleanup-discard score of `card` (`discard_table`), or None when it is unscored.
+/// `CIC_DISCARD=off` disables the table (the old discard rule, for A/B).
+fn discard_score(definition: &CardDefinition) -> Option<f64> {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var("CIC_DISCARD").is_ok_and(|value| value == "off")) {
+        return None;
+    }
+    discard_table::DISCARD_SCORES
+        .binary_search_by(|(entry, _)| entry.cmp(&definition.name.as_str()))
+        .ok()
+        .map(|index| discard_table::DISCARD_SCORES[index].1)
+}
+
 /// The model weight of every card in `hand`, or None when a card is not in the model (another
 /// deck): the model only covers the deck it was fit on.
 fn hand_model_weights(
@@ -6309,6 +6334,29 @@ fn cleanup_hand(simulation: &mut Simulation) -> Result<()> {
             })
             .copied()
             .unwrap_or(hand[0]);
+        // The oracle-fit score table (`discard_table`) overrides the default pick with the
+        // lowest-scored card when that scores below it; only for the deck the opening-hand model
+        // was fit on (every card in hand has a model weight), so other decks keep the old rule.
+        let card = if hand.iter().all(|card| {
+            let name = simulation.definitions[card].name.as_str();
+            hand_model::CARD_WEIGHTS
+                .binary_search_by(|(entry, _)| entry.cmp(&name))
+                .is_ok()
+        }) {
+            let score = |card: &CardInstanceId| discard_score(&simulation.definitions[card]);
+            hand.iter()
+                .copied()
+                .filter(|candidate| score(candidate).is_some())
+                .min_by(|a, b| {
+                    score(a)
+                        .partial_cmp(&score(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .filter(|best| score(best) < score(&card).or(Some(0.0)))
+                .unwrap_or(card)
+        } else {
+            card
+        };
         let card = choose_by_name(
             oracle::DecisionKind::Discard,
             card,
