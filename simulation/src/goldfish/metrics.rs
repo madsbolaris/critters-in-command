@@ -65,6 +65,8 @@ pub(super) struct GameMetrics {
     pub etali_saga: BTreeMap<&'static str, usize>,
     /// Mystic Forge and The One Ring event counts (`forge_ring::count`).
     pub forge_ring: BTreeMap<&'static str, usize>,
+    /// Versus-mode event counts (`versus::count`); empty in the passive goldfish.
+    pub versus: BTreeMap<&'static str, usize>,
 }
 
 impl GameMetrics {
@@ -117,6 +119,9 @@ pub struct ManaUtilization {
     pub total_trickery_free_casts: usize,
     pub etali_saga_counts: BTreeMap<String, usize>,
     pub forge_ring_counts: BTreeMap<String, usize>,
+    /// Versus-mode event counts; absent from the passive goldfish report.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub versus_counts: BTreeMap<String, usize>,
 }
 
 /// Turns reported individually; later turns are rare and noisy.
@@ -146,6 +151,9 @@ pub(super) fn aggregate(games: &[GameMetrics]) -> ManaUtilization {
         }
         for (name, count) in &game.forge_ring {
             *out.forge_ring_counts.entry((*name).to_owned()).or_default() += count;
+        }
+        for (name, count) in &game.versus {
+            *out.versus_counts.entry((*name).to_owned()).or_default() += count;
         }
         for turn in &game.turns {
             all_turns += 1;

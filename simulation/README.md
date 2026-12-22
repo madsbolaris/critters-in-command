@@ -191,6 +191,25 @@ cargo run --release --manifest-path simulation/Cargo.toml -- \
 Casting a card stolen from an opponent still requires complete, verified
 native semantics; these lists do not bypass the compiler or runtime gates.
 
+### Versus mode (opponent turns, stage 1)
+
+`benchmark-versus` plays the deck against the three profiles as agents
+(`src/goldfish/versus.rs`, report `reports/opponent-turns.md`): 40 life each,
+real turns with draws, one supported land drop, casts of supported permanents,
+land searches and Demonic Tutor, attacks on the deck player, and blocks, both
+chosen by the opponent predictor over outcomes resolved by the real combat
+code. Same seeds as `benchmark-goldfish`, which stays the passive benchmark
+with an unchanged result hash:
+
+```bash
+cargo run --release --manifest-path simulation/Cargo.toml -- \
+  benchmark-versus simulation/reports/dumpster-dig.compile.json --games 2000
+```
+
+It reports win rate, the win-turn distribution, losses, and the agents' event
+counts. Opponent cards without verified semantics are dead in hand and counted;
+every named approximation (V1 to V9) is listed in `reports/shortcut-audit.md`.
+
 Run the complete local gate:
 
 ```bash

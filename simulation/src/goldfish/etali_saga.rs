@@ -598,7 +598,7 @@ pub(super) fn opponent_draws(simulation: &mut Simulation, opponent: PlayerId, ca
 }
 
 /// Shuffle every opponent library (first use only), each from its own stream.
-fn materialize_opponent_libraries(simulation: &mut Simulation) -> Result<()> {
+pub(super) fn materialize_opponent_libraries(simulation: &mut Simulation) -> Result<()> {
     if !simulation.opponent_libraries.is_empty() {
         return Ok(());
     }
@@ -769,11 +769,26 @@ pub(super) fn remove_cards_of_eliminated_owners(simulation: &mut Simulation) -> 
     if simulation.opponent_libraries.is_empty() {
         return Ok(());
     }
+    // Control effects that gave an eliminated player control of another player's permanent
+    // end (CR 800.4a): versus mode only (a stolen Coveted Jewel returns to the goldfish).
+    for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
+        let controller = simulation.state.object(card)?.controller;
+        let owner = simulation.state.card(card)?.owner;
+        if controller != owner
+            && simulation.state.player(controller)?.eliminated
+            && !simulation.state.player(owner)?.eliminated
+        {
+            simulation.state.set_controller(card, owner)?;
+        }
+    }
     for card in simulation.state.cards_in(Zone::Battlefield).to_vec() {
         let owner = simulation.state.card(card)?.owner;
         if owner != GOLDFISH_PLAYER && simulation.state.player(owner)?.eliminated {
+            let etali_cast = simulation.state.object(card)?.controller == GOLDFISH_PLAYER;
             simulation.state.move_card(card, Zone::Exile)?;
-            count(simulation, "etali_owner_left_game");
+            if etali_cast {
+                count(simulation, "etali_owner_left_game");
+            }
         }
     }
     Ok(())

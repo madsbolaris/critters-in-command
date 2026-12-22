@@ -5,7 +5,7 @@ use cic_sim::{
     catalog::{CardBundle, all_cards, card_bundle},
     codegen::generate_rust,
     engine::{ColoredMana, GameState, Permanent},
-    goldfish::{OracleConfig, benchmark_compiled_deck, oracle_compiled_deck},
+    goldfish::{OracleConfig, benchmark_compiled_deck, benchmark_versus, oracle_compiled_deck},
     importer::{audit_repository_cards, compile_deck, import_xmage_card},
     mutation::{baylen_mutations, bello_mutations, mana_permanent_mutations},
     scenario::generate_scenarios,
@@ -81,6 +81,17 @@ enum Command {
         #[arg(long, default_value_t = 10_000)]
         games: usize,
         #[arg(long, default_value_t = 10)]
+        max_turns: u8,
+    },
+    /// The deck against the three opponent-profile agents (versus mode, stage 1): opponents
+    /// take turns, cast supported cards, attack, and block. Same seeds as benchmark-goldfish.
+    BenchmarkVersus {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 2_000)]
+        games: usize,
+        #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
     /// Full-information oracle line search per seed (beam over deviations from the policy).
@@ -247,6 +258,15 @@ fn run() -> Result<()> {
             max_turns,
         } => {
             let report = benchmark_compiled_deck(&compiled_deck, &commander, games, max_turns)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::BenchmarkVersus {
+            compiled_deck,
+            commander,
+            games,
+            max_turns,
+        } => {
+            let report = benchmark_versus(&compiled_deck, &commander, games, max_turns)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::OracleGoldfish {

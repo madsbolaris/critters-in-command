@@ -1,3 +1,20 @@
+## Opponent turns and blocks, stage 1a Dec 22, 2026 — versus mode; passive unchanged; versus mean win turn 8.7925 (2k)
+Shortcut audit #1/#2 (passive opponents, no blockers) removed in a new, separate versus mode
+(`benchmark-versus`, `src/goldfish/versus.rs`): the Ur-Dragon / Yuriko / Atraxa profiles take
+turns (draw, one supported land drop, fetches cracked, shocks paid only when it enables a
+cast), cast supported permanents, land searches and Demonic Tutor in the generic cast
+priority, attack the Bello player and block Bello's attackers when the predictor says it
+pays (outcomes resolved on clones by the real combat code: first strike, trample,
+protection, indestructible, deaths); Coveted Jewel is stolen and taken back by unblocked
+attacks. Predictor value in versus mode adds life (half points above 20) and opponents'
+hands, and creatures are worth at least their mana value. Named approximations V1-V9; V1
+(unsupported opponent cards dead) is 76.9% of opponent draws. Passive benchmark hash
+unchanged (2k e1ebcce3 8.7885, 9,999 11e127f1 8.8031, --max-turns 40). Versus: 2k 2,000 wins,
+mean win turn 8.7925, median 9, p95 11, hash f72abc21; 9,999: 9,997 wins + 2 deck-outs, 0
+losses to damage, mean 8.8105, hash 7adfa0e9. Bello's interaction cards (stage 1b) are not
+done yet. Gates: fmt, clippy -D warnings, cargo test (721 lib + integration suites, 1
+ignored), Python 106 + 35, verify-phase1 OK. Report: reports/opponent-turns.md.
+
 ## Mystic Forge + The One Ring draw Dec 22, 2026 — Forge top-casts/exile, Ring burden draw; mean 8.8135 -> 8.7890 (2k)
 Shortcut audit #10 (Forge/Ring part) removed. New `src/goldfish/forge_ring.rs`: the Forge
 top card is playable (artifact or colorless, mana, sorcery timing; preferred on cast-priority

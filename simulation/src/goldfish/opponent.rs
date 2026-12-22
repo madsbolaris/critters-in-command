@@ -103,6 +103,11 @@ pub(super) fn choose_option(outcomes: &[Simulation], chooser: PlayerId) -> Resul
 
 /// The chooser's value minus its share of every other living player's value (module docs).
 pub(super) fn position_score(simulation: &Simulation, player: PlayerId) -> Result<i64> {
+    // Versus mode: losing the game is worse than any position (passive mode keeps the
+    // original score, where a lost chooser simply has value 0).
+    if simulation.versus.is_some() && !player_alive(simulation, player)? {
+        return Ok(i64::MIN / 4);
+    }
     let players = [GOLDFISH_PLAYER, OPPONENTS[0], OPPONENTS[1], OPPONENTS[2]];
     let mut living = Vec::new();
     for candidate in players {
@@ -126,13 +131,24 @@ pub(super) fn player_value(simulation: &Simulation, player: PlayerId) -> Result<
         return Ok(0);
     }
     let mut value = board_value(simulation, player, HORIZON_TURNS)?;
-    let hand = simulation.state.cards_in(Zone::Hand(player)).len();
+    let hand = simulation.state.cards_in(Zone::Hand(player)).len()
+        + super::versus::hand_size(simulation, player);
     value += CARD_WEIGHT * i64::try_from(hand).context("hand size")?;
     if player == GOLDFISH_PLAYER {
         value += commander_recast_value(simulation)?;
     }
+    if simulation.versus.is_some() {
+        // Versus mode (V8): life counts, in half-points of the damage-equivalent value: each
+        // life point down to 20 is worth half a point, each point at 20 or below a full point
+        // (losing life matters more the closer the player is to dying).
+        let life = i64::from(simulation.state.player(player)?.life.max(0));
+        value = value * 2 + 2 * life.min(LIFE_PRESSURE) + (life - LIFE_PRESSURE).max(0);
+    }
     Ok(value)
 }
+
+/// Versus mode: life at or below which each point counts double (`player_value`).
+pub(super) const LIFE_PRESSURE: i64 = 20;
 
 /// Board part of `player_value`: creatures by power per attack turn (at most `max_turns`),
 /// other nonland permanents by mana value, Coercive Portal's next draw.
@@ -154,7 +170,14 @@ fn board_value(simulation: &Simulation, player: PlayerId, max_turns: i64) -> Res
             } else {
                 max_turns
             };
-            value += i64::from(characteristics.power.max(0)) * turns;
+            let attacks = i64::from(characteristics.power.max(0)) * turns;
+            // Versus mode (V8): a creature is worth at least its mana value, so a mana
+            // creature (Birds of Paradise) is not a free chump blocker.
+            value += if simulation.versus.is_some() {
+                attacks.max(i64::from(mana_value(&definition.mana_cost)?))
+            } else {
+                attacks
+            };
         } else if !characteristics.card_types.contains(&CardType::Land) {
             value += i64::from(mana_value(&definition.mana_cost)?);
         }
@@ -244,10 +267,24 @@ pub(super) fn apply_portal_outcome(
             victims.push(*card);
         }
     }
+    destroy_with_dies_triggers(simulation, &victims)
+}
+
+/// Destroy `victims` simultaneously (the caller has already excluded indestructible ones):
+/// dies triggers are checked before anything moves (CR 603.10a) and only a non-token
+/// Vaultborn Tyrant's is supported (its artifact token copy, the engine's
+/// `resolve_artifact_token_copy`); any other dies trigger fails closed. The goldfish's
+/// commander put into a graveyard returns to the command zone (CR 903.9a, the goldfish always
+/// chooses it). Detached Auras and Equipment are cleaned up (CR 704.5m/n). Entry triggers of
+/// the created tokens are left to the caller.
+pub(super) fn destroy_with_dies_triggers(
+    simulation: &mut Simulation,
+    victims: &[CardInstanceId],
+) -> Result<()> {
     // Dies triggers are checked before anything moves (leaves-the-battlefield abilities
     // look back, CR 603.10a).
     let mut token_copies = Vec::new();
-    for card in &victims {
+    for card in victims {
         let object = simulation.state.object(*card)?;
         if object.abilities_removed {
             continue;
@@ -271,7 +308,7 @@ pub(super) fn apply_portal_outcome(
             }
         }
     }
-    simulation.state.destroy_permanents(&victims)?;
+    simulation.state.destroy_permanents(victims)?;
     if simulation.state.zone_of(simulation.commander)? == Zone::Graveyard(GOLDFISH_PLAYER) {
         simulation
             .state

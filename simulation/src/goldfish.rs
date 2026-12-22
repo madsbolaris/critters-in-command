@@ -31,6 +31,7 @@ pub(crate) mod oracle;
 mod oracle_search;
 mod planeswalker;
 mod random_spells;
+mod versus;
 
 pub use oracle_search::{OracleConfig, oracle_compiled_deck};
 
@@ -146,6 +147,105 @@ pub fn benchmark_compiled_deck(
     games: usize,
     max_turns: u8,
 ) -> Result<GoldfishBenchmark> {
+    let benchmark = run_benchmark(compiled_deck, commander_name, games, max_turns, false)?.0;
+    validate_completion_gate(games, &benchmark.outcome_counts)?;
+    if games >= 10_000 && benchmark.elapsed_ms > 60_000 {
+        bail!(
+            "10,000-game goldfish gate exceeded 60 seconds: {:.3}s",
+            benchmark.elapsed_ms as f64 / 1000.0
+        );
+    }
+    Ok(benchmark)
+}
+
+/// The versus benchmark (`versus`): the deck against the three opponent agents, 40 life
+/// each. Same seeds as the passive goldfish benchmark (seed `n` = game `n`).
+#[derive(Clone, Debug, Serialize)]
+pub struct VersusBenchmark {
+    pub games: usize,
+    pub max_turns: u8,
+    pub elapsed_ms: u128,
+    /// Games the deck won (every opponent eliminated).
+    pub wins: usize,
+    pub win_rate: f64,
+    /// Games lost to the opponents' damage (or the deck's own payments).
+    pub losses: usize,
+    pub empty_library: usize,
+    pub turn_limit: usize,
+    /// Own turn of the win, wins only.
+    pub win_turn_histogram: BTreeMap<u8, usize>,
+    pub mean_win_turn: f64,
+    pub median_win_turn: u8,
+    pub p95_win_turn: u8,
+    /// Own turn of the loss, losses only.
+    pub loss_turn_histogram: BTreeMap<u8, usize>,
+    pub result_sha256: String,
+    /// Opponent-agent and combat event counts, plus the shared instrumentation.
+    pub mana_utilization: ManaUtilization,
+}
+
+pub fn benchmark_versus(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+) -> Result<VersusBenchmark> {
+    let (benchmark, results) =
+        run_benchmark(compiled_deck, commander_name, games, max_turns, true)?;
+    let mut win_turns: Vec<u8> = results
+        .iter()
+        .filter(|result| result.outcome == GoldfishOutcome::OpponentsDefeated)
+        .map(|result| result.turns)
+        .collect();
+    win_turns.sort_unstable();
+    let mut win_turn_histogram = BTreeMap::new();
+    for turn in &win_turns {
+        *win_turn_histogram.entry(*turn).or_default() += 1;
+    }
+    let mut loss_turn_histogram = BTreeMap::new();
+    for result in &results {
+        if result.outcome == GoldfishOutcome::DeckPlayerDefeated {
+            *loss_turn_histogram.entry(result.turns).or_default() += 1;
+        }
+    }
+    let at = |percentile: usize| {
+        if win_turns.is_empty() {
+            0
+        } else {
+            win_turns[(win_turns.len() - 1) * percentile / 100]
+        }
+    };
+    let counts = &benchmark.outcome_counts;
+    Ok(VersusBenchmark {
+        games,
+        max_turns,
+        elapsed_ms: benchmark.elapsed_ms,
+        wins: counts.opponents_defeated,
+        win_rate: counts.opponents_defeated as f64 / games.max(1) as f64,
+        losses: counts.deck_player_defeated,
+        empty_library: counts.empty_library,
+        turn_limit: counts.turn_limit,
+        mean_win_turn: if win_turns.is_empty() {
+            0.0
+        } else {
+            win_turns.iter().map(|turn| f64::from(*turn)).sum::<f64>() / win_turns.len() as f64
+        },
+        median_win_turn: at(50),
+        p95_win_turn: at(95),
+        win_turn_histogram,
+        loss_turn_histogram,
+        result_sha256: benchmark.result_sha256,
+        mana_utilization: benchmark.mana_utilization,
+    })
+}
+
+fn run_benchmark(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+    versus_mode: bool,
+) -> Result<(GoldfishBenchmark, Vec<GoldfishResult>)> {
     let deck: CompiledDeck = serde_json::from_str(
         &fs::read_to_string(compiled_deck)
             .with_context(|| format!("read {}", compiled_deck.display()))?,
@@ -169,12 +269,14 @@ pub fn benchmark_compiled_deck(
     let mut game_metrics = Vec::with_capacity(games);
     for game_number in 0..games {
         let game_started = Instant::now();
-        let (result, metrics) = simulate_with_metrics(
+        let (result, metrics) = simulate_mode(
             &definitions,
             commander_index,
             game_number as u64 + 1,
             max_turns,
-        )?;
+            versus_mode,
+        )
+        .with_context(|| format!("game seed {}", game_number + 1))?;
         durations.push(game_started.elapsed());
         hasher.update(serde_json::to_vec(&result)?);
         results.push(result);
@@ -183,7 +285,6 @@ pub fn benchmark_compiled_deck(
     let elapsed = started.elapsed();
     durations.sort_unstable();
     let aggregation = aggregate_results(&results)?;
-    validate_completion_gate(games, &aggregation.outcome_counts)?;
     let benchmark = GoldfishBenchmark {
         games,
         max_turns,
@@ -199,13 +300,7 @@ pub fn benchmark_compiled_deck(
         result_sha256: format!("{:x}", hasher.finalize()),
         mana_utilization: metrics::aggregate(&game_metrics),
     };
-    if games >= 10_000 && elapsed > Duration::from_secs(60) {
-        bail!(
-            "10,000-game goldfish gate exceeded 60 seconds: {:.3}s",
-            elapsed.as_secs_f64()
-        );
-    }
-    Ok(benchmark)
+    Ok((benchmark, results))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -302,6 +397,8 @@ struct Simulation {
     opponent_libraries: Vec<etali_saga::OpponentLibrary>,
     /// Cards each opponent has drawn (7 opening + 1 per turn), seat order.
     opponent_draws: [u32; 3],
+    /// Versus mode (`versus`): opponents take turns and block. `None` is the passive goldfish.
+    versus: Option<Box<versus::Versus>>,
     /// Observation-only instrumentation (`metrics`); never read by a policy decision.
     metrics: metrics::GameMetrics,
     #[cfg(test)]
@@ -1098,7 +1195,21 @@ fn simulate_with_metrics(
     seed: u64,
     max_turns: u8,
 ) -> Result<(GoldfishResult, metrics::GameMetrics)> {
+    simulate_mode(deck, commander_index, seed, max_turns, false)
+}
+
+/// One game, passive goldfish (`versus` false) or against the opponent agents.
+fn simulate_mode(
+    deck: &[CardDefinition],
+    commander_index: usize,
+    seed: u64,
+    max_turns: u8,
+    versus_mode: bool,
+) -> Result<(GoldfishResult, metrics::GameMetrics)> {
     let mut simulation = prepare_game(deck, commander_index, seed)?;
+    if versus_mode {
+        versus::setup(&mut simulation)?;
+    }
     play_turns(&mut simulation, max_turns)?;
     let result = simulation.result();
     Ok((result, simulation.metrics))
@@ -1155,6 +1266,7 @@ fn prepare_game(deck: &[CardDefinition], commander_index: usize, seed: u64) -> R
         transformed: BTreeMap::new(),
         opponent_libraries: Vec::new(),
         opponent_draws: [OPENING_HAND_SIZE as u32; 3],
+        versus: None,
         metrics: metrics::GameMetrics {
             mulligans: opening_hand.mulligans_taken,
             ..metrics::GameMetrics::default()
@@ -4048,6 +4160,13 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         .state
         .cards_in(Zone::Battlefield)
         .iter()
+        // Only the goldfish's own permanents (versus-mode opponents control permanents too).
+        .filter(|source| {
+            simulation
+                .state
+                .object(**source)
+                .is_ok_and(|object| object.controller == GOLDFISH_PLAYER)
+        })
         .flat_map(|source| {
             simulation.definitions[source]
                 .abilities
@@ -5557,6 +5676,15 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
             simulation
                 .state
                 .perform_untap_step(&simulation.definitions)?;
+            if simulation.versus.is_some() {
+                // Versus mode: the opponent agent's turn (`versus::opponent_turn`).
+                versus::opponent_turn(simulation)?;
+                if simulation.outcome != GoldfishOutcome::TurnLimit {
+                    return Ok(());
+                }
+                finish_active_turn(simulation)?;
+                continue;
+            }
             // The passive opponent's draw step: its library is real only for Etali
             // (`etali_saga::opponent_draws`); nothing else reads it.
             let active = simulation.state.turn.active_player;
@@ -8416,9 +8544,10 @@ impl DynamicCharacteristics {
             // Hexproof only matters to an opponent's targeting, and a goldfish has no
             // opponent actions; it is only ever granted by held instants anyway.
             Keyword::Hexproof => {}
-            // Menace and "can't be blocked" only restrict blocks, and goldfish opponents never
-            // block.
-            Keyword::Menace | Keyword::CantBeBlocked => {}
+            // Menace and "can't be blocked" only restrict blocks (versus mode,
+            // `versus::can_block`); passive goldfish opponents never block.
+            Keyword::Menace => self.menace = true,
+            Keyword::CantBeBlocked => self.cant_be_blocked = true,
             // Toxic only adds poison counters to the defending player, which the goldfish
             // does not track (its opponents are never eliminated by poison): ignoring it
             // under-uses the keyword and never takes an illegal action.
@@ -8442,6 +8571,8 @@ struct DynamicCharacteristics {
     combat_damage_draw: u32,
     vigilance: bool,
     protection_from: Vec<crate::ir::Color>,
+    menace: bool,
+    cant_be_blocked: bool,
 }
 
 fn dynamic_characteristics(
@@ -8463,6 +8594,8 @@ fn dynamic_characteristics(
         combat_damage_draw: 0,
         vigilance: false,
         protection_from: Vec::new(),
+        menace: false,
+        cant_be_blocked: false,
     };
     let target_object = simulation.state.object(card)?;
     // Crew (layer 4): an artifact creature until end of turn.
@@ -8798,7 +8931,68 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             }
         }
     }
+    // Declare blockers (versus mode only: passive goldfish opponents never block), then
+    // the "attack you and aren't blocked" triggers (Coveted Jewel) of the defenders.
+    let blocks = if simulation.versus.is_some() {
+        let attacks: Vec<(CardInstanceId, PlayerId)> = attackers
+            .iter()
+            .map(|(card, _)| *card)
+            .zip(targets.iter().copied())
+            .collect();
+        let blocks = versus::declare_blockers(simulation, &attacks)?;
+        versus::unblocked_attack_triggers(simulation, &attacks, &blocks)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(());
+        }
+        blocks
+    } else {
+        BTreeMap::new()
+    };
     transition_to(simulation, Phase::Combat, Step::CombatDamage)?;
+    let attacking: Vec<CardInstanceId> = attackers.iter().map(|(card, _)| *card).collect();
+    let (draw_count, mole_triggers) =
+        combat_damage_step(simulation, &attacking, &targets, &blocks)?;
+    if !simulation.living_opponents.is_empty() {
+        for _ in 0..draw_count {
+            if simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .is_empty()
+            {
+                simulation.outcome = GoldfishOutcome::EmptyLibrary;
+                return Ok(());
+            }
+            simulation.state.draw_card(GOLDFISH_PLAYER)?;
+            simulation.cards_drawn += 1;
+        }
+        for _ in mole_triggers {
+            resolve_mole_module_trigger(simulation)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(());
+            }
+        }
+    }
+    while simulation.state.turn.phase == Phase::Combat {
+        simulation.state.turn.finish_combat();
+    }
+    simulation.state.validate_invariants()?;
+    Ok(())
+}
+
+/// The goldfish's combat damage step: each attacker still on the battlefield under the
+/// goldfish's control and still a creature deals damage equal to its current power to the
+/// player it attacks, unless it was blocked (`blocks`, versus mode only): a blocked attacker
+/// deals its damage to its blocker instead, a trampler only the excess over lethal damage to
+/// the player (`versus::blocked_player_damage`), and the blocked pairs exchange damage
+/// (`versus::exchange_blocked_damage`). Then defenders at 0 life, 10 poison, or 21 commander
+/// damage leave the game. Returns the combat-damage draws and the Mole Module triggers, which
+/// the caller resolves. With no blocks this is exactly the passive goldfish combat.
+fn combat_damage_step(
+    simulation: &mut Simulation,
+    attackers: &[CardInstanceId],
+    targets: &[PlayerId],
+    blocks: &BTreeMap<CardInstanceId, CardInstanceId>,
+) -> Result<(u32, Vec<CardInstanceId>)> {
     let defenders: BTreeSet<PlayerId> = targets.iter().copied().collect();
     let mut life_before_damage = BTreeMap::new();
     for defender in &defenders {
@@ -8806,7 +9000,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     }
     let mut draw_count = 0u32;
     let mut mole_triggers = Vec::new();
-    for ((card, _declared), target) in attackers.into_iter().zip(targets) {
+    for (card, target) in attackers.iter().copied().zip(targets.iter().copied()) {
         // Combat damage uses the attacker's characteristics now (CR 510.1): triggers that
         // resolved after attackers were declared (tap triggers, Cosmic Cube's free cast) may
         // have changed them, and an attacker that left the battlefield or stopped being a
@@ -8820,7 +9014,12 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
         if !characteristics.card_types.contains(&CardType::Creature) {
             continue;
         }
-        let damage = characteristics.power.max(0);
+        let damage = match blocks.get(&card) {
+            Some(blocker) => {
+                versus::blocked_player_damage(simulation, card, *blocker, &characteristics)?
+            }
+            None => characteristics.power.max(0),
+        };
         if damage == 0 {
             continue;
         }
@@ -8855,6 +9054,9 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
             .checked_add(characteristics.combat_damage_draw)
             .context("combat draw overflow")?;
     }
+    if !blocks.is_empty() {
+        versus::exchange_blocked_damage(simulation, blocks)?;
+    }
     let mut dealt = 0i32;
     let mut overkill = 0i32;
     for (defender, before) in life_before_damage {
@@ -8887,31 +9089,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     if simulation.living_opponents.is_empty() {
         simulation.outcome = GoldfishOutcome::OpponentsDefeated;
     }
-    if !simulation.living_opponents.is_empty() {
-        for _ in 0..draw_count {
-            if simulation
-                .state
-                .cards_in(Zone::Library(GOLDFISH_PLAYER))
-                .is_empty()
-            {
-                simulation.outcome = GoldfishOutcome::EmptyLibrary;
-                return Ok(());
-            }
-            simulation.state.draw_card(GOLDFISH_PLAYER)?;
-            simulation.cards_drawn += 1;
-        }
-        for _ in mole_triggers {
-            resolve_mole_module_trigger(simulation)?;
-            if simulation.outcome != GoldfishOutcome::TurnLimit {
-                return Ok(());
-            }
-        }
-    }
-    while simulation.state.turn.phase == Phase::Combat {
-        simulation.state.turn.finish_combat();
-    }
-    simulation.state.validate_invariants()?;
-    Ok(())
+    Ok((draw_count, mole_triggers))
 }
 
 /// Goldfish attack-assignment policy (CR 508.1b: each attacker chooses which defending player
@@ -8977,7 +9155,15 @@ fn assign_attack_targets(
         let unassigned: Vec<usize> = (0..attackers.len())
             .filter(|index| assigned[*index].is_none() && powers[*index] > 0)
             .collect();
-        let needed = u32::try_from(life.max(1)).unwrap_or(u32::MAX);
+        let mut needed = u32::try_from(life.max(1)).unwrap_or(u32::MAX);
+        // Versus mode (V9): each potential blocker is assumed to stop one of the largest
+        // still-unassigned attackers, so the lethal subset must cover their power too.
+        if simulation.versus.is_some() {
+            let blockers = versus::potential_blockers(simulation, opponent)?;
+            let mut largest: Vec<u32> = unassigned.iter().map(|index| powers[*index]).collect();
+            largest.sort_unstable_by(|a, b| b.cmp(a));
+            needed = needed.saturating_add(largest.iter().take(blockers).sum());
+        }
         match minimal_lethal_subset(&unassigned, &powers, needed) {
             Some(subset) => {
                 for index in subset {

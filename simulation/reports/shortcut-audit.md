@@ -21,8 +21,8 @@ Current (Dec 22, after the planeswalker / Sarkhan Unbroken slice): 2k mean 8.788
 
 | # | Shortcut | Where | Direction | Estimated size | Removal cost |
 |---|----------|-------|-----------|----------------|--------------|
-| 1 | Passive opponents: no permanents, spells, blocks, attacks, or turns of their own (since Dec 21 they have libraries, opening hands and draws, used only by Etali's exile) | whole runtime (`OPPONENTS`, `combat_phase`, `living_opponents`) | **faster** | largest by far; likely several turns (unmeasured) | very high: opponent agents (decks, mana, casting, combat, removal policy) or head-to-head with the Baylen / opponent decks |
-| 2 | No blockers: attacks are split assuming every point of damage connects | `assign_attack_targets`, `minimal_lethal_subset`, `combat_phase` | **faster** | part of #1 | blocker predictor (`opponent::choose_option` over block assignments) plus opposing creatures |
+| 1 | Passive opponents: no permanents, spells, blocks, attacks, or turns of their own (since Dec 21 they have libraries, opening hands and draws, used only by Etali's exile). **Since Dec 22 a separate versus mode exists** (`benchmark-versus`, `goldfish/versus.rs`, `reports/opponent-turns.md`): opponents take turns, play lands, cast their supported cards, attack, and block. The passive benchmark keeps this shortcut by design (hash unchanged) | passive: whole runtime (`OPPONENTS`, `combat_phase`, `living_opponents`); versus: approximations V1 to V9 below | **faster** (passive) | measured with stage-1 opponents: versus mean win turn 8.8105 vs passive 8.8031 (9,999, same seeds); small because 76.9% of opponent draws are unsupported (V1) | versus mode: opponent-card semantics (V1), opponent interaction with a stack (V3, #19) |
+| 2 | No blockers: attacks are split assuming every point of damage connects | passive: `assign_attack_targets`, `minimal_lethal_subset`, `combat_phase` | **faster** | part of #1 | **versus mode: done** (predictor blocks, damage exchange) except V6 (single blocks) and V9 (planning) |
 | 3 | No interaction: no removal, counters, wipes, or theft against Bello's board (Coveted Jewel never stolen, ward never triggers, The One Ring's protection only prevents the goldfish's own self-damage) | throughout; docs on each card | **faster** | part of #1 | opponent spells + predictor for targets |
 | 4 | Opponents at 40 life each, no life gain beyond Grove of the Burnwillows, no poison loss | `prepare_game`, `GameState::new` | ± (40 is correct for Commander) | – | none needed |
 | 5 | Toxic (Tyrranax Rex) poison not tracked (poison counters and the 10-counter loss exist since Dec 21, for Etali, Primal Sickness only) | `DynamicCharacteristics::add_keyword` | **slower** | tiny (one card, poison 10 is rarely the faster kill) | add toxic's counters in `combat_phase` (the counters, `attack_kills` and the SBA already exist) |
@@ -42,6 +42,32 @@ Current (Dec 22, after the planeswalker / Sarkhan Unbroken slice): 2k mean 8.788
 | 19 | No stack and no priority: triggers resolve at once and nothing responds | `resolve_pending_abilities` | **faster** (part of #1) | part of #1 | opponent responses (#1, #3) |
 | 21 | Planeswalker ability choice (new Dec 22): an Etali-cast planeswalker (today only Sarkhan Unbroken) activates one loyalty ability per main phase, chosen by the opponent predictor's value function over full-activation outcome clones plus the status quo. The value ignores the loyalty count itself (future activations) and the +1's added mana; the +1's color is the hand's most-demanded color; the -8 puts every Dragon; the other 19 opponent planeswalkers stay unsupported (fail closed) | `goldfish/planeswalker.rs` (`activate_planeswalkers`) | ± | measured: 2k 8.7890 -> 8.7885, 9,999 8.8037 -> 8.8031 (model + policy together; `reports/etali-opponent-cards.md` slice 5) | a loyalty-aware multi-turn value; exact shapes (and an emblem model) for the other planeswalkers |
 | 20 | Vaultborn Tyrant's dies trigger runs only under Coercive Portal carnage; Nevinyrral's Disk still declines any wipe that would kill it | `opponent::apply_portal_outcome`, `choose_activation` | **slower** (tiny) | tiny | route the Disk through `apply_portal_outcome`'s dies-trigger code |
+
+## Versus-mode approximations (Dec 22, `goldfish/versus.rs`)
+
+Only `benchmark-versus` runs these; the passive benchmark never does. Details and
+measurements: `reports/opponent-turns.md`.
+
+- **V1. Unsupported opponent cards are dead** in hand (never played or cast, discarded
+  first): 76.9% of opponent draws (9,999 games). **faster**, dominant.
+- **V2. Verified opponent cards outside the agent's shapes are held** (Sarkhan Unbroken,
+  Garruk's Uprising): 0.6% of draws. **faster**.
+- **V3. Opponent instants are held** (Counterspell, Negate, Swords to Plowshares, Path to
+  Exile, Heroic Intervention): no stack or priority yet (#19). 3.0% of draws. **faster**.
+- **V4. Searches find only supported cards** (fetches, land searches, Demonic Tutor).
+  **faster**.
+- **V5. Opponents never mulligan, have no commanders, act only in their first main phase.**
+  **faster**.
+- **V6. Single blocks only**, greedy per attacker (menace attackers are never blocked).
+  **faster**.
+- **V7. Opponents attack only the Bello player** and do not value holding back blockers. ±.
+- **V8. Versus value function:** life is worth half a point per point above 20 and a full
+  point at or below 20; a creature is worth at least its mana value; opponents' hand sizes
+  count. ±.
+- **V9. Bello's attack planning** assumes each untapped potential blocker stops one of its
+  largest unassigned attackers; other lethal checks (`attack_would_be_lethal`,
+  `attack_kills`) still ignore blockers. ±.
+- Item 6 (Bello's held interaction cards) is unchanged in versus mode for now (stage 1b).
 
 ## Opponent predictor approximations (new this slice, `goldfish/opponent.rs`)
 
