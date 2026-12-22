@@ -25,7 +25,9 @@ use crate::{
 
 mod etali_saga;
 mod forge_ring;
+mod hand_model;
 mod metrics;
+mod mulligan_audit;
 mod opponent;
 pub(crate) mod oracle;
 mod oracle_search;
@@ -33,7 +35,8 @@ mod planeswalker;
 mod random_spells;
 mod versus;
 
-pub use oracle_search::{OracleConfig, oracle_compiled_deck};
+pub use mulligan_audit::{MulliganAuditConfig, mulligan_audit_compiled_deck};
+pub use oracle_search::{GapConfig, OracleConfig, gap_compiled_deck, oracle_compiled_deck};
 
 pub use metrics::{ManaUtilization, TurnUtilization};
 
@@ -1588,9 +1591,11 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
 ///   never activated: the goldfish commander never leaves the command zone except to be cast
 ///   and nothing removes it, so there is never a commander to return (exact);
 /// - Horizon of Progress is played as an ordinary land (the first land in hand, like every
-///   land). Its pay-1-life mana ability (any type another land could produce), its
-///   {3},{T} land put, and its {1},{T},sacrifice draw are never activated, so it adds no mana
-///   (a pure under-use: no illegal or approximated action is taken);
+///   land). Its pay-1-life mana ability is a planned mana source like Mana Confluence's: one
+///   mana of a type the goldfish's other lands could produce (`other_lands_mana_types`). Until
+///   Dec 22, 2026 it was held (no mana); the oracle coverage critic measured supporting it at
+///   -0.043 own turns (9,999). Its {3},{T} land put and its {1},{T},sacrifice draw are never
+///   activated (a pure under-use);
 /// - Forsaken Monument is cast like any castable permanent and all three abilities are
 ///   modeled: the colorless-creature anthem (`dynamic_characteristics`: +2/+2 to colorless
 ///   creatures, tokens by their recorded colors), the extra {C} per `{T}` mana ability that
@@ -2656,7 +2661,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
                 bail!("{path}.mana: generic mana cannot be produced directly");
             }
         }
-        Effect::AddManaAnyColor { .. } | Effect::AddManaCommanderIdentity { .. } => {}
+        Effect::AddManaAnyColor { .. }
+        | Effect::AddManaCommanderIdentity { .. }
+        | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {}
         // Powerstone mana (The Mightstone and Weakstone): planned only for artifact spells
         // (`plan_mana_sources_excluding`), kept apart in the pool (`restricted_colorless`), and
         // spent only on artifact spells (`pay_cost`). The goldfish never spends it on
@@ -2772,7 +2779,6 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
         | Effect::CopyTriggeringAbility
         | Effect::PutCommanderFromCommandZoneIntoHand
-        | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce
         | Effect::BoostColorlessCreaturesYouControl { .. }
         | Effect::ExileTopMayPlayThisTurnCreateTokensByKind { .. }
         | Effect::VoteCarnageOrHomage
@@ -3173,7 +3179,12 @@ fn choose_costed_activation(
                     {
                         continue;
                     }
-                    if choose_costed_activation(simulation, source, other_index)?.is_some() {
+                    // A check, not a choice: no oracle decision is recorded.
+                    if oracle::suspended(|| {
+                        choose_costed_activation(simulation, source, other_index)
+                    })?
+                    .is_some()
+                    {
                         return Ok(None);
                     }
                 }
@@ -3184,6 +3195,25 @@ fn choose_costed_activation(
             else {
                 return Ok(None);
             };
+            let filter = &ability.targets[0].filter;
+            let candidates: Vec<CardInstanceId> = simulation
+                .state
+                .cards_in(Zone::Graveyard(GOLDFISH_PLAYER))
+                .iter()
+                .copied()
+                .filter(|card| {
+                    is_castable_card(&simulation.definitions[card])
+                        && goldfish_object_matches(simulation, *card, filter).unwrap_or(false)
+                })
+                .collect();
+            let target = choose_by_name(
+                oracle::DecisionKind::Tutor,
+                target,
+                &candidates,
+                |card| simulation.definitions[card].name.clone(),
+                Some(ORACLE_SEARCH_ALTERNATIVES),
+            )
+            .unwrap_or(target);
             choice.target = Some(target);
         }
         CostedMode::SacrificeForDraw => {
@@ -3547,6 +3577,15 @@ fn activate_metalcraft_tutor(
                 .filter(|card| filter.matches(&next.definitions[card]))
                 .min()
         };
+        let candidates: Vec<CardInstanceId> = library
+            .iter()
+            .copied()
+            .filter(|card| {
+                filter.matches(&next.definitions[card]) && is_castable_card(&next.definitions[card])
+            })
+            .collect();
+        let selected =
+            oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?;
         next.state.search_library_put_in_hand(
             GOLDFISH_PLAYER,
             effect,
@@ -3616,7 +3655,7 @@ fn hand_has_playable_land(simulation: &Simulation) -> bool {
 ///    play (`play_available_lands` then plays it this phase);
 /// 2. otherwise an artifact the goldfish can cast (`is_castable_card`) whose mana value is at
 ///    most the plain `{T}` mana the goldfish's OTHER permanents produce (tapped or not), the
-///    highest mana value first;
+///    highest mana value first, Forsaken Monument counted as above Coveted Jewel;
 /// 3. otherwise a basic land, if the hand holds no land to play (next turn's land drop);
 /// 4. otherwise nothing: the Key is kept for a later turn.
 ///
@@ -3654,8 +3693,19 @@ fn moonsilver_key_target(
             }
         } else if is_castable_card(definition) {
             let value = mana_value(&definition.mana_cost)?;
-            if value <= budget && best_artifact.is_none_or(|(best_value, _)| value > best_value) {
-                best_artifact = Some((value, *card));
+            // Forsaken Monument ranks between mana value 6 and 7 (above Coveted Jewel): an
+            // extra {C} per colorless {T} mana ability and +2/+2 for Bello's colorless
+            // creatures. Oracle tutor gap (Dec 22, 2026): when the Key fetched the Jewel,
+            // Monument was the most common better pick, and Monument picks were never beaten;
+            // same-seed A/B: 2k 8.5550 -> 8.5390, 9,999 8.5610 -> 8.5460.
+            let rank = value * 10
+                + if crate::ir::is_forsaken_monument_card(definition) {
+                    15
+                } else {
+                    0
+                };
+            if value <= budget && best_artifact.is_none_or(|(best_rank, _)| rank > best_rank) {
+                best_artifact = Some((rank, *card));
             }
         }
     }
@@ -3753,6 +3803,20 @@ fn activate_moonsilver_key(
         } else {
             moonsilver_key_target(&next, source)?
         };
+        let candidates: Vec<CardInstanceId> = next
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .iter()
+            .copied()
+            .filter(|card| {
+                let definition = &next.definitions[card];
+                crate::ir::is_mana_artifact_or_basic_land(definition) == Some(true)
+                    && (definition.card_types.contains(&CardType::Land)
+                        || is_castable_card(definition))
+            })
+            .collect();
+        let selected =
+            oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?;
         if let Some(card) = selected {
             next.state.move_card(card, Zone::Hand(GOLDFISH_PLAYER))?;
         }
@@ -4166,6 +4230,35 @@ fn choose_activation(
     }
 }
 
+/// Oracle per-activation gate (`oracle::DecisionKind::Gate`): activate this policy-approved
+/// ability, or skip it (and later offers of it) for the rest of this main phase so the next
+/// approved activation is tried instead.
+fn oracle_skips_activation(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    index: usize,
+) -> Result<bool> {
+    if !oracle::active() {
+        return Ok(false);
+    }
+    let key = format!("{source:?}#{index}");
+    if oracle::named_skipped(&key) {
+        return Ok(true);
+    }
+    let name = &simulation.definitions[&source].name;
+    let skip = oracle::decide(oracle::DecisionKind::Gate, 2, || {
+        vec![
+            format!("activate {name}#{index}"),
+            format!("skip {name}#{index}"),
+        ]
+    }) == 1;
+    apply_oracle_resample(&mut simulation.state)?;
+    if skip {
+        oracle::skip_named(key);
+    }
+    Ok(skip)
+}
+
 /// Activate the first policy-approved non-mana activated ability, in battlefield and ability
 /// order. Returns whether anything was activated.
 fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
@@ -4219,6 +4312,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         let ability = &definition.abilities[index];
         if crate::ir::is_moonsilver_key_activation(ability) {
             if let Some(chosen) = choose_moonsilver_key(simulation, source)? {
+                if oracle_skips_activation(simulation, source, index)? {
+                    continue;
+                }
                 activate_moonsilver_key(simulation, source, index, chosen)?;
                 return Ok(true);
             }
@@ -4231,6 +4327,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
             }
             if kind == GoldfishActivation::MetalcraftTutor {
                 if let Some(chosen) = choose_metalcraft_tutor(simulation, source, ability)? {
+                    if oracle_skips_activation(simulation, source, index)? {
+                        continue;
+                    }
                     activate_metalcraft_tutor(simulation, source, index, chosen)?;
                     return Ok(true);
                 }
@@ -4238,6 +4337,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
             }
             if let GoldfishActivation::Costed(_) = kind {
                 if let Some(choice) = choose_costed_activation(simulation, source, index)? {
+                    if oracle_skips_activation(simulation, source, index)? {
+                        continue;
+                    }
                     activate_costed(simulation, source, index, choice)?;
                     return Ok(true);
                 }
@@ -4260,6 +4362,9 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                 continue;
             };
             if plan.iter().any(|(mana_source, _)| *mana_source == source) {
+                continue;
+            }
+            if oracle_skips_activation(simulation, source, index)? {
                 continue;
             }
             activate_goldfish_ability(simulation, source, index, choice)?;
@@ -4817,6 +4922,28 @@ fn choose_finale_creature(
     Ok(best.map(|(_, pick)| pick))
 }
 
+/// Every creature card Finale of Devastation may fetch with this X (`choose_finale_creature`'s
+/// eligibility), library first: the oracle's alternatives.
+fn finale_candidates(simulation: &Simulation, x: u8) -> Result<Vec<(CardInstanceId, bool)>> {
+    let mut candidates = Vec::new();
+    for (zone, in_library) in [
+        (Zone::Library(GOLDFISH_PLAYER), true),
+        (Zone::Graveyard(GOLDFISH_PLAYER), false),
+    ] {
+        for card in simulation.state.cards_in(zone) {
+            let definition = &simulation.definitions[card];
+            if definition.card_types.contains(&CardType::Creature)
+                && is_castable_card(definition)
+                && simulation.state.card(*card)?.owner == GOLDFISH_PLAYER
+                && mana_value(&definition.mana_cost)? <= u32::from(x)
+            {
+                candidates.push((*card, in_library));
+            }
+        }
+    }
+    Ok(candidates)
+}
+
 /// Resolve Finale of Devastation (on the stack, X announced) for the goldfish player, in
 /// XMage's order (the engine's `resolve_library_or_graveyard_search` and `apply_x_effects`):
 ///
@@ -4850,6 +4977,25 @@ fn resolve_finale(
                 if card_types == &[CardType::Creature] =>
             {
                 let pick = choose_finale_creature(simulation, x, precombat)?;
+                let pick = if oracle::active()
+                    && let Some(policy) = pick
+                {
+                    let candidates = finale_candidates(simulation, x)?;
+                    let cards: Vec<CardInstanceId> =
+                        candidates.iter().map(|(card, _)| *card).collect();
+                    let chosen = oracle_tutor_pick(
+                        &mut simulation.state,
+                        &simulation.definitions,
+                        Some(policy.0),
+                        &cards,
+                    )?;
+                    candidates
+                        .into_iter()
+                        .find(|(card, _)| Some(*card) == chosen)
+                        .or(Some(policy))
+                } else {
+                    pick
+                };
                 if let Some((found, _)) = pick {
                     simulation.state.enter_battlefield(
                         found,
@@ -4961,6 +5107,26 @@ fn resolve_commune(simulation: &mut Simulation) -> Result<()> {
     } else {
         land.or(dinosaur)
     };
+    // Oracle (`DecisionKind::Tutor`): any other land or castable Dinosaur among the five.
+    let pick = pick.map(|policy| {
+        let candidates: Vec<CardInstanceId> = looked
+            .iter()
+            .copied()
+            .filter(|card| {
+                let definition = &simulation.definitions[card];
+                is_playable_land(definition)
+                    || (is_dinosaur_card(definition) && is_castable_card(definition))
+            })
+            .collect();
+        choose_by_name(
+            oracle::DecisionKind::Tutor,
+            policy,
+            &candidates,
+            |card| simulation.definitions[card].name.clone(),
+            None,
+        )
+        .unwrap_or(policy)
+    });
     if let Some(card) = pick {
         simulation
             .state
@@ -4973,6 +5139,8 @@ fn resolve_commune(simulation: &mut Simulation) -> Result<()> {
                 .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
         }
     }
+    // After the looked-at cards are placed, so only the unseen library is resampled.
+    apply_oracle_resample(&mut simulation.state)?;
     Ok(())
 }
 
@@ -5366,17 +5534,26 @@ fn activate_goldfish_ability(
                 // it), take the lowest-id matching card so an unqualified search of a
                 // nonempty library still finds a card, as the rules require.
                 let selected = match tutor_target(&next, filter)? {
-                    Some(card) => vec![card],
+                    Some(card) => Some(card),
                     None => next
                         .state
                         .cards_in(Zone::Library(GOLDFISH_PLAYER))
                         .iter()
                         .copied()
                         .filter(|card| filter.matches(&next.definitions[card]))
-                        .min()
-                        .into_iter()
-                        .collect(),
+                        .min(),
                 };
+                let candidates: Vec<CardInstanceId> = next
+                    .state
+                    .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                    .iter()
+                    .copied()
+                    .filter(|card| filter.matches(&next.definitions[card]))
+                    .collect();
+                let selected: Vec<CardInstanceId> =
+                    oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?
+                        .into_iter()
+                        .collect();
                 next.state.search_library_put_in_hand(
                     GOLDFISH_PLAYER,
                     effect,
@@ -5441,6 +5618,29 @@ fn choose_by_name(
     Some(options[index].0)
 }
 
+/// Oracle tutor hook (`oracle::DecisionKind::Tutor`): the policy's `pick`, or another card in
+/// `candidates` (one per distinct name). No decision when the policy fetches nothing.
+fn oracle_tutor_pick(
+    state: &mut GameState,
+    definitions: &IdMap<CardInstanceId, CardDefinition>,
+    pick: Option<CardInstanceId>,
+    candidates: &[CardInstanceId],
+) -> Result<Option<CardInstanceId>> {
+    let Some(pick) = pick else {
+        return Ok(None);
+    };
+    let chosen = choose_by_name(
+        oracle::DecisionKind::Tutor,
+        pick,
+        candidates,
+        |card| definitions[card].name.clone(),
+        Some(ORACLE_SEARCH_ALTERNATIVES),
+    )
+    .unwrap_or(pick);
+    apply_oracle_resample(state)?;
+    Ok(Some(chosen))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct OpeningHand {
     cards_drawn: usize,
@@ -5456,6 +5656,10 @@ const SELECTIVE_MULLIGANS: usize = 2;
 /// so the hand after it is again seven cards; each later one bottoms one more card). Keeping or
 /// mulliganing is the player's free choice; the goldfish policy:
 ///
+/// - the first three steps (both seven-card hands and the six-card one) use the opening-hand
+///   model when it covers every card in the hand (`hand_model`, `mulligan_policy_keep`): keep
+///   iff the predicted mean own win turn after the model's bottoms is below
+///   `HAND_MODEL_THRESHOLDS`. The rules below apply to later steps and to other decks;
 /// - always mulligan a hand with fewer than 2 or more than 5 playable lands (`count_lands_in_hand`);
 /// - with fewer than `SELECTIVE_MULLIGANS` mulligans taken (the free one, then the one to six
 ///   cards), also mulligan a weak hand (`is_weak_opening_hand`): exactly 2 playable lands and no
@@ -5471,12 +5675,9 @@ fn london_mulligan(
         let draw_count =
             OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len());
         state.draw_cards(GOLDFISH_PLAYER, draw_count)?;
-        let land_count = count_lands_in_hand(state, definitions);
         let forced = mulligans_taken == MAX_PAID_MULLIGANS + 1
             || state.cards_in(Zone::Library(GOLDFISH_PLAYER)).is_empty();
-        let policy_keep = (2..=5).contains(&land_count)
-            && !(mulligans_taken < SELECTIVE_MULLIGANS
-                && is_weak_opening_hand(state, definitions)?);
+        let policy_keep = mulligan_policy_keep(state, definitions, mulligans_taken)?;
         let keep = forced
             || policy_keep
                 ^ (oracle::decide(oracle::DecisionKind::Mulligan, 2, || {
@@ -5496,8 +5697,20 @@ fn london_mulligan(
                         format!("{second} #{mulligans_taken} [{hand}]"),
                     ]
                 }) == 1);
+        let keep = mulligan_audit::override_keep(mulligans_taken, forced, policy_keep, || {
+            state
+                .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                .iter()
+                .map(|card| definitions[card].name.clone())
+                .collect()
+        })
+        .unwrap_or(keep);
         apply_oracle_resample(state)?;
         if keep {
+            if let Some(salt) = mulligan_audit::keep_salt() {
+                state.rng.set_salt(salt);
+                state.shuffle_library(GOLDFISH_PLAYER)?;
+            }
             bottom_after_mulligan(state, definitions, mulligans_taken.saturating_sub(1))?;
             return Ok(OpeningHand {
                 cards_drawn: draw_count,
@@ -5511,6 +5724,133 @@ fn london_mulligan(
         state.shuffle_library(GOLDFISH_PLAYER)?;
     }
     unreachable!("the final Commander London mulligan is always kept")
+}
+
+/// Keep thresholds of the opening-hand model (`hand_model`) per mulligan step: keep when the
+/// predicted mean own win turn of the hand after the model's bottoms is below the threshold.
+/// Steps 0 and 1 are the two seven-card hands, step 2 the six-card one; later steps fall back
+/// to the land rule. Tuned offline on the audit (`mulligan_audit`) against the measured value
+/// of mulliganing on (V(3) = 9.65 own turns) and confirmed by same-seed A/B.
+const HAND_MODEL_THRESHOLDS: [f64; 3] = [8.80, 9.20, 9.65];
+
+/// Experiment override (`CIC_MULL=t0,t1,t2`, or `off` for the land rule) of the thresholds.
+fn hand_model_thresholds() -> Option<[f64; 3]> {
+    static THRESHOLDS: std::sync::OnceLock<Option<[f64; 3]>> = std::sync::OnceLock::new();
+    *THRESHOLDS.get_or_init(|| match std::env::var("CIC_MULL") {
+        Err(_) => Some(HAND_MODEL_THRESHOLDS),
+        Ok(value) if value == "off" => None,
+        Ok(value) => {
+            let numbers: Vec<f64> = value
+                .split(',')
+                .map(|part| part.trim().parse().expect("CIC_MULL: number"))
+                .collect();
+            Some([numbers[0], numbers[1], numbers[2]])
+        }
+    })
+}
+
+/// The model weight of every card in `hand`, or None when a card is not in the model (another
+/// deck): the model only covers the deck it was fit on.
+fn hand_model_weights(
+    hand: &[CardInstanceId],
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Option<Vec<f64>> {
+    hand.iter()
+        .map(|card| {
+            let name = definitions[card].name.as_str();
+            hand_model::CARD_WEIGHTS
+                .binary_search_by(|(entry, _)| entry.cmp(&name))
+                .ok()
+                .map(|index| hand_model::CARD_WEIGHTS[index].1)
+        })
+        .collect()
+}
+
+/// Predicted mean own win turn of keeping exactly `kept` (`hand_model`), seven or six cards.
+fn hand_model_ev(
+    kept: &[CardInstanceId],
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Result<Option<f64>> {
+    let Some(weights) = hand_model_weights(kept, definitions) else {
+        return Ok(None);
+    };
+    let mut lands = 0usize;
+    let mut cheap_mana = 0usize;
+    for card in kept {
+        let definition = &definitions[card];
+        if is_playable_land(definition) && !crate::ir::is_horizon_of_progress_card(definition) {
+            lands += 1;
+        }
+        if is_cheap_ramp(definition)? {
+            cheap_mana += 1;
+        }
+    }
+    let size_offset = if kept.len() < OPENING_HAND_SIZE {
+        hand_model::SIX_CARD
+    } else {
+        0.0
+    };
+    Ok(Some(
+        hand_model::MU_SEVEN
+            + size_offset
+            + hand_model::GRID[lands.min(6)][cheap_mana.min(3)]
+            + weights.iter().sum::<f64>(),
+    ))
+}
+
+/// The model's bottoms (`hand_model`): greedily bottom the card whose removal leaves the hand
+/// with the lowest predicted mean win turn; None when a card is not in the model.
+fn hand_model_bottoms(
+    hand: &[CardInstanceId],
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+    count: usize,
+) -> Result<Option<Vec<CardInstanceId>>> {
+    if hand_model_weights(hand, definitions).is_none() {
+        return Ok(None);
+    }
+    let mut kept = hand.to_vec();
+    let mut bottoms = Vec::new();
+    for _ in 0..count.min(hand.len()) {
+        let mut best: Option<(f64, usize)> = None;
+        for index in 0..kept.len() {
+            let mut rest = kept.clone();
+            rest.remove(index);
+            let Some(ev) = hand_model_ev(&rest, definitions)? else {
+                return Ok(None);
+            };
+            if best.is_none_or(|(best_ev, _)| ev < best_ev) {
+                best = Some((ev, index));
+            }
+        }
+        let Some((_, index)) = best else { break };
+        bottoms.push(kept.remove(index));
+    }
+    Ok(Some(bottoms))
+}
+
+fn mulligan_policy_keep(
+    state: &GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+    mulligans_taken: usize,
+) -> Result<bool> {
+    let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+    if let Some(thresholds) = hand_model_thresholds()
+        && let Some(threshold) = thresholds.get(mulligans_taken)
+        && let Some(bottoms) =
+            hand_model_bottoms(hand, definitions, mulligans_taken.saturating_sub(1))?
+    {
+        let kept: Vec<CardInstanceId> = hand
+            .iter()
+            .copied()
+            .filter(|card| !bottoms.contains(card))
+            .collect();
+        if let Some(ev) = hand_model_ev(&kept, definitions)? {
+            return Ok(ev < *threshold);
+        }
+    }
+    let land_count = count_lands_in_hand(state, definitions);
+    Ok((2..=5).contains(&land_count)
+        && !(mulligans_taken < SELECTIVE_MULLIGANS && is_weak_opening_hand(state, definitions)?))
 }
 
 /// A kept-but-weak opening hand (`london_mulligan`): exactly 2 playable lands and no cheap ramp
@@ -5572,34 +5912,68 @@ fn is_playable_land(definition: &CardDefinition) -> bool {
     definition.card_types.contains(&CardType::Land)
 }
 
+/// London mulligan bottoms (CR 103.5): `count` cards, one at a time. When the opening-hand
+/// model covers the hand (`hand_model_bottoms`) it bottoms the card whose removal leaves the
+/// lowest predicted mean win turn: on the Bello audit the old fallback (`hand.first()` for a
+/// 3-5 land hand without a never-played card) bottomed Sol Ring, fetch lands and ramp, and the
+/// model's choice was worth 0.09 own turns per six-card keep. Otherwise the rule below.
+/// A mulligan-audit plan (`mulligan_audit::bottoms`) overrides both.
 fn bottom_after_mulligan(
     state: &mut GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
     count: usize,
 ) -> Result<()> {
+    if let Some(names) = mulligan_audit::bottoms() {
+        for name in names {
+            let card = state
+                .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                .iter()
+                .copied()
+                .find(|card| definitions[card].name == name)
+                .context("bottom override names a card not in hand")?;
+            mulligan_audit::record_bottom(&name);
+            state.move_card_with(
+                card,
+                Zone::Library(GOLDFISH_PLAYER),
+                MoveOptions {
+                    position: ZonePosition::Bottom,
+                    commander_replacement: false,
+                },
+            )?;
+        }
+        return Ok(());
+    }
     for _ in 0..count.min(state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len()) {
         let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
         let land_count = count_lands_in_hand(state, definitions);
         // Prefer bottoming a land from a flooded hand, otherwise a card the goldfish never
         // plays (`is_never_played_card`), then a spell from a land-light hand; a hand of only
         // playable lands (deep mulligans) bottoms its first card.
-        let selected = if land_count > 5 {
-            hand.iter()
-                .find(|card| is_playable_land(&definitions[card]))
-        } else if let Some(card) = hand
-            .iter()
-            .find(|card| is_never_played_card(&definitions[card]))
-        {
-            Some(card)
-        } else if land_count <= 2 {
-            hand.iter()
-                .find(|card| !is_playable_land(&definitions[card]))
+        let model_choice = if hand_model_thresholds().is_some() {
+            hand_model_bottoms(hand, definitions, 1)?.and_then(|bottoms| bottoms.first().copied())
         } else {
             None
-        }
-        .or_else(|| hand.first())
-        .copied()
-        .context("cannot bottom a card from an empty hand")?;
+        };
+        let selected = model_choice
+            .or_else(|| {
+                if land_count > 5 {
+                    hand.iter()
+                        .find(|card| is_playable_land(&definitions[card]))
+                } else if let Some(card) = hand
+                    .iter()
+                    .find(|card| is_never_played_card(&definitions[card]))
+                {
+                    Some(card)
+                } else if land_count <= 2 {
+                    hand.iter()
+                        .find(|card| !is_playable_land(&definitions[card]))
+                } else {
+                    None
+                }
+                .or_else(|| hand.first())
+                .copied()
+            })
+            .context("cannot bottom a card from an empty hand")?;
         let selected = choose_by_name(
             oracle::DecisionKind::Bottom,
             selected,
@@ -5609,6 +5983,7 @@ fn bottom_after_mulligan(
         )
         .unwrap_or(selected);
         apply_oracle_resample(state)?;
+        mulligan_audit::record_bottom(&definitions[&selected].name);
         state.move_card_with(
             selected,
             Zone::Library(GOLDFISH_PLAYER),
@@ -6050,7 +6425,8 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             simulation,
             "hanweir-haste",
             activate_hanweir_haste_for_lethal,
-        )? {
+        )? || oracle_force_hanweir_haste(simulation)?
+        {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -6936,6 +7312,35 @@ const POISON_LIMIT: u32 = 10;
 /// and the planner holds back the attackers only once the attack is already lethal, so the
 /// lethal check after payment is what decides. Returns whether it was activated.
 fn activate_hanweir_haste_for_lethal(simulation: &mut Simulation) -> Result<bool> {
+    activate_hanweir_haste(simulation, false)
+}
+
+/// Oracle-only forcing option for Hanweir Battlements' haste (`DecisionKind::Gate`
+/// "force hanweir-haste"): when the policy declines because the attack would not be lethal,
+/// offer haste anyway on the highest-power eligible creature. Once declined it is not offered
+/// again this main phase. Never runs outside oracle mode.
+fn oracle_force_hanweir_haste(simulation: &mut Simulation) -> Result<bool> {
+    const NAME: &str = "force-hanweir-haste";
+    if !oracle::active() || oracle::gate_skipped(NAME) {
+        return Ok(false);
+    }
+    let mut probe = simulation.clone();
+    if !oracle::suspended(|| activate_hanweir_haste(&mut probe, true))? {
+        return Ok(false);
+    }
+    let force = oracle::decide(oracle::DecisionKind::Gate, 2, || {
+        vec![format!("decline {NAME}"), NAME.to_owned()]
+    }) == 1;
+    apply_oracle_resample(&mut simulation.state)?;
+    if !force {
+        oracle::skip_gate(NAME);
+        return Ok(false);
+    }
+    activate_hanweir_haste(simulation, true)
+}
+
+/// Hanweir haste: for lethal (the policy), or `force`d on the highest-power target.
+fn activate_hanweir_haste(simulation: &mut Simulation, force: bool) -> Result<bool> {
     if simulation.state.turn.active_player != GOLDFISH_PLAYER
         || simulation.state.turn.phase != Phase::PrecombatMain
         || simulation.living_opponents.is_empty()
@@ -6971,6 +7376,17 @@ fn activate_hanweir_haste_for_lethal(simulation: &mut Simulation) -> Result<bool
     }
     if targets.is_empty() || attack_would_be_lethal(simulation)? {
         return Ok(false);
+    }
+    if force {
+        let mut powered = Vec::new();
+        for target in &targets {
+            powered.push((
+                std::cmp::Reverse(dynamic_characteristics(simulation, *target)?.power),
+                *target,
+            ));
+        }
+        powered.sort();
+        targets = powered.into_iter().map(|(_, target)| target).collect();
     }
     let cost = [ManaSymbol::Red];
     for source in sources {
@@ -7011,7 +7427,7 @@ fn activate_hanweir_haste_for_lethal(simulation: &mut Simulation) -> Result<bool
             }
             next.state
                 .grant_keyword_until_end_of_turn(*target, Keyword::Haste)?;
-            if attack_would_be_lethal(&next)? {
+            if force || attack_would_be_lethal(&next)? {
                 next.state.validate_invariants()?;
                 *simulation = next;
                 return Ok(true);
@@ -7272,6 +7688,13 @@ fn add_estimated_mana(
             choose_mana_for_cost(cost, pool, &commander_colors(simulation)),
             u32::from(*amount),
         ),
+        Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {
+            let choices = other_lands_mana_types(simulation)?;
+            if choices.is_empty() {
+                return Ok(false);
+            }
+            (choose_mana_for_cost(cost, pool, &choices), 1)
+        }
         // Only reached when the cost being planned may spend restricted mana (an artifact
         // spell), where it is equivalent to colorless mana.
         Effect::AddRestrictedMana {
@@ -7544,6 +7967,7 @@ fn supported_mana_ability(ability: &Ability) -> bool {
                     | Effect::AddManaAnyColor { .. }
                     | Effect::AddManaChoice { .. }
                     | Effect::AddManaCommanderIdentity { .. }
+                    | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce
                     | Effect::ChangeLife {
                         player: AffectedPlayer::Controller,
                         ..
@@ -7697,8 +8121,52 @@ fn mana_ability_has_legal_choice(simulation: &Simulation, ability: &Ability) -> 
         Effect::AddManaChoice { choices, .. } => {
             choices.iter().any(|choice| game_mana(*choice).is_some())
         }
+        Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {
+            other_lands_mana_types(simulation).is_ok_and(|types| !types.is_empty())
+        }
         _ => true,
     })
+}
+
+/// Horizon of Progress's mana types (`ir::is_horizon_mana_ability`: "one mana of any type that
+/// a land you control could produce"): the types the mana abilities of the goldfish's other
+/// lands could add (Yavimaya's granted Forest ability included). A Horizon itself adds nothing
+/// to the set: its own ability only repeats the others' types.
+fn other_lands_mana_types(simulation: &Simulation) -> Result<Vec<Mana>> {
+    let mut types = BTreeSet::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if object.controller != GOLDFISH_PLAYER
+            || object.abilities_removed
+            || crate::ir::is_horizon_of_progress_card(&simulation.definitions[card])
+            || !dynamic_characteristics(simulation, *card)?
+                .card_types
+                .contains(&CardType::Land)
+        {
+            continue;
+        }
+        for ability in battlefield_mana_abilities(simulation, *card)? {
+            if ability.kind != AbilityKind::Mana {
+                continue;
+            }
+            for effect in &ability.effects {
+                match effect {
+                    Effect::AddMana { mana, .. } => types.extend(game_mana(*mana)),
+                    Effect::AddManaChoice { choices, .. } => {
+                        types.extend(choices.iter().filter_map(|mana| game_mana(*mana)));
+                    }
+                    Effect::AddManaAnyColor { .. } => {
+                        types.extend([Mana::White, Mana::Blue, Mana::Black, Mana::Red, Mana::Green])
+                    }
+                    Effect::AddManaCommanderIdentity { .. } => {
+                        types.extend(commander_colors(simulation));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(types.into_iter().collect())
 }
 
 fn execute_mana_ability(
@@ -7795,6 +8263,28 @@ fn execute_mana_ability_effects(
                     .state
                     .player_mut(GOLDFISH_PLAYER)?
                     .add_mana(selected, u32::from(*amount))?;
+            }
+            Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {
+                let choices = other_lands_mana_types(simulation)?;
+                let selected = desired_cost
+                    .map(|cost| {
+                        choose_mana_for_cost(
+                            cost,
+                            &simulation
+                                .state
+                                .player(GOLDFISH_PLAYER)
+                                .expect("player exists")
+                                .mana_pool,
+                            &choices,
+                        )
+                    })
+                    .or_else(|| choose_mana_for_playable_card(simulation, &choices))
+                    .or_else(|| choices.first().copied())
+                    .context("Horizon of Progress has no producible mana type")?;
+                simulation
+                    .state
+                    .player_mut(GOLDFISH_PLAYER)?
+                    .add_mana(selected, 1)?;
             }
             Effect::AddManaCommanderIdentity { amount } => {
                 let choices = commander_colors(simulation);
@@ -8122,6 +8612,28 @@ fn enter_aura_attached(simulation: &mut Simulation, card: CardInstanceId) -> Res
     let color = utopia
         .then(|| choose_utopia_color(simulation))
         .transpose()?;
+    let color = match color {
+        Some(policy) => {
+            let mut options = vec![policy];
+            for other in [
+                crate::ir::Color::Green,
+                crate::ir::Color::Red,
+                crate::ir::Color::Blue,
+                crate::ir::Color::Black,
+                crate::ir::Color::White,
+            ] {
+                if !options.contains(&other) {
+                    options.push(other);
+                }
+            }
+            let index = oracle::decide(oracle::DecisionKind::Color, options.len(), || {
+                options.iter().map(|color| format!("{color:?}")).collect()
+            });
+            apply_oracle_resample(&mut simulation.state)?;
+            Some(options[index])
+        }
+        None => None,
+    };
     simulation.state.enter_battlefield(
         card,
         GOLDFISH_PLAYER,
@@ -8895,6 +9407,38 @@ fn mana_value(cost: &[ManaSymbol]) -> Result<u32> {
     })
 }
 
+/// Oracle attack-target hook (`oracle::DecisionKind::AttackTarget`): the policy's split
+/// (`assign_attack_targets`), or every attacker at one living opponent.
+fn oracle_attack_targets(
+    simulation: &mut Simulation,
+    policy: Vec<PlayerId>,
+) -> Result<Vec<PlayerId>> {
+    if !oracle::active() || policy.is_empty() {
+        return Ok(policy);
+    }
+    let mut options = vec![policy.clone()];
+    for opponent in &simulation.living_opponents {
+        let all = vec![*opponent; policy.len()];
+        if !options.contains(&all) {
+            options.push(all);
+        }
+    }
+    let index = oracle::decide(oracle::DecisionKind::AttackTarget, options.len(), || {
+        options
+            .iter()
+            .map(|targets| {
+                targets
+                    .iter()
+                    .map(|player| format!("{player:?}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect()
+    });
+    apply_oracle_resample(&mut simulation.state)?;
+    Ok(options.swap_remove(index))
+}
+
 fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     transition_to(simulation, Phase::Combat, Step::BeginCombat)?;
     simulation.state.turn.begin_combat();
@@ -8924,6 +9468,7 @@ fn combat_phase(simulation: &mut Simulation) -> Result<()> {
     }
 
     let targets = assign_attack_targets(simulation, &attackers)?;
+    let targets = oracle_attack_targets(simulation, targets)?;
     if let Some(turn) = simulation.metrics.current() {
         turn.attackers += u32::try_from(attackers.len()).context("attacker count overflow")?;
     }
@@ -11309,6 +11854,103 @@ mod tests {
             .iter()
             .map(|card| simulation.definitions[card].name.clone())
             .collect()
+    }
+
+    #[test]
+    fn hand_model_table_is_sorted_by_unique_name() {
+        // `hand_model_weights` binary-searches the table.
+        assert!(
+            hand_model::CARD_WEIGHTS
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0)
+        );
+    }
+
+    fn bello_simulation() -> Simulation {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/reports/dumpster-dig.compile.json"
+        );
+        let deck: CompiledDeck = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let definitions = expand_deck(&deck).unwrap();
+        let commander = resolve_commander_index(&deck, "Bello, Bard of the Brambles").unwrap();
+        prepare_game(&definitions, commander, 1).unwrap()
+    }
+
+    /// Distinct instances of the named cards (repeated names take further copies).
+    fn instances(
+        definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+        names: &[&str],
+    ) -> Vec<CardInstanceId> {
+        let mut taken: Vec<CardInstanceId> = Vec::new();
+        for name in names {
+            let card = definitions
+                .iter()
+                .find(|(card, definition)| definition.name == *name && !taken.contains(card))
+                .map(|(card, _)| *card)
+                .unwrap_or_else(|| panic!("{name} not in the deck"));
+            taken.push(card);
+        }
+        taken
+    }
+
+    #[test]
+    fn hand_model_keeps_mana_and_bottoms_dead_cards() {
+        let simulation = bello_simulation();
+        let definitions = definitions_map(&simulation);
+        // Bottoming one from seven: the dead Rings of Brighthearth goes, never Sol Ring.
+        let hand = instances(
+            &definitions,
+            &[
+                "Forest",
+                "Mountain",
+                "Command Tower",
+                "Sol Ring",
+                "Rings of Brighthearth",
+                "Etali, Primal Conqueror",
+                "Farseek",
+            ],
+        );
+        let bottoms = hand_model_bottoms(&hand, &definitions, 1).unwrap().unwrap();
+        assert_eq!(definitions[&bottoms[0]].name, "Rings of Brighthearth");
+        let kept: Vec<CardInstanceId> = hand[..4].to_vec();
+        assert!(!bottoms.iter().any(|card| kept.contains(card)));
+        // Three lands, Sol Ring and Farseek keep at the free mulligan; one land and no
+        // mana does not.
+        let good = hand_model_ev(&hand, &definitions).unwrap().unwrap();
+        assert!(good < HAND_MODEL_THRESHOLDS[0], "good hand {good}");
+        let bad = instances(
+            &definitions,
+            &[
+                "Forest",
+                "Rings of Brighthearth",
+                "Etali, Primal Conqueror",
+                "Ghalta, Stampede Tyrant",
+                "Abrade",
+                "Chaos Warp",
+                "Coercive Portal",
+            ],
+        );
+        let bad = hand_model_ev(&bad, &definitions).unwrap().unwrap();
+        assert!(bad > HAND_MODEL_THRESHOLDS[1], "bad hand {bad}");
+    }
+
+    #[test]
+    fn hand_model_does_not_cover_other_decks() {
+        // A card outside the fitted deck: the model abstains and the land rule decides.
+        let mut simulation = uprising_game(0);
+        hand_card(&mut simulation, creature("Beater", 3));
+        let definitions = definitions_map(&simulation);
+        let hand = simulation
+            .state
+            .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+            .to_vec();
+        assert!(hand_model_ev(&hand, &definitions).unwrap().is_none());
+        assert!(
+            hand_model_bottoms(&hand, &definitions, 1)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -15626,6 +16268,41 @@ mod tests {
         );
         assert!(!simulation.state.object(horizon_card).unwrap().tapped);
         assert_eq!(simulation.state.player(GOLDFISH_PLAYER).unwrap().life, 40);
+    }
+
+    #[test]
+    fn horizon_of_progress_adds_a_type_another_land_could_produce_for_one_life() {
+        let mut simulation = uprising_game(8);
+        let horizon = register_battlefield(&mut simulation, lands_family_cards()[1].clone());
+        untap_land_for_test(&mut simulation, horizon);
+        // Alone, no other land could produce anything: no legal choice, not a source.
+        let ability = simulation.definitions[&horizon].abilities[0].clone();
+        assert!(!mana_ability_has_legal_choice(&simulation, &ability));
+        let mountain = register_battlefield(&mut simulation, mountain());
+        untap_land_for_test(&mut simulation, mountain);
+        assert_eq!(
+            other_lands_mana_types(&simulation).unwrap(),
+            vec![Mana::Red]
+        );
+        // {R}{R}: the Mountain and Horizon (paying 1 life) together.
+        let cost = [ManaSymbol::Red, ManaSymbol::Red];
+        assert!(plan_mana_sources(&simulation, &cost, 0).unwrap().is_some());
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        assert_eq!(tap_for_pool(&mut simulation, horizon), 1);
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 1
+        );
+        assert_eq!(
+            simulation
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .get(&Mana::Red)
+                .copied(),
+            Some(1)
+        );
     }
 
     #[test]

@@ -33,6 +33,13 @@ pub enum DecisionKind {
     Discard,
     /// Do or skip a policy action this phase (`gate` kinds below carry the action name).
     Gate,
+    /// Which card a policy tutor fetches (Demonic Tutor cast free by Etali, Moonsilver Key,
+    /// Inventors' Fair, Finale of Devastation, Gamble).
+    Tutor,
+    /// Which opponent the attackers attack (the policy's split, or all at one opponent).
+    AttackTarget,
+    /// Utopia Sprawl's as-enters color.
+    Color,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -55,6 +62,8 @@ struct Tape {
     /// Per main phase: casting held, and gate actions skipped.
     hold_casts: bool,
     skipped_gates: Vec<&'static str>,
+    /// Per main phase: individual activations skipped (`skip_named`).
+    skipped_named: Vec<String>,
     /// Damage-progress score at the end of each own turn (`record_progress`).
     progress: Vec<u32>,
     /// Library shuffles so far at the end of each own turn (`record_progress`).
@@ -169,6 +178,7 @@ pub(super) fn begin_main_phase() {
     with_tape(|tape| {
         tape.hold_casts = false;
         tape.skipped_gates.clear();
+        tape.skipped_named.clear();
     });
 }
 
@@ -193,6 +203,19 @@ pub(super) fn gate_skipped(name: &'static str) -> bool {
         tape.borrow()
             .as_ref()
             .is_some_and(|tape| tape.suspended == 0 && tape.skipped_gates.contains(&name))
+    })
+}
+
+/// Skip one named action (an individual activation) for the rest of this main phase.
+pub(super) fn skip_named(name: String) {
+    with_tape(|tape| tape.skipped_named.push(name));
+}
+
+pub(super) fn named_skipped(name: &str) -> bool {
+    TAPE.with(|tape| {
+        tape.borrow().as_ref().is_some_and(|tape| {
+            tape.suspended == 0 && tape.skipped_named.iter().any(|skipped| skipped == name)
+        })
     })
 }
 

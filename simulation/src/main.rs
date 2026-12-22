@@ -5,7 +5,10 @@ use cic_sim::{
     catalog::{CardBundle, all_cards, card_bundle},
     codegen::generate_rust,
     engine::{ColoredMana, GameState, Permanent},
-    goldfish::{OracleConfig, benchmark_compiled_deck, benchmark_versus, oracle_compiled_deck},
+    goldfish::{
+        GapConfig, MulliganAuditConfig, OracleConfig, benchmark_compiled_deck, benchmark_versus,
+        gap_compiled_deck, mulligan_audit_compiled_deck, oracle_compiled_deck,
+    },
     importer::{audit_repository_cards, compile_deck, import_xmage_card},
     mutation::{baylen_mutations, bello_mutations, mana_permanent_mutations},
     scenario::generate_scenarios,
@@ -113,6 +116,50 @@ enum Command {
         threads: usize,
         #[arg(long, default_value_t = 16)]
         salts: u64,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Per-decision information-state gap: sampled policy decisions per kind, every option
+    /// scored with the unseen library resampled after the decision.
+    OracleGap {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 1)]
+        first_seed: u64,
+        #[arg(long, default_value_t = 200)]
+        seeds: usize,
+        #[arg(long, default_value_t = 2)]
+        per_kind: usize,
+        #[arg(long, default_value_t = 6)]
+        max_options: usize,
+        #[arg(long, default_value_t = 8)]
+        salts: u64,
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Mulligan audit: no-foresight EV of keeping each hand (library resampled per salt), every
+    /// distinct bottom choice, and the full-knowledge result; one JSON line per (seed, step).
+    MulliganAudit {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 1)]
+        first_seed: u64,
+        #[arg(long, default_value_t = 500)]
+        seeds: usize,
+        #[arg(long, value_delimiter = ',', default_value = "0,1,2")]
+        steps: Vec<usize>,
+        #[arg(long, default_value_t = 16)]
+        salts: u64,
+        #[arg(long, default_value_t = 1)]
+        max_alternative_bottoms: usize,
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        #[arg(long, default_value_t = 25)]
+        max_turns: u8,
         #[arg(long)]
         output: PathBuf,
     },
@@ -291,6 +338,50 @@ fn run() -> Result<()> {
                 salts,
             };
             oracle_compiled_deck(&compiled_deck, &commander, &config, &output)?;
+        }
+        Command::OracleGap {
+            compiled_deck,
+            commander,
+            first_seed,
+            seeds,
+            per_kind,
+            max_options,
+            salts,
+            threads,
+            output,
+        } => {
+            let config = GapConfig {
+                first_seed,
+                seeds,
+                per_kind,
+                max_options,
+                salts,
+                threads,
+            };
+            gap_compiled_deck(&compiled_deck, &commander, &config, &output)?;
+        }
+        Command::MulliganAudit {
+            compiled_deck,
+            commander,
+            first_seed,
+            seeds,
+            steps,
+            salts,
+            max_alternative_bottoms,
+            threads,
+            max_turns,
+            output,
+        } => {
+            let config = MulliganAuditConfig {
+                first_seed,
+                seeds,
+                steps,
+                salts,
+                max_alternative_bottoms,
+                threads,
+                max_turns,
+            };
+            mulligan_audit_compiled_deck(&compiled_deck, &commander, &config, &output)?;
         }
         Command::OpponentLibraryTypes {
             xmage,

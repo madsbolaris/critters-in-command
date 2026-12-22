@@ -199,6 +199,16 @@ pub(super) fn resolve_free_tutor(simulation: &mut Simulation, card: CardInstance
             .copied()
             .min(),
     };
+    let candidates = simulation
+        .state
+        .cards_in(Zone::Library(GOLDFISH_PLAYER))
+        .to_vec();
+    let selected = super::oracle_tutor_pick(
+        &mut simulation.state,
+        &simulation.definitions,
+        selected,
+        &candidates,
+    )?;
     let choice = match selected {
         Some(target) => LibrarySearchChoice::Select(vec![target]),
         None => LibrarySearchChoice::Decline,
@@ -354,6 +364,15 @@ pub(super) fn cast_random_tutor(simulation: &mut Simulation) -> Result<bool> {
                 .min(),
             None => continue,
         };
+        let candidates: Vec<CardInstanceId> = next
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .iter()
+            .copied()
+            .filter(|library_card| filter.matches(&next.definitions[library_card]))
+            .collect();
+        let selected =
+            super::oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?;
         let result = next.state.search_library_put_in_hand(
             GOLDFISH_PLAYER,
             search,

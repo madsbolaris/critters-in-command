@@ -599,6 +599,149 @@ pub fn oracle_compiled_deck(
     Ok(())
 }
 
+/// Per-decision information-state gap (`gap_compiled_deck`): sampled decisions of the policy
+/// line, each option scored with the unseen library resampled right after the decision.
+#[derive(Clone, Debug)]
+pub struct GapConfig {
+    pub first_seed: u64,
+    pub seeds: usize,
+    /// Decisions sampled per kind per seed (spread evenly over the policy line).
+    pub per_kind: usize,
+    /// Options evaluated per decision (the policy's first; a cast's "hold" always included).
+    pub max_options: usize,
+    pub salts: u64,
+    pub threads: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GapReport {
+    pub seed: u64,
+    pub position: usize,
+    pub kind: oracle::DecisionKind,
+    pub turn: u8,
+    pub policy_turns: u8,
+    /// (option index, label, result per salt)
+    pub options: Vec<(u16, String, Vec<u8>)>,
+}
+
+fn gap_seed(
+    deck: &[CardDefinition],
+    commander_index: usize,
+    seed: u64,
+    config: &GapConfig,
+) -> Result<Vec<GapReport>> {
+    let policy = run_line(deck, commander_index, seed, Vec::new(), NO_WIN_TURNS, None)?;
+    let win = policy.win_turn();
+    let mut by_kind: std::collections::BTreeMap<oracle::DecisionKind, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (position, decision) in policy.decisions.iter().enumerate() {
+        if decision.options.len() > 1 && decision.turn < win {
+            by_kind.entry(decision.kind).or_default().push(position);
+        }
+    }
+    let mut reports = Vec::new();
+    for positions in by_kind.values() {
+        let take = config.per_kind.min(positions.len());
+        let picked: Vec<usize> = (0..take)
+            .map(|index| positions[index * positions.len() / take.max(1)])
+            .collect();
+        for position in picked {
+            let decision = &policy.decisions[position];
+            let count = decision.options.len();
+            let mut indices: Vec<usize> = (0..count.min(config.max_options)).collect();
+            if decision.kind == oracle::DecisionKind::Cast && !indices.contains(&(count - 1)) {
+                indices.push(count - 1);
+            }
+            let prefix: Vec<u16> = policy.decisions[..position]
+                .iter()
+                .map(|decision| decision.chosen)
+                .collect();
+            let mut options = Vec::new();
+            for index in indices {
+                let option = u16::try_from(index).context("option index overflow")?;
+                let mut script = prefix.clone();
+                script.push(option);
+                let mut results = Vec::new();
+                for salt in 1..=config.salts {
+                    let line = run_line_resampled(
+                        deck,
+                        commander_index,
+                        seed,
+                        script.clone(),
+                        NO_WIN_TURNS,
+                        None,
+                        Some((position, salt)),
+                    )?;
+                    results.push(u8::try_from(scored_turns(&line)).unwrap_or(u8::MAX));
+                }
+                options.push((option, decision.options[index].clone(), results));
+            }
+            reports.push(GapReport {
+                seed,
+                position,
+                kind: decision.kind,
+                turn: decision.turn,
+                policy_turns: policy.result.turns,
+                options,
+            });
+        }
+    }
+    Ok(reports)
+}
+
+/// Sample decisions per kind on `config.seeds` seeds; one JSON line per decision.
+pub fn gap_compiled_deck(
+    compiled_deck: &Path,
+    commander_name: &str,
+    config: &GapConfig,
+    output: &Path,
+) -> Result<()> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    validate_compiled_deck_metadata(&deck)?;
+    let definitions = Arc::new(expand_deck(&deck)?);
+    validate_runtime_capabilities(&definitions)?;
+    let commander_index = resolve_commander_index(&deck, commander_name)?;
+    let writer = Arc::new(Mutex::new(
+        fs::File::create(output).with_context(|| format!("create {}", output.display()))?,
+    ));
+    let next = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..config.threads.max(1) {
+        let (definitions, writer, next, config) = (
+            Arc::clone(&definitions),
+            Arc::clone(&writer),
+            Arc::clone(&next),
+            config.clone(),
+        );
+        handles.push(std::thread::spawn(move || -> Result<()> {
+            loop {
+                let index = next.fetch_add(1, Ordering::SeqCst);
+                if index >= config.seeds {
+                    return Ok(());
+                }
+                let seed = config.first_seed + index as u64;
+                let reports = gap_seed(&definitions, commander_index, seed, &config)?;
+                let mut file = writer
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("writer poisoned"))?;
+                for report in reports {
+                    writeln!(file, "{}", serde_json::to_string(&report)?)?;
+                }
+                file.flush()?;
+            }
+        }));
+    }
+    for handle in handles {
+        handle
+            .join()
+            .map_err(|_| anyhow::anyhow!("gap worker panicked"))??;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
