@@ -21,6 +21,7 @@ pub mod xmage_jeskas_will;
 pub mod xmage_land_trigger_overload;
 pub mod xmage_lands;
 pub mod xmage_mana;
+pub mod xmage_planeswalkers;
 pub mod xmage_portal_key_forge;
 pub mod xmage_random_spells;
 pub mod xmage_ring_carnosaur;

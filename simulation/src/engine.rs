@@ -287,6 +287,11 @@ pub enum Event {
     AbilityGained(ObjectId),
     /// This Saga was sacrificed by the Saga state-based action (CR 714.4).
     SagaSacrificed(ObjectId),
+    /// A loyalty cost was paid for this planeswalker: loyalty counters put (+) or removed (-).
+    LoyaltyPaid(ObjectId, i8),
+    /// Damage was dealt to this planeswalker, removing that many loyalty counters (at most
+    /// as many as it had, CR 120.3c).
+    PlaneswalkerDamaged(ObjectId, u16),
     /// Etali's trigger: this player cast this exiled card without paying its mana cost.
     EtaliCastFree(PlayerId, CardInstanceId),
     /// This player gained protection from everything until their next turn (The One Ring).
@@ -3679,6 +3684,155 @@ impl GameState {
     }
 
     /// Remove `amount` counters from a registered card's object (a cost; never partial).
+    /// Whether a loyalty ability (`Cost::Loyalty`) of `source_id` may be activated by
+    /// `controller` now (CR 606.3): the source is a registered planeswalker on the battlefield
+    /// (a legacy-only source fails closed), it is `controller`'s main phase with an empty stack
+    /// (sorcery timing), no loyalty ability of this object was activated this turn, no
+    /// permanent forbids loyalty abilities (The Immortal Sun's
+    /// `PlayersCantActivateLoyaltyAbilities`, while its abilities are intact), and a -N cost
+    /// has at least N loyalty counters to remove (CR 606.4). Counters that can't be put on
+    /// permanents (`prevent_counters`) are not modeled for loyalty costs and fail closed.
+    fn validate_loyalty_activation(
+        &self,
+        amount: i8,
+        controller: PlayerId,
+        source_id: ObjectId,
+    ) -> Result<(), EngineError> {
+        let card = self
+            .registered_card_on_battlefield(source_id)
+            .ok_or(EngineError::UnsupportedCost)?;
+        if !self
+            .characteristics_for(&self.registered_sources(), source_id)?
+            .card_types
+            .contains(&CardType::Planeswalker)
+        {
+            return Err(EngineError::UnsupportedCost);
+        }
+        if self.modifiers.prevent_counters {
+            return Err(EngineError::UnsupportedCost);
+        }
+        self.require_sorcery_timing(controller)?;
+        if self.loyalty_abilities_forbidden()? {
+            return Err(EngineError::ActivatedAbilityProhibited);
+        }
+        let object = self.game.object(card).map_err(EngineError::Game)?;
+        if object.loyalty_activated_turn == Some(u64::from(self.turn)) {
+            return Err(EngineError::LoyaltyAbilityAlreadyActivated);
+        }
+        if amount < 0
+            && self.counters_on(card, CounterType::Loyalty)? < u32::from(amount.unsigned_abs())
+        {
+            return Err(EngineError::CannotPayLoyalty);
+        }
+        Ok(())
+    }
+
+    /// Whether a registered battlefield permanent with intact abilities says "Players can't
+    /// activate planeswalkers' loyalty abilities" (The Immortal Sun).
+    fn loyalty_abilities_forbidden(&self) -> Result<bool, EngineError> {
+        for card in self.registered_permanents.keys() {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            if self
+                .game
+                .object(*card)
+                .map_err(EngineError::Game)?
+                .abilities_removed
+            {
+                continue;
+            }
+            if definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Static
+                    && ability.effects == [Effect::PlayersCantActivateLoyaltyAbilities]
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Pay a loyalty cost (CR 606.4): put or remove the loyalty counters on the source's
+    /// object and record this turn's loyalty activation for it (CR 606.3).
+    fn pay_loyalty(&mut self, amount: i8, source_id: ObjectId) -> Result<(), EngineError> {
+        let card = self
+            .registered_card_on_battlefield(source_id)
+            .ok_or(EngineError::UnsupportedCost)?;
+        if amount < 0 {
+            self.remove_game_counters(card, CounterType::Loyalty, amount.unsigned_abs())
+                .map_err(|_| EngineError::CannotPayLoyalty)?;
+        } else if amount > 0 {
+            let object = self.game.object_mut(card).map_err(EngineError::Game)?;
+            let current = object
+                .counters
+                .entry(CounterType::Loyalty.game_counter_name().to_owned())
+                .or_default();
+            *current = current
+                .checked_add(u32::from(amount.unsigned_abs()))
+                .ok_or(EngineError::ArithmeticOverflow)?;
+        }
+        self.game
+            .object_mut(card)
+            .map_err(EngineError::Game)?
+            .loyalty_activated_turn = Some(u64::from(self.turn));
+        self.events.push(Event::LoyaltyPaid(source_id, amount));
+        Ok(())
+    }
+
+    /// The planeswalker state-based action (CR 704.5i): every registered battlefield
+    /// planeswalker with no loyalty counters is put into its owner's graveyard. Planeswalker-
+    /// ness is read from current characteristics.
+    pub(crate) fn planeswalker_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let sources = self.registered_sources();
+        let mut dead = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            if !self
+                .characteristics_for(&sources, *id)?
+                .card_types
+                .contains(&CardType::Planeswalker)
+            {
+                continue;
+            }
+            if self.counters_on(*card, CounterType::Loyalty)? == 0 {
+                dead.push((*card, *id));
+            }
+        }
+        drop(sources);
+        for (card, id) in dead {
+            let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+            self.game
+                .move_card(card, game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::PermanentPutIntoGraveyard(id));
+        }
+        self.sync_zone_counts()
+    }
+
+    /// Remove loyalty counters for `amount` damage dealt to a registered planeswalker (CR
+    /// 120.3c): as many as it has, at most `amount`.
+    fn damage_planeswalker(
+        &mut self,
+        card: CardInstanceId,
+        amount: u16,
+    ) -> Result<(), EngineError> {
+        let loyalty = self.counters_on(card, CounterType::Loyalty)?;
+        let removed = u32::from(amount).min(loyalty);
+        if removed > 0 {
+            self.remove_game_counters(
+                card,
+                CounterType::Loyalty,
+                u8::try_from(removed).map_err(|_| EngineError::ArithmeticOverflow)?,
+            )?;
+        }
+        Ok(())
+    }
+
     fn remove_game_counters(
         &mut self,
         card: CardInstanceId,
@@ -4237,6 +4391,7 @@ impl GameState {
             Cost::PayLife(_)
             | Cost::SacrificeSource
             | Cost::Mana(_)
+            | Cost::Loyalty(_)
             | Cost::RemoveCounters { .. }
             | Cost::DiscardSource
             | Cost::ExileSourceFromGraveyard
@@ -4487,7 +4642,11 @@ impl GameState {
         // (the source may be sacrificed) and rechecked on resolution.
         let source_colors = self.object_colors(source_id);
         self.validate_target_protection(&source_colors, targets)?;
-        self.validate_mana_choice(controller, &ability.effects, mana_choice)?;
+        // A loyalty ability uses the stack and chooses its mana color as it resolves (XMage
+        // `AddManaOfAnyColorEffect` asks on resolution), so no choice is checked now.
+        if !matches!(ability.cost, Cost::Loyalty(_)) {
+            self.validate_mana_choice(controller, &ability.effects, mana_choice)?;
+        }
         self.validate_cost_payment(&ability.cost, controller, source_id)?;
         let crew = match &ability.cost {
             Cost::CrewPower(power) => {
@@ -4567,6 +4726,10 @@ impl GameState {
         self.sync_registered_activation(source_id, &resources_before)?;
         if !self.definitions.is_empty() {
             self.sync_zone_counts()?;
+            // A planeswalker whose loyalty cost removed its last counter is put into its
+            // owner's graveyard before anyone gets priority (CR 704.5i); its ability stays on
+            // the stack.
+            self.planeswalker_state_based_actions()?;
             // A permanent sacrificed as a cost dies (CR 700.4).
             self.queue_dies_triggers()?;
         }
@@ -4690,6 +4853,9 @@ impl GameState {
         source_id: ObjectId,
     ) -> Result<(), EngineError> {
         match cost {
+            Cost::Loyalty(amount) => {
+                self.validate_loyalty_activation(*amount, controller, source_id)?;
+            }
             Cost::TapSource => {
                 let source = self
                     .permanents
@@ -4724,6 +4890,10 @@ impl GameState {
                 }
             }
             Cost::Composite(costs) => {
+                // A loyalty cost is always a loyalty ability's only cost (CR 606.4).
+                if costs.iter().any(|cost| matches!(cost, Cost::Loyalty(_))) {
+                    return Err(EngineError::UnsupportedCost);
+                }
                 let tap_count = costs.iter().filter(|cost| cost_taps_source(cost)).count();
                 let sacrifice_count = costs
                     .iter()
@@ -4784,7 +4954,10 @@ impl GameState {
                     // Wish and burden counters live only in the shared game's counter map,
                     // so the source must be a registered card; a legacy-only source fails
                     // closed.
-                    CounterType::Wish | CounterType::Burden | CounterType::Lore => {
+                    CounterType::Wish
+                    | CounterType::Burden
+                    | CounterType::Lore
+                    | CounterType::Loyalty => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -4876,6 +5049,7 @@ impl GameState {
         selected: &[ObjectId],
     ) -> Result<(), EngineError> {
         match cost {
+            Cost::Loyalty(amount) => self.pay_loyalty(*amount, source_id)?,
             Cost::TapSource => {
                 self.permanents
                     .get_mut(&source_id)
@@ -4960,7 +5134,10 @@ impl GameState {
                             .checked_sub(*amount)
                             .ok_or(EngineError::IllegalSelection)?;
                     }
-                    CounterType::Wish | CounterType::Burden | CounterType::Lore => {
+                    CounterType::Wish
+                    | CounterType::Burden
+                    | CounterType::Lore
+                    | CounterType::Loyalty => {
                         let card = self
                             .registered_card_on_battlefield(source_id)
                             .ok_or(EngineError::UnsupportedCost)?;
@@ -6105,6 +6282,7 @@ impl GameState {
         next.queue_entry_triggers(&self.registered_permanents)?;
         next.queue_dies_triggers()?;
         next.saga_state_based_actions()?;
+        next.planeswalker_state_based_actions()?;
         *self = next;
         Ok(())
     }
@@ -6812,6 +6990,68 @@ impl GameState {
                 attacker,
             )?;
         }
+        *self = next;
+        Ok(())
+    }
+
+    /// An unblocked attacking registered creature deals its combat damage to the planeswalker
+    /// it attacks (CR 510.1b): damage equal to its current power, if positive, removes that
+    /// many loyalty counters (CR 120.3c; at most as many as the planeswalker has), then the
+    /// planeswalker state-based action applies (CR 704.5i). Damage to a planeswalker is not
+    /// damage to a player, so "deals combat damage to a player" triggers and toxic do not
+    /// apply. The attacker must be a creature controlled by the active player; the walker a
+    /// registered noncreature planeswalker on the battlefield controlled by another player.
+    pub fn deal_unblocked_combat_damage_to_planeswalker(
+        &mut self,
+        attacker: ObjectId,
+        walker: ObjectId,
+    ) -> Result<(), EngineError> {
+        self.registered_card_on_battlefield(attacker)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let walker_card = self
+            .registered_card_on_battlefield(walker)
+            .ok_or(EngineError::UnknownPermanent)?;
+        let sources = self.registered_sources();
+        let characteristics = self.characteristics_for(&sources, attacker)?;
+        let walker_characteristics = self.characteristics_for(&sources, walker)?;
+        drop(sources);
+        let controller = self
+            .permanents
+            .get(&attacker)
+            .ok_or(EngineError::UnknownPermanent)?
+            .controller;
+        let walker_controller = self
+            .game
+            .object(walker_card)
+            .map_err(EngineError::Game)?
+            .controller
+            .get() as usize;
+        if controller != self.active_player
+            || walker_controller == controller
+            || !characteristics.card_types.contains(&CardType::Creature)
+            || !walker_characteristics
+                .card_types
+                .contains(&CardType::Planeswalker)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        if walker_characteristics
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Creature | CardType::Battle))
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        if characteristics.power <= 0 {
+            return Ok(());
+        }
+        let amount =
+            u16::try_from(characteristics.power).map_err(|_| EngineError::ArithmeticOverflow)?;
+        let mut next = self.clone();
+        next.damage_planeswalker(walker_card, amount)?;
+        next.events.push(Event::PlaneswalkerDamaged(walker, amount));
+        next.planeswalker_state_based_actions()?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -7913,6 +8153,7 @@ impl GameState {
     /// indestructible; lethal marked damage destroys it unless it is indestructible.
     pub(crate) fn creature_state_based_actions(&mut self) -> Result<(), EngineError> {
         self.creature_toughness_and_damage_sba()?;
+        self.planeswalker_state_based_actions()?;
         self.aura_state_based_actions()
     }
 
@@ -8726,7 +8967,10 @@ impl GameState {
                             }
                             // Wish and burden counters are stored only on registered game
                             // objects; an unregistered legacy source fails closed.
-                            CounterType::Wish | CounterType::Burden | CounterType::Lore => {
+                            CounterType::Wish
+                            | CounterType::Burden
+                            | CounterType::Lore
+                            | CounterType::Loyalty => {
                                 let card = self
                                     .registered_card_on_battlefield(source_id)
                                     .ok_or(EngineError::StaticEffectCannotResolve)?;
@@ -8882,8 +9126,24 @@ impl GameState {
                     let (card, id) = self.registered_target(targets)?;
                     let characteristics =
                         self.characteristics_for(&self.registered_sources(), id)?;
-                    // Loyalty and defense counters are not modeled, so damage to a
-                    // planeswalker or battle fails closed instead of being approximated.
+                    // Damage to a noncreature planeswalker removes that many loyalty counters
+                    // (CR 120.3c), then the planeswalker state-based action applies (CR
+                    // 704.5i).
+                    if characteristics.card_types.contains(&CardType::Planeswalker)
+                        && !characteristics
+                            .card_types
+                            .iter()
+                            .any(|kind| matches!(kind, CardType::Creature | CardType::Battle))
+                    {
+                        if *amount > 0 {
+                            self.damage_planeswalker(card, *amount)?;
+                            self.events.push(Event::PlaneswalkerDamaged(id, *amount));
+                            self.planeswalker_state_based_actions()?;
+                        }
+                        continue;
+                    }
+                    // Defense counters, and a planeswalker that is also a creature, are not
+                    // modeled, so damage to them fails closed instead of being approximated.
                     if !characteristics.card_types.contains(&CardType::Creature)
                         || characteristics
                             .card_types
@@ -10452,6 +10712,10 @@ fn turn_condition_matches(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
+    /// A loyalty ability of this permanent was already activated this turn (CR 606.3).
+    LoyaltyAbilityAlreadyActivated,
+    /// A -N loyalty cost with fewer than N loyalty counters on the planeswalker (CR 606.4).
+    CannotPayLoyalty,
     /// A modal double-faced card was played without choosing a face (`play_land_face`).
     MissingFaceChoice,
     /// A face was chosen for a card that is not modal double-faced.
@@ -12968,24 +13232,42 @@ mod activated_resolution_tests {
         assert_eq!(state.game.zone_of(wall).unwrap(), game::Zone::Battlefield);
         assert_eq!(state.game.object(wall).unwrap().marked_damage, 2);
 
-        // Planeswalker damage (loyalty) is not modeled: fail closed, atomically.
+        // Damage to a (noncreature) planeswalker removes loyalty instead of marking damage
+        // (CR 120.3c); at 0 loyalty it is put into its owner's graveyard (CR 704.5i).
         let mut walker_state = GameState::new(2);
-        let (_, shooter_id) = onto_battlefield(&mut walker_state, shooter.clone(), 0);
+        let (shooter_card, shooter_id) = onto_battlefield(&mut walker_state, shooter.clone(), 0);
         let (walker, walker_id) = onto_battlefield(
             &mut walker_state,
             definition("Walker", vec![CardType::Planeswalker], 0, vec![]),
             1,
         );
         walker_state
+            .game
+            .object_mut(walker)
+            .unwrap()
+            .counters
+            .insert("loyalty".to_owned(), 3);
+        walker_state
             .activate(&shooter, 0, 0, shooter_id, &[], &[walker_id], None)
             .unwrap();
-        let before = walker_state.clone();
-        assert_eq!(
-            walker_state.resolve_top(None),
-            Err(EngineError::UnsupportedTarget)
+        walker_state.resolve_top(None).unwrap();
+        let object = walker_state.game.object(walker).unwrap();
+        assert_eq!(object.marked_damage, 0);
+        assert_eq!(object.counters.get("loyalty"), Some(&1));
+        assert!(
+            walker_state
+                .events
+                .contains(&Event::PlaneswalkerDamaged(walker_id, 2))
         );
-        assert_eq!(walker_state, before);
-        assert_eq!(walker_state.game.object(walker).unwrap().marked_damage, 0);
+        set_tapped(&mut walker_state, shooter_card, false);
+        walker_state
+            .activate(&shooter, 0, 0, shooter_id, &[], &[walker_id], None)
+            .unwrap();
+        walker_state.resolve_top(None).unwrap();
+        assert_eq!(
+            walker_state.game.zone_of(walker).unwrap(),
+            game::Zone::Graveyard(gp(1))
+        );
     }
 
     #[test]

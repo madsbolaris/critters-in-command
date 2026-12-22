@@ -835,6 +835,23 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     Some(scenarios)
 }
 
+/// Loyalty a fixture planeswalker is placed with. World cards are placed directly (no entry
+/// replacements), and a planeswalker with no loyalty is put into its owner's graveyard by
+/// the state-based action (CR 704.5i), so fixtures start with this many loyalty counters.
+pub(super) const WORLD_PLANESWALKER_LOYALTY: u32 = 3;
+
+/// Give a battlefield fixture planeswalker its starting loyalty counters.
+pub(super) fn seed_world_loyalty(object: &mut game::ObjectState, card: &WorldCard) {
+    if card.card_types.contains(&CardType::Planeswalker) {
+        object.counters.insert(
+            crate::ir::CounterType::Loyalty
+                .game_counter_name()
+                .to_owned(),
+            WORLD_PLANESWALKER_LOYALTY,
+        );
+    }
+}
+
 pub(super) fn world_definition(card: &WorldCard) -> CardDefinition {
     CardDefinition {
         name: card.name.clone(),
@@ -1036,6 +1053,7 @@ fn run(
             let object = state.game.object_mut(id).map_err(EngineError::Game)?;
             object.tapped = entry.tapped;
             object.summoning_sick = false;
+            seed_world_loyalty(object, entry);
         }
         world.push(id);
     }

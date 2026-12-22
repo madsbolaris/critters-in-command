@@ -22,6 +22,7 @@ mod land_trigger_overload;
 mod lands;
 mod metalcraft;
 mod phase_channel_aura;
+mod planeswalker;
 mod portal_key_forge;
 mod random_spells;
 mod ring_carnosaur;
@@ -48,6 +49,7 @@ pub use land_trigger_overload::{LtoRole, LtoScenario, LtoStep};
 pub use lands::{LdCard, LdRole, LdScenario, LdStep, LdZone};
 pub use metalcraft::{MetalcraftScenario, MetalcraftStep};
 pub use phase_channel_aura::{PcaRole, PcaScenario, PcaStep};
+pub use planeswalker::{PwCard, PwProbe, PwRole, PwScenario, PwStep, PwZone};
 pub use portal_key_forge::{PkfCard, PkfRole, PkfScenario, PkfStep, PkfZone};
 pub use random_spells::{RsCard, RsRole, RsScenario, RsStep, RsZone};
 pub use ring_carnosaur::{RcCard, RcRole, RcScenario, RcStep, RcZone};
@@ -283,6 +285,11 @@ pub enum ScenarioAction {
     EtaliSaga {
         case: EsScenario,
     },
+    /// A supported planeswalker's loyalty (starting loyalty, damage, the 0-loyalty
+    /// state-based action), loyalty-ability rules, and its abilities' effects.
+    Planeswalker {
+        case: PwScenario,
+    },
     /// Trading Post's and Hammer of Purphoros's discard, pay-life, and sacrifice costed
     /// activations, token creation, and the controlled-creature haste grant in a registered
     /// world.
@@ -514,6 +521,16 @@ type ScenarioVariation = (&'static str, fn(&mut ScenarioSetup), &'static str);
 pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let mut scenarios = Vec::new();
     scenarios.push(definition_scenario(card));
+    // A planeswalker is an exact whole-card shape: only the planeswalker family scenarios
+    // apply. A planeswalker part on any other card fails closed (definition only).
+    match planeswalker::generate(card) {
+        None => return scenarios,
+        Some(walker) if !walker.is_empty() => {
+            scenarios.extend(walker);
+            return scenarios;
+        }
+        Some(_) => {}
+    }
     // Fail closed: an activated-family ability with an unsupported shape leaves the card
     // with only the definition scenario, which the importer rejects.
     let Some(activated) = activated::generate(card) else {
@@ -1277,6 +1294,8 @@ fn selected_cost_count(cost: &Cost) -> Option<usize> {
         Cost::UntapTappedCreatures { .. } => None,
         // Graveyard activations are scripted by the `flail_fanatic_vaultborn` family.
         Cost::ExileSourceFromGraveyard => None,
+        // Loyalty activations are scripted by the `planeswalker` family.
+        Cost::Loyalty(_) => None,
     }
 }
 
@@ -1472,6 +1491,9 @@ pub fn execute(
     }
     if let ScenarioAction::EtaliSaga { case } = action {
         return etali_saga::execute(card, case);
+    }
+    if let ScenarioAction::Planeswalker { case } = action {
+        return planeswalker::execute(card, case);
     }
     if let ScenarioAction::ActivateWithHaste { mana_choice } = action {
         let mut with_haste = card.clone();

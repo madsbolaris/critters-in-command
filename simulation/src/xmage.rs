@@ -166,6 +166,10 @@ pub fn extract_card(
         crate::xmage_urzas_saga::extract_urzas_saga(source, &characteristics)?
     {
         saga
+    } else if let Some(walker) =
+        crate::xmage_planeswalkers::extract_planeswalker(source, &characteristics)?
+    {
+        walker
     } else if let Some(search) = extract_library_search(
         source,
         canonical_name,

@@ -1,0 +1,97 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "7535db0f979e341f77b36f0b8c154a8e53c1e360b770c32819a9496c64496d32",
+  "adapter_source_sha256": "937cbb06b64ad1c5f9464e26e4a6124deb0b6b4d45b679e1f0ff6a24001e7934",
+  "prompt_sha256": "a9d65fcac2478d95ca762d1d00df2db58530165308d4f929f40c76afdb92f2b2",
+  "scenarios": {
+    "cast-enters-with-loyalty": {
+      "method": "castEntersWithFourLoyalty",
+      "status": "passed",
+      "semantics": [
+        "Sarkhan Unbroken is cast for {2}{G}{U}{R}",
+        "it enters with 4 loyalty counters"
+      ]
+    },
+    "plus-one-red": {
+      "method": "plusOneDrawsAndAddsRed",
+      "status": "passed",
+      "semantics": [
+        "+1 puts a loyalty counter on it",
+        "+1 draws a card, then adds one mana of the chosen color (red pays Lightning Bolt)"
+      ]
+    },
+    "plus-one-green": {
+      "method": "plusOneAddsGreen",
+      "status": "passed",
+      "semantics": [
+        "+1 adds one mana of the chosen color (green pays Llanowar Elves)"
+      ]
+    },
+    "minus-two-dragon": {
+      "method": "minusTwoCreatesFlyingDragon",
+      "status": "passed",
+      "semantics": [
+        "-2 removes two loyalty counters",
+        "-2 creates a 4/4 red Dragon creature token with flying"
+      ]
+    },
+    "once-per-turn": {
+      "method": "oneLoyaltyAbilityPerTurn",
+      "status": "passed",
+      "semantics": [
+        "after a loyalty ability, no loyalty ability of it can be activated that turn",
+        "on its controller's next turn a loyalty ability can be activated again"
+      ]
+    },
+    "sorcery-speed": {
+      "method": "loyaltyAbilitiesAtSorcerySpeedOnly",
+      "status": "passed",
+      "semantics": [
+        "loyalty abilities can't be activated in combat or on an opponent's turn",
+        "they can be activated in a main phase of its controller's turn with an empty stack",
+        "-8 can't be activated with fewer than 8 loyalty counters"
+      ]
+    },
+    "immortal-sun": {
+      "method": "immortalSunForbidsLoyaltyAbilities",
+      "status": "passed",
+      "semantics": [
+        "an opponent's The Immortal Sun forbids activating its loyalty abilities"
+      ]
+    },
+    "zero-loyalty-dies": {
+      "method": "minusTwoTwiceLeavesZeroAndDies",
+      "status": "passed",
+      "semantics": [
+        "a -2 at 2 loyalty leaves 0: it is put into its owner's graveyard",
+        "the -2 still resolves and creates a Dragon"
+      ]
+    },
+    "attacked": {
+      "method": "attackingCreatureRemovesLoyalty",
+      "status": "passed",
+      "semantics": [
+        "an opponent's creature can attack it",
+        "combat damage dealt to it removes that many loyalty counters; its controller loses no life"
+      ]
+    },
+    "attacked-dies": {
+      "method": "attackingCreaturesKillIt",
+      "status": "passed",
+      "semantics": [
+        "damage at least its loyalty leaves 0 loyalty: it is put into its owner's graveyard"
+      ]
+    },
+    "minus-eight-dragons": {
+      "method": "minusEightPutsDragonsOntoBattlefield",
+      "status": "passed",
+      "semantics": [
+        "four +1 activations over four turns reach 8 loyalty",
+        "-8 searches for any number of Dragon cards and puts them onto the battlefield",
+        "a non-Dragon creature can't be found",
+        "-8 at 8 loyalty leaves 0: it is put into its owner's graveyard"
+      ]
+    }
+  }
+}

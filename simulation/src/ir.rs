@@ -349,6 +349,13 @@ pub enum Cost {
     /// activated from the graveyard. Only valid in Fanatic of Rhonas's eternalize ability
     /// (`is_fanatic_of_rhonas_eternalize`).
     ExileSourceFromGraveyard,
+    /// A loyalty cost (CR 606.4, XMage `LoyaltyAbility` / `PayLoyaltyCost`): `+N` puts N
+    /// loyalty counters on the source planeswalker, `-N` removes N (it can't be paid with fewer
+    /// than N), `0` changes nothing. An ability with this cost is a loyalty ability: it can be
+    /// activated only by the source's controller, any time they could cast a sorcery, and only
+    /// if no loyalty ability of that permanent has been activated this turn (CR 606.3). Only
+    /// valid in a supported planeswalker's exact shape (`is_planeswalker_card`).
+    Loyalty(i8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1359,6 +1366,20 @@ impl TokenDefinition {
         }
     }
 
+    /// XMage's `DragonToken`: "Dragon Token", a 4/4 red Dragon creature token with flying.
+    pub fn dragon_4_4_flying() -> Self {
+        Self {
+            name: "Dragon Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec![Subtype::Named("Dragon".into())],
+            colors: vec![Color::Red],
+            power: 4,
+            toughness: 4,
+            keywords: vec![Keyword::Flying],
+            abilities: vec![],
+        }
+    }
+
     /// XMage's `Dinosaur31Token`: "Dinosaur Token", a 3/1 red Dinosaur creature token.
     pub fn dinosaur_3_1() -> Self {
         Self {
@@ -1585,6 +1606,10 @@ pub enum CounterType {
     /// Lore counters (XMage `CounterType.LORE`, CR 714). Only valid in Urza's Saga's shape
     /// (`is_urzas_saga_card`).
     Lore,
+    /// Loyalty counters (XMage `CounterType.LOYALTY`, CR 306.5, 209): a planeswalker's starting
+    /// loyalty and its loyalty costs. Only valid in a supported planeswalker's exact shape
+    /// (`is_planeswalker_card`).
+    Loyalty,
 }
 
 impl CounterType {
@@ -1595,6 +1620,7 @@ impl CounterType {
             Self::Wish => "wish",
             Self::Burden => "burden",
             Self::Lore => "lore",
+            Self::Loyalty => "loyalty",
         }
     }
 }
@@ -1652,6 +1678,27 @@ impl CardDefinition {
             return Err(
                 "the Adventure subtype is only valid on an adventurer card's adventure face".into(),
             );
+        }
+        // Planeswalkers (loyalty, loyalty abilities, damage removing loyalty) are modeled only
+        // for the supported exact shapes; any other planeswalker fails closed.
+        if self.card_types.contains(&CardType::Planeswalker) && !is_planeswalker_card(self) {
+            return Err(
+                "planeswalkers are only supported in an exact supported shape (Sarkhan Unbroken)"
+                    .into(),
+            );
+        }
+        // A supported planeswalker is an exact, whole-card shape (`is_planeswalker_card`); the
+        // generic per-ability shape rules (which predate loyalty abilities) do not apply to
+        // it. Its tokens are still validated.
+        if is_planeswalker_card(self) {
+            for ability in &self.abilities {
+                for effect in &ability.effects {
+                    if let Effect::CreateToken { token, .. } = effect {
+                        token.validate()?;
+                    }
+                }
+            }
+            return Ok(());
         }
         self.validate_characteristics()?;
         validate_other_face(self)
@@ -1916,6 +1963,7 @@ impl CardDefinition {
             validate_hanweir_parts(self, ability)?;
             validate_etali_parts(self, ability)?;
             validate_urzas_saga_parts(self, ability)?;
+            validate_planeswalker_parts(self, ability)?;
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
@@ -5129,6 +5177,182 @@ pub fn is_urzas_saga_family_part(ability: &Ability) -> bool {
 fn validate_urzas_saga_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
     if is_urzas_saga_family_part(ability) && !is_urzas_saga_card(card) {
         return Err("Saga rules, chapter abilities, lore counters, gained abilities, the mana-cost artifact search, and the Construct token require exactly Urza's Saga's card shape".into());
+    }
+    Ok(())
+}
+
+/// A planeswalker's starting loyalty (CR 306.5b, XMage `setStartingLoyalty(n)`): the
+/// intrinsic replacement "this permanent enters with n loyalty counters on it", represented
+/// like any other self-entry counters replacement.
+pub fn starting_loyalty_ability(loyalty: u8) -> Ability {
+    Ability {
+        kind: AbilityKind::Replacement,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::None,
+        targets: vec![],
+        effects: vec![Effect::SelfEntry {
+            replacement: EntryReplacement::WithCounters {
+                counter: CounterType::Loyalty,
+                amount: loyalty,
+            },
+        }],
+    }
+}
+
+/// A loyalty ability (XMage `LoyaltyAbility(effect, loyalty)`): an untargeted,
+/// unconditional activated ability whose only cost is the loyalty cost.
+pub fn loyalty_ability(loyalty: i8, effects: Vec<Effect>) -> Ability {
+    Ability {
+        kind: AbilityKind::Activated,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::Loyalty(loyalty),
+        targets: vec![],
+        effects,
+    }
+}
+
+/// Sarkhan Unbroken's -8 search: "any number of Dragon creature cards" (XMage `FilterCard`
+/// with only `SubType.DRAGON.getPredicate()`, so any card with the Dragon subtype; the
+/// "creature" in its text is not a predicate), put onto the battlefield untapped under its
+/// controller's control, then shuffle (XMage `SearchLibraryPutInPlayEffect(new
+/// TargetCardInLibrary(0, Integer.MAX_VALUE, dragonFilter))`: not optional, always shuffles,
+/// not revealed).
+pub fn sarkhan_unbroken_dragon_search() -> Effect {
+    Effect::SearchLibraryPut {
+        filter: SearchLibraryFilter {
+            card_types: vec![],
+            subtypes_any: vec![Subtype::Named("DRAGON".into())],
+            basic: None,
+        },
+        minimum: 0,
+        maximum: i32::MAX as usize,
+        optional: false,
+        fail_to_find: true,
+        tapped: false,
+        reveal: false,
+        shuffle: true,
+        library_owner: AffectedPlayer::Controller,
+        destination: Zone::Battlefield,
+        destination_controller: AffectedPlayer::Controller,
+    }
+}
+
+/// Sarkhan Unbroken: a {2}{G}{U}{R} legendary Sarkhan planeswalker with starting loyalty 4
+/// whose abilities are exactly, in XMage's order: "+1: Draw a card, then add one mana of any
+/// color." (`DrawCardSourceControllerEffect(1)` + `AddManaOfAnyColorEffect()`), "-2: Create a
+/// 4/4 red Dragon creature token with flying." (`CreateTokenEffect(new DragonToken(), 1)`),
+/// and "-8: Search your library for any number of Dragon creature cards, put them onto the
+/// battlefield, then shuffle." The starting loyalty is listed first.
+pub fn is_sarkhan_unbroken_card(card: &CardDefinition) -> bool {
+    card.name == "Sarkhan Unbroken"
+        && card.mana_cost
+            == [
+                ManaSymbol::Generic(2),
+                ManaSymbol::Green,
+                ManaSymbol::Blue,
+                ManaSymbol::Red,
+            ]
+        && card.supertypes == [Supertype::Legendary]
+        && card.card_types == [CardType::Planeswalker]
+        && card.subtypes == [Subtype::Named("SARKHAN".into())]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && card.abilities
+            == [
+                starting_loyalty_ability(4),
+                loyalty_ability(
+                    1,
+                    vec![
+                        Effect::DrawCards { amount: 1 },
+                        Effect::AddManaAnyColor { amount: 1 },
+                    ],
+                ),
+                loyalty_ability(
+                    -2,
+                    vec![Effect::CreateToken {
+                        token: TokenDefinition::dragon_4_4_flying(),
+                        amount: 1,
+                    }],
+                ),
+                loyalty_ability(-8, vec![sarkhan_unbroken_dragon_search()]),
+            ]
+}
+
+/// Every supported planeswalker card shape. Loyalty counters and loyalty abilities are valid
+/// only in one of these.
+pub fn is_planeswalker_card(card: &CardDefinition) -> bool {
+    is_sarkhan_unbroken_card(card)
+}
+
+/// The starting loyalty of a supported planeswalker (its loyalty entry replacement).
+pub fn starting_loyalty(card: &CardDefinition) -> Option<u8> {
+    card.abilities
+        .iter()
+        .find_map(|ability| match ability.effects.as_slice() {
+            [
+                Effect::SelfEntry {
+                    replacement:
+                        EntryReplacement::WithCounters {
+                            counter: CounterType::Loyalty,
+                            amount,
+                        },
+                },
+            ] if ability.kind == AbilityKind::Replacement => Some(*amount),
+            _ => None,
+        })
+}
+
+fn cost_mentions_loyalty(cost: &Cost) -> bool {
+    match cost {
+        Cost::Loyalty(_)
+        | Cost::RemoveCounters {
+            counter: CounterType::Loyalty,
+            ..
+        } => true,
+        Cost::Composite(costs) => costs.iter().any(cost_mentions_loyalty),
+        _ => false,
+    }
+}
+
+fn effect_mentions_loyalty(effect: &Effect) -> bool {
+    match effect {
+        Effect::SelfEntry {
+            replacement:
+                EntryReplacement::WithCounters {
+                    counter: CounterType::Loyalty,
+                    ..
+                },
+        }
+        | Effect::AddCountersToSource {
+            counter: CounterType::Loyalty,
+            ..
+        } => true,
+        Effect::CreateToken { token, .. } => *token == TokenDefinition::dragon_4_4_flying(),
+        Effect::DoIfCostPaid { cost, effect } => {
+            cost_mentions_loyalty(cost) || effect_mentions_loyalty(effect)
+        }
+        Effect::IfXAtLeast { effects, .. } => effects.iter().any(effect_mentions_loyalty),
+        Effect::Modal { modes } => modes
+            .iter()
+            .any(|mode| mode.effects.iter().any(effect_mentions_loyalty)),
+        _ => false,
+    }
+}
+
+/// Whether the ability carries a part only a supported planeswalker may have (loyalty
+/// counters, a loyalty cost, the Dragon token).
+pub fn is_planeswalker_family_part(ability: &Ability) -> bool {
+    cost_mentions_loyalty(&ability.cost) || ability.effects.iter().any(effect_mentions_loyalty)
+}
+
+/// Validate planeswalker parts: each may appear only in a supported planeswalker's exact
+/// shape, and a planeswalker card must be one of those shapes.
+fn validate_planeswalker_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_planeswalker_family_part(ability) && !is_planeswalker_card(card) {
+        return Err("loyalty counters, loyalty abilities, and the Dragon token require a supported planeswalker's exact card shape (Sarkhan Unbroken)".into());
     }
     Ok(())
 }

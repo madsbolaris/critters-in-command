@@ -190,6 +190,11 @@ pub struct ObjectState {
     /// with the object when it changes zones (CR 400.7).
     #[serde(default, skip_serializing_if = "is_false")]
     pub cant_block_this_turn: bool,
+    /// The turn in which a loyalty ability of this permanent was last activated (CR 606.3:
+    /// at most one per permanent per turn). It belongs to this object only: a planeswalker
+    /// that changes zones is a new object that may activate again (CR 400.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loyalty_activated_turn: Option<u64>,
 }
 
 /// One "it becomes a <power>/<toughness> <subtype> creature in addition to its other types"
@@ -233,6 +238,7 @@ impl ObjectState {
             crewed: false,
             entry_animations: Vec::new(),
             cant_block_this_turn: false,
+            loyalty_activated_turn: None,
         }
     }
 }

@@ -14,6 +14,7 @@ Direction key:
 Baseline numbers (2k same seeds) were mean 9.2065 before the audit slice and 9.2025 after it.
 Current (Dec 21, after the Etali / Urza's Saga slice): 2k mean 8.815, 9,999 mean 8.831.
 Current (Dec 22, after the Mystic Forge / One Ring slice): 2k mean 8.7890, 9,999 mean 8.8037.
+Current (Dec 22, after the planeswalker / Sarkhan Unbroken slice): 2k mean 8.7885, 9,999 mean 8.8031.
 "Measured" means an A/B on the same 2k seeds. Every other estimate is labelled as one.
 
 ## Summary table
@@ -39,6 +40,7 @@ Current (Dec 22, after the Mystic Forge / One Ring slice): 2k mean 8.7890, 9,999
 | 17 | Choice policies: Mole Module puts the highest mana value; Cosmic Cube casts the highest mana value it can; discover casts free; Commune takes a land only if none is in hand; Mightstone always draws; first legal entry choice; Rings of Brighthearth copies only searches and Aggravated Assault | `resolve_mole_module_trigger`, `resolve_cosmic_cube_trigger`, `resolve_discover`, `resolve_commune`, `goldfish_mode_effects`, `brighthearth_rings` | ± | unknown, likely small | per-choice evaluation (the predictor's `player_value` could score options) |
 | 18 | Discard: never-played cards first, then the oldest card | `cleanup_hand` | ± | tiny | a hand-value ranking |
 | 19 | No stack and no priority: triggers resolve at once and nothing responds | `resolve_pending_abilities` | **faster** (part of #1) | part of #1 | opponent responses (#1, #3) |
+| 21 | Planeswalker ability choice (new Dec 22): an Etali-cast planeswalker (today only Sarkhan Unbroken) activates one loyalty ability per main phase, chosen by the opponent predictor's value function over full-activation outcome clones plus the status quo. The value ignores the loyalty count itself (future activations) and the +1's added mana; the +1's color is the hand's most-demanded color; the -8 puts every Dragon; the other 19 opponent planeswalkers stay unsupported (fail closed) | `goldfish/planeswalker.rs` (`activate_planeswalkers`) | ± | measured: 2k 8.7890 -> 8.7885, 9,999 8.8037 -> 8.8031 (model + policy together; `reports/etali-opponent-cards.md` slice 5) | a loyalty-aware multi-turn value; exact shapes (and an emblem model) for the other planeswalkers |
 | 20 | Vaultborn Tyrant's dies trigger runs only under Coercive Portal carnage; Nevinyrral's Disk still declines any wipe that would kill it | `opponent::apply_portal_outcome`, `choose_activation` | **slower** (tiny) | tiny | route the Disk through `apply_portal_outcome`'s dies-trigger code |
 
 ## Opponent predictor approximations (new this slice, `goldfish/opponent.rs`)

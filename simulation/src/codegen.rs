@@ -191,6 +191,7 @@ fn write_cost(output: &mut String, cost: &Cost, indent: usize) {
     match cost {
         Cost::None => line(output, indent, "cost: Cost::None,"),
         Cost::TapSource => line(output, indent, "cost: Cost::TapSource,"),
+        Cost::Loyalty(amount) => line(output, indent, &format!("cost: Cost::Loyalty({amount}),")),
         Cost::UntapTappedCreatures { count } => line(
             output,
             indent,
@@ -313,6 +314,7 @@ fn cost_expression(cost: &Cost) -> String {
                 .join(", ")
         ),
         Cost::PayLife(amount) => format!("Cost::PayLife({amount})"),
+        Cost::Loyalty(amount) => format!("Cost::Loyalty({amount})"),
         Cost::SacrificeSource => "Cost::SacrificeSource".into(),
         Cost::DiscardSource => "Cost::DiscardSource".into(),
         Cost::ManaReducedPerLegendaryCreature(mana) => format!(
@@ -1606,6 +1608,7 @@ fn counter_type(value: CounterType) -> &'static str {
         CounterType::Wish => "CounterType::Wish",
         CounterType::Burden => "CounterType::Burden",
         CounterType::Lore => "CounterType::Lore",
+        CounterType::Loyalty => "CounterType::Loyalty",
     }
 }
 

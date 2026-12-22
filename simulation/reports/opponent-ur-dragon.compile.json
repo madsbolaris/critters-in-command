@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 32,
-  "unsupported_cards": 68,
+  "supported_cards": 33,
+  "unsupported_cards": 67,
   "cards": [
     {
       "name": "The Ur-Dragon",
@@ -1921,9 +1921,143 @@
     {
       "name": "Sarkhan Unbroken",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unsupported library-search card class SarkhanUnbroken",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Sarkhan Unbroken",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green",
+          "Blue",
+          "Red"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Planeswalker"
+        ],
+        "subtypes": [
+          {
+            "Named": "SARKHAN"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "WithCounters": {
+                      "counter": "Loyalty",
+                      "amount": 4
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Loyalty": 1
+            },
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              },
+              {
+                "AddManaAnyColor": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Loyalty": -2
+            },
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Dragon Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Dragon"
+                      }
+                    ],
+                    "colors": [
+                      "Red"
+                    ],
+                    "power": 4,
+                    "toughness": 4,
+                    "keywords": [
+                      "Flying"
+                    ]
+                  },
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Loyalty": -8
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [],
+                    "subtypes_any": [
+                      {
+                        "Named": "DRAGON"
+                      }
+                    ],
+                    "basic": null
+                  },
+                  "minimum": 0,
+                  "maximum": 2147483647,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Crux of Fate",

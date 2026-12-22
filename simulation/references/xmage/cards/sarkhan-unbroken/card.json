@@ -1,0 +1,12 @@
+{
+  "name": "Sarkhan Unbroken",
+  "slug": "sarkhan-unbroken",
+  "xmage_class": "SarkhanUnbroken",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "7535db0f979e341f77b36f0b8c154a8e53c1e360b770c32819a9496c64496d32",
+  "generated_module": "sarkhan_unbroken",
+  "adapter_class": "CicGeneratedSarkhanUnbrokenTest"
+}

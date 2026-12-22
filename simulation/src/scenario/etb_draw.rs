@@ -36,7 +36,7 @@ pub enum EtbRole {
     /// A noncreature artifact with "{2}: Draw a card." (an activated ability with a generic
     /// mana cost, which restricted mana may pay).
     Spender,
-    /// A planeswalker (attackable; no loyalty modeled).
+    /// A planeswalker (attackable; placed with fixture loyalty).
     Planeswalker,
 }
 
@@ -824,6 +824,7 @@ fn run(
             let object = state.game.object_mut(id).map_err(EngineError::Game)?;
             object.summoning_sick = false;
             object.tapped = entry.tapped;
+            super::activated::seed_world_loyalty(object, entry);
         }
         world.push(id);
     }

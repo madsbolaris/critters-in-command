@@ -29,6 +29,7 @@ mod metrics;
 mod opponent;
 pub(crate) mod oracle;
 mod oracle_search;
+mod planeswalker;
 mod random_spells;
 
 pub use oracle_search::{OracleConfig, oracle_compiled_deck};
@@ -1434,6 +1435,12 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         // runs through `resolve_discover`, and the hand-only damage ability is never
         // activated (see `is_trumpeting_carnosaur`).
         if is_trumpeting_carnosaur(card) {
+            continue;
+        }
+        // Planeswalkers are exact whole-card shapes (`ir::is_planeswalker_card`; loyalty
+        // counters and loyalty abilities are valid only in them) and run through
+        // `planeswalker`: entered with loyalty, loyalty abilities chosen by the predictor.
+        if crate::ir::is_planeswalker_card(card) {
             continue;
         }
         // Etali, Primal Conqueror and Urza's Saga are exact (their parts are only valid in
@@ -4069,6 +4076,8 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !crate::ir::is_conquerors_flail_equip(ability)
                         // Etali's transform: `etali_saga::activate_etali_transform` only.
                         && !crate::ir::is_etali_family_part(ability)
+                        // Loyalty abilities: `planeswalker::activate_planeswalkers` only.
+                        && !crate::ir::is_planeswalker_family_part(ability)
                 })
                 .map(|(index, _)| (*source, index))
         })
@@ -5864,6 +5873,18 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         // reveals can be used this phase (each taps the Forge: this terminates). The One
         // Ring draws only on the opponents' turns (`forge_ring::opponent_turn_window`).
         if gated(simulation, "forge-exile", forge_ring::activate_forge_exile)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        // Loyalty abilities before lands and casts, so the mana a +1 adds can pay for this
+        // phase's spells (each activation uses up that planeswalker's turn: this terminates).
+        if gated(
+            simulation,
+            "planeswalker",
+            planeswalker::activate_planeswalkers,
+        )? {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -18635,6 +18656,148 @@ mod tests {
         );
     }
 
+    fn sarkhan_card() -> CardDefinition {
+        crate::generated::sarkhan_unbroken::definition().clone()
+    }
+
+    /// Sarkhan Unbroken owned by an opponent (as an Etali hit is), entered under the goldfish's
+    /// control in its precombat main phase.
+    fn goldfish_sarkhan(simulation: &mut Simulation) -> CardInstanceId {
+        let sarkhan = register_zone(simulation, sarkhan_card(), OPPONENTS[0], Zone::Exile);
+        simulation.state.move_card(sarkhan, Zone::Stack).unwrap();
+        simulation.state.object_mut(sarkhan).unwrap().controller = GOLDFISH_PLAYER;
+        simulation
+            .state
+            .enter_battlefield(
+                sarkhan,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        sarkhan
+    }
+
+    fn loyalty_of(simulation: &Simulation, card: CardInstanceId) -> u32 {
+        simulation
+            .state
+            .object(card)
+            .unwrap()
+            .counters
+            .get("loyalty")
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn dragon_tokens(simulation: &Simulation) -> usize {
+        simulation
+            .state
+            .cards_in(Zone::Battlefield)
+            .iter()
+            .filter(|card| simulation.definitions[*card].name == "Dragon Token")
+            .count()
+    }
+
+    #[test]
+    fn planeswalker_predictor_picks_the_dragon_then_the_card_and_keeps_sarkhan_alive() {
+        validate_runtime_capabilities(&[sarkhan_card()]).unwrap();
+        let mut simulation = uprising_game(3);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let sarkhan = goldfish_sarkhan(&mut simulation);
+        assert_eq!(loyalty_of(&simulation, sarkhan), 4);
+        // At 4 loyalty the -2's 4/4 flier (4 next turn) beats the +1's card (3).
+        assert!(planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+        assert_eq!(loyalty_of(&simulation, sarkhan), 2);
+        assert_eq!(dragon_tokens(&simulation), 1);
+        // One loyalty ability per planeswalker per turn.
+        assert!(!planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+        // Next goldfish turn: a -2 would leave 0 loyalty and lose Sarkhan, so the +1.
+        simulation.state.turn.number += 4;
+        let hand = simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        assert!(planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+        assert_eq!(loyalty_of(&simulation, sarkhan), 3);
+        assert_eq!(dragon_tokens(&simulation), 1);
+        assert_eq!(
+            simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len(),
+            hand + 1
+        );
+        assert_eq!(pool_total(&simulation.state, GOLDFISH_PLAYER).unwrap(), 1);
+        assert_eq!(simulation.metrics.etali_saga["planeswalker_minus_two"], 1);
+        assert_eq!(simulation.metrics.etali_saga["planeswalker_plus_one"], 1);
+        // Never on an opponent's turn or outside a main phase.
+        simulation.state.turn.number += 4;
+        transition_to(&mut simulation, Phase::Combat, Step::BeginCombat).unwrap();
+        assert!(!planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn planeswalker_loyalty_abilities_are_forbidden_by_the_immortal_sun() {
+        let mut simulation = uprising_game(3);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let sarkhan = goldfish_sarkhan(&mut simulation);
+        let sun = register_zone(
+            &mut simulation,
+            crate::generated::the_immortal_sun::definition().clone(),
+            GOLDFISH_PLAYER,
+            Zone::Hand(GOLDFISH_PLAYER),
+        );
+        simulation
+            .state
+            .enter_battlefield(
+                sun,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                EntryChoice::FirstLegal,
+                false,
+            )
+            .unwrap();
+        assert!(!planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+        assert_eq!(loyalty_of(&simulation, sarkhan), 4);
+    }
+
+    #[test]
+    fn planeswalker_minus_eight_puts_every_dragon_and_sarkhan_dies() {
+        let mut simulation = uprising_game(2);
+        let mut dragon = forest();
+        dragon.name = "Library Dragon".into();
+        dragon.card_types = vec![CardType::Creature];
+        dragon.subtypes = vec![Subtype::Named("DRAGON".into())];
+        dragon.abilities.clear();
+        dragon.mana_cost = vec![ManaSymbol::Generic(6)];
+        dragon.power = 5;
+        dragon.toughness = 5;
+        let dragons: Vec<_> = (0..2)
+            .map(|_| {
+                register_zone(
+                    &mut simulation,
+                    dragon.clone(),
+                    GOLDFISH_PLAYER,
+                    Zone::Library(GOLDFISH_PLAYER),
+                )
+            })
+            .collect();
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let sarkhan = goldfish_sarkhan(&mut simulation);
+        simulation
+            .state
+            .object_mut(sarkhan)
+            .unwrap()
+            .counters
+            .insert("loyalty".into(), 8);
+        // Two 5/5s (10 next turn) outweigh a Dragon token and Sarkhan's own value.
+        assert!(planeswalker::activate_planeswalkers(&mut simulation).unwrap());
+        for dragon in dragons {
+            assert_eq!(simulation.state.zone_of(dragon).unwrap(), Zone::Battlefield);
+        }
+        assert_eq!(
+            simulation.state.zone_of(sarkhan).unwrap(),
+            Zone::Graveyard(OPPONENTS[0])
+        );
+        assert_eq!(simulation.metrics.etali_saga["planeswalker_minus_eight"], 1);
+        assert_eq!(simulation.metrics.etali_saga["planeswalker_died"], 1);
+    }
+
     fn etali_enters(simulation: &mut Simulation) -> CardInstanceId {
         let etali = hand_card(simulation, etali_card());
         let before = battlefield_objects(simulation).unwrap();
@@ -18872,7 +19035,8 @@ mod tests {
                 names
             })
             .collect();
-        // Ur-Dragon and Atraxa: Demonic Tutor, then the land-search sorceries.
+        // Ur-Dragon and Atraxa: Demonic Tutor, then the land-search sorceries (Ur-Dragon's
+        // Sarkhan Unbroken, a planeswalker, comes just before them in decklist order).
         let ramp = ["Demonic Tutor", "Farseek", "Nature's Lore", "Three Visits"];
         let expected: [Vec<&str>; 3] = [
             [
@@ -18881,6 +19045,7 @@ mod tests {
                     "Sol Ring",
                     "Birds of Paradise",
                     "Garruk's Uprising",
+                    "Sarkhan Unbroken",
                 ][..],
                 &ramp[..],
             ]

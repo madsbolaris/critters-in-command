@@ -483,6 +483,142 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(ring_carnosaur_mutations(card));
     mutations.extend(hanweir_mutations(card));
     mutations.extend(etali_saga_mutations(card));
+    mutations.extend(planeswalker_mutations(card));
+    mutations
+}
+
+/// Mutations for the supported planeswalkers (Sarkhan Unbroken): starting loyalty, every
+/// loyalty cost, and every effect of its loyalty abilities. The registered worlds cast and put
+/// it, activate every ability at and off sorcery speed, resolve them, pay costs down to zero,
+/// and attack it, so every edit is behavioral.
+pub fn planeswalker_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Cost, Effect as E, TokenDefinition};
+    type Edit = fn(&mut CardDefinition);
+    if !crate::ir::is_sarkhan_unbroken_card(card) {
+        return vec![];
+    }
+    fn search(card: &mut CardDefinition) -> &mut E {
+        &mut card.abilities[3].effects[0]
+    }
+    fn dragon(card: &mut CardDefinition) -> &mut TokenDefinition {
+        match &mut card.abilities[2].effects[0] {
+            E::CreateToken { token, .. } => token,
+            _ => unreachable!("Sarkhan's -2 creates a token"),
+        }
+    }
+    let edits: Vec<(&'static str, Edit)> = vec![
+        ("starting loyalty 3", |card| {
+            card.abilities[0] = crate::ir::starting_loyalty_ability(3);
+        }),
+        ("no starting loyalty", |card| {
+            card.abilities.remove(0);
+        }),
+        ("the +1 is +2", |card| {
+            card.abilities[1].cost = Cost::Loyalty(2)
+        }),
+        ("the +1 is +0", |card| {
+            card.abilities[1].cost = Cost::Loyalty(0)
+        }),
+        ("the +1 costs {1} instead", |card| {
+            card.abilities[1].cost = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+        }),
+        ("the +1 does not draw", |card| {
+            card.abilities[1].effects.remove(0);
+        }),
+        ("the +1 draws two", |card| {
+            card.abilities[1].effects[0] = E::DrawCards { amount: 2 };
+        }),
+        ("the +1 adds no mana", |card| {
+            card.abilities[1].effects.pop();
+        }),
+        ("the +1 adds {R}", |card| {
+            card.abilities[1].effects[1] = E::AddMana {
+                mana: ManaSymbol::Red,
+                amount: 1,
+            };
+        }),
+        ("the +1 adds two mana", |card| {
+            card.abilities[1].effects[1] = E::AddManaAnyColor { amount: 2 };
+        }),
+        ("the -2 is -1", |card| {
+            card.abilities[2].cost = Cost::Loyalty(-1)
+        }),
+        ("the -2 is -3", |card| {
+            card.abilities[2].cost = Cost::Loyalty(-3)
+        }),
+        ("the -2 makes two Dragons", |card| {
+            if let E::CreateToken { amount, .. } = &mut card.abilities[2].effects[0] {
+                *amount = 2;
+            }
+        }),
+        ("the Dragon is 3/3", |card| {
+            let token = dragon(card);
+            token.power = 3;
+            token.toughness = 3;
+        }),
+        ("the Dragon does not fly", |card| {
+            dragon(card).keywords.clear()
+        }),
+        ("the Dragon is a Spirit", |card| {
+            dragon(card).subtypes = vec![crate::ir::Subtype::Named("Spirit".into())];
+        }),
+        ("the -2 does nothing", |card| {
+            card.abilities[2].effects.clear()
+        }),
+        ("the -8 is -7", |card| {
+            card.abilities[3].cost = Cost::Loyalty(-7)
+        }),
+        ("the -8 is -9", |card| {
+            card.abilities[3].cost = Cost::Loyalty(-9)
+        }),
+        ("the -8 finds one Dragon", |card| {
+            if let E::SearchLibraryPut { maximum, .. } = search(card) {
+                *maximum = 1;
+            }
+        }),
+        ("the -8 finds Goblins", |card| {
+            if let E::SearchLibraryPut { filter, .. } = search(card) {
+                filter.subtypes_any = vec![crate::ir::Subtype::Named("GOBLIN".into())];
+            }
+        }),
+        ("the -8 finds any creature", |card| {
+            if let E::SearchLibraryPut { filter, .. } = search(card) {
+                filter.subtypes_any.clear();
+                filter.card_types = vec![crate::ir::CardType::Creature];
+            }
+        }),
+        ("the -8 puts them tapped", |card| {
+            if let E::SearchLibraryPut { tapped, .. } = search(card) {
+                *tapped = true;
+            }
+        }),
+        ("the -8 does not shuffle", |card| {
+            if let E::SearchLibraryPut { shuffle, .. } = search(card) {
+                *shuffle = false;
+            }
+        }),
+        ("the -8 must find a Dragon", |card| {
+            if let E::SearchLibraryPut {
+                minimum,
+                fail_to_find,
+                ..
+            } = search(card)
+            {
+                *minimum = 1;
+                *fail_to_find = false;
+            }
+        }),
+        ("the -8 does nothing", |card| {
+            card.abilities[3].effects.clear()
+        }),
+        ("the -8 is gone", |card| {
+            card.abilities.pop();
+        }),
+    ];
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 
@@ -4770,9 +4906,10 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                 continue;
             };
             let other = match counter {
-                CounterType::Wish | CounterType::Burden | CounterType::Lore => {
-                    CounterType::PlusOnePlusOne
-                }
+                CounterType::Wish
+                | CounterType::Burden
+                | CounterType::Lore
+                | CounterType::Loyalty => CounterType::PlusOnePlusOne,
                 CounterType::PlusOnePlusOne => CounterType::Wish,
             };
             let mut changes = vec![
@@ -5270,9 +5407,10 @@ pub fn self_entry_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                         changes.push(("enter with one fewer counter", counter, amount - 1));
                     }
                     let other = match counter {
-                        CounterType::Wish | CounterType::Burden | CounterType::Lore => {
-                            CounterType::PlusOnePlusOne
-                        }
+                        CounterType::Wish
+                        | CounterType::Burden
+                        | CounterType::Lore
+                        | CounterType::Loyalty => CounterType::PlusOnePlusOne,
                         CounterType::PlusOnePlusOne => CounterType::Wish,
                     };
                     changes.push(("change entry counter type", other, amount));
@@ -5444,9 +5582,15 @@ pub fn library_search_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
                 mutate_search!("restrict search to basic cards",
                     Effect::SearchLibraryPut { filter, .. } => filter.basic = Some(true));
             }
-            mutate_search!("increase search maximum",
-                Effect::SearchLibraryPut { maximum, .. } => *maximum += 1);
-            if *maximum > 0 && *maximum > *minimum {
+            // An "any number" search (XMage `Integer.MAX_VALUE`) has no observable bound, so
+            // moving it by one is not a semantic change; such searches get explicit bounded
+            // mutations from their own family (`planeswalker_mutations`).
+            let unbounded = *maximum >= i32::MAX as usize;
+            if !unbounded {
+                mutate_search!("increase search maximum",
+                    Effect::SearchLibraryPut { maximum, .. } => *maximum += 1);
+            }
+            if !unbounded && *maximum > 0 && *maximum > *minimum {
                 mutate_search!("decrease search maximum",
                     Effect::SearchLibraryPut { maximum, .. } => *maximum -= 1);
             }
