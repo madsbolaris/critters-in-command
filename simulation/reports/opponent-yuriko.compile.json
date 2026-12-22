@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 7,
-  "unsupported_cards": 93,
+  "supported_cards": 9,
+  "unsupported_cards": 91,
   "cards": [
     {
       "name": "Yuriko, the Tiger's Shadow",
@@ -678,9 +678,54 @@
     {
       "name": "Counterspell",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CounterTargetEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Counterspell",
+        "mana_cost": [
+          "Blue",
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CounterTargetSpell"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Dark Ritual",
@@ -748,9 +793,58 @@
     {
       "name": "Negate",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell target TargetSpell(StaticFilters.FILTER_SPELL_NON_CREATURE)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Negate",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [
+                    "Creature"
+                  ],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CounterTargetSpell"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Sink into Stupor",

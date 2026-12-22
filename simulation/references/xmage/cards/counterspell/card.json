@@ -1,0 +1,12 @@
+{
+  "name": "Counterspell",
+  "slug": "counterspell",
+  "xmage_class": "Counterspell",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "05e1253b5a4615526cb35faf5ccb301b64bc277d4b6bccfa6e03cf2875116d99",
+  "generated_module": "counterspell",
+  "adapter_class": "CicGeneratedCounterspellTest"
+}

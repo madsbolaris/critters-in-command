@@ -208,12 +208,37 @@ const DEMONIC_TUTOR_STATEMENTS: &[&str] = &[
     "this.getSpellAbility().addEffect(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true))",
 ];
 
+const COUNTERSPELL_IMPORTS: &[&str] = &[
+    "mage.abilities.effects.common.CounterTargetEffect",
+    "mage.target.TargetSpell",
+];
+
+const COUNTERSPELL_STATEMENTS: &[&str] = &[
+    r#"super(ownerId,setInfo,new CardType[]{CardType.INSTANT},"{U}{U}")"#,
+    "this.getSpellAbility().addEffect(new CounterTargetEffect())",
+    "this.getSpellAbility().addTarget(new TargetSpell())",
+];
+
+const NEGATE_IMPORTS: &[&str] = &[
+    "mage.abilities.effects.common.CounterTargetEffect",
+    "mage.filter.StaticFilters",
+    "mage.target.TargetSpell",
+];
+
+const NEGATE_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.INSTANT}, "{1}{U}")"#,
+    "this.getSpellAbility().addTarget(new TargetSpell(StaticFilters.FILTER_SPELL_NON_CREATURE))",
+    "this.getSpellAbility().addEffect(new CounterTargetEffect())",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Trickery,
     Reckless,
     Gamble,
     DemonicTutor,
+    Counterspell,
+    Negate,
 }
 
 fn spell(targets: Vec<crate::ir::TargetSpec>, effects: Vec<Effect>) -> Ability {
@@ -246,8 +271,11 @@ pub fn extract_random_spells(
     if card_class(source).is_ok_and(|class| class == "Gamble") {
         claimed.push(Shape::Gamble);
     }
-    if card_class(source).is_ok_and(|class| class == "DemonicTutor") {
-        claimed.push(Shape::DemonicTutor);
+    match card_class(source).as_deref() {
+        Ok("DemonicTutor") => claimed.push(Shape::DemonicTutor),
+        Ok("Counterspell") => claimed.push(Shape::Counterspell),
+        Ok("Negate") => claimed.push(Shape::Negate),
+        _ => {}
     }
     let shape = match claimed.as_slice() {
         [] => return Ok(None),
@@ -264,6 +292,8 @@ pub fn extract_random_spells(
         Shape::Reckless => RECKLESS_STATEMENTS,
         Shape::Gamble => GAMBLE_STATEMENTS,
         Shape::DemonicTutor => DEMONIC_TUTOR_STATEMENTS,
+        Shape::Counterspell => COUNTERSPELL_STATEMENTS,
+        Shape::Negate => NEGATE_STATEMENTS,
     };
     let statements = split_statements(&body)?;
     if statements.len() != templates.len() {
@@ -291,13 +321,15 @@ pub fn extract_random_spells(
     let local = match shape {
         Shape::Trickery => Some((TRICKERY_EFFECT_NAME, TRICKERY_EFFECT)),
         Shape::Reckless => Some((RECKLESS_EFFECT_NAME, RECKLESS_EFFECT)),
-        Shape::Gamble | Shape::DemonicTutor => None,
+        Shape::Gamble | Shape::DemonicTutor | Shape::Counterspell | Shape::Negate => None,
     };
     let imports = match shape {
         Shape::Trickery => TRICKERY_IMPORTS,
         Shape::Reckless => RECKLESS_IMPORTS,
         Shape::Gamble => GAMBLE_IMPORTS,
         Shape::DemonicTutor => DEMONIC_TUTOR_IMPORTS,
+        Shape::Counterspell => COUNTERSPELL_IMPORTS,
+        Shape::Negate => NEGATE_IMPORTS,
     };
     for import in imports {
         if !source.contains(&format!("import {import};")) {
@@ -389,6 +421,18 @@ pub fn extract_random_spells(
                 bail!("unmapped Demonic Tutor card shape");
             }
             &["SearchLibraryPutInHandEffect", "TargetCardInLibrary"]
+        }
+        Shape::Counterspell | Shape::Negate => {
+            let target = if shape == Shape::Counterspell {
+                crate::ir::stack_object_target()
+            } else {
+                crate::ir::noncreature_spell_target()
+            };
+            card.abilities = vec![spell(vec![target], vec![Effect::CounterTargetSpell])];
+            if !crate::ir::is_counter_target_spell_card(&card) {
+                bail!("unmapped {shape:?} card shape");
+            }
+            &["CounterTargetEffect", "TargetSpell"]
         }
     };
     Ok(Some((

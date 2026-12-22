@@ -1,0 +1,44 @@
+{
+  "card": "Swords to Plowshares",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "exile-gain",
+      "method": "exilesACreatureAndItsControllerGainsLife",
+      "semantics": [
+        "exile target creature: it moves to exile, not the graveyard",
+        "its controller gains life equal to its power",
+        "mana cost {W}"
+      ]
+    },
+    {
+      "id": "own-creature",
+      "method": "exilingYourOwnCreatureGainsYouLife",
+      "semantics": [
+        "it can target its controller's own creature",
+        "the creature's controller is the one who gains life"
+      ]
+    },
+    {
+      "id": "zero-power",
+      "method": "zeroPowerCreatureGainsNoLife",
+      "semantics": [
+        "a creature with 0 power gives no life"
+      ]
+    },
+    {
+      "id": "current-power",
+      "method": "lifeUsesTheCreaturesCurrentPower",
+      "semantics": [
+        "the life gained is the creature's current power, including a pump"
+      ]
+    },
+    {
+      "id": "needs-target",
+      "method": "notCastableWithoutACreature",
+      "semantics": [
+        "it targets a creature: not castable with only noncreature permanents"
+      ]
+    }
+  ]
+}

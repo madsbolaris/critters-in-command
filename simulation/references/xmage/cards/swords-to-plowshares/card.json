@@ -1,0 +1,12 @@
+{
+  "name": "Swords to Plowshares",
+  "slug": "swords-to-plowshares",
+  "xmage_class": "SwordsToPlowshares",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4e9bc661bc6d71c7e3dc6063e8bab11aef9ae8f7be312b866e22a24d616efe5c",
+  "generated_module": "swords_to_plowshares",
+  "adapter_class": "CicGeneratedSwordsToPlowsharesTest"
+}

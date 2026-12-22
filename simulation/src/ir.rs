@@ -741,6 +741,23 @@ pub enum Effect {
     /// such land card, which enters untapped under their control, then they shuffle. Declining
     /// skips the shuffle. Only valid as the second effect of Boseiju's channel shape.
     TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield,
+    /// "Its controller may search their library for a basic land card, put that card onto
+    /// the battlefield tapped, then shuffle." (XMage `SearchLibraryPutInPlayTargetController
+    /// Effect(true)`: `FILTER_CARD_BASIC_LAND`, tapped): the controller of the single target,
+    /// read before the earlier effect (the exile) moves it, chooses whether to search; if
+    /// they do, they may find one basic land card, which enters tapped under their control,
+    /// then they shuffle. Declining skips the shuffle. Only valid as the second effect of
+    /// Path to Exile's shape (`is_exile_removal_spell`).
+    TargetControllerMaySearchBasicLandOntoBattlefieldTapped,
+    /// "Exile target creature." (XMage `ExileTargetEffect`): the single target permanent is
+    /// exiled. Only valid as the first effect of Path to Exile's shape.
+    ExileTarget,
+    /// "Exile target creature. Its controller gains life equal to its power." (XMage
+    /// `ExileAndGainLifeEqualPowerTargetEffect`): the target's power and controller are read
+    /// from the permanent (or its last known information), it is exiled, then that player
+    /// gains that much life (nothing if the power is 0 or less). Only valid as Swords to
+    /// Plowshares' single effect.
+    ExileTargetControllerGainsLifeEqualPower,
     /// "Enchant land" (XMage `EnchantAbility(new TargetLandPermanent())`): this Aura can only
     /// be attached to a land; it is put into its owner's graveyard as a state-based action if
     /// it is attached to an illegal object or to nothing (CR 303.4d, 704.5m). Only valid in
@@ -984,6 +1001,11 @@ pub enum Effect {
     /// and the rest still happens). Only valid as Tibalt's Trickery's single spell effect with
     /// `stack_object_target` (the engine only targets spells on the stack).
     CounterTargetSpellMillRandomExileUntilMayCastFree,
+    /// "Counter target spell." (XMage `CounterTargetEffect` with a `TargetSpell` target): if
+    /// the target spell is still on the stack and still legal (CR 608.2b), it is put into its
+    /// owner's graveyard; a spell that can't be countered stays. Only valid as the single
+    /// spell effect of Counterspell's or Negate's shape (`is_counter_target_spell_card`).
+    CounterTargetSpell,
     /// ", then discard a card at random. If an artifact card was discarded this way, {this}
     /// deals `amount` damage to each opponent." (Reckless Handling's card-local
     /// `RecklessHandlingEffect`): with an empty hand nothing happens; otherwise exactly one
@@ -1899,7 +1921,29 @@ impl CardDefinition {
             let jeskas_will_spell = is_jeskas_will_spell(ability) && is_jeskas_will_card(self);
             let zoological_study_spell =
                 is_zoological_study_spell(ability) && is_zoological_study_card(self);
+            let counter_spell =
+                is_counter_target_spell(ability) && is_counter_target_spell_card(self);
+            if ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::ExileTarget
+                        | Effect::ExileTargetControllerGainsLifeEqualPower
+                        | Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped
+                )
+            }) && !(is_exile_removal_spell(ability) && is_exile_removal_card(self))
+            {
+                return Err(
+                    "exile-target effects are only valid in Swords to Plowshares' or Path to Exile's shape"
+                        .into(),
+                );
+            }
+            if ability.effects.contains(&Effect::CounterTargetSpell) && !counter_spell {
+                return Err(
+                    "counter target spell is only valid in Counterspell's or Negate's shape".into(),
+                );
+            }
             if spell_parts
+                && !counter_spell
                 && !alt_cost_modal_spell
                 && !random_spell
                 && !jeskas_will_spell
@@ -2407,7 +2451,8 @@ pub fn is_krosan_grip_card(card: &CardDefinition) -> bool {
 
 /// One of the four targeted removal-spell shapes.
 pub fn is_removal_spell(ability: &Ability) -> bool {
-    is_destroy_and_beast_spell(ability)
+    is_exile_removal_spell(ability)
+        || is_destroy_and_beast_spell(ability)
         || is_modal_damage_or_destroy_artifact_spell(ability)
         || is_chaos_warp_spell(ability)
         || is_krosan_grip_spell(ability)
@@ -2884,6 +2929,42 @@ pub fn boseiju_channel_target() -> TargetSpec {
     target.filter.card_types = vec![CardType::Artifact, CardType::Enchantment, CardType::Land];
     target.filter.land_alternative_nonbasic = true;
     target
+}
+
+/// Swords to Plowshares' or Path to Exile's spell ability: a plain spell ability with exactly
+/// one `creature_permanent_target` whose effects are exactly
+/// `ExileTargetControllerGainsLifeEqualPower` (Swords) or `ExileTarget` then
+/// `TargetControllerMaySearchBasicLandOntoBattlefieldTapped` (Path).
+pub fn is_exile_removal_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [creature_permanent_target()]
+        && (ability.effects == [Effect::ExileTargetControllerGainsLifeEqualPower]
+            || ability.effects
+                == [
+                    Effect::ExileTarget,
+                    Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped,
+                ])
+}
+
+/// Swords to Plowshares or Path to Exile: a nonlegendary {W} instant whose only ability is
+/// `is_exile_removal_spell`. In no goldfish deck: they reach the goldfish only as Etali hits.
+pub fn is_exile_removal_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_exile_removal_spell(spell))
+}
+
+/// XMage's `StaticFilters.FILTER_CARD_BASIC_LAND`: a basic land card.
+pub fn basic_land_card_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![CardType::Land],
+        subtypes_any: vec![],
+        basic: Some(true),
+    }
 }
 
 /// Boseiju, Who Endures' "Channel — {1}{G}, Discard this card: Destroy target artifact,
@@ -4150,6 +4231,7 @@ pub fn is_alt_cost_modal_family_part(ability: &Ability) -> bool {
     // Tibalt's Trickery's exact spell ability also targets a spell on the stack; it belongs
     // to the random-spell family (`is_random_spell_family_part`).
     !is_tibalts_trickery_spell(ability)
+        && !is_counter_target_spell(ability)
         && (ability.effects.iter().any(is_alt_cost_modal_effect)
             || ability.targets.iter().any(is_alt_cost_modal_target))
 }
@@ -4259,6 +4341,43 @@ pub fn is_gamble_card(card: &CardDefinition) -> bool {
         && card.power == 0
         && card.toughness == 0
         && matches!(card.abilities.as_slice(), [spell] if is_gamble_spell(spell))
+}
+
+/// XMage's `TargetSpell(StaticFilters.FILTER_SPELL_NON_CREATURE)`: exactly one noncreature
+/// spell on the stack.
+pub fn noncreature_spell_target() -> TargetSpec {
+    let mut target = stack_object_target();
+    target.filter.excluded_card_types = vec![CardType::Creature];
+    target
+}
+
+/// Counterspell's ("Counter target spell.", `TargetSpell()`) or Negate's ("Counter target
+/// noncreature spell.", `TargetSpell(FILTER_SPELL_NON_CREATURE)`) spell ability: a plain spell
+/// ability whose single effect is `CounterTargetSpell` with that single target.
+pub fn is_counter_target_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.effects == [Effect::CounterTargetSpell]
+        && (ability.targets == [stack_object_target()]
+            || ability.targets == [noncreature_spell_target()])
+}
+
+/// Counterspell ({U}{U}, any spell) or Negate ({1}{U}, a noncreature spell): a nonlegendary
+/// instant whose only ability is `is_counter_target_spell` with its own target. In no goldfish
+/// deck: they reach the goldfish only as Etali, Primal Conqueror hits.
+pub fn is_counter_target_spell_card(card: &CardDefinition) -> bool {
+    let [spell] = card.abilities.as_slice() else {
+        return false;
+    };
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && is_counter_target_spell(spell)
+        && ((card.mana_cost == [ManaSymbol::Blue, ManaSymbol::Blue]
+            && spell.targets == [stack_object_target()])
+            || (card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Blue]
+                && spell.targets == [noncreature_spell_target()]))
 }
 
 /// Demonic Tutor's spell ability: "Search your library for a card and put that card into

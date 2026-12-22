@@ -1311,6 +1311,7 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
             && !crate::ir::is_vandalblast_card(card)
             && !is_held_alt_cost_modal_card(card)
             && !is_held_random_spell_card(card)
+            && !crate::ir::is_counter_target_spell_card(card)
         {
             bail!("{card_path}.card_types: unsupported spell configuration");
         }
@@ -1382,6 +1383,13 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         // valid in their exact shapes, `CardDefinition::validate`) and run only through
         // `random_spells` (`is_held_random_spell_card`).
         if is_held_random_spell_card(card) {
+            continue;
+        }
+        // Counterspell and Negate are exact (`ir::is_counter_target_spell_card`) and never
+        // cast (`is_castable_card` is false for every instant): a goldfish opponent casts no
+        // spells, and countering one of the goldfish's own spells is never beneficial. They
+        // reach the goldfish only as Etali hits, which stay exiled.
+        if crate::ir::is_counter_target_spell_card(card) {
             continue;
         }
         // Belbe's Portal, Moonsilver Key, and Mystic Forge are exact (their parts are only
@@ -1782,7 +1790,8 @@ fn is_held_land_trigger_overload_card(card: &CardDefinition) -> bool {
 }
 
 /// Targeted removal instants the goldfish holds and never casts (`is_castable_card` is false
-/// for every instant): Beast Within, Abrade, and Chaos Warp (`ir::is_removal_spell`, exactly
+/// for every instant): Beast Within, Abrade, Chaos Warp, and (only as Etali hits) Swords to
+/// Plowshares and Path to Exile (`ir::is_removal_spell`, exactly
 /// one spell ability on an instant). Conservative documented policy — a goldfish opponent has
 /// no permanents, so every legal target is the goldfish player's own:
 ///
@@ -1791,7 +1800,9 @@ fn is_held_land_trigger_overload_card(card: &CardDefinition) -> bool {
 ///   modeled as a choice);
 /// - Abrade: damaging its own creature or destroying its own artifact is never beneficial;
 /// - Chaos Warp: shuffling its own permanent away for a random top card is a gamble the
-///   goldfish never takes.
+///   goldfish never takes;
+/// - Swords to Plowshares / Path to Exile: exiling its own creature for life or a tapped
+///   basic is never beneficial.
 ///
 /// They stay in hand (and still count toward hand size and discard choices).
 fn is_held_removal_instant(card: &CardDefinition) -> bool {
@@ -2637,6 +2648,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ChangeTargetOfTargetSingleTargetStackObject
         | Effect::CantBlockTargetThisTurn
         | Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
+        | Effect::CounterTargetSpell
+        | Effect::ExileTarget
+        | Effect::ExileTargetControllerGainsLifeEqualPower
+        | Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped
         | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. }
         | Effect::DiscardAtRandom
         | Effect::AddManaForEachCardInTargetOpponentHand { .. }

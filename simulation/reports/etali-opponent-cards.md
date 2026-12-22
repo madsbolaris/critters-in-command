@@ -25,6 +25,7 @@ definition (cast, or supported and deliberately not cast), measured from the ben
 | Baseline (72998bc) | 28 supported | - | 148 / 1,555 = 9.5% | 8.815 | 8.831 |
 | 1 | Talisman of Dominance, Ornithopter (Yuriko) | 10/10, 7/7 | 166 / 1,555 = 10.7% | 8.8145 | 8.8308 |
 | 2 | Demonic Tutor (all three) | 8/8 | 183 / 1,555 = 11.8% | 8.8135 | 8.8301 |
+| 3 | Counterspell, Negate, Swords to Plowshares, Path to Exile | 6/6, 6/6, 5/5, 5/5 | 247 / 1,555 = 15.9% | 8.8135 | 8.8301 |
 
 ### Slice 1: Talisman of Dominance, Ornithopter
 
@@ -52,3 +53,25 @@ in no goldfish deck.
 
 2k: 17 free tutors, mean 8.8145 -> 8.8135 (hash 1f8c4956). 9,999: 102 free tutors, mean
 8.8308 -> 8.8301 (hash 2c896fc7).
+
+### Slice 3: counter and exile removal instants
+
+Counterspell (all three libraries), Negate (Yuriko), Swords to Plowshares and Path to Exile
+(Ur-Dragon, Atraxa): 4.1% of hits together. New IR: `CounterTargetSpell` (Counterspell's
+`TargetSpell()` / Negate's `FILTER_SPELL_NON_CREATURE` shape, sharing the engine's counter
+path with Tibalt's Trickery), `ExileTarget`, `ExileTargetControllerGainsLifeEqualPower`, and
+`TargetControllerMaySearchBasicLandOntoBattlefieldTapped` (Path's search by the exiled
+creature's controller, read before the exile; tapped; `FILTER_CARD_BASIC_LAND`; reusing
+Boseiju's target-controller search). Extraction: Counterspell / Negate as exact shapes in
+`xmage_random_spells.rs`; Swords / Path through the generic spell extractor
+(`xmage_spell.rs`, which now accepts a chained `.setText(...)` on an added effect: rules
+text only). Engine scenarios: 10 counter cases (both cards), 16 exile-removal cases (both
+cards: life from current power, 0 power, tokens, own creature, declined / empty / nonbasic /
+wrong-library search, fizzle, hexproof, protection from white); 5 counter and 6-7
+exile-removal semantic mutations, all killed.
+
+Goldfish: supported but never cast (`is_held_removal_instant`; Counterspell / Negate are
+skipped by the same rule). A goldfish opponent casts no spells and controls no creatures, so
+every legal target is the goldfish's own; countering or exiling its own object is never
+beneficial. They count as resolved hits (supported, deliberately not cast) and leave the
+mean and result hash unchanged: 2k hash 1f8c4956 (8.8135), 9,999 hash 2c896fc7 (8.8301).

@@ -10,7 +10,12 @@
 //!   this.getSpellAbility().addMode(mode);`;
 //! - Chaos Warp: `addEffect(new ChaosWarpShuffleIntoLibraryEffect())`, `addTarget(new
 //!   TargetPermanent())`, `addEffect(new ChaosWarpRevealEffect())`, with both card-local
-//!   effect classes verified token-for-token against the pinned commit.
+//!   effect classes verified token-for-token against the pinned commit;
+//! - Swords to Plowshares: `addTarget(new TargetCreaturePermanent())`, `addEffect(new
+//!   ExileAndGainLifeEqualPowerTargetEffect())`;
+//! - Path to Exile: `addTarget(new TargetCreaturePermanent())`, `addEffect(new
+//!   ExileTargetEffect())`, `addEffect(new SearchLibraryPutInPlayTargetControllerEffect(true)
+//!   .setText("..."))` (a chained `setText` on an added effect changes rules text only).
 //!
 //! X sorceries (`ir::is_x_spell`, a printed cost with exactly one leading `{X}`):
 //!
@@ -99,6 +104,8 @@ pub fn extract_spell(
     let local_declaration = Regex::new(r"(?s)^Effect\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
     let local_assignment = Regex::new(r"(?s)^([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
     let local_text = Regex::new(r#"^([A-Za-z][A-Za-z0-9_]*)\s*\.\s*setText\s*\(\s*"[^"]*"\s*\)$"#)?;
+    let chained_text =
+        Regex::new(r#"(?s)^\s*(new\s+.*\))\s*\.\s*setText\s*\(\s*"[^"]*"\s*\)\s*$"#)?;
     let add_mode = Regex::new(
         r"^(?:this\s*\.\s*)?getSpellAbility\s*\(\s*\)\s*\.\s*addMode\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*\)$",
     )?;
@@ -145,7 +152,12 @@ pub fn extract_spell(
             continue;
         }
         if let Some(captures) = spell_call.captures(statement) {
-            let (constructor, arguments) = parse_constructor_expression(&captures[2])?;
+            // A chained `.setText("...")` on an added effect changes the rules text only.
+            let expression = match chained_text.captures(&captures[2]) {
+                Some(text) if &captures[1] == "addEffect" => text[1].to_owned(),
+                _ => captures[2].to_owned(),
+            };
+            let (constructor, arguments) = parse_constructor_expression(&expression)?;
             let first = &mut modes[0];
             if &captures[1] == "addTarget" {
                 first
@@ -449,6 +461,32 @@ fn parse_spell_effect(
     let empty = arguments.trim().is_empty();
     Ok(vec![match constructor {
         "DestroyTargetEffect" if empty => Effect::DestroyTarget,
+        // Path to Exile: "Exile target creature."
+        "ExileTargetEffect" if empty => {
+            require_imports(source, &["mage.abilities.effects.common.ExileTargetEffect"])?;
+            Effect::ExileTarget
+        }
+        // Swords to Plowshares: "Exile target creature. Its controller gains life equal to
+        // its power."
+        "ExileAndGainLifeEqualPowerTargetEffect" if empty => {
+            require_imports(
+                source,
+                &["mage.abilities.effects.common.ExileAndGainLifeEqualPowerTargetEffect"],
+            )?;
+            Effect::ExileTargetControllerGainsLifeEqualPower
+        }
+        // Path to Exile: "Its controller may search their library for a basic land card, put
+        // that card onto the battlefield tapped, then shuffle." (`(true)`: tapped,
+        // `FILTER_CARD_BASIC_LAND`, the target's controller).
+        "SearchLibraryPutInPlayTargetControllerEffect" if arguments.trim() == "true" => {
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.search.SearchLibraryPutInPlayTargetControllerEffect",
+                ],
+            )?;
+            Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped
+        }
         "DamageTargetEffect" => {
             let amount = Regex::new(r"^\s*(\d+)\s*$")?
                 .captures(arguments)

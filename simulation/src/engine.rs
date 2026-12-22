@@ -375,6 +375,8 @@ pub enum Event {
     /// The permanent was put into its owner's library, which was then shuffled
     /// (`ShuffleTargetIntoOwnersLibrary`).
     ShuffledIntoLibrary(ObjectId, PlayerId),
+    /// A target permanent was exiled (Swords to Plowshares, Path to Exile).
+    TargetExiled(ObjectId),
     /// This player revealed this card from the top of their library
     /// (`OwnerRevealsTopPermanentOntoBattlefield`).
     TopCardRevealed(PlayerId, CardInstanceId),
@@ -2838,30 +2840,7 @@ impl GameState {
         let caster = targeted.controller;
         let player = game::PlayerId::new(caster as u32);
         // Counter it (XMage ignores the result: an uncounterable spell stays).
-        if self.cant_be_countered(&targeted) {
-            self.events.push(Event::CounterPrevented(spell));
-        } else {
-            if self.game.card(spell).map_err(EngineError::Game)?.commander {
-                return Err(EngineError::UnsupportedRandomSpellShape);
-            }
-            // Ward triggers refer to the stack by index; removing a lower object would shift
-            // the objects they refer to.
-            let shifted = self.stack.iter().any(|other| {
-                matches!(
-                    other.reference.as_deref(),
-                    Some(StackReference::Targeting { index: referenced, .. }) if *referenced > index
-                )
-            });
-            if shifted {
-                return Err(EngineError::UnsupportedRandomSpellShape);
-            }
-            self.stack.remove(index);
-            let owner = self.game.card(spell).map_err(EngineError::Game)?.owner;
-            self.game
-                .move_card(spell, game::Zone::Graveyard(owner))
-                .map_err(EngineError::Game)?;
-            self.events.push(Event::TargetSpellCountered(spell));
-        }
+        self.counter_stack_spell(index)?;
         let random = choice.random.ok_or(EngineError::MissingRandomChoice)?;
         if !(1..=3).contains(&random) {
             return Err(EngineError::InvalidRandomChoice);
@@ -5673,6 +5652,8 @@ impl GameState {
         searcher: PlayerId,
         choice: &TargetControllerSearchChoice,
         entry_choice: game::EntryChoice,
+        filter: &crate::ir::SearchLibraryFilter,
+        tapped: bool,
     ) -> Result<(), EngineError> {
         let player = game::PlayerId::new(searcher as u32);
         if self
@@ -5697,11 +5678,11 @@ impl GameState {
                 .get(&card)
                 .ok_or(EngineError::MissingDefinition)?;
             if self.game.zone_of(card).map_err(EngineError::Game)? != game::Zone::Library(player)
-                || !crate::ir::land_with_basic_land_type_filter().matches(definition)
+                || !filter.matches(definition)
             {
                 return Err(EngineError::IllegalSelection);
             }
-            self.enter_battlefield_without_triggers(card, searcher, entry_choice, false)?;
+            self.enter_battlefield_without_triggers(card, searcher, entry_choice, tapped)?;
             self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
         }
         self.game
@@ -5864,6 +5845,39 @@ impl GameState {
             self.events.push(Event::PermanentPutIntoGraveyard(id));
         }
         self.sync_zone_counts()
+    }
+
+    /// Counter the spell at stack `index` (CR 701.6a): it moves from the stack to its owner's
+    /// graveyard (`Event::TargetSpellCountered`). A spell that can't be countered stays
+    /// (`Event::CounterPrevented`). Fails closed for a commander spell (the command-zone
+    /// replacement is not modeled) and when a ward trigger refers to a higher stack index
+    /// (removing the spell would shift it).
+    fn counter_stack_spell(&mut self, index: usize) -> Result<(), EngineError> {
+        let targeted = self.stack[index].clone();
+        let spell = targeted.spell_card.ok_or(EngineError::UnsupportedTarget)?;
+        if self.cant_be_countered(&targeted) {
+            self.events.push(Event::CounterPrevented(spell));
+            return Ok(());
+        }
+        if self.game.card(spell).map_err(EngineError::Game)?.commander {
+            return Err(EngineError::UnsupportedRandomSpellShape);
+        }
+        let shifted = self.stack.iter().any(|other| {
+            matches!(
+                other.reference.as_deref(),
+                Some(StackReference::Targeting { index: referenced, .. }) if *referenced > index
+            )
+        });
+        if shifted {
+            return Err(EngineError::UnsupportedRandomSpellShape);
+        }
+        self.stack.remove(index);
+        let owner = self.game.card(spell).map_err(EngineError::Game)?.owner;
+        self.game
+            .move_card(spell, game::Zone::Graveyard(owner))
+            .map_err(EngineError::Game)?;
+        self.events.push(Event::TargetSpellCountered(spell));
+        Ok(())
     }
 
     /// Whether the stack object is a spell whose card has "This spell can't be countered."
@@ -7129,8 +7143,15 @@ impl GameState {
             matches!(
                 effect,
                 Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
+                    | Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped
             )
         }) {
+            let (filter, tapped) = match object.effects[index] {
+                Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped => {
+                    (crate::ir::basic_land_card_filter(), true)
+                }
+                _ => (crate::ir::land_with_basic_land_type_filter(), false),
+            };
             // "That player": the target's controller, read before the earlier effects (the
             // destroy) move it; a permanent still on the battlefield keeps that controller.
             if index + 1 != object.effects.len() {
@@ -7153,7 +7174,13 @@ impl GameState {
                 search_choice,
                 entry_choice.clone(),
             )?;
-            return self.resolve_target_controller_search(searcher, &choice, entry_choice);
+            return self.resolve_target_controller_search(
+                searcher,
+                &choice,
+                entry_choice,
+                &filter,
+                tapped,
+            );
         }
         self.apply_effects_inner(
             object.controller,
@@ -8124,8 +8151,36 @@ impl GameState {
                     }
                 }
                 // Resolved by `resolve_ability_object` with the searching player's answer.
-                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield => {
+                Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
+                | Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped => {
                     return Err(EngineError::MissingSearchChoice);
+                }
+                Effect::ExileTarget | Effect::ExileTargetControllerGainsLifeEqualPower => {
+                    let (card, id) = self.registered_target(targets)?;
+                    if self.game.card(card).map_err(EngineError::Game)?.commander {
+                        // The commander's exile-to-command-zone replacement is not modeled.
+                        return Err(EngineError::UnsupportedTarget);
+                    }
+                    // Power and controller before the exile (XMage reads the permanent).
+                    let power = self
+                        .characteristics_for(&self.registered_sources(), id)?
+                        .power;
+                    let target_controller = self
+                        .game
+                        .object(card)
+                        .map_err(EngineError::Game)?
+                        .controller
+                        .get() as usize;
+                    self.game
+                        .move_card(card, game::Zone::Exile)
+                        .map_err(EngineError::Game)?;
+                    self.sync_zone_counts()?;
+                    self.events.push(Event::TargetExiled(id));
+                    if matches!(effect, Effect::ExileTargetControllerGainsLifeEqualPower)
+                        && power > 0
+                    {
+                        self.players[target_controller].life += power;
+                    }
                 }
                 Effect::AttachSourceEquipmentToTarget => {
                     self.attach_source_equipment(source_id, targets)?;
@@ -8169,6 +8224,18 @@ impl GameState {
                     }
                 }
                 Effect::DestroyEach { filter } => self.destroy_each(controller, filter)?,
+                Effect::CounterTargetSpell => {
+                    // The general path already checked the target spec (spell, filter); the
+                    // spell must still be on the stack (CR 608.2b), otherwise nothing happens.
+                    let index = match targets {
+                        [id] => self.stack_spell_index(*id),
+                        _ => return Err(EngineError::UnsupportedTarget),
+                    };
+                    match index {
+                        Some(index) => self.counter_stack_spell(index)?,
+                        None => self.events.push(Event::AbilityFizzled),
+                    }
+                }
                 Effect::DestroyTarget => {
                     let (card, id) = self.registered_target(targets)?;
                     if self.game.card(card).map_err(EngineError::Game)?.commander {
@@ -10113,6 +10180,9 @@ fn effect_uses_target(effect: &Effect) -> bool {
             | Effect::CreateTokenForTargetController { .. }
             | Effect::ShuffleTargetIntoOwnersLibrary
             | Effect::OwnerRevealsTopPermanentOntoBattlefield
+            | Effect::CounterTargetSpell
+            | Effect::ExileTarget
+            | Effect::ExileTargetControllerGainsLifeEqualPower
     )
 }
 

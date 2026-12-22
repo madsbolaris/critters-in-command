@@ -785,6 +785,18 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             "Effect::ChangeTargetOfTargetSingleTargetStackObject,",
         ),
         Effect::CantBlockTargetThisTurn => line(output, indent, "Effect::CantBlockTargetThisTurn,"),
+        Effect::CounterTargetSpell => line(output, indent, "Effect::CounterTargetSpell,"),
+        Effect::ExileTarget => line(output, indent, "Effect::ExileTarget,"),
+        Effect::ExileTargetControllerGainsLifeEqualPower => line(
+            output,
+            indent,
+            "Effect::ExileTargetControllerGainsLifeEqualPower,",
+        ),
+        Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped => line(
+            output,
+            indent,
+            "Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped,",
+        ),
         Effect::CounterTargetSpellMillRandomExileUntilMayCastFree => line(
             output,
             indent,

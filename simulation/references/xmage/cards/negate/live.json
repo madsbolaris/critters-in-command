@@ -1,0 +1,55 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6947cb935343a89e782f1aa5ee82047dfb5a5ecc9dca147b8974f1384be55908",
+  "adapter_source_sha256": "b40e0838c4c84ea1fb987c0afe6a8d33e5d79d38669907f7933544015603639b",
+  "prompt_sha256": "b85198140216352d70ac5559b3e8fa007bdede44d32d9d9d0ca97fd665ca5edb",
+  "scenarios": {
+    "noncreature": {
+      "method": "countersANoncreatureSpell",
+      "status": "passed",
+      "semantics": [
+        "counter target spell: a noncreature spell is put into its owner's graveyard",
+        "its effect never happens"
+      ]
+    },
+    "uncounterable": {
+      "method": "uncounterableSpellStillResolves",
+      "status": "passed",
+      "semantics": [
+        "a spell that can't be countered stays on the stack and resolves",
+        "the counter still resolves and goes to the graveyard"
+      ]
+    },
+    "counter-the-counter": {
+      "method": "counteringTheCounterLetsTheSpellResolve",
+      "status": "passed",
+      "semantics": [
+        "a counterspell on the stack is a spell it can target",
+        "the countered counter does nothing"
+      ]
+    },
+    "needs-target": {
+      "method": "notCastableWithoutASpellToTarget",
+      "status": "passed",
+      "semantics": [
+        "it targets a spell: not castable with an empty stack"
+      ]
+    },
+    "no-creature": {
+      "method": "cannotTargetACreatureSpell",
+      "status": "passed",
+      "semantics": [
+        "noncreature spell filter: a creature spell is not a legal target",
+        "mana cost {1}{U} not spent"
+      ]
+    },
+    "own-spell": {
+      "method": "countersItsControllersOwnNoncreatureSpell",
+      "status": "passed",
+      "semantics": [
+        "it can target its controller's own noncreature spell"
+      ]
+    }
+  }
+}

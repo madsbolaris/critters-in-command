@@ -126,6 +126,9 @@ pub enum SpellStep {
     GainControl(usize, usize),
     /// Mark damage on world permanent `i`.
     Damage(usize, u32),
+    /// Resolve the top object answering Path to Exile's search by the exiled creature's
+    /// controller: whether they search and the world card they find (`None`: nothing).
+    ResolveControllerSearch { search: bool, card: Option<usize> },
     /// Resolve the whole stack.
     ResolveAll,
 }
@@ -159,6 +162,8 @@ enum Shape {
     TokenSpell,
     /// "Create X <token>." with an optional indestructible grant (`ir::is_x_token_spell`).
     XTokenSpell,
+    /// Swords to Plowshares or Path to Exile (`ir::is_exile_removal_card`).
+    ExileRemoval,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -200,6 +205,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     };
     if crate::ir::is_krosan_grip_card(card) {
         return Some(Some(Shape::KrosanGrip));
+    }
+    if crate::ir::is_exile_removal_card(card) {
+        return Some(Some(Shape::ExileRemoval));
     }
     if card.abilities.len() != 1 {
         return None;
@@ -1984,6 +1992,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::CommuneWithDinosaurs => ("commune-with-dinosaurs", commune_cases()),
         Shape::TokenSpell => ("token-spell", token_spell_cases()),
         Shape::XTokenSpell => ("x-token-spell", x_token_spell_cases(card)),
+        Shape::ExileRemoval => ("exile-removal", exile_removal_cases()),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
@@ -2066,6 +2075,141 @@ fn spell_definition(card: &WorldCard, role: SpellRole) -> CardDefinition {
         }),
     }
     definition
+}
+
+/// Swords to Plowshares' and Path to Exile's cases. The same scripts run for both cards; each
+/// resolution answers Path's search (Swords never asks, so `ResolveControllerSearch` reaches
+/// a plain resolution, and Path's `ResolveAll` stops with `MissingSearchChoice`). World: 0
+/// Bear (2/2, player 1), 1 Own Bear (2/2, player 0), 2 Wall (0/4, player 1), 3 Relic (an
+/// artifact, player 1), 4 Forest (basic, player 1's library), 5 Grove (a nonbasic Forest,
+/// player 1's library), 6 Own Forest (basic, player 0's library), 7 Hexproof Bear, 8 a
+/// protection-from-white Bear, 9 a token Soldier (1/1, player 1).
+fn exile_removal_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let world = || {
+        let mut wall = creature("Wall", 4, 1);
+        wall.0.power = 0;
+        let mut forest = library_card("Forest", vec![CardType::Land], 1);
+        forest.0.basic = true;
+        forest.0.subtypes = vec![Subtype::Forest];
+        let mut grove = library_card("Grove", vec![CardType::Land], 1);
+        grove.0.subtypes = vec![Subtype::Forest];
+        let mut own_forest = library_card("Own Forest", vec![CardType::Land], 0);
+        own_forest.0.basic = true;
+        own_forest.0.subtypes = vec![Subtype::Forest];
+        vec![
+            creature("Bear", 2, 1),
+            creature("Own Bear", 2, 0),
+            wall,
+            permanent("Relic", vec![CardType::Artifact], 1),
+            forest,
+            grove,
+            own_forest,
+            with_role(creature("Warded", 2, 1), SpellRole::Hexproof),
+            with_role(
+                creature("White Ward", 2, 1),
+                SpellRole::ProtectionFrom(Color::White),
+            ),
+            with_role(creature("Soldier", 1, 1), SpellRole::Token),
+        ]
+    };
+    let search = |card: Option<usize>| ResolveControllerSearch { search: true, card };
+    let decline = ResolveControllerSearch {
+        search: false,
+        card: None,
+    };
+    vec![
+        (
+            "exiles-opponent-creature",
+            scenario(world(), vec![cast(0, vec![0]), search(Some(4))]),
+            vec![
+                "effect.exile",
+                "effect.life",
+                "effect.search",
+                "player.controller",
+            ],
+        ),
+        (
+            "exiles-own-creature",
+            scenario(world(), vec![cast(0, vec![1]), search(Some(6))]),
+            vec![
+                "effect.exile",
+                "effect.life",
+                "effect.search",
+                "player.controller",
+            ],
+        ),
+        (
+            "declines-search",
+            scenario(world(), vec![cast(0, vec![0]), decline.clone()]),
+            vec!["effect.search", "search.optional"],
+        ),
+        (
+            "finds-nothing",
+            scenario(world(), vec![cast(0, vec![0]), search(None)]),
+            vec!["effect.search"],
+        ),
+        (
+            "nonbasic-not-findable",
+            scenario(world(), vec![cast(0, vec![0]), search(Some(5))]),
+            vec!["search.basic"],
+        ),
+        (
+            "other-library-not-findable",
+            scenario(world(), vec![cast(0, vec![0]), search(Some(6))]),
+            vec!["search.library-owner"],
+        ),
+        (
+            "zero-power",
+            scenario(world(), vec![cast(0, vec![2]), decline.clone()]),
+            vec!["effect.life"],
+        ),
+        (
+            "token-exiled",
+            scenario(world(), vec![cast(0, vec![9]), decline.clone()]),
+            vec!["effect.exile", "effect.life"],
+        ),
+        (
+            "unresolved-search-fails",
+            scenario(world(), vec![cast(0, vec![0]), ResolveAll]),
+            vec!["effect.search"],
+        ),
+        (
+            "target-left-fizzles",
+            scenario(world(), vec![cast(0, vec![0]), Exile(0), search(Some(4))]),
+            vec!["target.recheck", "spell.fizzle"],
+        ),
+        (
+            "noncreature-illegal",
+            scenario(world(), vec![cast(0, vec![3])]),
+            vec!["target.creature"],
+        ),
+        (
+            "no-target-illegal",
+            scenario(world(), vec![cast(0, vec![])]),
+            vec!["target.count"],
+        ),
+        (
+            "two-targets-illegal",
+            scenario(world(), vec![cast(0, vec![0, 1])]),
+            vec!["target.count"],
+        ),
+        (
+            "opponent-hexproof-illegal",
+            scenario(world(), vec![cast(0, vec![7])]),
+            vec!["target.hexproof"],
+        ),
+        (
+            "protection-from-white",
+            scenario(world(), vec![cast(0, vec![8])]),
+            vec!["target.protection", "spell.color"],
+        ),
+        (
+            "second-mode-illegal",
+            scenario(world(), vec![cast(1, vec![0])]),
+            vec!["spell.modes"],
+        ),
+    ]
 }
 
 /// Upper bound on stack objects resolved per `ResolveAll`, so a mutated card cannot loop.
@@ -2253,6 +2397,14 @@ fn run(
                     .map_err(EngineError::Game)?;
                 None
             }
+            SpellStep::ResolveControllerSearch { search, card } => state
+                .resolve_top_with_target_controller_search(
+                    crate::engine::TargetControllerSearchChoice {
+                        search: *search,
+                        card: card.map(|index| world[index]),
+                    },
+                )
+                .err(),
             SpellStep::ResolveAll => resolve_all(state)?,
         };
         if error.is_some() {
@@ -2364,6 +2516,93 @@ mod tests {
             .iter()
             .find(|(_, definition)| definition.name == name)
             .map(|(card, _)| state.game.zone_of(*card).unwrap())
+    }
+
+    #[test]
+    fn swords_and_path_exile_a_creature_with_their_riders() {
+        let swords = crate::generated::swords_to_plowshares::definition().clone();
+        let path = crate::generated::path_to_exile::definition().clone();
+        for card in [&swords, &path] {
+            card.validate().unwrap();
+            assert_eq!(shape(card), Some(Some(Shape::ExileRemoval)));
+        }
+        let p = game::PlayerId::new;
+        let tapped = |state: &GameState, name: &str| {
+            let (card, _) = state
+                .definitions
+                .iter()
+                .find(|(_, definition)| definition.name == name)
+                .unwrap();
+            state.game.object(*card).unwrap().tapped
+        };
+        // Swords: exile, the controller gains life equal to power; never searches.
+        let scenarios = generate_scenarios(&swords);
+        for (id, gone, gainer, gain) in [
+            ("exiles-opponent-creature", "Bear", 1, 2),
+            ("exiles-own-creature", "Own Bear", 0, 2),
+            ("zero-power", "Wall", 1, 0),
+        ] {
+            let (state, error, _) = play(&swords, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert_eq!(zone_of_named(&state, gone), Some(game::Zone::Exile), "{id}");
+            assert_eq!(state.players[gainer].life, 40 + gain, "{id}");
+            assert_eq!(state.players[1 - gainer].life, 40, "{id}");
+            assert!(on_battlefield(&state, "Forest").is_empty(), "{id}");
+            assert_eq!(
+                zone_of_named(&state, "Swords to Plowshares"),
+                Some(game::Zone::Graveyard(p(0))),
+                "{id}"
+            );
+        }
+        let (state, error, _) = play(&swords, &scenarios, "token-exiled");
+        assert_eq!(error, None);
+        assert_eq!(state.players[1].life, 41);
+        assert!(on_battlefield(&state, "Soldier").is_empty());
+        // Path: exile, the controller may fetch a basic land tapped; no life.
+        let scenarios = generate_scenarios(&path);
+        let (state, error, _) = play(&path, &scenarios, "exiles-opponent-creature");
+        assert_eq!(error, None);
+        assert_eq!(zone_of_named(&state, "Bear"), Some(game::Zone::Exile));
+        assert_eq!(on_battlefield(&state, "Forest"), vec![1]);
+        assert!(tapped(&state, "Forest"));
+        assert_eq!((state.players[0].life, state.players[1].life), (40, 40));
+        let (state, error, _) = play(&path, &scenarios, "exiles-own-creature");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Own Forest"), vec![0]);
+        assert!(tapped(&state, "Own Forest"));
+        for id in [
+            "declines-search",
+            "finds-nothing",
+            "zero-power",
+            "token-exiled",
+        ] {
+            let (state, error, _) = play(&path, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert!(on_battlefield(&state, "Forest").is_empty(), "{id}");
+        }
+        for id in ["nonbasic-not-findable", "other-library-not-findable"] {
+            let (_, error, _) = play(&path, &scenarios, id);
+            assert_eq!(error, Some(EngineError::IllegalSelection), "{id}");
+        }
+        let (_, error, _) = play(&path, &scenarios, "unresolved-search-fails");
+        assert_eq!(error, Some(EngineError::MissingSearchChoice));
+        // Shared: target legality on cast and on resolution.
+        for (card, scenarios) in [(&swords, generate_scenarios(&swords)), (&path, scenarios)] {
+            let (state, error, _) = play(card, &scenarios, "target-left-fizzles");
+            assert_eq!(error, None);
+            assert!(on_battlefield(&state, "Forest").is_empty());
+            assert_eq!(state.players[1].life, 40);
+            for id in [
+                "noncreature-illegal",
+                "no-target-illegal",
+                "two-targets-illegal",
+                "opponent-hexproof-illegal",
+                "protection-from-white",
+                "second-mode-illegal",
+            ] {
+                assert!(play(card, &scenarios, id).1.is_some(), "{id}");
+            }
+        }
     }
 
     #[test]
@@ -2965,6 +3204,8 @@ mod tests {
             heroic(),
             grip(),
             commune(),
+            crate::generated::swords_to_plowshares::definition().clone(),
+            crate::generated::path_to_exile::definition().clone(),
         ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 15, "{}: {}", card.name, scenarios.len());

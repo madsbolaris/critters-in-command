@@ -1,0 +1,47 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4e9bc661bc6d71c7e3dc6063e8bab11aef9ae8f7be312b866e22a24d616efe5c",
+  "adapter_source_sha256": "f6a74483f3f222a7571b85f4f43c5183aeac18d787b2ccac3a41085ec56f0871",
+  "prompt_sha256": "9e62aa8fe64311df55c9732d227450e865fe9b359b5888415746015d22480d6e",
+  "scenarios": {
+    "exile-gain": {
+      "method": "exilesACreatureAndItsControllerGainsLife",
+      "status": "passed",
+      "semantics": [
+        "exile target creature: it moves to exile, not the graveyard",
+        "its controller gains life equal to its power",
+        "mana cost {W}"
+      ]
+    },
+    "own-creature": {
+      "method": "exilingYourOwnCreatureGainsYouLife",
+      "status": "passed",
+      "semantics": [
+        "it can target its controller's own creature",
+        "the creature's controller is the one who gains life"
+      ]
+    },
+    "zero-power": {
+      "method": "zeroPowerCreatureGainsNoLife",
+      "status": "passed",
+      "semantics": [
+        "a creature with 0 power gives no life"
+      ]
+    },
+    "current-power": {
+      "method": "lifeUsesTheCreaturesCurrentPower",
+      "status": "passed",
+      "semantics": [
+        "the life gained is the creature's current power, including a pump"
+      ]
+    },
+    "needs-target": {
+      "method": "notCastableWithoutACreature",
+      "status": "passed",
+      "semantics": [
+        "it targets a creature: not castable with only noncreature permanents"
+      ]
+    }
+  }
+}

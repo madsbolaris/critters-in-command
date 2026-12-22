@@ -1,0 +1,43 @@
+{
+  "card": "Path to Exile",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "exile-search",
+      "method": "exilesACreatureAndItsControllerFetchesABasicTapped",
+      "semantics": [
+        "exile target creature: it moves to exile, not the graveyard",
+        "its controller may search for a basic land card; it enters tapped under that player's control",
+        "mana cost {W}"
+      ]
+    },
+    {
+      "id": "decline",
+      "method": "controllerMayDeclineTheSearch",
+      "semantics": [
+        "the search is optional: declining puts no land onto the battlefield"
+      ]
+    },
+    {
+      "id": "own-creature",
+      "method": "exilingYourOwnCreatureLetsYouSearch",
+      "semantics": [
+        "it can target its controller's own creature; that player searches their own library"
+      ]
+    },
+    {
+      "id": "no-life",
+      "method": "noLifeIsGained",
+      "semantics": [
+        "no life is gained or lost"
+      ]
+    },
+    {
+      "id": "needs-target",
+      "method": "notCastableWithoutACreature",
+      "semantics": [
+        "it targets a creature: not castable with only noncreature permanents"
+      ]
+    }
+  ]
+}

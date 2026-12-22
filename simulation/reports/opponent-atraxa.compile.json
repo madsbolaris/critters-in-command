@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 23,
-  "unsupported_cards": 77,
+  "supported_cards": 26,
+  "unsupported_cards": 74,
   "cards": [
     {
       "name": "Atraxa, Praetors' Voice",
@@ -1193,9 +1193,54 @@
     {
       "name": "Counterspell",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect CounterTargetEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Counterspell",
+        "mana_cost": [
+          "Blue",
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Stack"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CounterTargetSpell"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cyclonic Rift",
@@ -1214,9 +1259,56 @@
     {
       "name": "Path to Exile",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect ExileTargetEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Path to Exile",
+        "mana_cost": [
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ExileTarget",
+              "TargetControllerMaySearchBasicLandOntoBattlefieldTapped"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Ripples of Potential",
@@ -1228,15 +1320,61 @@
     {
       "name": "Swords to Plowshares",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect ExileAndGainLifeEqualPowerTargetEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Swords to Plowshares",
+        "mana_cost": [
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "ExileTargetControllerGainsLifeEqualPower"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Teferi's Protection",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped expression after LifeTotalCantChangeControllerEffect constructor",
+      "detail": "unmapped spell effect LifeTotalCantChangeControllerEffect(Duration.UntilYourNextTurn)",
       "definition": null
     },
     {

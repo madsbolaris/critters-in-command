@@ -141,6 +141,7 @@ enum Shape {
     Reckless,
     Gamble,
     DemonicTutor,
+    Counter,
     Jeska,
 }
 
@@ -148,6 +149,7 @@ enum Shape {
 pub(super) fn owns_ability(ability: &Ability) -> bool {
     crate::ir::is_random_spell_family_part(ability)
         || crate::ir::is_jeskas_will_family_part(ability)
+        || ability.effects.contains(&Effect::CounterTargetSpell)
 }
 
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
@@ -164,6 +166,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_demonic_tutor_card(card) {
         return Some(Some(Shape::DemonicTutor));
+    }
+    if crate::ir::is_counter_target_spell_card(card) {
+        return Some(Some(Shape::Counter));
     }
     if crate::ir::is_jeskas_will_card(card) {
         return Some(Some(Shape::Jeska));
@@ -723,6 +728,133 @@ fn reckless_cases() -> Vec<Case> {
     ]
 }
 
+/// Counterspell's and Negate's cases, in Tibalt's Trickery's world (0 and 4: the counter
+/// under test in A's hand; 1 Bears, 2 Murder Bolt, 3 Tyrranax Rex in B's hand; 5 Lion on
+/// A's battlefield; 6 Bears in A's hand). The same scripts run for both cards: Negate's
+/// noncreature filter makes its casts at creature spells illegal.
+fn counter_cases() -> Vec<Case> {
+    use RsRole::*;
+    use RsStep::*;
+    let world = || trickery_world(&[Island]);
+    let bears = CastCreature {
+        index: 1,
+        player: 1,
+    };
+    let bolt_on_lion = cast(2, 1, vec![5]);
+    vec![
+        (
+            "counters-a-creature-spell",
+            two_player(
+                world(),
+                vec![bears.clone(), cast(0, 0, vec![1]), ResolveAll],
+            ),
+            vec!["effect.counter", "target.spell", "filter.noncreature"],
+        ),
+        (
+            "counters-a-noncreature-spell",
+            two_player(
+                world(),
+                vec![bolt_on_lion.clone(), cast(0, 0, vec![2]), ResolveAll],
+            ),
+            vec!["effect.counter", "target.spell", "filter.noncreature"],
+        ),
+        (
+            "uncounterable-spell-stays",
+            two_player(
+                world(),
+                vec![
+                    CastCreature {
+                        index: 3,
+                        player: 1,
+                    },
+                    cast(0, 0, vec![3]),
+                    ResolveAll,
+                ],
+            ),
+            vec!["counter.prevented"],
+        ),
+        (
+            "target-gone-does-nothing",
+            two_player(
+                world(),
+                vec![bolt_on_lion.clone(), cast(0, 0, vec![2]), Exile(2), Resolve],
+            ),
+            vec!["target.legality"],
+        ),
+        (
+            "second-counter-fizzles",
+            two_player(
+                world(),
+                vec![
+                    bolt_on_lion.clone(),
+                    cast(0, 0, vec![2]),
+                    cast(4, 0, vec![2]),
+                    Resolve,
+                    Resolve,
+                ],
+            ),
+            vec!["target.legality", "effect.counter"],
+        ),
+        (
+            "counters-a-counter",
+            two_player(
+                world(),
+                vec![
+                    bolt_on_lion.clone(),
+                    cast(0, 0, vec![2]),
+                    cast(4, 0, vec![0]),
+                    ResolveAll,
+                ],
+            ),
+            vec!["effect.counter", "target.spell"],
+        ),
+        (
+            "counters-own-spell",
+            two_player(
+                world(),
+                vec![
+                    CastCreature {
+                        index: 6,
+                        player: 0,
+                    },
+                    cast(0, 0, vec![6]),
+                    ResolveAll,
+                ],
+            ),
+            vec!["effect.counter", "player.controller"],
+        ),
+        (
+            "no-target-rejected",
+            two_player(world(), vec![cast(0, 0, vec![])]),
+            vec!["target.spell"],
+        ),
+        (
+            "permanent-target-rejected",
+            two_player(world(), vec![cast(0, 0, vec![5])]),
+            vec!["target.spell"],
+        ),
+        (
+            "commander-spell-fails-closed",
+            two_player(
+                {
+                    let mut world = world();
+                    world.push(card(Commander, 1, RsZone::Hand));
+                    world
+                },
+                vec![
+                    CastCreature {
+                        index: 8,
+                        player: 1,
+                    },
+                    cast(0, 0, vec![8]),
+                    Resolve,
+                ],
+            ),
+            vec!["commander.fail-closed"],
+        ),
+    ]
+}
+
 /// Demonic Tutor's cases: the Gamble world, resolved with a plain search answer: any card is
 /// tutored (unrevealed, the library shuffled), nothing is discarded, and the search cannot be
 /// declined while the library has a card.
@@ -1267,6 +1399,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Reckless => ("reckless-handling", reckless_cases()),
         Shape::Gamble => ("gamble", gamble_cases()),
         Shape::DemonicTutor => ("demonic-tutor", demonic_tutor_cases()),
+        Shape::Counter => ("counter", counter_cases()),
         Shape::Jeska => ("jeskas-will", jeska_cases()),
     };
     Some(
@@ -1832,6 +1965,69 @@ mod tests {
             reck("nonartifact-search-rejected").error,
             Some(EngineError::Game(_))
         ));
+    }
+
+    fn counter_card(negate: bool) -> CardDefinition {
+        if negate {
+            crate::generated::negate::definition().clone()
+        } else {
+            crate::generated::counterspell::definition().clone()
+        }
+    }
+
+    #[test]
+    fn counterspell_and_negate_counter_target_spells() {
+        for negate in [false, true] {
+            let card = counter_card(negate);
+            card.validate().unwrap();
+            let play = |id: &str| play(&card, counter_cases(), id);
+            // A creature spell: Counterspell counters it, Negate cannot target it.
+            let creature = play("counters-a-creature-spell");
+            if negate {
+                assert!(creature.error.is_some());
+                assert_eq!(creature.zone(1), game::Zone::Stack);
+            } else {
+                assert_eq!(creature.error, None);
+                assert_eq!(creature.zone(1), graveyard(1));
+                assert_eq!(creature.zone(0), graveyard(0));
+            }
+            // A noncreature spell: both counter it, so the Lion survives.
+            let bolt = play("counters-a-noncreature-spell");
+            assert_eq!(bolt.error, None);
+            assert_eq!(bolt.zone(2), graveyard(1));
+            assert_eq!(bolt.zone(5), game::Zone::Battlefield);
+            // Tyrranax Rex can't be countered: Counterspell resolves and Rex still enters.
+            let rex = play("uncounterable-spell-stays");
+            if !negate {
+                assert_eq!(rex.error, None);
+                assert_eq!(rex.zone(3), game::Zone::Battlefield);
+                assert!(
+                    rex.state
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, Event::CounterPrevented(_)))
+                );
+            }
+            // The target left the stack: the counter does nothing.
+            let gone = play("target-gone-does-nothing");
+            assert_eq!(gone.error, None);
+            assert_eq!(gone.zone(0), graveyard(0));
+            assert_eq!(gone.state.events.last(), Some(&Event::AbilityFizzled));
+            // Two counters at one spell: the second (on top) counters it, the first fizzles.
+            let second = play("second-counter-fizzles");
+            assert_eq!(second.error, None);
+            assert_eq!(second.zone(2), graveyard(1));
+            assert_eq!(second.zone(0), graveyard(0));
+            assert_eq!(second.zone(4), graveyard(0));
+            // Countering the counter lets Murder Bolt resolve: the Lion dies.
+            let counter = play("counters-a-counter");
+            assert_eq!(counter.error, None);
+            assert_eq!(counter.zone(0), graveyard(0));
+            assert_eq!(counter.zone(5), graveyard(0));
+            // Targets that are not spells are rejected.
+            assert!(play("no-target-rejected").error.is_some());
+            assert!(play("permanent-target-rejected").error.is_some());
+        }
     }
 
     #[test]

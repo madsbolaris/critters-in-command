@@ -1294,6 +1294,32 @@ pub fn flail_fanatic_vaultborn_mutations(card: &CardDefinition) -> Vec<SemanticM
                 card.abilities[0].targets = vec![crate::ir::stack_object_target()];
             }),
         ]
+    } else if crate::ir::is_counter_target_spell_card(card) {
+        structural_edits = vec![("the counter costs {2}{U}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(2), ManaSymbol::Blue];
+        })];
+        vec![
+            ("the spell-type filter is swapped", |card| {
+                let target = &mut card.abilities[0].targets[0];
+                *target = if *target == crate::ir::stack_object_target() {
+                    crate::ir::noncreature_spell_target()
+                } else {
+                    crate::ir::stack_object_target()
+                };
+            }),
+            ("it targets a permanent", |card| {
+                card.abilities[0].targets = vec![crate::ir::any_permanent_target()];
+            }),
+            ("it counters nothing", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("it destroys its target instead", |card| {
+                card.abilities[0].effects = vec![E::DestroyTarget];
+            }),
+            ("it has no target", |card| {
+                card.abilities[0].targets.clear();
+            }),
+        ]
     } else if crate::ir::is_demonic_tutor_card(card) {
         structural_edits = vec![("Demonic Tutor costs {B}", |card| {
             card.mana_cost = vec![ManaSymbol::Black];
@@ -3494,6 +3520,59 @@ pub fn spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                     ability.targets[0].filter.token = Some(false);
                 }),
             ]
+        } else if crate::ir::is_exile_removal_spell(ability) {
+            let mut edits: Vec<(&'static str, Edit)> = vec![
+                ("target any permanent", |ability| {
+                    ability.targets[0].filter.card_types.clear();
+                }),
+                ("target only opponents' creatures", |ability| {
+                    ability.targets[0].filter.controller = Some(ControllerPredicate::Opponent);
+                }),
+                ("target only nontoken creatures", |ability| {
+                    ability.targets[0].filter.token = Some(false);
+                }),
+            ];
+            if ability.effects == [Effect::ExileTargetControllerGainsLifeEqualPower] {
+                edits.extend([
+                    (
+                        "Swords gains no life",
+                        (|ability| {
+                            ability.effects = vec![Effect::ExileTarget];
+                        }) as Edit,
+                    ),
+                    ("Swords destroys instead of exiling", |ability| {
+                        ability.effects = vec![Effect::DestroyTarget];
+                    }),
+                    (
+                        "Swords lets the controller fetch a basic instead",
+                        |ability| {
+                            ability.effects = vec![
+                                Effect::ExileTarget,
+                                Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped,
+                            ];
+                        },
+                    ),
+                ]);
+            } else {
+                edits.extend([
+                    (
+                        "Path offers no search",
+                        (|ability| {
+                            ability.effects.remove(1);
+                        }) as Edit,
+                    ),
+                    ("Path destroys instead of exiling", |ability| {
+                        ability.effects[0] = Effect::DestroyTarget;
+                    }),
+                    ("Path exiles nothing", |ability| {
+                        ability.effects.remove(0);
+                    }),
+                    ("Path gains life instead of searching", |ability| {
+                        ability.effects = vec![Effect::ExileTargetControllerGainsLifeEqualPower];
+                    }),
+                ]);
+            }
+            edits
         } else if crate::ir::is_krosan_grip_spell(ability) {
             vec![
                 ("Grip destroys nothing", |ability| {

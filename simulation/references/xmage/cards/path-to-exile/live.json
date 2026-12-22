@@ -1,0 +1,46 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5adbc83af1033fdd8a0538a734c23c0228ae1b3c39ceab2e6dfe4f0163593430",
+  "adapter_source_sha256": "9a252d27505f7edb36ef834ffb2e5f228102621909571656a37d41273a08bfac",
+  "prompt_sha256": "fa11d6f430379afc73601243cc89ba4351ca8a6c924532ebbf963e68d79ab8ae",
+  "scenarios": {
+    "exile-search": {
+      "method": "exilesACreatureAndItsControllerFetchesABasicTapped",
+      "status": "passed",
+      "semantics": [
+        "exile target creature: it moves to exile, not the graveyard",
+        "its controller may search for a basic land card; it enters tapped under that player's control",
+        "mana cost {W}"
+      ]
+    },
+    "decline": {
+      "method": "controllerMayDeclineTheSearch",
+      "status": "passed",
+      "semantics": [
+        "the search is optional: declining puts no land onto the battlefield"
+      ]
+    },
+    "own-creature": {
+      "method": "exilingYourOwnCreatureLetsYouSearch",
+      "status": "passed",
+      "semantics": [
+        "it can target its controller's own creature; that player searches their own library"
+      ]
+    },
+    "no-life": {
+      "method": "noLifeIsGained",
+      "status": "passed",
+      "semantics": [
+        "no life is gained or lost"
+      ]
+    },
+    "needs-target": {
+      "method": "notCastableWithoutACreature",
+      "status": "passed",
+      "semantics": [
+        "it targets a creature: not castable with only noncreature permanents"
+      ]
+    }
+  }
+}

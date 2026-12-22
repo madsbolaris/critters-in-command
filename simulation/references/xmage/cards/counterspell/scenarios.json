@@ -1,0 +1,52 @@
+{
+  "card": "Counterspell",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "noncreature",
+      "method": "countersANoncreatureSpell",
+      "semantics": [
+        "counter target spell: a noncreature spell is put into its owner's graveyard",
+        "its effect never happens"
+      ]
+    },
+    {
+      "id": "uncounterable",
+      "method": "uncounterableSpellStillResolves",
+      "semantics": [
+        "a spell that can't be countered stays on the stack and resolves",
+        "the counter still resolves and goes to the graveyard"
+      ]
+    },
+    {
+      "id": "counter-the-counter",
+      "method": "counteringTheCounterLetsTheSpellResolve",
+      "semantics": [
+        "a counterspell on the stack is a spell it can target",
+        "the countered counter does nothing"
+      ]
+    },
+    {
+      "id": "needs-target",
+      "method": "notCastableWithoutASpellToTarget",
+      "semantics": [
+        "it targets a spell: not castable with an empty stack"
+      ]
+    },
+    {
+      "id": "creature",
+      "method": "countersACreatureSpell",
+      "semantics": [
+        "any spell: a creature spell can be countered",
+        "mana cost {U}{U}"
+      ]
+    },
+    {
+      "id": "own-spell",
+      "method": "countersItsControllersOwnSpell",
+      "semantics": [
+        "it can target its controller's own spell"
+      ]
+    }
+  ]
+}

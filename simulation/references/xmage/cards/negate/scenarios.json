@@ -1,0 +1,52 @@
+{
+  "card": "Negate",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "noncreature",
+      "method": "countersANoncreatureSpell",
+      "semantics": [
+        "counter target spell: a noncreature spell is put into its owner's graveyard",
+        "its effect never happens"
+      ]
+    },
+    {
+      "id": "uncounterable",
+      "method": "uncounterableSpellStillResolves",
+      "semantics": [
+        "a spell that can't be countered stays on the stack and resolves",
+        "the counter still resolves and goes to the graveyard"
+      ]
+    },
+    {
+      "id": "counter-the-counter",
+      "method": "counteringTheCounterLetsTheSpellResolve",
+      "semantics": [
+        "a counterspell on the stack is a spell it can target",
+        "the countered counter does nothing"
+      ]
+    },
+    {
+      "id": "needs-target",
+      "method": "notCastableWithoutASpellToTarget",
+      "semantics": [
+        "it targets a spell: not castable with an empty stack"
+      ]
+    },
+    {
+      "id": "no-creature",
+      "method": "cannotTargetACreatureSpell",
+      "semantics": [
+        "noncreature spell filter: a creature spell is not a legal target",
+        "mana cost {1}{U} not spent"
+      ]
+    },
+    {
+      "id": "own-spell",
+      "method": "countersItsControllersOwnNoncreatureSpell",
+      "semantics": [
+        "it can target its controller's own noncreature spell"
+      ]
+    }
+  ]
+}
