@@ -1,3 +1,18 @@
+## Mystic Forge + The One Ring draw Dec 22, 2026 — Forge top-casts/exile, Ring burden draw; mean 8.8135 -> 8.7890 (2k)
+Shortcut audit #10 (Forge/Ring part) removed. New `src/goldfish/forge_ring.rs`: the Forge
+top card is playable (artifact or colorless, mana, sorcery timing; preferred on cast-priority
+ties); the Forge exiles a dead top card (never-played, or a land with 2 lands in hand) for 1
+life. The Ring draws at instant speed on opponents' turns (an opponent-turn window after each
+untap step, so Unwinding Clock gives one draw per opponent turn) while 3 upkeeps of burden
+leave more than 10 life and the library keeps 5 plus one card per nonland permanent. Burden
+upkeep loss counted. A/B: own-turn Ring draws, draw-instead-of-attack, hand caps, top-first,
+and exile variants were all slower. 2k: 8.8135 -> 8.7890, by t10 92.60%, hash b8b4c7f0
+(--max-turns 20); 9,999: 8.8301 -> 8.8037, by t10 93.05%, p95 11, hash b41e9f22
+(--max-turns 25), 58.8 s (baseline 57.2 s). Forge only 8.8154, Ring only 8.8186 (9,999). 2
+empty-library games in 9,999 (baseline 1). Gates: fmt, clippy -D warnings, cargo test (696
+lib + integration suites, 1 ignored), Python 35/35, verify-phase1 OK; the live bundle was not
+needed (no definitions changed). Report: reports/forge-ring.md.
+
 ## Etali, Primal Conqueror + Urza's Saga Dec 21, 2026 — both played; mean 9.055 -> 8.815 (2k)
 Shortcut audit #8/#9 removed. New `src/goldfish/etali_saga.rs`: full Saga model (lore
 counters, chapters I-III, gained abilities per object, chapter III {0}/{1} artifact search

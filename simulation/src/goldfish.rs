@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod etali_saga;
+mod forge_ring;
 mod metrics;
 mod opponent;
 pub(crate) mod oracle;
@@ -445,8 +446,7 @@ fn resolve_top_ability(
                 }
                 // The One Ring's "you lose 1 life for each burden counter on The One Ring"
                 // (`ir::is_one_ring_upkeep_trigger`): life loss, not damage, so protection
-                // does not stop it. The goldfish never activates the burden draw
-                // (`is_cast_only_ring`), so the count is normally zero; it is still read.
+                // does not stop it. Burden comes from the draw (`forge_ring::activate_ring_draw`).
                 Effect::ControllerLosesLifePerSourceCounter { counter } => {
                     let source = ability
                         .source
@@ -462,6 +462,9 @@ fn resolve_top_ability(
                         .copied()
                         .unwrap_or_default();
                     let loss = i32::try_from(count).context("counter count exceeds i32")?;
+                    if ability.controller == GOLDFISH_PLAYER {
+                        forge_ring::count(&mut next, "ring-burden-life-lost", count as usize);
+                    }
                     let life = next.state.player(ability.controller)?.life;
                     next.state.player_mut(ability.controller)?.life =
                         life.checked_sub(loss).context("life loss underflow")?;
@@ -1508,7 +1511,7 @@ fn is_trumpeting_carnosaur(card: &CardDefinition) -> bool {
 
 /// The One Ring is cast like any castable nonland permanent (with Bello, Bard of the Brambles
 /// it is a mana value 4 artifact that becomes a 4/4 attacker on the goldfish's turns; exact,
-/// `ir::is_the_one_ring_card`). Every part runs as printed except the optional draw:
+/// `ir::is_the_one_ring_card`). Every part runs as printed:
 ///
 /// - indestructible: computed by `dynamic_characteristics` (nothing destroys it here);
 /// - "when The One Ring enters, if you cast it, you gain protection from everything until
@@ -1520,8 +1523,8 @@ fn is_trumpeting_carnosaur(card: &CardDefinition) -> bool {
 ///   no goldfish counterpart (passive opponents never target, and nothing enchants players);
 /// - the burden upkeep trigger resolves through `run_step_triggers` and loses 1 life per
 ///   burden counter (life loss, not damage, so protection doesn't stop it);
-/// - the `{T}` burden draw is never activated (`activate_next_ability` skips it): a legal
-///   under-use; the Ring attacks instead, so it never has a burden counter.
+/// - the `{T}` burden draw runs only through `forge_ring::activate_ring_draw` (policy in
+///   `goldfish/forge_ring.rs`; `activate_next_ability` skips it).
 fn is_cast_only_ring(card: &CardDefinition) -> bool {
     crate::ir::is_the_one_ring_card(card)
 }
@@ -1857,17 +1860,14 @@ fn is_held_random_spell_card(card: &CardDefinition) -> bool {
 
 /// Belbe's Portal and Mystic Forge are cast like any castable nonland permanent (with Bello,
 /// Bard of the Brambles each is a mana value 4+ artifact that becomes a 4/4 attacker on the
-/// goldfish's turns), but none of their abilities is ever used (each card is exact,
-/// `ir::is_belbes_portal_card`, `ir::is_mystic_forge_card`). Every use is optional, so never
-/// using one is a legal under-use, never an approximation:
+/// goldfish's turns); `activate_next_ability` never activates either (each card is exact,
+/// `ir::is_belbes_portal_card`, `ir::is_mystic_forge_card`):
 ///
 /// - Belbe's Portal: the as-enters creature-type choice is made but never recorded, because
 ///   its only reader is the `{3},{T}` put-from-hand activation, which the goldfish never
-///   activates (`activate_next_ability` skips it): the chosen type can affect nothing;
-/// - Mystic Forge: looking at the top card any time and casting artifact and colorless spells
-///   from the top of the library are permissions the goldfish never takes (it plays only from
-///   hand, and the hidden top card never informs a decision), and its `{T}, pay 1 life` exile
-///   is never activated (`activate_next_ability` skips it).
+///   activates (optional, so a legal under-use): the chosen type can affect nothing;
+/// - Mystic Forge: looking at the top card, casting artifact and colorless spells from the
+///   top of the library, and the `{T}, pay 1 life` exile all run through `forge_ring`.
 fn is_cast_only_portal_forge_card(card: &CardDefinition) -> bool {
     crate::ir::is_belbes_portal_card(card) || crate::ir::is_mystic_forge_card(card)
 }
@@ -4056,9 +4056,10 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
                         && !crate::ir::is_crew_ability(ability)
                         // Aggravated Assault: `activate_aggravated_assault` only.
                         && !crate::ir::is_aggravated_assault_ability(ability)
-                        // Belbe's Portal's and Mystic Forge's activations are never used.
+                        // Belbe's Portal's activation is never used; Mystic Forge's exile:
+                        // `forge_ring::activate_forge_exile` only.
                         && !is_cast_only_portal_forge_card(&simulation.definitions[source])
-                        // The One Ring's burden draw is never activated.
+                        // The One Ring's burden draw: `forge_ring::activate_ring_draw` only.
                         && !crate::ir::is_one_ring_draw_ability(ability)
                         // Fanatic of Rhonas's eternalize works only from the graveyard.
                         && !crate::ir::is_fanatic_of_rhonas_eternalize(ability)
@@ -4358,6 +4359,7 @@ fn cast_coercive_portal(simulation: &mut Simulation) -> Result<bool> {
             spell_may_spend_restricted_mana(&next.definitions[&card]),
         )?;
         record_spell_cast(&mut next, &cost.symbols, cost.additional_generic)?;
+        forge_ring::note_cast_origin(&mut next, card)?;
         next.state.move_card(card, Zone::Stack)?;
         next.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
         resolve_colorless_cast_triggers(&mut next, card)?;
@@ -5557,6 +5559,12 @@ fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
             if simulation.outcome != GoldfishOutcome::TurnLimit {
                 return Ok(());
             }
+            // The goldfish's instant-speed actions on this opponent's turn (The One Ring's
+            // draw, Mystic Forge's exile; Unwinding Clock untapped them in this untap step).
+            forge_ring::opponent_turn_window(simulation)?;
+            if simulation.outcome != GoldfishOutcome::TurnLimit {
+                return Ok(());
+            }
             finish_active_turn(simulation)?;
         }
     }
@@ -5849,6 +5857,15 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
     let mut activations = 0usize;
     let mut assault_activated = false;
     loop {
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
+        // Mystic Forge's exile of a dead top card comes before lands and casts, so the card it
+        // reveals can be used this phase (each taps the Forge: this terminates). The One
+        // Ring draws only on the opponents' turns (`forge_ring::opponent_turn_window`).
+        if gated(simulation, "forge-exile", forge_ring::activate_forge_exile)? {
+            continue;
+        }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
@@ -7886,6 +7903,7 @@ fn cast_card_now(simulation: &mut Simulation, card: CardInstanceId) -> Result<bo
         spell_may_spend_restricted_mana(definition),
     )?;
     record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
+    forge_ring::note_cast_origin(simulation, card)?;
     let definition = &simulation.definitions[&card];
     let is_spell = definition.card_types.contains(&CardType::Sorcery);
     let effects = if is_spell {
@@ -8133,9 +8151,11 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         let engine = is_engine_first_card(definition);
         let value = mana_value(&definition.mana_cost)?;
         // Among equal priorities, a card playable from exile goes first: its permission ends
-        // this turn, while a hand card keeps.
-        let from_exile = simulation.state.zone_of(*card)? == Zone::Exile;
-        cards.push((std::cmp::Reverse((engine, ramp, value, from_exile)), *card));
+        // this turn, while a hand card keeps. So does the top of the library under Mystic
+        // Forge: casting it reveals the next card, which may be castable too.
+        let zone = simulation.state.zone_of(*card)?;
+        let elsewhere = zone == Zone::Exile || zone == Zone::Library(GOLDFISH_PLAYER);
+        cards.push((std::cmp::Reverse((engine, ramp, value, elsewhere)), *card));
     }
     // A stable sort keeps hand order among equal priorities.
     cards.sort_by_key(|(priority, _)| *priority);
@@ -8144,7 +8164,8 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
 
 /// The cards the goldfish player may play now from where they are: the hand, in hand order,
 /// then the exiled cards it may play this turn (Bonehoard Dracosaur's,
-/// `GameState::may_play_from_exile`), in exile order.
+/// `GameState::may_play_from_exile`), in exile order, then the top card of the library if a
+/// Mystic Forge lets it be cast (`forge_ring::forge_castable_top`).
 fn playable_cards(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
     let mut cards = simulation
         .state
@@ -8157,6 +8178,9 @@ fn playable_cards(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         {
             cards.push(*card);
         }
+    }
+    if let Some(top) = forge_ring::forge_castable_top(simulation)? {
+        cards.push(top);
     }
     Ok(cards)
 }
@@ -17758,6 +17782,193 @@ mod tests {
         assert!(!activate_next_ability(&mut simulation).unwrap());
         assert!(!simulation.state.object(ring).unwrap().tapped);
         assert_eq!(library_size(&simulation), library);
+    }
+
+    fn mystic_forge() -> CardDefinition {
+        crate::generated::mystic_forge::definition().clone()
+    }
+
+    fn library_top(simulation: &mut Simulation, card: CardDefinition) -> CardInstanceId {
+        let card = register_zone(
+            simulation,
+            card,
+            GOLDFISH_PLAYER,
+            Zone::Library(GOLDFISH_PLAYER),
+        );
+        assert_eq!(
+            simulation
+                .state
+                .cards_in(Zone::Library(GOLDFISH_PLAYER))
+                .last(),
+            Some(&card)
+        );
+        card
+    }
+
+    fn burden(simulation: &Simulation, ring: CardInstanceId) -> u32 {
+        simulation
+            .state
+            .object(ring)
+            .unwrap()
+            .counters
+            .get("burden")
+            .copied()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn mystic_forge_casts_an_artifact_from_the_top_of_the_library_with_mana() {
+        let mut simulation = uprising_game(8);
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        let top = library_top(&mut simulation, mana_rock("Top Rock", 2));
+        add_green(&mut simulation, 2);
+        // Without a Forge the top card is hidden and never playable.
+        assert!(!playable_cards(&simulation).unwrap().contains(&top));
+        assert!(!cast_next_permanent(&mut simulation).unwrap());
+        let forge = register_battlefield(&mut simulation, mystic_forge());
+        assert!(playable_cards(&simulation).unwrap().contains(&top));
+        assert!(cast_next_permanent(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(top).unwrap(), Zone::Battlefield);
+        assert_eq!(simulation.metrics.forge_ring["forge-top-casts"], 1);
+        // A Forge whose abilities were removed grants nothing.
+        let next = library_top(&mut simulation, mana_rock("Next Rock", 0));
+        simulation.state.set_abilities_removed(forge, true).unwrap();
+        assert!(!playable_cards(&simulation).unwrap().contains(&next));
+        simulation
+            .state
+            .set_abilities_removed(forge, false)
+            .unwrap();
+        assert!(playable_cards(&simulation).unwrap().contains(&next));
+        // Lands and colored nonartifact cards on top are not castable from there.
+        let land = library_top(&mut simulation, forest());
+        assert!(!playable_cards(&simulation).unwrap().contains(&land));
+        let mut green = creature("Green Bear", 2);
+        green.mana_cost = vec![ManaSymbol::Green];
+        let green = library_top(&mut simulation, green);
+        assert!(!playable_cards(&simulation).unwrap().contains(&green));
+        // Not on an opponent's turn (sorcery timing): the cast paths refuse it.
+        let rock = library_top(&mut simulation, mana_rock("Late Rock", 0));
+        finish_active_turn(&mut simulation).unwrap();
+        assert!(!cast_coercive_portal(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(rock).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+    }
+
+    #[test]
+    fn mystic_forge_exiles_only_a_dead_top_card_for_one_life() {
+        let mut simulation = uprising_game(8);
+        let forge = register_battlefield(&mut simulation, mystic_forge());
+        finish_active_turn(&mut simulation).unwrap();
+        assert_ne!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+        let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+        // A land on top with fewer than two lands in hand is live: kept.
+        let top = simulation
+            .state
+            .cards_in(Zone::Library(GOLDFISH_PLAYER))
+            .last()
+            .copied()
+            .unwrap();
+        hand_card(&mut simulation, forest());
+        assert!(!forge_ring::activate_forge_exile(&mut simulation).unwrap());
+        hand_card(&mut simulation, forest());
+        assert!(forge_ring::activate_forge_exile(&mut simulation).unwrap());
+        assert_eq!(simulation.state.zone_of(top).unwrap(), Zone::Exile);
+        assert!(tapped(&simulation, forge));
+        assert_eq!(
+            simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+            life - 1
+        );
+        // Tapped: no second exile.
+        assert!(!forge_ring::activate_forge_exile(&mut simulation).unwrap());
+        // A castable artifact on top is never exiled.
+        simulation.state.set_tapped(forge, false).unwrap();
+        let rock = library_top(&mut simulation, mana_rock("Live Rock", 2));
+        assert!(!forge_ring::activate_forge_exile(&mut simulation).unwrap());
+        assert_eq!(
+            simulation.state.zone_of(rock).unwrap(),
+            Zone::Library(GOLDFISH_PLAYER)
+        );
+        // The life floor holds: no payment that leaves 10 or less.
+        library_top(&mut simulation, forest());
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 11;
+        assert!(!forge_ring::activate_forge_exile(&mut simulation).unwrap());
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 12;
+        assert!(forge_ring::activate_forge_exile(&mut simulation).unwrap());
+    }
+
+    #[test]
+    fn one_ring_draws_per_burden_counter_on_opponent_turns_within_life_and_library() {
+        let mut simulation = uprising_game(30);
+        let ring = register_battlefield(&mut simulation, the_one_ring());
+        transition_to(&mut simulation, Phase::PrecombatMain, Step::Main).unwrap();
+        // Never on the goldfish's own turn.
+        assert!(!forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        assert!(!activate_next_ability(&mut simulation).unwrap());
+        finish_active_turn(&mut simulation).unwrap();
+        let hand =
+            |simulation: &Simulation| simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len();
+        let (library, in_hand) = (library_size(&simulation), hand(&simulation));
+        assert!(forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        assert_eq!(burden(&simulation, ring), 1);
+        assert_eq!(hand(&simulation), in_hand + 1);
+        assert!(!forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        simulation.state.set_tapped(ring, false).unwrap();
+        assert!(forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        assert_eq!(burden(&simulation, ring), 2);
+        assert_eq!(library_size(&simulation), library - 3);
+        assert_eq!(simulation.metrics.forge_ring["ring-cards-drawn"], 3);
+        assert_eq!(simulation.metrics.forge_ring["ring-draw-activations"], 2);
+        // Life: burden 3 over three upkeeps from 19 life would leave 10: refused.
+        simulation.state.set_tapped(ring, false).unwrap();
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 19;
+        assert!(!forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        simulation.state.player_mut(GOLDFISH_PLAYER).unwrap().life = 20;
+        // Library: 3 draws + 5 reserve + 1 nonland permanent (the Ring) = 9 cards needed.
+        while library_size(&simulation) > 8 {
+            draw_cards(&mut simulation, 1).unwrap();
+        }
+        assert!(!forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        library_top(&mut simulation, forest());
+        assert!(forge_ring::activate_ring_draw(&mut simulation).unwrap());
+        assert_eq!(burden(&simulation, ring), 3);
+        assert_eq!(library_size(&simulation), 6);
+    }
+
+    #[test]
+    fn unwinding_clock_lets_the_ring_draw_on_every_opponent_turn() {
+        for with_clock in [false, true] {
+            let mut simulation = prepare_game(&deterministic_deck(), 0, 47).unwrap();
+            let ring = register_battlefield(&mut simulation, the_one_ring());
+            if with_clock {
+                register_battlefield(
+                    &mut simulation,
+                    crate::generated::unwinding_clock::definition().clone(),
+                );
+            }
+            play_turns(&mut simulation, 1).unwrap();
+            assert_eq!(simulation.state.turn.active_player, GOLDFISH_PLAYER);
+            // The Ring (no Bello: never an attacker) is untapped through the goldfish's turn:
+            // one draw without a Clock, one per opponent turn with it.
+            assert_eq!(burden(&simulation, ring), if with_clock { 3 } else { 1 });
+            assert_eq!(
+                simulation.metrics.forge_ring["ring-cards-drawn"],
+                if with_clock { 6 } else { 1 }
+            );
+            // The next upkeep loses one life per burden counter.
+            let life = simulation.state.player(GOLDFISH_PLAYER).unwrap().life;
+            assert!(beginning_phase(&mut simulation).unwrap());
+            let lost = if with_clock { 3 } else { 1 };
+            assert_eq!(
+                simulation.state.player(GOLDFISH_PLAYER).unwrap().life,
+                life - lost
+            );
+            assert_eq!(
+                simulation.metrics.forge_ring["ring-burden-life-lost"],
+                lost as usize
+            );
+        }
     }
 
     fn immortal_sun() -> CardDefinition {
