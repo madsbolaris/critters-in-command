@@ -64,6 +64,9 @@ struct Tape {
     skipped_gates: Vec<&'static str>,
     /// Per main phase: individual activations skipped (`skip_named`).
     skipped_named: Vec<String>,
+    /// The Cast decision made before mana was tapped (`activate_available_mana`): the name of
+    /// the spell `cast_next_permanent` casts next.
+    cast_pick: Option<String>,
     /// Damage-progress score at the end of each own turn (`record_progress`).
     progress: Vec<u32>,
     /// Library shuffles so far at the end of each own turn (`record_progress`).
@@ -179,7 +182,23 @@ pub(super) fn begin_main_phase() {
         tape.hold_casts = false;
         tape.skipped_gates.clear();
         tape.skipped_named.clear();
+        tape.cast_pick = None;
     });
+}
+
+/// Record the spell the oracle picked before mana was tapped for it.
+pub(super) fn set_cast_pick(name: String) {
+    with_tape(|tape| tape.cast_pick = Some(name));
+}
+
+/// Take the spell the oracle picked before mana was tapped, if any.
+pub(super) fn take_cast_pick() -> Option<String> {
+    TAPE.with(|tape| {
+        tape.borrow_mut()
+            .as_mut()
+            .filter(|tape| tape.suspended == 0)
+            .and_then(|tape| tape.cast_pick.take())
+    })
 }
 
 pub(super) fn hold_casts() {

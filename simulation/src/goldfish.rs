@@ -4531,6 +4531,39 @@ fn cast_last_resort_spell(simulation: &mut Simulation) -> Result<bool> {
     Ok(false)
 }
 
+/// Oracle-only forcing option "force-early-last-resort": before the precombat land drop, with
+/// the land drop unused and no playable land in hand, cast Jeska's Will / Commune with Dinosaurs
+/// (`cast_last_resort_spell`) so either can find this turn's land. The policy never does this:
+/// as a rule it measured worse (paired 2 x 9,999 fresh seeds, +0.0030 ± 0.0017 turns per game).
+/// A no-op outside oracle mode.
+fn oracle_force_early_last_resort(simulation: &mut Simulation) -> Result<bool> {
+    const NAME: &str = "force-early-last-resort";
+    if !oracle::active()
+        || oracle::gate_skipped(NAME)
+        || simulation.state.turn.phase != Phase::PrecombatMain
+        || simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used
+            >= simulation
+                .state
+                .land_play_limit(GOLDFISH_PLAYER, &simulation.definitions)?
+        || hand_has_playable_land(simulation)
+    {
+        return Ok(false);
+    }
+    let mut probe = simulation.clone();
+    if !oracle::suspended(|| cast_last_resort_spell(&mut probe))? {
+        return Ok(false);
+    }
+    let force = oracle::decide(oracle::DecisionKind::Gate, 2, || {
+        vec![format!("decline {NAME}"), NAME.to_owned()]
+    }) == 1;
+    apply_oracle_resample(&mut simulation.state)?;
+    if !force {
+        oracle::skip_gate(NAME);
+        return Ok(false);
+    }
+    cast_last_resort_spell(simulation)
+}
+
 /// Finale of Devastation (`ir::is_finale_of_devastation_spell` as the single ability of a
 /// sorcery): "{X}{G}{G}: search your library and/or graveyard for a creature card with mana
 /// value X or less and put it onto the battlefield. If you search your library this way,
@@ -6454,6 +6487,12 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
         }
+        if oracle_force_early_last_resort(simulation)? {
+            continue;
+        }
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            break;
+        }
         play_available_lands(simulation)?;
         if simulation.outcome != GoldfishOutcome::TurnLimit {
             break;
@@ -6661,7 +6700,8 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
 
 /// The mana a land (or any permanent) can add (`supported_mana_ability` effects; colorless
 /// included) and whether it would enter tapped now (`SelfEntry` replacements).
-/// Land drop ranking (`play_available_lands`): the hand land that enters untapped, adds the most
+/// Land drop ranking (`play_available_lands`): the hand land that enters untapped, then a first
+/// Forest while a Utopia Sprawl is unplayed (`first_forest_wanted`), then the one that adds the most
 /// colored symbols the castable hand (and the commander in the command zone) needs that no
 /// permanent of the goldfish's already adds, then the most colors; hand order breaks ties. A
 /// fetch land counts the colors of the lands it can find in the library now.
@@ -6682,11 +6722,25 @@ fn best_land_drop(simulation: &Simulation, lands: &[CardInstanceId]) -> Result<C
         }
     }
     let available = battlefield_mana(simulation, GOLDFISH_PLAYER)?;
+    let forest_wanted = first_forest_wanted(simulation)?;
     let mut best = None;
     for card in lands {
         let definition = &simulation.definitions[card];
         let (mut colors, enters_tapped) =
             land_mana_profile(simulation, GOLDFISH_PLAYER, definition)?;
+        let forest = forest_wanted
+            && (definition.subtypes.contains(&Subtype::Forest)
+                || crate::ir::is_yavimaya_card(definition)
+                || definition.abilities.iter().any(|ability| {
+                    supported_search_activation(ability)
+                        && ability.effects.iter().any(|effect| {
+                            matches!(effect, Effect::SearchLibraryPut { filter, .. }
+                                if simulation.state.cards_in(Zone::Library(GOLDFISH_PLAYER)).iter().any(|found| {
+                                    let found = &simulation.definitions[found];
+                                    filter.matches(found) && found.subtypes.contains(&Subtype::Forest)
+                                }))
+                        })
+                }));
         for ability in &definition.abilities {
             if !supported_search_activation(ability) {
                 continue;
@@ -6710,11 +6764,11 @@ fn best_land_drop(simulation: &Simulation, lands: &[CardInstanceId]) -> Result<C
                     .is_some_and(|mana| colors.contains(&mana) && !available.contains(&mana))
             })
             .count();
-        let key = (!enters_tapped, needed, colors.len());
+        let key = (!enters_tapped, usize::from(forest), needed, colors.len());
         // Urza's Saga is played first (`etali_saga`: its chapter III Sol Ring comes two turns
         // after it enters, and its Constructs need it early).
         let key = if crate::ir::is_urzas_saga_card(definition) {
-            (true, usize::MAX, usize::MAX)
+            (true, usize::MAX, usize::MAX, usize::MAX)
         } else {
             key
         };
@@ -6724,6 +6778,38 @@ fn best_land_drop(simulation: &Simulation, lands: &[CardInstanceId]) -> Result<C
     }
     best.map(|(_, card)| card)
         .context("land drop ranking needs a land")
+}
+
+/// Land drop: a first Forest (a Forest-typed land, Yavimaya, or a fetch land that can find a
+/// Forest-typed land now) ranks just below "enters untapped" while the goldfish controls no
+/// Forest and a Utopia Sprawl (which enchants a Forest) is still in hand or library.
+///
+/// Found by the oracle gap (Dec 22, 2026): "Forest" and "Yavimaya" were the most common better
+/// land drops. Paired A/B on fresh seeds 20001..40000 (2 x 9,999): −0.0125 ± 0.0028 turns per
+/// game; Sprawl-in-hand only −0.0063 ± 0.0010; ranked below needed colors −0.0087 ± 0.0026.
+/// `CIC_LAND_FOREST=off` disables it (the old ranking, for A/B).
+fn first_forest_wanted(simulation: &Simulation) -> Result<bool> {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFF.get_or_init(|| std::env::var("CIC_LAND_FOREST").is_ok_and(|value| value == "off")) {
+        return Ok(false);
+    }
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        if simulation.state.object(*card)?.controller == GOLDFISH_PLAYER
+            && dynamic_characteristics(simulation, *card)?
+                .subtypes
+                .contains(&Subtype::Forest)
+        {
+            return Ok(false);
+        }
+    }
+    let sprawl_in = |zone| {
+        simulation
+            .state
+            .cards_in(zone)
+            .iter()
+            .any(|card| crate::ir::is_utopia_sprawl_card(&simulation.definitions[card]))
+    };
+    Ok(sprawl_in(Zone::Hand(GOLDFISH_PLAYER)) || sprawl_in(Zone::Library(GOLDFISH_PLAYER)))
 }
 
 /// The mana the permanents `controller` controls can add (`land_mana_profile`).
@@ -7090,24 +7176,61 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         )?;
         candidates.push((card, cost.symbols, cost.additional_generic));
     }
+    let mut planned = Vec::new();
     for (candidate, cost, tax) in candidates {
         let Some(plan) = plan_spell_mana_sources(simulation, candidate, &cost, tax)? else {
             continue;
         };
-        for (source, ability) in plan {
-            if !pay_mana_activation_cost(simulation, source, &ability.cost)? {
-                bail!("validated mana plan became unpayable");
-            }
-            execute_mana_ability(simulation, source, &ability, Some(&cost))?;
-            check_player_defeat(simulation, GOLDFISH_PLAYER)?;
-            resolve_pending_abilities(simulation)?;
-            if simulation.outcome != GoldfishOutcome::TurnLimit {
-                return Ok(false);
+        planned.push((candidate, cost, plan));
+        if !oracle::active() {
+            break;
+        }
+    }
+    if oracle::active() && !planned.is_empty() {
+        // Oracle Cast decision, before any mana is tapped: any plannable spell (one per name,
+        // the policy's first) or hold casting for the rest of this main phase.
+        if oracle::casts_held() {
+            return Ok(false);
+        }
+        let mut options: Vec<(usize, String)> = Vec::new();
+        for (index, (candidate, _, _)) in planned.iter().enumerate() {
+            let name = simulation.definitions[candidate].name.clone();
+            if options.iter().all(|(_, seen)| *seen != name) {
+                options.push((index, name));
             }
         }
-        return Ok(true);
+        let index = oracle::decide(oracle::DecisionKind::Cast, options.len() + 1, || {
+            options
+                .iter()
+                .map(|(_, name)| name.clone())
+                .chain(["hold".to_owned()])
+                .collect()
+        });
+        apply_oracle_resample(&mut simulation.state)?;
+        if index == options.len() {
+            oracle::hold_casts();
+            return Ok(false);
+        }
+        let (chosen, name) = options.swap_remove(index);
+        oracle::set_cast_pick(name);
+        planned.swap(0, chosen);
+        planned.truncate(1);
     }
-    Ok(false)
+    let Some((_, cost, plan)) = planned.into_iter().next() else {
+        return Ok(false);
+    };
+    for (source, ability) in plan {
+        if !pay_mana_activation_cost(simulation, source, &ability.cost)? {
+            bail!("validated mana plan became unpayable");
+        }
+        execute_mana_ability(simulation, source, &ability, Some(&cost))?;
+        check_player_defeat(simulation, GOLDFISH_PLAYER)?;
+        resolve_pending_abilities(simulation)?;
+        if simulation.outcome != GoldfishOutcome::TurnLimit {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Plan a non-spell cost (an activation): restricted (Powerstone) mana is never planned.
@@ -8502,7 +8625,19 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
         return Ok(false);
     };
     let mut chosen = default;
-    if oracle_mode {
+    // The oracle already chose this spell before its mana was tapped (`activate_available_mana`).
+    let picked = if oracle_mode {
+        oracle::take_cast_pick()
+    } else {
+        None
+    };
+    if let Some(name) = picked {
+        chosen = candidates
+            .iter()
+            .copied()
+            .find(|card| simulation.definitions[card].name == name)
+            .unwrap_or(default);
+    } else if oracle_mode {
         // Oracle: any affordable card (one per name) or hold casting for the rest of the phase.
         let mut options: Vec<(CardInstanceId, String)> = Vec::new();
         for card in &candidates {

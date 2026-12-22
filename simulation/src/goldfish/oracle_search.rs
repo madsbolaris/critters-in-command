@@ -639,8 +639,19 @@ fn gap_seed(
             by_kind.entry(decision.kind).or_default().push(position);
         }
     }
+    // Diagnostic: `CIC_GAP_KINDS=cast,land` measures only the listed kinds.
+    let only = std::env::var("CIC_GAP_KINDS").ok();
     let mut reports = Vec::new();
-    for positions in by_kind.values() {
+    for (kind, positions) in &by_kind {
+        if let Some(only) = &only {
+            let name = serde_json::to_string(kind)?;
+            if !only
+                .split(',')
+                .any(|wanted| name.trim_matches('"') == wanted)
+            {
+                continue;
+            }
+        }
         let take = config.per_kind.min(positions.len());
         let picked: Vec<usize> = (0..take)
             .map(|index| positions[index * positions.len() / take.max(1)])
