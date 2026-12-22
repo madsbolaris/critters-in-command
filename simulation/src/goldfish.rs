@@ -8994,8 +8994,26 @@ fn resolve_search_spell(
 /// was the top no-foresight cast deviation); measured same seeds: 2k mean 9.204 -> 9.166
 /// (Immortal Sun alone 9.1825), 9,999 9.223 -> 9.188; with the land drop ranking 2k 9.107,
 /// 9,999 9.113 (held-out seeds 2001-9999: 9.228 -> 9.114).
+///
+/// Four five-mana artifact engines join them (Dec 22, 2026): Cosmic Cube, Blinkmoth Urn, Mole
+/// Module and Stone Calendar. Once the Cast oracle was offered before any mana is tapped, these
+/// were the alternatives that most often beat the policy's ramp-first pick, in two independent
+/// gap samples (seeds 600001.. and 700001.., 2,399 cast decisions). Paired A/B on fresh seeds
+/// 20001..40000 (2 x 9,999): Cube −0.0099, + Urn −0.0200, + Mole Module −0.0537, all four
+/// −0.0601 ± 0.0027 turns per game. `CIC_ENGINE=old` restores the two-card tier (for A/B).
 fn is_engine_first_card(definition: &CardDefinition) -> bool {
-    is_immortal_sun(definition) || crate::ir::is_forsaken_monument_card(definition)
+    const ARTIFACT_ENGINES: [&str; 4] = [
+        "Cosmic Cube",
+        "Blinkmoth Urn",
+        "Mole Module",
+        "Stone Calendar",
+    ];
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    is_immortal_sun(definition)
+        || crate::ir::is_forsaken_monument_card(definition)
+        || (!*OLD.get_or_init(|| std::env::var("CIC_ENGINE").is_ok_and(|value| value == "old"))
+            && definition.card_types == [CardType::Artifact]
+            && ARTIFACT_ENGINES.contains(&definition.name.as_str()))
 }
 
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {

@@ -12,12 +12,14 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + opening-hand model (mulligan + bottoms) | 8.5950 | 8 | 10 | 8.5976 | 8 | 10 | 45848c5d / da46e58c |
 | + Horizon of Progress makes mana | 8.5550 | 8 | 10 | 8.5610 | 8 | 10 | 280d57f4 / 1da45a30 |
 | + Moonsilver Key: Forsaken Monument over Coveted Jewel (baa4e87) | 8.5390 | 8 | 10 | 8.5460 | 8 | 10 | db82eeeb / 8c17d9d6 |
-| + oracle-fit cleanup-discard table (final) | **8.5320** | **8** | **10** | **8.5357** | **8** | **10** | efed5fb1 / 4a893e99 |
+| + oracle-fit cleanup-discard table (75ac182) | 8.5320 | 8 | 10 | 8.5357 | 8 | 10 | efed5fb1 / 4a893e99 |
+| + first Forest while Utopia Sprawl is unplayed (117e026) | 8.5165 | 8 | 10 | 8.5237 | 8 | 10 | 4eef9282 / eee36771 |
+| + four artifact engines join the engine-first tier (final) | **8.4520** | **8** | **10** | **8.4593** | **8** | **10** | f7cddeeb / 29ca5281 |
 
 Matthew's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.26 turns (2k) / 0.27 turns (9,999). Wins by turn 10: 92.6% → 95.35% (2k),
-93.05% → 95.44% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+fell 0.34 turns (2k: 8.7885 → 8.4520) / 0.34 turns (9,999: 8.8031 → 8.4593). Wins by turn 10: 92.6% → 96.1% (2k),
+93.05% → 95.68% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
 discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
@@ -169,8 +171,10 @@ everything after it played by the policy, and gaps from different decisions over
 - **Bottom** (`bottom_after_mulligan`): which card, at every bottom.
 - **Land** (`play_available_lands`): which land for the drop, including fetch vs. basic and
   Urza's Saga.
-- **Cast** (`cast_spells`): which affordable spell next (commander included), or hold for the
-  phase. This covers cast order, spell choice and pre/post-combat timing.
+- **Cast** (`cast_spells`): which plannable spell next (commander included), or hold for the
+  phase. Since 117e026 the decision is made before any mana is tapped (Critic A round 2 found
+  it was made after the policy's sources were tapped, which hid alternatives and made "hold"
+  waste mana), so it covers spell choice, cast order and pre/post-combat timing.
 - **Search** (`choose_search_card`): the target of every library search (fetch lands, ramp
   spells, Three Visits, Rings copies), up to 8 alternatives by name.
 - **Discard** (`cleanup_hand`): which card at cleanup.
@@ -246,6 +250,12 @@ analysis notes. The baseline is shown in each row.
 | Key: Forsaken Monument ranks above Coveted Jewel | when the Key took the Jewel (n=38) Monument was the most common better pick; Monument picks (n=6) were never beaten | 8.5550 / 8.5610 | 8.5390 / 8.5460 | **adopted** |
 | Land: play Urza's Saga first only when no land is in play (`CIC_SAGA_ARM` experiment) | land gap +0.142 ± 0.045 per game; Saga-first was the most common policy land pick the oracle beat | 8.5390 / – | 8.5460 / – | rejected (worse at 2k) |
 | Cleanup discard: per-card score table fit on the gap discard decisions (`scripts/discard_table.py`, `src/goldfish/discard_table.rs`; shrunk mean, k = 5, of each card's centred win turn when discarded); discard the lowest score when below the default pick | discard gap +0.054 ± 0.015 per game | 8.5390 / 8.5460 | 8.5320 / 8.5357 | **adopted**: paired on fresh seeds 20001..40000, −0.0133 ± 0.0019 per game (1,340 of 19,998 games changed) |
+| Yavimaya counts {G} in the land ranking (Critic B 4a, `land_mana_profile` read only the card's own mana abilities) | Critic B: Yavimaya the oracle's recurring better turn-1/2 land | 8.5320 / 8.5357 | paired −0.0011 ± 0.0009 | superseded by the next row (Yavimaya is a first Forest there) |
+| Land drop: first Forest (Forest-typed land, Yavimaya, or a fetch that finds one) just below "enters untapped" while no Forest is controlled and Utopia Sprawl is in hand or library | land gap; "Forest" / "Yavimaya" the most common better picks | 8.5320 / 8.5357 | 8.5165 / 8.5237 | **adopted** (117e026): paired −0.0125 ± 0.0028 (Sprawl-in-hand only −0.0063 ± 0.0010; below needed colours −0.0087 ± 0.0026) |
+| Cast oracle hook moved before mana is tapped (Critic A round 2, finding 1) | hidden cast gap +0.17 ± 0.07 per game (Critic A) | oracle only | fixed-hook cast gap, seeds 600001.. (300 × 4): +0.030 ± 0.007 per decision | **fixed** (117e026); passive hashes unchanged |
+| Jeska's Will / Commune cast early (Critic A round 2, finding 2) | new oracle forcing gate `force-early-last-resort` | 8.5320 / – | as a policy rule +0.0030 ± 0.0017; Critic A's naive arm +0.0477 ± 0.0036 | rejected (oracle option kept) |
+| Finale of Devastation as tutor: hold for min X 3 / 5 (Critic B finding 5) | finale-tutor skip gap +0.127 ± 0.052 per decision, ~0.1 per game | 8.5165 | +0.0001 ± 0.0016 / −0.0033 ± 0.0019 | rejected (under 2 SE / under 0.01) |
+| Engine-first tier: Cosmic Cube, Blinkmoth Urn, Mole Module, Stone Calendar cast before ramp (with Immortal Sun / Forsaken Monument) | fixed-hook cast gaps (seeds 600001.., 700001.., 2,399 cast decisions): these were the alternatives that most often beat the ramp-first pick | 8.5165 / 8.5237 | 8.4520 / 8.4593 | **adopted**: paired fresh seeds 20001..40000: Cube −0.0099 ± 0.0015, + Urn −0.0200 ± 0.0020, + Mole Module −0.0537 ± 0.0025, all four −0.0601 ± 0.0027 (2,561 games changed); Cube + Urn + Calendar −0.0259; all four + Belbe's Portal + Ring of Three Wishes −0.0354 (worse than four). `CIC_ENGINE=old` reproduces 4eef9282 |
 
 The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
 only applies when every card in hand has an opening-hand model weight (the Bello deck), so
@@ -259,7 +269,23 @@ captured part of the discard gap (above).
 
 ## 3. Critic review
 
-*Critic verdicts: Critic A round 1 ran (its findings are folded into section 2); round 2 and Critic B are next.*
+Critics are fresh-context Claude runs given the repo, this report and the analysis data, not the
+implementer's summary. Verdict files are in `~/workspace/cic-goldfish-analysis/critic-*-round*.md`.
+
+- **Critic A round 1 (coverage), FAIL**: findings folded into section 2 (Commune pick, Hanweir
+  forcing gate, Horizon of Progress mana).
+- **Critic A round 2 (coverage, HEAD 75ac182), FAIL**: "the Cast decision point is hooked, but
+  the hook does not offer the real alternatives, so the gap it reports for the most frequent
+  decision (11.4 per game) is understated by about 0.17 turns per game, measured." Also listed
+  Jeska's Will / Commune early timing, put-from-hand (Monster Manual, Quicksilver Amulet), the
+  finale-tutor and etali-transform gates, single-card search hooks and small Horizon/Hanweir
+  items. Acted on: hook fixed and Jeska forcing gate added (117e026), engine-first tier adopted
+  from the fixed-hook gap data (final).
+- **Critic B round 1 (optimization, HEAD 75ac182), PASS (marginal)**: "The two leftover leads
+  below are each bounded at about 0.01 turns per game at most, with weak evidence ... I did not
+  find a methodological error that changes any conclusion." Leads: Yavimaya land ranking
+  (subsumed by the first-Forest rule) and Finale tutor hold (min X 3 / 5 rejected).
+- Round 3 (both critics on the final code): pending.
 
 ## Reproduce
 
