@@ -1907,6 +1907,9 @@ fn is_cube_rings_part(ability: &Ability) -> bool {
 /// They stay in hand (and still count toward hand size and discard choices) and are never
 /// tutored as castable cards. Yavimaya, Cradle of Growth is a land and is played normally;
 /// every land then taps for {G} (`battlefield_mana_abilities`).
+///
+/// In versus mode (opponents with permanents and land plays) `versus::cast_interaction` casts
+/// them instead (`goldfish/versus/interaction.rs`); this passive policy is unchanged.
 fn is_held_land_trigger_overload_card(card: &CardDefinition) -> bool {
     crate::ir::is_burgeoning_card(card) || crate::ir::is_vandalblast_card(card)
 }
@@ -1927,6 +1930,9 @@ fn is_held_land_trigger_overload_card(card: &CardDefinition) -> bool {
 ///   basic is never beneficial.
 ///
 /// They stay in hand (and still count toward hand size and discard choices).
+///
+/// In versus mode (opponents with permanents and land plays) `versus::cast_interaction` casts
+/// them instead (`goldfish/versus/interaction.rs`); this passive policy is unchanged.
 fn is_held_removal_instant(card: &CardDefinition) -> bool {
     crate::ir::is_krosan_grip_card(card)
         || (card.card_types == [CardType::Instant]
@@ -1952,6 +1958,10 @@ fn is_held_removal_instant(card: &CardDefinition) -> bool {
 /// They stay in hand (and still count toward hand size and discard choices) and are never
 /// tutored as castable cards. Like the other held spells this under-uses the cards; it never
 /// takes an illegal or approximated action.
+///
+/// In versus mode `versus::cast_interaction` casts Force of Vigor (hard cast) and Untimely
+/// Malfunction (`goldfish/versus/interaction.rs`); Deflecting Swat stays held there too (no
+/// opposing spell or ability ever targets). This passive policy is unchanged.
 fn is_held_alt_cost_modal_card(card: &CardDefinition) -> bool {
     crate::ir::is_alt_cost_modal_card(card)
 }
@@ -2070,6 +2080,9 @@ fn is_held_utility_spell(card: &CardDefinition) -> bool {
 /// tutored as a castable card. Like the held removal instants, this under-uses the card; it
 /// never takes an illegal or approximated action. The other X sorcery, Finale of Devastation,
 /// is cast by `cast_finale` (`is_finale_of_devastation`).
+///
+/// In versus mode (opponents with permanents and land plays) `versus::cast_interaction` casts
+/// them instead (`goldfish/versus/interaction.rs`); this passive policy is unchanged.
 fn is_held_x_sorcery(card: &CardDefinition) -> bool {
     card.card_types == [CardType::Sorcery]
         && matches!(card.abilities.as_slice(), [ability]
@@ -6112,6 +6125,13 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
         if !gated(simulation, "activation", activate_next_ability)? {
+            // Versus mode: the interaction cards (`versus::cast_interaction`); each cast moves
+            // a card out of the hand, so this terminates. Never reached in passive mode.
+            if simulation.versus.is_some()
+                && gated(simulation, "versus-interaction", versus::cast_interaction)?
+            {
+                continue;
+            }
             // Only leftover mana remains: Tibalt's Trickery flips a free card off a dead one.
             // Each flip moves a Trickery to the graveyard, so this terminates.
             if gated(

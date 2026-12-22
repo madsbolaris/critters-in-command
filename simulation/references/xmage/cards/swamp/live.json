@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b292314acab07bf9e658419b7c2cebf25c9cf7fe0267792c1cdfb73d9ebd3855",
+  "adapter_source_sha256": "87235ccdc17d949acc58c4eddfe2cfdc4a22d864f27eefa3bb61e4e105fe2a17",
+  "prompt_sha256": "faa935120fba6af3d2f8933f6f57c739e00cae1d566f82b672279a551dc47056",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyOneBlack",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "one black mana",
+        "no other colors"
+      ]
+    },
+    "tapped": {
+      "method": "tappedSwampCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two black mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourSwamp",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one black mana"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedSwampCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one black mana"
+      ]
+    }
+  }
+}

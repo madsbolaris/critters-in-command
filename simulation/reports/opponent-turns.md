@@ -7,8 +7,9 @@ attackers when it pays, with the opponent predictor choosing. Unsupported cards 
 and counted. The passive goldfish stays as its own benchmark.
 
 Status: **stage 1a landed** (opponent turns, casting, attacks, blocks, Coveted Jewel in both
-directions). **Stage 1b (Bello's interaction cards castable with predictor targeting) is
-not in this commit**; see section 6.
+directions). **Stage 1b landed Dec 22, 2026** (Bello's interaction cards castable in versus
+mode with predictor targeting, Burgeoning on opponent land plays, Island / Swamp / Watery
+Grave verified so Yuriko plays lands); see section 6.
 
 ## 1. How to run
 
@@ -69,7 +70,7 @@ unchanged; the passive hash proves it).
 
 | # | Approximation | Direction |
 |---|---------------|-----------|
-| V1 | Opponent cards without a verified definition are dead in hand: never played or cast, discarded first. **76.9% of opponent draws** (9,999 games: 161,244 / 209,592). | **faster** (dominant) |
+| V1 | Opponent cards without a verified definition are dead in hand: never played or cast, discarded first. **67.3% of opponent draws** since stage 1b (9,999 games: 142,421 / 211,774; stage 1a 76.9%). | **faster** (dominant) |
 | V2 | Verified cards outside the agent's shapes (Sarkhan Unbroken, Garruk's Uprising) are held, never cast. 0.6% of draws. | faster |
 | V3 | Opponent instants (Counterspell, Negate, Swords to Plowshares, Path to Exile, Heroic Intervention) are held, never cast: there is no stack or priority yet (shortcut #19). 3.0% of draws. | **faster** |
 | V4 | Fetches, land searches, and Demonic Tutor only find supported cards. An unsupported land is invisible to them. A search that found nothing, though an unsupported match existed: 10 in 9,999 games. | faster |
@@ -79,16 +80,16 @@ unchanged; the passive hash proves it).
 | V8 | The versus value function (life half-points above 20; creatures worth at least their mana value) is a heuristic. | ± |
 | V9 | Bello's attack planning (`assign_attack_targets`) assumes each untapped potential blocker stops one of its largest unassigned attackers. Lethal checks used by other policies (`attack_would_be_lethal`, `attack_kills`) still ignore blockers. | ± |
 
-Unsupported opponent cards also leave the land drops thin: with only supported lands
-playable, Ur-Dragon makes a land drop on 42% of its turns, Atraxa on 30%, and Yuriko on 1.9%
-(its only supported land is Command Tower: Island, Swamp, and Watery Grave have no
-verification bundle yet). Measured from the 2k run:
+Unsupported opponent cards also left the land drops thin. In stage 1a Yuriko's only
+supported land was Command Tower (a land drop on 1.9% of its turns). Stage 1b verifies
+Island, Swamp, and Watery Grave (live XMage 6/6, 6/6, 26/26), which every profile runs.
+Measured from the 2k runs:
 
-| Opponent | Turns | Land drops | Spells cast |
-|----------|-------|------------|-------------|
-| The Ur-Dragon | 12,417 | 5,197 (42%) | 1,640 |
-| Yuriko | 14,837 | 281 (1.9%) | 870 |
-| Atraxa | 14,447 | 4,359 (30%) | 1,734 |
+| Opponent | Land drops 1a | Spells cast 1a | Turns 1b | Land drops 1b | Spells cast 1b |
+|----------|---------------|----------------|----------|---------------|----------------|
+| The Ur-Dragon | 5,197 / 12,417 (42%) | 1,640 | 12,459 | 6,439 (51.7%) | 1,792 |
+| Yuriko | 281 / 14,837 (1.9%) | 870 | 14,757 | 5,236 (35.5%) | 2,419 |
+| Atraxa | 4,359 / 14,447 (30%) | 1,734 | 14,432 | 6,090 (42.2%) | 2,040 |
 
 ## 4. Results (same seeds, `--max-turns 40`)
 
@@ -126,16 +127,100 @@ V3 (unsupported and held opponent cards), not by the opponents' turn structure.
 versus mode, item 2 (no blockers) is resolved in versus mode except V6/V9, and the
 approximations V1 to V9 are listed there.
 
-## 6. Not done in this stage (next)
+## 6. Stage 1b: Bello's interaction cards (Dec 22, 2026)
 
-- **Stage 1b: Bello's interaction cards** (Abrade, Beast Within, Chaos Warp, Krosan Grip,
-  Deflecting Swat, Force of Vigor, Heroic Intervention, Vandalblast, Untimely Malfunction,
-  Subterranean Tremors, Burgeoning, Tibalt's Trickery as a counterspell) are still held in
-  both modes. The goldfish runtime resolves effects itself (the rules engine in
-  `engine.rs` is the verification model, not the goldfish runtime), so each needs a
-  goldfish-side resolution plus predictor targeting. Burgeoning matters most in versus mode:
-  opponents now play lands, so it would put Bello's extra lands onto the battlefield.
-  Deflecting Swat, Heroic Intervention, and Trickery-as-counterspell only have targets once
-  opponents cast interaction (V3).
-- **Opponent land bundles:** Island, Swamp, and Watery Grave extract already but lack
-  verification bundles (live XMage suites). Adding them would let Yuriko play lands.
+`src/goldfish/versus/interaction.rs` (`cast_interaction`) runs only when
+`Simulation::versus` is set, so the passive benchmark never calls it. The passive hashes are
+unchanged: 2k `e1ebcce3`, 9,999 `11e127f1`. The passive policies that hold these cards
+(`is_held_removal_instant`, `is_held_alt_cost_modal_card`,
+`is_held_land_trigger_overload_card`, `is_held_x_sorcery`) are also unchanged.
+
+**When:** at the end of each main phase of Bello's own turn, once nothing else can be cast
+or activated, and before Tibalt's Trickery's self-flip. Instants are cast at sorcery speed.
+That is legal, but there is no stack or priority model yet (#19), so Force of Vigor is hard
+cast for {2}{G}{G}.
+
+**Predictor targeting:** each option (card, mode, targets, X) is applied to a clone through
+the same resolution code the real cast uses. Each outcome is scored as three times Bello's
+`player_value` minus the opponents' values; a won game scores best and a lost game worst. In
+the precombat main phase, each outcome and the status quo first run through Bello's real
+combat on the clone. That way, removing a blocker or stopping a creature from blocking is
+valued by the damage it lets through. The best option is cast only if it beats not casting,
+which keeps the card in hand (`CARD_WEIGHT`). Payments never tap a creature that could still
+attack.
+
+| Card | Options |
+|------|---------|
+| Abrade | 3 damage to a creature, or destroy an artifact |
+| Beast Within | destroy a permanent; its controller gets a 3/3 Beast |
+| Chaos Warp | an opponent-owned permanent is shuffled into its virtual library; the top card is revealed and a playable permanent card enters |
+| Krosan Grip | destroy an artifact or enchantment |
+| Force of Vigor | one or two artifacts/enchantments (best single, then best pair) |
+| Vandalblast | one artifact, or overloaded: each artifact the opponents control |
+| Untimely Malfunction | destroy an artifact, or (precombat) one or two creatures can't block |
+| Subterranean Tremors | each payable X: X damage to each non-flier (both sides), all artifacts at X>=4, an 8/8 Lizard at X>=8 |
+| Burgeoning | cast whenever payable; each opponent land play puts Bello's best land from hand onto the battlefield (shocklands decline the life payment) |
+
+Approximations (also listed in `shortcut-audit.md` item 6):
+
+- **I1 Timing:** instants are cast only at sorcery speed in Bello's main phase. Force of
+  Vigor's alternative cost (usable only on another player's turn) is never used. **slower**
+- **I2 Own permanents:** Bello never targets its own permanents (for example, Beast Within
+  on its own permanent to get a Beast). **slower**
+- **I3 Chaos Warp reveal:** a revealed permanent card without an agent definition (V1/V2)
+  stays on top instead of entering. **faster**
+- **I4 Chaos Warp choice:** the target is chosen on a clone that reveals nothing, because
+  the library is hidden; the real cast reveals the real top card. ±
+
+**Deflecting Swat, Heroic Intervention, and Tibalt's Trickery as a counterspell stay held.**
+They need an opposing spell or ability on the stack. Opponents cast only permanents, land
+searches, and Demonic Tutor, all at sorcery speed (V3: their instants are held). Nothing
+they cast targets Bello's permanents. A minimal stack response window would therefore have
+nothing to redirect, protect against, or profitably counter. It is deferred until opponents
+cast interaction (V3). Trickery keeps its self-flip policy.
+
+**Opponent lands:** Island, Swamp, and Watery Grave now have live-verified bundles and
+generated definitions, so all three profiles play them (table in section 3). The basic lands
+come from `generate_basic_land_bundles.py` (template: Plains). Watery Grave comes from
+`generate_dual_land_bundles.py` as the ninth shockland.
+
+**Fix found while finishing:** Chaos Warp failed on a land an opponent had searched for. A
+searched card leaves the library order entirely rather than moving into the drawn prefix, so
+the returned index was not found. It is now returned either way (test
+`chaos_warp_returns_a_searched_land_to_the_virtual_library`). Game seed 8 hit this before
+the fix.
+
+### Stage 1b results
+
+Same seeds, `--max-turns 40`. Passive hashes are unchanged (2k `e1ebcce3` 8.7885, 9,999
+`11e127f1` 8.8031).
+
+| Run | Versus mean 1a | Versus mean 1b | Wins 1b | Losses | Deck-outs 1b | Hash 1b |
+|-----|----------------|----------------|---------|--------|--------------|---------|
+| 2k | 8.7925 | 8.7875 (median 9, p95 11) | 2,000 (100%) | 0 | 0 | `8a344a24` |
+| 9,999 | 8.8105 | 8.8031 (median 9, p95 11) | 9,995 (99.96%) | 0 | 4 (1a: 2) | `7ecf4652` |
+
+Event counts, 9,999 versus games:
+
+| Event | Count |
+|-------|-------|
+| Interaction spells cast (excluding Burgeoning) | 160 (155 precombat): Abrade 27, Beast Within 3, Chaos Warp 29, Krosan Grip 7, Force of Vigor 6, Vandalblast 12, Untimely Malfunction 32, Subterranean Tremors 44 |
+| Permanents destroyed by them | opponents' 142, Bello's own 101 (Tremors' "each creature" / "all artifacts", accepted by the predictor) |
+| Chaos Warp reveals | 7 permanents entered, 9 nonpermanents, 13 unsupported permanents left on top (I3) |
+| Burgeoning cast / lands put | 1,862 / 2,006 (3,292 triggers with no land in hand) |
+| Opponent lands played | 89,086 (1a: 49,030) |
+| Opponent draws unsupported (V1) | 142,421 / 211,774 = 67.3% (1a: 76.9%) |
+
+Reading: with the interaction cards and more opponent lands, Bello is slightly faster
+(-0.005 mean win turn at 2k, -0.007 at 9,999), back to the passive mean. Burgeoning's extra
+lands and removal of chump blockers outweigh the opponents' extra land drops and casts. The
+interaction cards are rarely worth casting (160 casts in 9,999 games): stage-1 opponents
+still have few relevant permanents (V1). Deck-outs rose from 2 to 4 games out of 9,999. This
+is not separately attributed; Burgeoning's extra lands may thin the library faster in long
+games.
+
+## 7. Not done (next)
+
+- A stack and priority model (#19), so that opponents cast their instants (V3) and Bello's
+  Deflecting Swat, Heroic Intervention, and Trickery have something to answer.
+- V1 still dominates: most opponent cards are unsupported.

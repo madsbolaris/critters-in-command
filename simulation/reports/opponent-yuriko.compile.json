@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 12,
-  "unsupported_cards": 88,
+  "supported_cards": 29,
+  "unsupported_cards": 71,
   "cards": [
     {
       "name": "Yuriko, the Tiger's Shadow",
@@ -300,9 +300,42 @@
     {
       "name": "Island",
       "quantity": 9,
-      "status": "unsupported",
-      "detail": "Island requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Island",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Island"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Morphic Pool",
@@ -356,9 +389,42 @@
     {
       "name": "Swamp",
       "quantity": 7,
-      "status": "unsupported",
-      "detail": "Swamp requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Swamp",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Swamp"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Underground River",
@@ -370,9 +436,76 @@
     {
       "name": "Watery Grave",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Watery Grave requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Watery Grave",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "ISLAND"
+          },
+          {
+            "Named": "SWAMP"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Baleful Strix",

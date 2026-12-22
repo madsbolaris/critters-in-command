@@ -1,0 +1,12 @@
+{
+  "name": "Island",
+  "slug": "island",
+  "xmage_class": "Island",
+  "xmage_package": "mage.cards.basiclands",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5a9765a9f49e22aa89884834780c0cd7c8e2cc8696daab1d841fd13f40c58c96",
+  "generated_module": "island",
+  "adapter_class": "CicGeneratedIslandTest"
+}

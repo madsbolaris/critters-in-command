@@ -1,0 +1,12 @@
+{
+  "name": "Swamp",
+  "slug": "swamp",
+  "xmage_class": "Swamp",
+  "xmage_package": "mage.cards.basiclands",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b292314acab07bf9e658419b7c2cebf25c9cf7fe0267792c1cdfb73d9ebd3855",
+  "generated_module": "swamp",
+  "adapter_class": "CicGeneratedSwampTest"
+}

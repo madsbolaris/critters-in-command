@@ -86,6 +86,9 @@ use std::sync::LazyLock;
 use super::*;
 use etali_saga::OPPONENT_PROFILES;
 
+mod interaction;
+pub(super) use interaction::cast_interaction;
+
 /// Opponent life below which a shockland's life payment is never made.
 const SHOCK_LIFE_FLOOR: i32 = 10;
 
@@ -966,28 +969,6 @@ fn entry_choice(
     }
 }
 
-/// Fail closed if a goldfish permanent would trigger on an opponent's land play (Burgeoning is
-/// held in hand by the goldfish policy, so this never happens in stage 1).
-fn check_land_play_watchers(simulation: &Simulation) -> Result<()> {
-    for card in simulation.state.cards_in(Zone::Battlefield) {
-        let object = simulation.state.object(*card)?;
-        if object.controller != GOLDFISH_PLAYER || object.abilities_removed {
-            continue;
-        }
-        if simulation.definitions[card]
-            .abilities
-            .iter()
-            .any(|ability| {
-                ability.trigger.as_ref().map(|trigger| trigger.event)
-                    == Some(TriggerEvent::OpponentPlaysLand)
-            })
-        {
-            bail!("an opponent land play trigger of the goldfish has no versus runtime");
-        }
-    }
-    Ok(())
-}
-
 fn play_land(simulation: &mut Simulation, opponent: PlayerId) -> Result<()> {
     let index = seat(opponent)?;
     if simulation.state.player(opponent)?.land_plays_used
@@ -1025,7 +1006,6 @@ fn play_land(simulation: &mut Simulation, opponent: PlayerId) -> Result<()> {
     };
     let card = materialize_hand_card(simulation, opponent, position)?;
     let choice = entry_choice(simulation, opponent, card)?;
-    check_land_play_watchers(simulation)?;
     simulation.state.play_land(
         card,
         opponent,
@@ -1043,6 +1023,15 @@ fn play_land(simulation: &mut Simulation, opponent: PlayerId) -> Result<()> {
         ][index],
     );
     check_opponent_life(simulation, opponent)?;
+    if !simulation.living_opponents.contains(&opponent) {
+        return Ok(());
+    }
+    // The goldfish's "whenever an opponent plays a land" triggers (Burgeoning) resolve before
+    // the opponent acts again (it has priority first but never responds).
+    interaction::burgeoning_triggers(simulation)?;
+    if simulation.outcome != GoldfishOutcome::TurnLimit {
+        return Ok(());
+    }
     crack_fetch(simulation, opponent, card)
 }
 
@@ -1911,8 +1900,11 @@ mod tests {
             names(0, AgentUse::HeldSupported),
             set(&["Garruk's Uprising", "Sarkhan Unbroken"])
         );
-        assert_eq!(names(0, AgentUse::Land).len(), 18);
-        assert_eq!(names(1, AgentUse::Land), set(&["Command Tower"]));
+        assert_eq!(names(0, AgentUse::Land).len(), 21);
+        assert_eq!(
+            names(1, AgentUse::Land),
+            set(&["Command Tower", "Island", "Swamp", "Watery Grave"])
+        );
         assert_eq!(
             names(1, AgentUse::Permanent),
             set(&[
@@ -1930,7 +1922,7 @@ mod tests {
             names(1, AgentUse::HeldInteraction),
             set(&["Counterspell", "Negate"])
         );
-        assert_eq!(names(2, AgentUse::Land).len(), 12);
+        assert_eq!(names(2, AgentUse::Land).len(), 15);
         assert!(names(2, AgentUse::Permanent).contains("Rings of Brighthearth"));
         for seat in 0..3 {
             assert_eq!(names(seat, AgentUse::Tutor), set(&["Demonic Tutor"]));

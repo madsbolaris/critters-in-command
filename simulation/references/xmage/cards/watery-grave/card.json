@@ -1,0 +1,12 @@
+{
+  "name": "Watery Grave",
+  "slug": "watery-grave",
+  "xmage_class": "WateryGrave",
+  "xmage_package": "mage.cards.w",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "84f9ccaecd69c0f53791d54f496d352e76721f87d469efcf18fd90629b514dbd",
+  "generated_module": "watery_grave",
+  "adapter_class": "CicGeneratedWateryGraveTest"
+}

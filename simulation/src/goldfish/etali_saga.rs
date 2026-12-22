@@ -488,6 +488,8 @@ pub(super) fn artifacts_controlled(simulation: &Simulation, controller: PlayerId
 pub(super) struct LibraryCard {
     pub name: String,
     pub land: bool,
+    /// A permanent card (its front face's types, `library-types.json`): Chaos Warp's reveal.
+    pub permanent: bool,
     pub definition: Option<CardDefinition>,
     /// The compiled definition passes the goldfish runtime preflight
     /// (`validate_runtime_capabilities`) and is a card the goldfish casts for free
@@ -540,6 +542,17 @@ fn load_profile(
             library.push(LibraryCard {
                 name: entry.name.clone(),
                 land: entry.card_types.contains(&CardType::Land),
+                permanent: entry.card_types.iter().any(|card_type| {
+                    matches!(
+                        card_type,
+                        CardType::Land
+                            | CardType::Creature
+                            | CardType::Artifact
+                            | CardType::Enchantment
+                            | CardType::Planeswalker
+                            | CardType::Battle
+                    )
+                }),
                 definition: definition.clone(),
                 castable,
             });

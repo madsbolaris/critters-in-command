@@ -1,0 +1,58 @@
+{
+  "card": "Island",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "mana",
+      "method": "tapProducesExactlyOneBlue",
+      "semantics": [
+        "tap source",
+        "one blue mana",
+        "no other colors"
+      ]
+    },
+    {
+      "id": "tapped",
+      "method": "tappedIslandCannotActivateAgain",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    {
+      "id": "untap",
+      "method": "untapAllowsSecondManaActivation",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two blue mana total"
+      ]
+    },
+    {
+      "id": "control",
+      "method": "opponentCannotActivateYourIsland",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    {
+      "id": "needle",
+      "method": "pithingNeedleDoesNotStopMana",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one blue mana"
+      ]
+    },
+    {
+      "id": "land-play",
+      "method": "newlyPlayedIslandCanProduceMana",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one blue mana"
+      ]
+    }
+  ]
+}

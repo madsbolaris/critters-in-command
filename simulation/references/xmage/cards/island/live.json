@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5a9765a9f49e22aa89884834780c0cd7c8e2cc8696daab1d841fd13f40c58c96",
+  "adapter_source_sha256": "85f8531864415c19e41437420f10a4a20c63e5df10e9f5eb0b5c52e37da9c462",
+  "prompt_sha256": "16b98c74bb3dc7e2e10e9d9a7d100b78cf318682e91c647fd5f0ffa6a13d5b84",
+  "scenarios": {
+    "mana": {
+      "method": "tapProducesExactlyOneBlue",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "one blue mana",
+        "no other colors"
+      ]
+    },
+    "tapped": {
+      "method": "tappedIslandCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    "untap": {
+      "method": "untapAllowsSecondManaActivation",
+      "status": "passed",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two blue mana total"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourIsland",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleDoesNotStopMana",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one blue mana"
+      ]
+    },
+    "land-play": {
+      "method": "newlyPlayedIslandCanProduceMana",
+      "status": "passed",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one blue mana"
+      ]
+    }
+  }
+}

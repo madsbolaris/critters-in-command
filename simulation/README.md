@@ -206,6 +206,10 @@ cargo run --release --manifest-path simulation/Cargo.toml -- \
   benchmark-versus simulation/reports/dumpster-dig.compile.json --games 2000
 ```
 
+In versus mode Bello also casts its interaction cards (Abrade, Beast Within,
+Chaos Warp, Krosan Grip, Force of Vigor, Vandalblast, Untimely Malfunction,
+Subterranean Tremors, Burgeoning) with predictor targeting
+(`src/goldfish/versus/interaction.rs`); the passive benchmark still holds them.
 It reports win rate, the win-turn distribution, losses, and the agents' event
 counts. Opponent cards without verified semantics are dead in hand and counted;
 every named approximation (V1 to V9) is listed in `reports/shortcut-audit.md`.

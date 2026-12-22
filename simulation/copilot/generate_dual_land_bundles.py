@@ -2,7 +2,7 @@
 """Mechanically derive dual-land XMage verification bundles from proven templates.
 
 Templates (do not edit the generator's inputs by hand):
-  * Shocklands (8): Stomping Ground's bundle
+  * Shocklands (9): Stomping Ground's bundle
     (simulation/references/xmage/cards/stomping-ground/ + its adapter
     simulation/xmage-adapter/src/CicGeneratedStompingGroundTest.java).
     Every shockland gets 26 required scenarios + the same 2 waived
@@ -15,7 +15,7 @@ Templates (do not edit the generator's inputs by hand):
 Per-card variation is substitution only: card name, mana colors, land
 subtypes, and the scenario-specific support cards:
   * Forest shocklands keep the Nature's Lore scenario verbatim.
-  * The 5 non-Forest shocklands replace it 1-for-1 with a Crop Rotation
+  * The 6 non-Forest shocklands replace it 1-for-1 with a Crop Rotation
     scenario (sacrifice a Forest, search any land, pay 2 on entry).
   * The fetch scenario uses the fetchland that can find the card:
     Wooded Foothills (Mountain/Forest), Marsh Flats (Plains/Swamp),
@@ -28,7 +28,7 @@ adapter.
 
 Usage:
     python3 simulation/copilot/generate_dual_land_bundles.py [slug ...]
-    # no slugs: generate all 16 cards (8 shocklands + 8 original duals)
+    # no slugs: generate all 17 cards (9 shocklands + 8 original duals)
     # --mage-dir PATH: XMage checkout (default ~/workspace/mage)
 
 Then verify each card with the live suite:
@@ -91,6 +91,9 @@ SHOCKLANDS = [
     dict(name="Temple Garden", slug="temple-garden", klass="TempleGarden", pkg="mage.cards.t",
          subtypes=("Forest", "Plains"), colors=("G", "W"),
          farseek="Plains", fetch="Wooded Foothills"),
+    dict(name="Watery Grave", slug="watery-grave", klass="WateryGrave", pkg="mage.cards.w",
+         subtypes=("Island", "Swamp"), colors=("U", "B"),
+         farseek="Island", fetch="Flooded Strand"),
 ]
 
 ORIGINALS = [
@@ -653,7 +656,7 @@ def generate(card: dict, mage_dir: Path) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slugs", nargs="*", help="card slugs to generate (default: all 16)")
+    parser.add_argument("slugs", nargs="*", help="card slugs to generate (default: all 17)")
     parser.add_argument("--mage-dir", type=Path, default=Path.home() / "workspace" / "mage")
     args = parser.parse_args(argv)
     wanted = set(args.slugs)

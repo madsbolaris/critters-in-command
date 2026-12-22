@@ -1,3 +1,18 @@
+## Versus stage 1b Dec 22, 2026 — Bello's interaction cards castable; Island/Swamp/Watery Grave verified; versus 9,999 mean 8.8105 -> 8.8031
+In versus mode only (`src/goldfish/versus/interaction.rs`), Bello casts Abrade, Beast Within,
+Chaos Warp, Krosan Grip, Force of Vigor, Vandalblast, Untimely Malfunction, and Subterranean
+Tremors. It picks each card, mode, target and X with the predictor over clone resolutions
+(the precombat ones run through real combat). Burgeoning is cast and triggers on opponent
+land plays. Deflecting Swat, Heroic Intervention, and Trickery as a counterspell stay held:
+nothing opposing them exists until V3. Island, Swamp, and Watery Grave are now live-verified
+(6/6, 6/6, 26/26), so Yuriko's land drops go from 1.9% to 35.5% of its turns, and V1 falls
+from 76.9% to 67.3% of opponent draws. Also fixes Chaos Warp on a searched land. Passive
+hashes are unchanged (2k e1ebcce3, 9,999 11e127f1). Versus: 2k 2,000 wins, mean 8.7875,
+hash 8a344a24; 9,999 9,995 wins + 4 deck-outs, 0 losses, mean 8.8031, hash 7ecf4652.
+Approximations I1 to I4. Gates: fmt, clippy -D warnings, cargo test (729 lib + integration
+suites), Python 106 + 35, verify-phase1, compile-deck 100/100 (byte-identical). Report:
+reports/opponent-turns.md section 6.
+
 ## Opponent turns and blocks, stage 1a Dec 22, 2026 — versus mode; passive unchanged; versus mean win turn 8.7925 (2k)
 Shortcut audit #1/#2 (passive opponents, no blockers) removed in a new, separate versus mode
 (`benchmark-versus`, `src/goldfish/versus.rs`): the Ur-Dragon / Yuriko / Atraxa profiles take

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 26,
-  "unsupported_cards": 74,
+  "supported_cards": 32,
+  "unsupported_cards": 68,
   "cards": [
     {
       "name": "Atraxa, Praetors' Voice",
@@ -498,9 +498,42 @@
     {
       "name": "Island",
       "quantity": 3,
-      "status": "unsupported",
-      "detail": "Island requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Island",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Island"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Karn's Bastion",
@@ -780,9 +813,42 @@
     {
       "name": "Swamp",
       "quantity": 2,
-      "status": "unsupported",
-      "detail": "Swamp requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Swamp",
+        "mana_cost": [],
+        "supertypes": [
+          "Basic"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "Swamp"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Temple Garden",
@@ -919,9 +985,76 @@
     {
       "name": "Watery Grave",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "Watery Grave requires verification artifact card.json",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Watery Grave",
+        "mana_cost": [],
+        "supertypes": [],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [
+          {
+            "Named": "ISLAND"
+          },
+          {
+            "Named": "SWAMP"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SelfEntry": {
+                  "replacement": {
+                    "TappedUnlessPaysLife": {
+                      "amount": 2
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Blue",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Black",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Windswept Heath",

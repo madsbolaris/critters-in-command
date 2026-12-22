@@ -1,0 +1,58 @@
+{
+  "card": "Swamp",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "mana",
+      "method": "tapProducesExactlyOneBlack",
+      "semantics": [
+        "tap source",
+        "one black mana",
+        "no other colors"
+      ]
+    },
+    {
+      "id": "tapped",
+      "method": "tappedSwampCannotActivateAgain",
+      "semantics": [
+        "tap cost",
+        "cannot pay twice",
+        "no extra mana"
+      ]
+    },
+    {
+      "id": "untap",
+      "method": "untapAllowsSecondManaActivation",
+      "semantics": [
+        "untap through real spell",
+        "pay tap cost again",
+        "two black mana total"
+      ]
+    },
+    {
+      "id": "control",
+      "method": "opponentCannotActivateYourSwamp",
+      "semantics": [
+        "controller restriction",
+        "opponent has no playable ability"
+      ]
+    },
+    {
+      "id": "needle",
+      "method": "pithingNeedleDoesNotStopMana",
+      "semantics": [
+        "named prohibition excludes mana abilities",
+        "one black mana"
+      ]
+    },
+    {
+      "id": "land-play",
+      "method": "newlyPlayedSwampCanProduceMana",
+      "semantics": [
+        "land play",
+        "noncreature tap cost not summoning sickness",
+        "one black mana"
+      ]
+    }
+  ]
+}
