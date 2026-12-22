@@ -149,6 +149,9 @@ pub struct PermanentCharacteristics {
     /// Menace (CR 702.111b): it can't be blocked except by two or more creatures.
     #[serde(default, skip_serializing_if = "is_false")]
     pub menace: bool,
+    /// "Can't be blocked" (XMage `CantBeBlockedSourceAbility`): no creature can block it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cant_be_blocked: bool,
     /// Total toxic N (CR 702.164c: multiple instances are cumulative, XMage sums every
     /// `ToxicAbility`): poison counters a player gets when dealt combat damage by it.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -180,6 +183,7 @@ impl PermanentCharacteristics {
             Keyword::Trample => self.trample = true,
             Keyword::Hexproof => self.hexproof = true,
             Keyword::Menace => self.menace = true,
+            Keyword::CantBeBlocked => self.cant_be_blocked = true,
             Keyword::Toxic(amount) => self.toxic = self.toxic.saturating_add(amount),
         }
     }
@@ -6424,6 +6428,7 @@ impl GameState {
             protection_from: Vec::new(),
             hexproof: false,
             menace: false,
+            cant_be_blocked: false,
             toxic: 0,
         };
         // Displaced Dinosaurs' entry animation on this object (already in `card_view`'s types
@@ -6714,6 +6719,7 @@ impl GameState {
             && !blocker.tapped
             && attacking.card_types.contains(&CardType::Creature)
             && blocking.card_types.contains(&CardType::Creature)
+            && !attacking.cant_be_blocked
             && (!attacking.flying || blocking.flying || blocking.reach)
             && !attacking
                 .protection_from
@@ -10141,6 +10147,7 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
         Keyword::Hexproof => characteristics.hexproof,
         Keyword::Menace => characteristics.menace,
+        Keyword::CantBeBlocked => characteristics.cant_be_blocked,
         Keyword::Toxic(amount) => amount > 0 && characteristics.toxic == amount,
     }
 }

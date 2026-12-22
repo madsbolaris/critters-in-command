@@ -1,0 +1,58 @@
+{
+  "card": "Mist-Cloaked Herald",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "cast",
+      "method": "castsForOneBlue",
+      "semantics": [
+        "mana cost {U}",
+        "a creature spell that resolves onto the battlefield"
+      ]
+    },
+    {
+      "id": "characteristics",
+      "method": "creatureCharacteristics",
+      "semantics": [
+        "creature, Merfolk Warrior",
+        "power 1 toughness 1",
+        "blue"
+      ]
+    },
+    {
+      "id": "ground-cant-block",
+      "method": "groundCreatureCannotBlockIt",
+      "semantics": [
+        "can't be blocked: a creature without flying or reach cannot block it"
+      ]
+    },
+    {
+      "id": "flier-cant-block",
+      "method": "flyingOrReachCreatureCannotBlockIt",
+      "semantics": [
+        "can't be blocked: a creature with flying or reach cannot block it either"
+      ]
+    },
+    {
+      "id": "unblocked-damage",
+      "method": "unblockedAttackDealsItsPower",
+      "semantics": [
+        "unblocked, it deals 1 combat damage to the defending player"
+      ]
+    },
+    {
+      "id": "summoning-sick",
+      "method": "cannotAttackTheTurnItEnters",
+      "semantics": [
+        "summoning sickness on the turn it enters"
+      ]
+    },
+    {
+      "id": "can-block",
+      "method": "itCanStillBlock",
+      "semantics": [
+        "it can still block an attacking creature"
+      ]
+    }
+  ]
+}

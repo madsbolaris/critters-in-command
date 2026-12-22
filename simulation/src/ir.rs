@@ -1627,6 +1627,11 @@ pub enum Keyword {
     /// amount, if at least 1 damage is dealt). Only valid as Tyrranax Rex's intrinsic keyword
     /// (`is_tyrranax_rex_card`).
     Toxic(u8),
+    /// "This creature can't be blocked." (XMage `CantBeBlockedSourceAbility`, a static
+    /// `CantBeBlockedSourceEffect` on the battlefield): no creature can block it (CR 509.1b).
+    /// Printed only (Slither Blade, Triton Shorestalker, Mist-Cloaked Herald); lost with its
+    /// abilities like every keyword.
+    CantBeBlocked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 9,
-  "unsupported_cards": 91,
+  "supported_cards": 12,
+  "unsupported_cards": 88,
   "cards": [
     {
       "name": "Yuriko, the Tiger's Shadow",
@@ -433,9 +433,42 @@
     {
       "name": "Mist-Cloaked Herald",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Mist-Cloaked Herald",
+        "mana_cost": [
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "MERFOLK"
+          },
+          "Warrior"
+        ],
+        "power": 1,
+        "toughness": 1,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "CantBeBlocked"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Mist-Syndicate Naga",
@@ -573,9 +606,44 @@
     {
       "name": "Slither Blade",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Slither Blade",
+        "mana_cost": [
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "SNAKE"
+          },
+          {
+            "Named": "ROGUE"
+          }
+        ],
+        "power": 1,
+        "toughness": 2,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "CantBeBlocked"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Spectral Sailor",
@@ -615,9 +683,44 @@
     {
       "name": "Triton Shorestalker",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Triton Shorestalker",
+        "mana_cost": [
+          "Blue"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "MERFOLK"
+          },
+          {
+            "Named": "ROGUE"
+          }
+        ],
+        "power": 1,
+        "toughness": 1,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "CantBeBlocked"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Wingcrafter",

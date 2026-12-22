@@ -1621,6 +1621,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
         Keyword::Hexproof => "Keyword::Hexproof".into(),
         Keyword::Menace => "Keyword::Menace".into(),
+        Keyword::CantBeBlocked => "Keyword::CantBeBlocked".into(),
         Keyword::Toxic(amount) => format!("Keyword::Toxic({amount})"),
     }
 }

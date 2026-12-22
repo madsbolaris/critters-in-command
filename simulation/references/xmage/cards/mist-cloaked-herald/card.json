@@ -1,0 +1,12 @@
+{
+  "name": "Mist-Cloaked Herald",
+  "slug": "mist-cloaked-herald",
+  "xmage_class": "MistCloakedHerald",
+  "xmage_package": "mage.cards.m",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "dc1c23b6eb0f4b6ee13d1b0887cce2a561c0d3b2ab04e15d9ed3fc4ed3c70b63",
+  "generated_module": "mist_cloaked_herald",
+  "adapter_class": "CicGeneratedMistCloakedHeraldTest"
+}

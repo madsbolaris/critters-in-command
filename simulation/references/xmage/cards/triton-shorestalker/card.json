@@ -1,0 +1,12 @@
+{
+  "name": "Triton Shorestalker",
+  "slug": "triton-shorestalker",
+  "xmage_class": "TritonShorestalker",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "14fce6e308b1a4b5fd640c899315e3aa832e36891301df7e86688eb2af8ffc91",
+  "generated_module": "triton_shorestalker",
+  "adapter_class": "CicGeneratedTritonShorestalkerTest"
+}

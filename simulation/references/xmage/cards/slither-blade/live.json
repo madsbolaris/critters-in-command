@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "147c9a10fe8fe65ee9d7a7496ad86724fa2b3799e738d35b835e8ae064a0deab",
+  "adapter_source_sha256": "7bacccd2b2869db793b5afe51da06efe61e3b8e51b0f0a9e80761e818a4fe234",
+  "prompt_sha256": "914f85132f120a3cffd9d0e8bc0a28abf8be38b13f1cd42f6f4979f41cd4ddac",
+  "scenarios": {
+    "cast": {
+      "method": "castsForOneBlue",
+      "status": "passed",
+      "semantics": [
+        "mana cost {U}",
+        "a creature spell that resolves onto the battlefield"
+      ]
+    },
+    "characteristics": {
+      "method": "creatureCharacteristics",
+      "status": "passed",
+      "semantics": [
+        "creature, Snake Rogue",
+        "power 1 toughness 2",
+        "blue"
+      ]
+    },
+    "ground-cant-block": {
+      "method": "groundCreatureCannotBlockIt",
+      "status": "passed",
+      "semantics": [
+        "can't be blocked: a creature without flying or reach cannot block it"
+      ]
+    },
+    "flier-cant-block": {
+      "method": "flyingOrReachCreatureCannotBlockIt",
+      "status": "passed",
+      "semantics": [
+        "can't be blocked: a creature with flying or reach cannot block it either"
+      ]
+    },
+    "unblocked-damage": {
+      "method": "unblockedAttackDealsItsPower",
+      "status": "passed",
+      "semantics": [
+        "unblocked, it deals 1 combat damage to the defending player"
+      ]
+    },
+    "summoning-sick": {
+      "method": "cannotAttackTheTurnItEnters",
+      "status": "passed",
+      "semantics": [
+        "summoning sickness on the turn it enters"
+      ]
+    },
+    "can-block": {
+      "method": "itCanStillBlock",
+      "status": "passed",
+      "semantics": [
+        "it can still block an attacking creature"
+      ]
+    }
+  }
+}

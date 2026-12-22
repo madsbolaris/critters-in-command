@@ -3905,6 +3905,54 @@ mod tests {
     }
 
     #[test]
+    fn cant_be_blocked_creatures_are_unblockable_and_kill_every_mutation() {
+        for card in [
+            crate::generated::slither_blade::definition(),
+            crate::generated::triton_shorestalker::definition(),
+            crate::generated::mist_cloaked_herald::definition(),
+        ] {
+            card.validate().unwrap();
+            let scenarios = generate_scenarios(card);
+            let expected = |id: &str| {
+                &scenarios
+                    .iter()
+                    .find(|scenario| scenario.id == id)
+                    .unwrap_or_else(|| panic!("{}: missing {id}", card.name))
+                    .expected
+            };
+            // As the attacker (source 1) it can't be blocked by anything, even a flier or a
+            // reach creature; without its abilities it can be. As a blocker (reversed) it
+            // blocks normally.
+            for (suffix, legal) in [
+                ("ordinary-blocker", false),
+                ("flying-blocker", false),
+                ("reach-blocker", false),
+                ("blocker-abilities-removed", false),
+                ("abilities-removed", true),
+                ("ground-attacker", true),
+                ("flying-attacker", false),
+                ("reach-attacker", true),
+            ] {
+                assert_eq!(
+                    expected(&format!("ability-0-keyword-{suffix}")).blocking_legal,
+                    Some(legal),
+                    "{}: {suffix}",
+                    card.name
+                );
+            }
+            assert!(crate::verifier::verify_scenarios(card, &scenarios).is_empty());
+            let survivors: Vec<_> = crate::mutation::mana_permanent_mutations(card)
+                .into_iter()
+                .filter(|mutation| {
+                    crate::verifier::verify_scenarios(&mutation.card, &scenarios).is_empty()
+                })
+                .map(|mutation| mutation.description)
+                .collect();
+            assert!(survivors.is_empty(), "{}: {survivors:?}", card.name);
+        }
+    }
+
+    #[test]
     fn birds_scenarios_have_observable_positive_and_negative_results() {
         let card = crate::generated::birds_of_paradise::definition();
         let scenarios = generate_scenarios(card);

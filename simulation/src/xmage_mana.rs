@@ -302,6 +302,17 @@ pub fn extract_mana_permanent(
             let Some(captures) = Regex::new(
                 r"^this\.addAbility\s*\(\s*(FlyingAbility|ReachAbility|HasteAbility|TrampleAbility|IndestructibleAbility)\.getInstance\s*\(\s*\)\s*\)$",
             )?.captures(statement) else {
+                // "This creature can't be blocked." (the optional argument is rules text).
+                if Regex::new(
+                    r#"^this\.addAbility\s*\(\s*new\s+CantBeBlockedSourceAbility\s*\(\s*(?:"[^"]*"\s*)?\)\s*\)$"#,
+                )?
+                .is_match(statement)
+                {
+                    return Ok(Some((
+                        "CantBeBlockedSourceAbility".to_owned(),
+                        Keyword::CantBeBlocked,
+                    )));
+                }
                 return Ok(None);
             };
             let keyword = match &captures[1] {

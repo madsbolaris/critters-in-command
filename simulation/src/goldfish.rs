@@ -2447,6 +2447,9 @@ fn validate_static_effect(effect: &Effect, path: &str) -> Result<()> {
                 | Keyword::Indestructible
                 | Keyword::Haste
                 | Keyword::Toxic(_)
+                // "Can't be blocked": goldfish opponents never block, so it changes nothing
+                // (the engine's `can_block` still enforces it).
+                | Keyword::CantBeBlocked
         )
     {
         return Ok(());
@@ -8368,8 +8371,9 @@ impl DynamicCharacteristics {
             // Hexproof only matters to an opponent's targeting, and a goldfish has no
             // opponent actions; it is only ever granted by held instants anyway.
             Keyword::Hexproof => {}
-            // Menace only restricts blocks, and goldfish opponents never block.
-            Keyword::Menace => {}
+            // Menace and "can't be blocked" only restrict blocks, and goldfish opponents never
+            // block.
+            Keyword::Menace | Keyword::CantBeBlocked => {}
             // Toxic only adds poison counters to the defending player, which the goldfish
             // does not track (its opponents are never eliminated by poison): ignoring it
             // under-uses the keyword and never takes an illegal action.
@@ -18675,7 +18679,10 @@ mod tests {
                 "Lotus Petal",
                 "Sol Ring",
                 "Talisman of Dominance",
+                "Mist-Cloaked Herald",
                 "Ornithopter",
+                "Slither Blade",
+                "Triton Shorestalker",
                 "Demonic Tutor",
             ],
             [

@@ -1,0 +1,12 @@
+{
+  "name": "Slither Blade",
+  "slug": "slither-blade",
+  "xmage_class": "SlitherBlade",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "147c9a10fe8fe65ee9d7a7496ad86724fa2b3799e738d35b835e8ae064a0deab",
+  "generated_module": "slither_blade",
+  "adapter_class": "CicGeneratedSlitherBladeTest"
+}

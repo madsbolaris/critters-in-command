@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "14fce6e308b1a4b5fd640c899315e3aa832e36891301df7e86688eb2af8ffc91",
+  "adapter_source_sha256": "d25394741b5199865169a8fec966c92265700f78fa76b49d0bf3f26c755ed655",
+  "prompt_sha256": "2e94ddf8d5f89e0e9c3c50812a671fd5cb92bb052b58e2f53815090563a5f2d4",
+  "scenarios": {
+    "cast": {
+      "method": "castsForOneBlue",
+      "status": "passed",
+      "semantics": [
+        "mana cost {U}",
+        "a creature spell that resolves onto the battlefield"
+      ]
+    },
+    "characteristics": {
+      "method": "creatureCharacteristics",
+      "status": "passed",
+      "semantics": [
+        "creature, Merfolk Rogue",
+        "power 1 toughness 1",
+        "blue"
+      ]
+    },
+    "ground-cant-block": {
+      "method": "groundCreatureCannotBlockIt",
+      "status": "passed",
+      "semantics": [
+        "can't be blocked: a creature without flying or reach cannot block it"
+      ]
+    },
+    "flier-cant-block": {
+      "method": "flyingOrReachCreatureCannotBlockIt",
+      "status": "passed",
+      "semantics": [
+        "can't be blocked: a creature with flying or reach cannot block it either"
+      ]
+    },
+    "unblocked-damage": {
+      "method": "unblockedAttackDealsItsPower",
+      "status": "passed",
+      "semantics": [
+        "unblocked, it deals 1 combat damage to the defending player"
+      ]
+    },
+    "summoning-sick": {
+      "method": "cannotAttackTheTurnItEnters",
+      "status": "passed",
+      "semantics": [
+        "summoning sickness on the turn it enters"
+      ]
+    },
+    "can-block": {
+      "method": "itCanStillBlock",
+      "status": "passed",
+      "semantics": [
+        "it can still block an attacking creature"
+      ]
+    }
+  }
+}
