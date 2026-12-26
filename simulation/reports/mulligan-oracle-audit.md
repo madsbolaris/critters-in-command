@@ -235,6 +235,29 @@ rules came from leads these screens could not see: Critic B round 3 summed each 
 contribution by the policy's pick (Bello first, against Thran Dynamo / Blinkmoth Urn, n = 5-7),
 and Critic A round 4's fresh 0dfb39e data showed Mole Module first within the engine tier.
 
+**Fresh cast data on f4f52a9** (the four Critic B round 4 rules): `r10/gapcast.jsonl`, cast only,
+seeds 1310001.., 400 seeds, ≤ 6 decisions per seed, 12 salts, 2,386 decisions; census
+`r10/census.jsonl` (seeds 1300001.., 300 seeds). Cast gap +0.022 ± 0.004 per decision, 10.93 per
+game, **+0.252 ± 0.046 per game** turn-stratified (+0.295 on 62a2812, +0.486 on 2a12dfa). The
+fixed-pair screen (`critic-b/r4/pairsum.py`, census-weighted, n ≥ 5; output `r10/pairsum.txt`) was
+re-run on it before this report update. Its top entries were Bello → The One Ring −0.0125 ± 0.0042
+per game (n = 13, t −3.0) and Bello → Sol Ring −0.0106 ± 0.0069 (n = 5); both were A/B-tested
+(next table). No other pair reaches −0.008 per game. This data was generated before the
+oracle-line fix below, so 1.3% of its seeds followed a slightly different option-0 line; the passive
+policy is the same.
+
+**Oracle line fix (oracle only).** The oracle-mode policy line did not always reproduce the
+benchmark game: 6 of 1,000 seeds on 62a2812 and 13 of 1,000 on f4f52a9 (found by Critic A round 5's
+killed run, `critic-a/r5/linediff.txt`; check in `r10/linediff.log`). The Cast decision is made
+before mana is tapped (`activate_available_mana`) and handed to `cast_next_permanent` by name. The
+passive policy, after tapping for its planned spell, casts the first affordable candidate, which
+can be a different spell that the floating mana made affordable (more often with the 5-6 mana
+Jewel / Dracosaur before Bello). Option 0 now hands over "the policy's own pick" instead of a name
+(`oracle::set_cast_pick(None)`), so the line is the benchmark game on all 1,000 seeds (was 987).
+Passive hashes are unchanged; `oracle_policy_line_matches_the_benchmark_game` now also covers
+seeds 48, 137, 363 and 605. Earlier gap data had the same small option-0 deviation on 0.6-1.3% of
+seeds; every adopted rule was confirmed by a passive paired A/B, so no conclusion depends on it.
+
 ### Oracled decision points
 
 - **Mulligan** (`london_mulligan`): keep/mulligan at every unforced step.

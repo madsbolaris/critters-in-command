@@ -810,7 +810,9 @@ mod tests {
     #[test]
     fn oracle_policy_line_matches_the_benchmark_game() {
         let (deck, commander) = bello_deck();
-        for seed in 1..=4 {
+        // Seeds 48, 137, 363 and 605 diverged when option 0 forced the spell tapped for by name
+        // (the policy cast a different spell that the floating mana made affordable).
+        for seed in [1, 2, 3, 4, 48, 137, 363, 605] {
             let policy = line(&deck, commander, seed, vec![]);
             let (benchmark, _) = simulate_with_metrics(&deck, commander, seed, 14).unwrap();
             assert_eq!(policy.result, benchmark);

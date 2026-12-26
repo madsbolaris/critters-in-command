@@ -83,8 +83,9 @@ struct Tape {
     /// Per main phase: individual activations skipped (`skip_named`).
     skipped_named: Vec<String>,
     /// The Cast decision made before mana was tapped (`activate_available_mana`): the name of
-    /// the spell `cast_next_permanent` casts next.
-    cast_pick: Option<String>,
+    /// the spell `cast_next_permanent` casts next, or `Some(None)` when the oracle took the
+    /// policy's option, so the cast is the policy's own pick.
+    cast_pick: Option<Option<String>>,
     /// Damage-progress score at the end of each own turn (`record_progress`).
     progress: Vec<u32>,
     /// Library shuffles so far at the end of each own turn (`record_progress`).
@@ -207,13 +208,15 @@ pub(super) fn begin_main_phase() {
     });
 }
 
-/// Record the spell the oracle picked before mana was tapped for it.
-pub(super) fn set_cast_pick(name: String) {
+/// Record the spell the oracle picked before mana was tapped for it; `None` when it took the
+/// policy's option. The policy may then cast a different spell than the one it tapped for (one
+/// that became affordable with the floating mana), and the oracle line must do the same.
+pub(super) fn set_cast_pick(name: Option<String>) {
     with_tape(|tape| tape.cast_pick = Some(name));
 }
 
 /// Take the spell the oracle picked before mana was tapped, if any.
-pub(super) fn take_cast_pick() -> Option<String> {
+pub(super) fn take_cast_pick() -> Option<Option<String>> {
     TAPE.with(|tape| {
         tape.borrow_mut()
             .as_mut()

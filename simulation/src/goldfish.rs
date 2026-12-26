@@ -7547,7 +7547,7 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
             return Ok(false);
         }
         let (chosen, name) = options.swap_remove(index);
-        oracle::set_cast_pick(name);
+        oracle::set_cast_pick((index != 0).then_some(name));
         planned.swap(0, chosen);
         planned.truncate(1);
     }
@@ -9070,12 +9070,14 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     } else {
         None
     };
-    if let Some(name) = picked {
-        chosen = candidates
-            .iter()
-            .copied()
-            .find(|card| simulation.definitions[card].name == name)
-            .unwrap_or(default);
+    if let Some(pick) = picked {
+        if let Some(name) = pick {
+            chosen = candidates
+                .iter()
+                .copied()
+                .find(|card| simulation.definitions[card].name == name)
+                .unwrap_or(default);
+        }
     } else if oracle_mode {
         // Oracle: any affordable card (one per name) or hold casting for the rest of the phase.
         let mut options: Vec<(CardInstanceId, String)> = Vec::new();
