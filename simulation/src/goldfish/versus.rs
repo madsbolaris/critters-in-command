@@ -1762,6 +1762,38 @@ fn choose_blocks(
     Ok(())
 }
 
+/// Oracle hook for the goldfish's blocks (`DecisionKind::Block`): the predictor's blocks, no
+/// blocks, or the predictor's blocks with one block dropped (at most 3 such alternatives).
+fn oracle_blocks(
+    simulation: &mut Simulation,
+    blocks: BTreeMap<CardInstanceId, CardInstanceId>,
+) -> Result<BTreeMap<CardInstanceId, CardInstanceId>> {
+    if !oracle::active() || blocks.is_empty() {
+        return Ok(blocks);
+    }
+    let mut options: Vec<(String, BTreeMap<CardInstanceId, CardInstanceId>)> =
+        vec![("predicted blocks".to_owned(), blocks.clone())];
+    options.push(("no blocks".to_owned(), BTreeMap::new()));
+    if blocks.len() > 1 {
+        for (attacker, blocker) in blocks.iter().take(3) {
+            let mut fewer = blocks.clone();
+            fewer.remove(attacker);
+            options.push((
+                format!(
+                    "drop {} blocking {}",
+                    simulation.definitions[blocker].name, simulation.definitions[attacker].name
+                ),
+                fewer,
+            ));
+        }
+    }
+    let index = oracle::decide(oracle::DecisionKind::Block, options.len(), || {
+        options.iter().map(|(label, _)| label.clone()).collect()
+    });
+    apply_oracle_resample(&mut simulation.state)?;
+    Ok(options.swap_remove(index).1)
+}
+
 /// Every defending opponent's blocks against the goldfish's attacks (seat order).
 pub(super) fn declare_blockers(
     simulation: &mut Simulation,
@@ -1856,6 +1888,7 @@ fn opponent_combat(simulation: &mut Simulation, opponent: PlayerId) -> Result<()
         let attacks = declare_attack(simulation, &attackers)?;
         let mut blocks = BTreeMap::new();
         choose_blocks(simulation, GOLDFISH_PLAYER, &attacks, &mut blocks)?;
+        let blocks = oracle_blocks(simulation, blocks)?;
         count_blocks(simulation, &blocks, "goldfish_blocks")?;
         transition_to(simulation, Phase::Combat, Step::DeclareBlockers)?;
         unblocked_attack_triggers(simulation, &attacks, &blocks)?;

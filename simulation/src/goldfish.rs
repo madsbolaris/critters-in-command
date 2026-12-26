@@ -4122,86 +4122,13 @@ fn choose_activation(
             if !castable_card_waiting_for_mana(simulation)? {
                 return Ok(None);
             }
-            let cost_total = mana_value(cost)?;
-            let mut best: Option<(u32, CardInstanceId)> = None;
-            for card in simulation.state.cards_in(Zone::Battlefield) {
-                let object = simulation.state.object(*card)?;
-                if *card == source
-                    || !object.tapped
-                    || object.controller != GOLDFISH_PLAYER
-                    || object.abilities_removed
-                    || object
-                        .untap_restrictions
-                        .contains(&crate::game::UntapRestriction::Never)
-                    || object.counters.get("stun").is_some_and(|count| *count > 0)
-                    || simulation.definitions[card]
-                        .abilities
-                        .iter()
-                        .any(|ability| ability.kind == AbilityKind::Activated)
-                    || !goldfish_object_matches(simulation, *card, &ability.targets[0].filter)?
-                {
-                    continue;
-                }
-                let characteristics = dynamic_characteristics(simulation, *card)?;
-                if object.summoning_sick
-                    && characteristics.card_types.contains(&CardType::Creature)
-                    && !characteristics.haste
-                {
-                    continue;
-                }
-                let produced = plain_tap_mana_yield(simulation, *card)?;
-                if produced > cost_total && best.is_none_or(|(yield_, _)| produced > yield_) {
-                    best = Some((produced, *card));
-                }
-            }
-            Ok(best.map(|(_, target)| ActivationChoice::Untap {
-                target,
-                object: simulation
-                    .state
-                    .card(target)
-                    .expect("battlefield card exists")
-                    .object_id,
-            }))
+            Ok(ranked_untap_targets(simulation, source, ability, cost)?
+                .first()
+                .map(|target| untap_choice(simulation, *target)))
         }
-        GoldfishActivation::PutFromHand => {
-            let Effect::PutFromHandOntoBattlefield { filter, .. } = &ability.effects[0] else {
-                bail!("put-from-hand policy reached a different effect");
-            };
-            let mut best: Option<(u32, CardInstanceId)> = None;
-            for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
-                let definition = &simulation.definitions[card];
-                if !filter.matches(definition)
-                    || !crate::game::is_permanent_card(definition)
-                    || definition.card_types.contains(&CardType::Land)
-                    // Held cards (Coercive Portal, ...) are never cast or put
-                    // onto the battlefield; `is_castable_card` covers every held family.
-                    || !is_castable_card(definition)
-                {
-                    continue;
-                }
-                let casting = simulation.state.casting_cost(
-                    *card,
-                    GOLDFISH_PLAYER,
-                    &simulation.definitions,
-                    &crate::game::CostReductionChoice::Maximum,
-                )?;
-                if plan_spell_mana_sources(
-                    simulation,
-                    *card,
-                    &casting.symbols,
-                    casting.additional_generic,
-                )?
-                .is_some()
-                {
-                    continue;
-                }
-                let value = mana_value(&definition.mana_cost)?;
-                if best.is_none_or(|(best_value, _)| value > best_value) {
-                    best = Some((value, *card));
-                }
-            }
-            Ok(best.map(|(_, card)| ActivationChoice::Put(card)))
-        }
+        GoldfishActivation::PutFromHand => Ok(ranked_put_from_hand(simulation, ability)?
+            .first()
+            .map(|card| ActivationChoice::Put(*card))),
         GoldfishActivation::DestroyAll => {
             let Effect::DestroyAll { filter, .. } = &ability.effects[0] else {
                 bail!("destroy-all policy reached a different effect");
@@ -4242,6 +4169,149 @@ fn choose_activation(
     }
 }
 
+/// Voltaic Key-style untap targets, the policy's best first: tapped goldfish mana sources
+/// without activated abilities whose plain `{T}` yield exceeds the activation's cost, highest
+/// yield first (ties: battlefield order).
+fn ranked_untap_targets(
+    simulation: &Simulation,
+    source: CardInstanceId,
+    ability: &Ability,
+    cost: &[ManaSymbol],
+) -> Result<Vec<CardInstanceId>> {
+    let cost_total = mana_value(cost)?;
+    let mut ranked: Vec<(u32, CardInstanceId)> = Vec::new();
+    for card in simulation.state.cards_in(Zone::Battlefield) {
+        let object = simulation.state.object(*card)?;
+        if *card == source
+            || !object.tapped
+            || object.controller != GOLDFISH_PLAYER
+            || object.abilities_removed
+            || object
+                .untap_restrictions
+                .contains(&crate::game::UntapRestriction::Never)
+            || object.counters.get("stun").is_some_and(|count| *count > 0)
+            || simulation.definitions[card]
+                .abilities
+                .iter()
+                .any(|ability| ability.kind == AbilityKind::Activated)
+            || !goldfish_object_matches(simulation, *card, &ability.targets[0].filter)?
+        {
+            continue;
+        }
+        let characteristics = dynamic_characteristics(simulation, *card)?;
+        if object.summoning_sick
+            && characteristics.card_types.contains(&CardType::Creature)
+            && !characteristics.haste
+        {
+            continue;
+        }
+        let produced = plain_tap_mana_yield(simulation, *card)?;
+        if produced > cost_total {
+            ranked.push((produced, *card));
+        }
+    }
+    // Stable: battlefield order on equal yields, as the strict "better than" scan picked.
+    ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    Ok(ranked.into_iter().map(|(_, card)| card).collect())
+}
+
+fn untap_choice(simulation: &Simulation, target: CardInstanceId) -> ActivationChoice {
+    ActivationChoice::Untap {
+        target,
+        object: simulation
+            .state
+            .card(target)
+            .expect("battlefield card exists")
+            .object_id,
+    }
+}
+
+/// Put-from-hand candidates (Monster Manual, Quicksilver Amulet), the policy's best first:
+/// castable nonland permanent cards the goldfish cannot pay for now, highest mana value first
+/// (ties: hand order).
+fn ranked_put_from_hand(simulation: &Simulation, ability: &Ability) -> Result<Vec<CardInstanceId>> {
+    let Effect::PutFromHandOntoBattlefield { filter, .. } = &ability.effects[0] else {
+        bail!("put-from-hand policy reached a different effect");
+    };
+    let mut ranked: Vec<(u32, CardInstanceId)> = Vec::new();
+    for card in simulation.state.cards_in(Zone::Hand(GOLDFISH_PLAYER)) {
+        let definition = &simulation.definitions[card];
+        if !filter.matches(definition)
+            || !crate::game::is_permanent_card(definition)
+            || definition.card_types.contains(&CardType::Land)
+            // Held cards (Coercive Portal, ...) are never cast or put
+            // onto the battlefield; `is_castable_card` covers every held family.
+            || !is_castable_card(definition)
+        {
+            continue;
+        }
+        let casting = simulation.state.casting_cost(
+            *card,
+            GOLDFISH_PLAYER,
+            &simulation.definitions,
+            &crate::game::CostReductionChoice::Maximum,
+        )?;
+        if plan_spell_mana_sources(
+            simulation,
+            *card,
+            &casting.symbols,
+            casting.additional_generic,
+        )?
+        .is_some()
+        {
+            continue;
+        }
+        let value = mana_value(&definition.mana_cost)?;
+        ranked.push((value, *card));
+    }
+    ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    Ok(ranked.into_iter().map(|(_, card)| card).collect())
+}
+
+/// Oracle target hook for an approved activation (`DecisionKind::Target`): another Voltaic Key
+/// untap target or put-from-hand card (one per distinct name, at most 4 alternatives).
+fn oracle_activation_target(
+    simulation: &mut Simulation,
+    source: CardInstanceId,
+    index: usize,
+    kind: GoldfishActivation,
+    cost: &[ManaSymbol],
+    choice: ActivationChoice,
+) -> Result<ActivationChoice> {
+    if !oracle::active() {
+        return Ok(choice);
+    }
+    let ability = simulation.definitions[&source].abilities[index].clone();
+    let ability = &ability;
+    let chosen = match &choice {
+        ActivationChoice::Untap { target, .. } if kind == GoldfishActivation::UntapManaSource => {
+            let ranked = ranked_untap_targets(simulation, source, ability, cost)?;
+            choose_by_name(
+                oracle::DecisionKind::Target,
+                *target,
+                &ranked,
+                |card| format!("untap {}", simulation.definitions[card].name),
+                Some(4),
+            )
+            .map(|card| untap_choice(simulation, card))
+        }
+        ActivationChoice::Put(card) => {
+            let ranked = ranked_put_from_hand(simulation, ability)?;
+            choose_by_name(
+                oracle::DecisionKind::Target,
+                *card,
+                &ranked,
+                |card| format!("put {}", simulation.definitions[card].name),
+                Some(4),
+            )
+            .map(ActivationChoice::Put)
+        }
+        _ => None,
+    };
+    apply_oracle_resample(&mut simulation.state)?;
+    Ok(chosen.unwrap_or(choice))
+}
+
 /// Oracle per-activation gate (`oracle::DecisionKind::Gate`): activate this policy-approved
 /// ability, or skip it (and later offers of it) for the rest of this main phase so the next
 /// approved activation is tried instead.
@@ -4274,6 +4344,13 @@ fn oracle_skips_activation(
 /// Activate the first policy-approved non-mana activated ability, in battlefield and ability
 /// order. Returns whether anything was activated.
 fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
+    activate_next_ability_mode(simulation, false)
+}
+
+/// `activate_next_ability`, or (`force_tap`, the oracle's "force-tap-activation") only the
+/// `{T}` activations the policy declines because the source's attack outvalues them
+/// (`attack_outvalues_tap_activation`): the first such approved activation is made.
+fn activate_next_ability_mode(simulation: &mut Simulation, force_tap: bool) -> Result<bool> {
     let candidates: Vec<(CardInstanceId, usize)> = simulation
         .state
         .cards_in(Zone::Battlefield)
@@ -4323,8 +4400,11 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         let definition = &simulation.definitions[&source];
         let ability = &definition.abilities[index];
         if crate::ir::is_moonsilver_key_activation(ability) {
+            if force_tap {
+                continue;
+            }
             if let Some(chosen) = choose_moonsilver_key(simulation, source)? {
-                if oracle_skips_activation(simulation, source, index)? {
+                if !force_tap && oracle_skips_activation(simulation, source, index)? {
                     continue;
                 }
                 activate_moonsilver_key(simulation, source, index, chosen)?;
@@ -4334,12 +4414,12 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
         }
         {
             let kind = goldfish_activation_kind(ability, "runtime activation")?;
-            if attack_outvalues_tap_activation(simulation, source, &ability.cost)? {
+            if attack_outvalues_tap_activation(simulation, source, &ability.cost)? != force_tap {
                 continue;
             }
             if kind == GoldfishActivation::MetalcraftTutor {
                 if let Some(chosen) = choose_metalcraft_tutor(simulation, source, ability)? {
-                    if oracle_skips_activation(simulation, source, index)? {
+                    if !force_tap && oracle_skips_activation(simulation, source, index)? {
                         continue;
                     }
                     activate_metalcraft_tutor(simulation, source, index, chosen)?;
@@ -4349,7 +4429,7 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
             }
             if let GoldfishActivation::Costed(_) = kind {
                 if let Some(choice) = choose_costed_activation(simulation, source, index)? {
-                    if oracle_skips_activation(simulation, source, index)? {
+                    if !force_tap && oracle_skips_activation(simulation, source, index)? {
                         continue;
                     }
                     activate_costed(simulation, source, index, choice)?;
@@ -4376,9 +4456,10 @@ fn activate_next_ability(simulation: &mut Simulation) -> Result<bool> {
             if plan.iter().any(|(mana_source, _)| *mana_source == source) {
                 continue;
             }
-            if oracle_skips_activation(simulation, source, index)? {
+            if !force_tap && oracle_skips_activation(simulation, source, index)? {
                 continue;
             }
+            let choice = oracle_activation_target(simulation, source, index, kind, &cost, choice)?;
             activate_goldfish_ability(simulation, source, index, choice)?;
             return Ok(true);
         }
@@ -4598,6 +4679,12 @@ fn is_policy_cast_spell(card: &CardDefinition) -> bool {
 /// non-indestructible permanents (its commander included) and sacrifice the Portal.
 /// Returns whether the Portal was cast.
 fn cast_coercive_portal(simulation: &mut Simulation) -> Result<bool> {
+    cast_coercive_portal_mode(simulation, false)
+}
+
+/// `cast_coercive_portal`, or (`force`, the oracle's "force-coercive-portal") cast the first
+/// affordable Portal even when the homage/lethal rule declines it.
+fn cast_coercive_portal_mode(simulation: &mut Simulation, force: bool) -> Result<bool> {
     if simulation.state.turn.active_player != GOLDFISH_PLAYER
         || !matches!(
             simulation.state.turn.phase,
@@ -4675,7 +4762,7 @@ fn cast_coercive_portal(simulation: &mut Simulation) -> Result<bool> {
         let homage = !opponent::carnage_wins(&opponent::predict_portal_votes(&next, card)?);
         let precombat = simulation.state.turn.phase == Phase::PrecombatMain;
         let lethal = precombat && !lethal_before && attack_would_be_lethal(&next)?;
-        if (homage && !(precombat && attacker_tapped)) || lethal {
+        if force || (homage && !(precombat && attacker_tapped)) || lethal {
             next.metrics.portal_casts += 1;
             next.state.validate_invariants()?;
             *simulation = next;
@@ -4694,6 +4781,8 @@ enum FinaleMode {
     /// Once nothing castable is left (`cast_next_permanent`): as a creature tutor, X exactly
     /// the fetched creature's mana value (or the largest X when that reaches the pump).
     Tutor,
+    /// Oracle only ("force-finale-pump"): `Pump` without the projected-lethal requirement.
+    PumpForced,
 }
 
 /// Goldfish policy for Finale of Devastation (`is_finale_of_devastation`), tried in a main
@@ -4718,6 +4807,8 @@ enum FinaleMode {
 ///
 /// Resolution (`resolve_finale`) follows XMage's order. Returns whether Finale was cast.
 fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
+    let forced = mode == FinaleMode::PumpForced;
+    let mode = if forced { FinaleMode::Pump } else { mode };
     if simulation.state.turn.active_player != GOLDFISH_PLAYER
         || !matches!(
             simulation.state.turn.phase,
@@ -4753,7 +4844,7 @@ fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
         |simulation: &Simulation, x: u8| finale_payment_ok(simulation, card, x, pump_spare);
     let largest = largest_payable_x(simulation, &payable)?;
     let x = match mode {
-        FinaleMode::Pump => match largest {
+        FinaleMode::Pump | FinaleMode::PumpForced => match largest {
             Some(x) if u16::from(x) >= threshold => x,
             _ => return Ok(false),
         },
@@ -4764,6 +4855,8 @@ fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
                 None => {
                     // The best creature fetchable with an affordable X, X = its mana value.
                     let mut chosen = None;
+                    // Oracle only: every distinct creature an affordable X reaches.
+                    let mut reached: Vec<CardInstanceId> = Vec::new();
                     let mut x = 0u8;
                     loop {
                         if !finale_payment_ok(simulation, card, x, tutor_spare)? {
@@ -4771,6 +4864,9 @@ fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
                         }
                         if let Some(pick) = choose_finale_creature(simulation, x, precombat)? {
                             chosen = Some((x, pick));
+                            if oracle::active() {
+                                reached.push(pick.0);
+                            }
                         }
                         x = match x.checked_add(1) {
                             Some(next) if u16::from(next) < threshold => next,
@@ -4780,6 +4876,25 @@ fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
                     let Some((_, (pick, _))) = chosen else {
                         return Ok(false);
                     };
+                    // Oracle (`DecisionKind::FinaleX`): a smaller X, the mana value of a cheaper
+                    // creature it reaches (largest first, at most 4 alternatives), saving mana.
+                    reached.reverse();
+                    let pick = choose_by_name(
+                        oracle::DecisionKind::FinaleX,
+                        pick,
+                        &reached,
+                        |card| {
+                            let definition = &simulation.definitions[card];
+                            format!(
+                                "X={} {}",
+                                mana_value(&definition.mana_cost).unwrap_or_default(),
+                                definition.name
+                            )
+                        },
+                        Some(4),
+                    )
+                    .unwrap_or(pick);
+                    apply_oracle_resample(&mut simulation.state)?;
                     let value = mana_value(&simulation.definitions[&pick].mana_cost)?;
                     u8::try_from(value).context("Finale X exceeds u8")?
                 }
@@ -4822,7 +4937,7 @@ fn cast_finale(simulation: &mut Simulation, mode: FinaleMode) -> Result<bool> {
     next.state.object_mut(card)?.controller = GOLDFISH_PLAYER;
     resolve_colorless_cast_triggers(&mut next, card)?;
     resolve_finale(&mut next, card, x, precombat)?;
-    if mode == FinaleMode::Pump && next.outcome == GoldfishOutcome::TurnLimit {
+    if mode == FinaleMode::Pump && !forced && next.outcome == GoldfishOutcome::TurnLimit {
         let mut projected = 0i64;
         for permanent in next.state.cards_in(Zone::Battlefield) {
             let object = next.state.object(*permanent)?;
@@ -5280,6 +5395,22 @@ fn activate_equip(simulation: &mut Simulation) -> Result<bool> {
                 }
             }
         }
+        // Oracle (`DecisionKind::Target`): another eligible creature (at most 4 alternatives).
+        let target = if oracle::active() {
+            let targets = equip_targets(simulation, precombat, false)?;
+            let chosen = choose_by_name(
+                oracle::DecisionKind::Target,
+                target,
+                &targets,
+                |card| format!("equip {}", simulation.definitions[card].name),
+                Some(4),
+            )
+            .unwrap_or(target);
+            apply_oracle_resample(&mut simulation.state)?;
+            chosen
+        } else {
+            target
+        };
         let target_object = simulation.state.card(target)?.object_id;
         let mut next = simulation.clone();
         for (mana_source, mana_ability) in plan {
@@ -5322,6 +5453,16 @@ fn activate_equip(simulation: &mut Simulation) -> Result<bool> {
 
 /// The creature `activate_equip` attaches Conqueror's Flail to (see there).
 fn equip_target(simulation: &Simulation, precombat: bool) -> Result<Option<CardInstanceId>> {
+    Ok(equip_targets(simulation, precombat, true)?.first().copied())
+}
+
+/// Every creature `equip_target` accepts, in its order (`first`: stop at the first).
+fn equip_targets(
+    simulation: &Simulation,
+    precombat: bool,
+    first: bool,
+) -> Result<Vec<CardInstanceId>> {
+    let mut targets = Vec::new();
     for card in simulation.state.cards_in(Zone::Battlefield) {
         let object = simulation.state.object(*card)?;
         if object.controller != GOLDFISH_PLAYER {
@@ -5338,9 +5479,12 @@ fn equip_target(simulation: &Simulation, precombat: bool) -> Result<Option<CardI
         if precombat && !could_still_attack(simulation, *card)? {
             continue;
         }
-        return Ok(Some(*card));
+        targets.push(*card);
+        if first {
+            break;
+        }
     }
-    Ok(None)
+    Ok(targets)
 }
 
 /// State-based action for Equipment (CR 704.5n): a Conqueror's Flail attached to a permanent
@@ -5445,6 +5589,23 @@ fn activate_aggravated_assault(simulation: &mut Simulation) -> Result<bool> {
     for _ in 0..brighthearth_rings(&next)? {
         if next.outcome != GoldfishOutcome::TurnLimit {
             break;
+        }
+        if oracle::active() {
+            // Oracle (`DecisionKind::Force`): decline a copy the policy pays.
+            let mut trial = next.clone();
+            if pay_generic_mana(&mut trial, &RINGS_COPY_COST)? {
+                let pay = oracle_yes_no(oracle::DecisionKind::Force, true, || {
+                    "rings-copy aggravated-assault".to_owned()
+                });
+                if pay {
+                    next = trial;
+                    resolutions += 1;
+                }
+                apply_oracle_resample(&mut next.state)?;
+            } else {
+                next = trial;
+            }
+            continue;
         }
         if pay_generic_mana(&mut next, &RINGS_COPY_COST)? {
             resolutions += 1;
@@ -5662,6 +5823,57 @@ fn choose_by_name(
     });
     Some(options[index].0)
 }
+
+/// Oracle yes/no decision where the policy's answer is `policy` (option 0) and option 1 is the
+/// opposite. Returns the answer taken; outside oracle mode, `policy`. The caller applies the
+/// pending resample (`apply_oracle_resample`) once the game state it can see is settled.
+fn oracle_yes_no(kind: oracle::DecisionKind, policy: bool, what: impl FnOnce() -> String) -> bool {
+    if !oracle::active() {
+        return policy;
+    }
+    let flip = oracle::decide(kind, 2, || {
+        let what = what();
+        let skip = format!("skip {what}");
+        if policy {
+            vec![what, skip]
+        } else {
+            vec![skip, what]
+        }
+    }) == 1;
+    policy ^ flip
+}
+
+/// Oracle-only forcing option (`DecisionKind::Force`, label `name`) for a main-phase action
+/// the policy rule declines: `action` is the action with the policy's condition dropped. When
+/// a suspended probe on a clone shows it would happen, the oracle may force it; once declined
+/// it is not offered again this main phase. Never runs outside oracle mode, and is placed
+/// outside `gated` (whose probe would hide it: the probe takes the policy's decline).
+fn oracle_force(
+    simulation: &mut Simulation,
+    name: &'static str,
+    action: impl Fn(&mut Simulation) -> Result<bool>,
+) -> Result<bool> {
+    if !oracle::active() || oracle::gate_skipped(name) {
+        return Ok(false);
+    }
+    let mut probe = simulation.clone();
+    if !oracle::suspended(|| action(&mut probe))? {
+        return Ok(false);
+    }
+    let force = oracle::decide(oracle::DecisionKind::Force, 2, || {
+        vec![format!("decline {name}"), name.to_owned()]
+    }) == 1;
+    apply_oracle_resample(&mut simulation.state)?;
+    if !force {
+        oracle::skip_gate(name);
+        return Ok(false);
+    }
+    action(simulation)
+}
+
+/// Payment alternatives the oracle is offered per cast (`DecisionKind::Payment`): the plan that
+/// keeps one of the planner's sources untapped, for at most this many distinct source names.
+const PAYMENT_ALTERNATIVES: usize = 4;
 
 /// Oracle tutor hook (`oracle::DecisionKind::Tutor`): the policy's `pick`, or another card in
 /// `candidates` (one per distinct name). No decision when the policy fetches nothing.
@@ -6533,6 +6745,8 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
         // Each cast moves Finale of Devastation to the graveyard, so this terminates.
         if gated(simulation, "finale-pump", |simulation| {
             cast_finale(simulation, FinaleMode::Pump)
+        })? || oracle_force(simulation, "force-finale-pump", |simulation| {
+            cast_finale(simulation, FinaleMode::PumpForced)
         })? {
             continue;
         }
@@ -6546,7 +6760,11 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             break;
         }
         // Each cast moves a Coercive Portal to the battlefield, so this terminates.
-        if gated(simulation, "coercive-portal", cast_coercive_portal)? {
+        if gated(simulation, "coercive-portal", cast_coercive_portal)?
+            || oracle_force(simulation, "force-coercive-portal", |simulation| {
+                cast_coercive_portal_mode(simulation, true)
+            })?
+        {
             continue;
         }
         if simulation.outcome != GoldfishOutcome::TurnLimit {
@@ -6587,7 +6805,11 @@ fn main_phase(simulation: &mut Simulation, phase: Phase) -> Result<()> {
             break;
         }
         // Nothing more can be cast: try one policy-approved activated ability, then retry.
-        if !gated(simulation, "activation", activate_next_ability)? {
+        if !gated(simulation, "activation", activate_next_ability)?
+            && !oracle_force(simulation, "force-tap-activation", |simulation| {
+                activate_next_ability_mode(simulation, true)
+            })?
+        {
             // Versus mode: the interaction cards (`versus::cast_interaction`); each cast moves
             // a card out of the hand, so this terminates. Never reached in passive mode.
             if simulation.versus.is_some()
@@ -6646,6 +6868,41 @@ fn gated(
     action(simulation)
 }
 
+/// The land drop's entry choice: `ConserveLife` (a shock land pays its life and enters
+/// untapped), or (oracle, `DecisionKind::Timing`) a shock land enters tapped (`Decline`). Only
+/// lands whose sole entry replacement is "tapped unless you pay life" get the option.
+fn oracle_shock_entry(simulation: &mut Simulation, land: CardInstanceId) -> Result<EntryChoice> {
+    if !oracle::active() {
+        return Ok(EntryChoice::ConserveLife);
+    }
+    let definition = &simulation.definitions[&land];
+    let mut shock = false;
+    let mut other = false;
+    for ability in &definition.abilities {
+        for effect in &ability.effects {
+            match effect {
+                Effect::SelfEntry {
+                    replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { .. },
+                } => shock = true,
+                Effect::SelfEntry { .. } => other = true,
+                _ => {}
+            }
+        }
+    }
+    if !shock || other {
+        return Ok(EntryChoice::ConserveLife);
+    }
+    let untapped = oracle_yes_no(oracle::DecisionKind::Timing, true, || {
+        format!("shock untapped {}", definition.name)
+    });
+    apply_oracle_resample(&mut simulation.state)?;
+    Ok(if untapped {
+        EntryChoice::ConserveLife
+    } else {
+        EntryChoice::Decline
+    })
+}
+
 fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
     while simulation.state.player(GOLDFISH_PLAYER)?.land_plays_used
         < simulation
@@ -6679,7 +6936,7 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
         )
         .unwrap_or(land);
         apply_oracle_resample(&mut simulation.state)?;
-        let entry = EntryChoice::ConserveLife;
+        let entry = oracle_shock_entry(simulation, land)?;
         let before = battlefield_objects(simulation)?;
         simulation.state.play_land(
             land,
@@ -7088,9 +7345,17 @@ fn copy_search_with_rings(simulation: &mut Simulation, effects: &[Effect]) -> Re
         if !pay_generic_mana(&mut next, &RINGS_COPY_COST)? {
             return Ok(());
         }
-        if next.outcome == GoldfishOutcome::TurnLimit && best_affordable_mana_value(&next)? < best {
+        let policy = !(next.outcome == GoldfishOutcome::TurnLimit
+            && best_affordable_mana_value(&next)? < best);
+        // Oracle (`DecisionKind::Force`): pay a copy the policy declines, or decline one it pays.
+        let pay = oracle_yes_no(oracle::DecisionKind::Force, policy, || {
+            "rings-copy fetch".to_owned()
+        });
+        if !pay {
+            apply_oracle_resample(&mut simulation.state)?;
             return Ok(());
         }
+        apply_oracle_resample(&mut next.state)?;
         let original = next
             .ability_stack
             .iter()
@@ -7127,6 +7392,21 @@ fn activate_available_searches(simulation: &mut Simulation) -> Result<()> {
                 || simulation.state.player(GOLDFISH_PLAYER)?.life <= 1
             {
                 continue;
+            }
+            // Oracle (`DecisionKind::Timing`): hold the fetch for the rest of this main phase.
+            if oracle::active() {
+                let key = format!("hold-fetch {source:?}#{index}");
+                if oracle::named_skipped(&key) {
+                    continue;
+                }
+                let crack = oracle_yes_no(oracle::DecisionKind::Timing, true, || {
+                    format!("crack {}", simulation.definitions[&source].name)
+                });
+                apply_oracle_resample(&mut simulation.state)?;
+                if !crack {
+                    oracle::skip_named(key);
+                    continue;
+                }
             }
             activate_search(simulation, source, index, GOLDFISH_PLAYER)?;
             let effects = simulation.definitions[&source].abilities[index]
@@ -7181,7 +7461,7 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         let Some(plan) = plan_spell_mana_sources(simulation, candidate, &cost, tax)? else {
             continue;
         };
-        planned.push((candidate, cost, plan));
+        planned.push((candidate, cost, plan, tax));
         if !oracle::active() {
             break;
         }
@@ -7193,7 +7473,7 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
             return Ok(false);
         }
         let mut options: Vec<(usize, String)> = Vec::new();
-        for (index, (candidate, _, _)) in planned.iter().enumerate() {
+        for (index, (candidate, _, _, _)) in planned.iter().enumerate() {
             let name = simulation.definitions[candidate].name.clone();
             if options.iter().all(|(_, seen)| *seen != name) {
                 options.push((index, name));
@@ -7216,9 +7496,10 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         planned.swap(0, chosen);
         planned.truncate(1);
     }
-    let Some((_, cost, plan)) = planned.into_iter().next() else {
+    let Some((candidate, cost, plan, tax)) = planned.into_iter().next() else {
         return Ok(false);
     };
+    let plan = oracle_payment(simulation, candidate, &cost, tax, plan)?;
     for (source, ability) in plan {
         if !pay_mana_activation_cost(simulation, source, &ability.cost)? {
             bail!("validated mana plan became unpayable");
@@ -7231,6 +7512,60 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+/// Oracle payment hook (`DecisionKind::Payment`) for the spell `activate_available_mana` pays
+/// for: the planner's `plan`, or the plan that keeps one of its sources untapped
+/// (`plan_mana_sources_excluding`), one per distinct source name, at most
+/// `PAYMENT_ALTERNATIVES`, skipping alternatives that tap the same sources.
+fn oracle_payment(
+    simulation: &mut Simulation,
+    card: CardInstanceId,
+    cost: &[ManaSymbol],
+    tax: u32,
+    plan: Vec<(CardInstanceId, Ability)>,
+) -> Result<Vec<(CardInstanceId, Ability)>> {
+    if !oracle::active() || plan.is_empty() {
+        return Ok(plan);
+    }
+    let restricted = spell_may_spend_restricted_mana(&simulation.definitions[&card]);
+    let sources = |plan: &[(CardInstanceId, Ability)]| {
+        let mut sources: Vec<CardInstanceId> = plan.iter().map(|(source, _)| *source).collect();
+        sources.sort();
+        sources
+    };
+    let mut seen_plans = vec![sources(&plan)];
+    let mut seen_names: Vec<String> = Vec::new();
+    let mut options: Vec<(String, Vec<(CardInstanceId, Ability)>)> = Vec::new();
+    for (source, _) in &plan {
+        let name = simulation.definitions[source].name.clone();
+        if seen_names.contains(&name) || options.len() >= PAYMENT_ALTERNATIVES {
+            continue;
+        }
+        seen_names.push(name.clone());
+        let Some(alternative) =
+            plan_mana_sources_excluding(simulation, cost, tax, Some(*source), restricted)?
+        else {
+            continue;
+        };
+        let used = sources(&alternative);
+        if seen_plans.contains(&used) {
+            continue;
+        }
+        seen_plans.push(used);
+        options.push((format!("keep {name} untapped"), alternative));
+    }
+    let index = oracle::decide(oracle::DecisionKind::Payment, options.len() + 1, || {
+        std::iter::once("planner payment".to_owned())
+            .chain(options.iter().map(|(label, _)| label.clone()))
+            .collect()
+    });
+    apply_oracle_resample(&mut simulation.state)?;
+    Ok(if index == 0 {
+        plan
+    } else {
+        options.swap_remove(index - 1).1
+    })
 }
 
 /// Plan a non-spell cost (an activation): restricted (Powerstone) mana is never planned.
@@ -8792,6 +9127,33 @@ fn enter_aura_attached(simulation: &mut Simulation, card: CardInstanceId) -> Res
     let utopia = crate::ir::is_utopia_sprawl_card(&simulation.definitions[&card]);
     let target = aura_land_target(simulation, utopia)?
         .context("Aura entering without a legal land to enchant")?;
+    // Oracle (`DecisionKind::Target`): another land (one per name and tapped state, at most 4).
+    let target = if oracle::active() {
+        let targets = aura_land_targets(simulation, utopia)?;
+        let label = |card: &CardInstanceId| {
+            let tapped = simulation
+                .state
+                .object(*card)
+                .is_ok_and(|object| object.tapped);
+            format!(
+                "enchant {}{}",
+                simulation.definitions[card].name,
+                if tapped { " (tapped)" } else { "" }
+            )
+        };
+        let chosen = choose_by_name(
+            oracle::DecisionKind::Target,
+            target,
+            &targets,
+            label,
+            Some(4),
+        )
+        .unwrap_or(target);
+        apply_oracle_resample(&mut simulation.state)?;
+        chosen
+    } else {
+        target
+    };
     let color = utopia
         .then(|| choose_utopia_color(simulation))
         .transpose()?;
@@ -8834,7 +9196,13 @@ fn enter_aura_attached(simulation: &mut Simulation, card: CardInstanceId) -> Res
 /// preferring one that can still tap this turn (the extra mana arrives only when the enchanted
 /// land is tapped for mana). `None` when no land is legal (the spell is not cast).
 fn aura_land_target(simulation: &Simulation, forest_only: bool) -> Result<Option<CardInstanceId>> {
-    let mut best: Option<((bool, u32), CardInstanceId)> = None;
+    Ok(aura_land_targets(simulation, forest_only)?.first().copied())
+}
+
+/// Every land `aura_land_target` accepts, its pick first (stable: best score, then
+/// battlefield order).
+fn aura_land_targets(simulation: &Simulation, forest_only: bool) -> Result<Vec<CardInstanceId>> {
+    let mut ranked: Vec<((bool, u32), CardInstanceId)> = Vec::new();
     for card in simulation.state.cards_in(Zone::Battlefield) {
         if simulation.state.object(*card)?.controller != GOLDFISH_PLAYER {
             continue;
@@ -8848,11 +9216,10 @@ fn aura_land_target(simulation: &Simulation, forest_only: bool) -> Result<Option
         let yield_now = plain_tap_mana_yield(simulation, *card)?;
         let untapped = !simulation.state.object(*card)?.tapped;
         let score = (untapped && yield_now > 0, yield_now);
-        if best.is_none_or(|(best_score, _)| score > best_score) {
-            best = Some((score, *card));
-        }
+        ranked.push((score, *card));
     }
-    Ok(best.map(|(_, card)| card))
+    ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    Ok(ranked.into_iter().map(|(_, card)| card).collect())
 }
 
 /// Utopia Sprawl's as-enters color choice: the color with the most colored mana symbols in the
@@ -10039,7 +10406,17 @@ fn crew_vehicles(simulation: &mut Simulation) -> Result<()> {
             }
             chosen.push(card);
         }
-        if total < i32::from(crew) || lost >= characteristics.power {
+        if total < i32::from(crew) {
+            continue;
+        }
+        // Oracle (`DecisionKind::Force`): crew when the policy declines (the crew's attack is
+        // worth at least the vehicle's), or skip a crew it makes.
+        let policy = lost < characteristics.power;
+        let crews = oracle_yes_no(oracle::DecisionKind::Force, policy, || {
+            format!("crew {}", simulation.definitions[&vehicle].name)
+        });
+        apply_oracle_resample(&mut simulation.state)?;
+        if !crews {
             continue;
         }
         for card in chosen {
@@ -10115,6 +10492,12 @@ fn resolve_discover(simulation: &mut Simulation, amount: u8) -> Result<()> {
         exiled.push(card);
     }
     let cast = discovered.filter(|card| is_free_castable_permanent(&simulation.definitions[card]));
+    // Oracle (`DecisionKind::FreeCast`): put a free-castable hit into the hand instead.
+    let cast = cast.filter(|card| {
+        oracle_yes_no(oracle::DecisionKind::FreeCast, true, || {
+            format!("discover cast {}", simulation.definitions[card].name)
+        })
+    });
     match (discovered, cast) {
         (Some(card), Some(_)) => {
             simulation.state.move_card(card, Zone::Stack)?;
@@ -10138,6 +10521,7 @@ fn resolve_discover(simulation: &mut Simulation, amount: u8) -> Result<()> {
             .state
             .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
     }
+    apply_oracle_resample(&mut simulation.state)?;
     if let Some(card) = cast {
         simulation.state.enter_battlefield(
             card,
@@ -10181,15 +10565,41 @@ fn resolve_cosmic_cube_trigger(
         .copied()
         .collect();
     let mut best: Option<(u32, CardInstanceId)> = None;
+    let mut eligible: Vec<(u32, CardInstanceId)> = Vec::new();
     for card in &looked {
         let definition = &simulation.definitions[card];
         if !is_free_castable_permanent(definition) {
             continue;
         }
         let value = mana_value(&definition.mana_cost)?;
+        if i64::from(value) <= greatest {
+            eligible.push((value, *card));
+        }
         if i64::from(value) <= greatest && best.is_none_or(|(best_value, _)| value > best_value) {
             best = Some((value, *card));
         }
+    }
+    // Oracle (`DecisionKind::Target`): another eligible card among the six (highest mana
+    // value first, one per name, at most 4 alternatives) or none.
+    if let Some((_, pick)) = best
+        && oracle::active()
+    {
+        eligible.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+        let mut options: Vec<(Option<(u32, CardInstanceId)>, String)> = Vec::new();
+        let name =
+            |card: &CardInstanceId| format!("cube cast {}", simulation.definitions[card].name);
+        options.push((best, name(&pick)));
+        for (value, card) in &eligible {
+            let label = name(card);
+            if options.len() < 5 && options.iter().all(|(_, seen)| *seen != label) {
+                options.push((Some((*value, *card)), label));
+            }
+        }
+        options.push((None, "cube cast nothing".to_owned()));
+        let index = oracle::decide(oracle::DecisionKind::Target, options.len(), || {
+            options.iter().map(|(_, label)| label.clone()).collect()
+        });
+        best = options[index].0;
     }
     if let Some((_, card)) = best {
         simulation.state.move_card(card, Zone::Stack)?;
@@ -10210,6 +10620,7 @@ fn resolve_cosmic_cube_trigger(
             .state
             .move_within_library_to_bottom(GOLDFISH_PLAYER, card)?;
     }
+    apply_oracle_resample(&mut simulation.state)?;
     let Some((_, card)) = best else {
         simulation.state.validate_invariants()?;
         return Ok(());

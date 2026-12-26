@@ -297,6 +297,11 @@ fn run_line_resampled(
     oracle::install_resampled(script.clone(), resample);
     let played = (|| {
         let mut simulation = prepare_game(deck, commander_index, seed)?;
+        // Diagnostic: `CIC_ORACLE_VERSUS=1` plays every oracle line against the opponent
+        // agents (`benchmark-versus` mode) instead of passive opponents.
+        if std::env::var("CIC_ORACLE_VERSUS").is_ok_and(|value| value == "1") {
+            super::versus::setup(&mut simulation)?;
+        }
         play_turns(&mut simulation, max_turns)?;
         Ok::<_, anyhow::Error>(simulation.result())
     })();
@@ -935,5 +940,35 @@ mod tests {
         let checked = expected_gain(&deck, commander, 1, &policy, position, 4).unwrap();
         assert_eq!(checked.expected_gain, 0.0);
         assert_eq!(checked.same, 4);
+    }
+    /// The decision kinds added for the remaining policy choices (Dec 26, 2026) fire on the
+    /// Bello deck, every option of each replays deterministically, and the policy line still
+    /// takes option 0 everywhere (so it is the benchmark game).
+    #[test]
+    fn remaining_decision_kinds_fire_and_replay() {
+        use oracle::DecisionKind::*;
+        let (deck, commander) = bello_deck();
+        let wanted = [Force, Target, Timing, Payment];
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 1..=12 {
+            let policy = line(&deck, commander, seed, vec![]);
+            assert!(policy.decisions.iter().all(|decision| decision.chosen == 0));
+            for (position, decision) in policy.decisions.iter().enumerate() {
+                if !wanted.contains(&decision.kind) || seen.contains(&decision.kind) {
+                    continue;
+                }
+                seen.insert(decision.kind);
+                assert!(decision.options.len() > 1, "{decision:?}");
+                let last = u16::try_from(decision.options.len() - 1).unwrap();
+                let script = script_with(&policy, position, last);
+                let first = line(&deck, commander, seed, script.clone());
+                let second = line(&deck, commander, seed, script);
+                assert_eq!(first.result, second.result);
+                assert_eq!(first.decisions, second.decisions);
+                assert_eq!(first.decisions[position].chosen, last);
+                assert_eq!(first.decisions[..position], policy.decisions[..position]);
+            }
+        }
+        assert_eq!(seen.len(), wanted.len(), "kinds seen: {seen:?}");
     }
 }

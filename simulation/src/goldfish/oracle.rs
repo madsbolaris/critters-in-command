@@ -40,6 +40,24 @@ pub enum DecisionKind {
     AttackTarget,
     /// Utopia Sprawl's as-enters color.
     Color,
+    /// Force (or decline) an action the policy rule declines (or takes) whose do/skip is not
+    /// a plain gate: a `{T}` activation over the source's attack, a Rings of Brighthearth
+    /// copy, Finale of Devastation's non-lethal pump, Coercive Portal, crew.
+    Force,
+    /// Which object an ability or trigger picks: equip target, Aura land, Urza's Saga
+    /// chapter III artifact, Voltaic Key untap, put-from-hand card, Cosmic Cube top-six cast.
+    Target,
+    /// Discover's hit: cast it free or put it into the hand.
+    FreeCast,
+    /// Finale of Devastation's X in tutor mode (one X per distinct creature it reaches).
+    FinaleX,
+    /// Timing: crack a fetch land now or hold it this phase; a shock land's 2 life or tapped.
+    Timing,
+    /// Which mana sources pay a cast: the planner's plan, or the plan keeping one of its
+    /// sources untapped (at most `PAYMENT_ALTERNATIVES`).
+    Payment,
+    /// Versus mode: the goldfish's blocks (the predictor's, none, or one block dropped).
+    Block,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

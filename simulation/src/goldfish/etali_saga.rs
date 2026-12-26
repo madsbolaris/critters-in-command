@@ -384,6 +384,8 @@ pub(super) fn resolve_saga_search(
         bail!("Urza's Saga search of a passive opponent reached runtime");
     }
     let mut best: Option<((u32, bool, u32), CardInstanceId)> = None;
+    // Oracle only: every eligible artifact with its key.
+    let mut ranked: Vec<((u32, bool, u32), CardInstanceId)> = Vec::new();
     for card in simulation
         .state
         .cards_in(Zone::Library(GOLDFISH_PLAYER))
@@ -413,8 +415,27 @@ pub(super) fn resolve_saga_search(
             }
         }
         let key = (renewable, !sacrifices, mana_value(&definition.mana_cost)?);
+        if oracle::active() {
+            ranked.push((key, *card));
+        }
         if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
             best = Some((key, *card));
+        }
+    }
+    // Oracle (`DecisionKind::Target`): another artifact (best keys first, at most 5).
+    if let Some((key, pick)) = best
+        && oracle::active()
+    {
+        ranked.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+        let cards: Vec<CardInstanceId> = ranked.into_iter().map(|(_, card)| card).collect();
+        if let Some(chosen) = choose_by_name(
+            oracle::DecisionKind::Target,
+            pick,
+            &cards,
+            |card| format!("saga {}", simulation.definitions[card].name),
+            Some(5),
+        ) {
+            best = Some((key, chosen));
         }
     }
     if let Some((_, card)) = best {
@@ -435,6 +456,7 @@ pub(super) fn resolve_saga_search(
         count(simulation, name);
     }
     simulation.state.shuffle_library(GOLDFISH_PLAYER)?;
+    apply_oracle_resample(&mut simulation.state)?;
     Ok(())
 }
 
