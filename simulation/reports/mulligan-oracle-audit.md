@@ -16,12 +16,13 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + first Forest while Utopia Sprawl is unplayed (117e026) | 8.5165 | 8 | 10 | 8.5237 | 8 | 10 | 4eef9282 / eee36771 |
 | + four artifact engines join the engine-first tier (318a94d) | 8.4520 | 8 | 10 | 8.4593 | 8 | 10 | f7cddeeb / 29ca5281 |
 | + mana planner taps Lotus Petal and Urza's Saga last (1fe3c3f) | 8.4440 | 8 | 10 | 8.4534 | 8 | 10 | 89c6b75b / fa1ad806 |
-| + every tutor takes Forsaken Monument, else The Immortal Sun (Critic B round 2; final) | **8.4125** | **8** | **10** | **8.4101** | **8** | **10** | 3a5f8462 / 084b1856 |
+| + every tutor takes Forsaken Monument, else The Immortal Sun (Critic B round 2, 2a12dfa) | 8.4125 | 8 | 10 | 8.4101 | 8 | 10 | 3a5f8462 / 084b1856 |
+| + Etali, Primal Conqueror joins the engine-first cast tier (final) | **8.4030** | **8** | **10** | **8.4023** | **8** | **10** | 7310c7d5 / ae58384b |
 
 Mads's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.38 turns (2k: 8.7885 → 8.4125) / 0.39 turns (9,999: 8.8031 → 8.4101). Wins by turn 10: 92.6% → 95.9% (2k),
-93.05% → 95.91% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+fell 0.39 turns (2k: 8.7885 → 8.4030) / 0.40 turns (9,999: 8.8031 → 8.4023). Wins by turn 10: 92.6% → 96.1% (2k),
+93.05% → 95.95% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
 discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
@@ -192,6 +193,43 @@ The cast gap is concentrated late. Turns 7-8 contribute about +0.20 of it, and d
 the turn before the policy's kill turn average +0.051 ± 0.012 per decision (Critic B, n = 437).
 The winning alternatives there are diffuse: "hold" in 29 cases, a different card in 40.
 
+### Gap on the final code
+
+Fresh data on 2a12dfa (the code before the Etali tier, which changed 4.5% of games):
+`r8/gapall.jsonl`, every kind, seeds 962001.., 300 seeds, ≤ 3 decisions per kind per seed,
+12 salts, 7,741 decisions; per game turn-stratified against `r6/census.jsonl` (seeds 960001..,
+300 seeds). Per sub-decision rows are in `r8/subgap.txt`, the fixed-category screen in
+`r8/screen-all.txt` (analysis dir).
+
+| kind | n | honest gap per decision | decisions per game | gap per game (turn-stratified) |
+|---|---|---|---|---|
+| attack-target | 899 | +0.001 ± 0.000 | 4.88 | +0.005 ± 0.003 |
+| bottom | 122 | −0.012 ± 0.029 | 0.42 | −0.005 ± 0.012 |
+| cast | 900 | +0.034 ± 0.007 | 11.53 | +0.486 ± 0.096 |
+| color | 72 | +0.035 ± 0.026 | 0.30 | +0.028 ± 0.016 |
+| discard | 572 | +0.006 ± 0.003 | 3.97 | +0.025 ± 0.012 |
+| finale-x | 20 | −0.017 ± 0.016 | 0.06 | −0.001 ± 0.001 |
+| force | 213 | +0.013 ± 0.010 | 0.87 | +0.015 ± 0.009 |
+| free-cast | 24 | +0.000 ± 0.000 | 0.09 | +0.000 ± 0.000 |
+| gate | 640 | +0.010 ± 0.007 | 3.18 | +0.029 ± 0.027 |
+| land | 819 | +0.008 ± 0.006 | 4.60 | +0.020 ± 0.021 |
+| mulligan | 605 | −0.045 ± 0.018 | 2.08 | −0.093 ± 0.038 |
+| payment | 885 | +0.003 ± 0.002 | 6.37 | +0.019 ± 0.010 |
+| search | 772 | +0.008 ± 0.005 | 3.67 | +0.031 ± 0.022 |
+| target | 449 | +0.023 ± 0.012 | 1.77 | +0.044 ± 0.022 |
+| timing | 540 | −0.006 ± 0.004 | 2.04 | −0.012 ± 0.009 |
+| tutor | 209 | +0.053 ± 0.022 | 0.70 | +0.035 ± 0.018 |
+
+Cast is now almost all of the remaining one-deviation gap. Every other kind is at most about
++0.04 per game, below 2 SE or close to it. The discard gap fell from +0.145 to +0.025 and the
+tutor gap from +0.114 to +0.035 after the discard table and the Monument/Sun tutor rule. The mulligan stays negative (the
+policy is not beaten). The fixed-category screen finds nothing past its Bonferroni bound
+(|t| about 3) in any kind. The strongest cast lead was Etali, Primal Conqueror as the
+alternative (t = −1.41, n = 89, on the 2,697 cast decisions of `r6/gapcast.jsonl` +
+`r8/gapall.jsonl`), most of it against The Immortal Sun (−0.260 ± 0.120, n = 8) and The
+Mightstone and Weakstone (−0.139 ± 0.067, n = 9) picks. It was below the bound, so it was only
+adopted after a paired A/B on two separate fresh seed blocks (next table).
+
 ### Oracled decision points
 
 - **Mulligan** (`london_mulligan`): keep/mulligan at every unforced step.
@@ -337,6 +375,7 @@ analysis notes. The baseline is shown in each row.
 | Mana planner: sacrifice-for-mana sources (Lotus Petal) and Urza's Saga planned after the other renewable sources | payment gap +0.032 ± 0.011 per game; "keep Urza's Saga untapped" (−0.045, n = 22) and "keep Lotus Petal untapped" (−0.092, n = 10) were the best fixed alternatives | 8.4520 / 8.4593 | 8.4440 / 8.4534 | **adopted** (final): paired fresh seeds 20001..40000, −0.0061 ± 0.0009 (183 games changed). Petal alone −0.0049 ± 0.0008, Saga alone −0.0013 ± 0.0004. Also every source with a non-mana activated ability last: +0.0082 ± 0.0014 (rejected), and that plus Petal: +0.0031 ± 0.0016 (rejected). `CIC_PAY=old` reproduces f7cddeeb |
 | Cosmic Cube top six: the best opening-hand-model weight instead of the highest mana value | Cube gap +0.021 ± 0.008 per game, with no recurring better card (most decisions are "pick vs nothing", where the pick wins) | 8.4440 / 8.4534 (paired) | paired +0.0016 ± 0.0010 | rejected |
 | Every tutor (Moonsilver Key, free Demonic Tutor, Inventors' Fair, search-to-hand, Gamble, Finale's pick, ...) takes Forsaken Monument whenever it is a candidate, else The Immortal Sun (`preferred_tutor_pick`; Gamble's lethal-burn pick exempt) | Critic B round 2: on `gap3` (318a94d), Monument as an alternative beat the policy's pick by −0.362 ± 0.080 per decision (n = 23, t = −4.5); every alternative to a Monument pick was worse. The signal appeared once 318a94d put Monument in the engine-first tier; the baa4e87 data had shown none. | 8.4440 / 8.4534 | 8.4125 / 8.4101 | **adopted** (final): paired fresh seeds 20001..40000, Monument −0.0326 ± 0.0025, + Sun −0.0404 ± 0.0026 (1,745 games changed). Rejected extensions: + Mole Module −0.0406 (same), Monument + Mole −0.0365, Monument + Mystic Forge −0.0342. Key only: −0.0047. `CIC_TUTOR_PREF=old` reproduces 89c6b75b |
+| Etali, Primal Conqueror joins the engine-first cast tier (`is_engine_first_card`; mana value 7, so it is cast first within the tier) | cast screen on 2a12dfa (2,697 cast decisions, seeds 961001.. and 962001..): Etali the strongest alternative card, t = −1.41 (n = 89), mostly against The Immortal Sun, The Mightstone and Weakstone and Coveted Jewel picks; below the Bonferroni bound, so replicated before adoption | 8.4125 / 8.4101 | 8.4030 / 8.4023 | **adopted** (final): paired seeds 20001..40000 −0.0108 ± 0.0015 (900 games changed); replicated on fresh seeds 40001..60000 −0.0113 ± 0.0015 (818 changed). Rejected: a tier of its own below the engines, above ramp, −0.0065 ± 0.0012 (+0.0048 ± 0.0009 against the adopted arm). `CIC_ETALI=old` reproduces 3a5f8462 (game logs identical to the 2a12dfa baseline) |
 
 The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
 only applies when every card in hand has an opening-hand model weight (the Bello deck), so
@@ -369,7 +408,15 @@ implementer's summary. Verdict files are in `~/workspace/cic-goldfish-analysis/c
   below are each bounded at about 0.01 turns per game at most, with weak evidence ... I did not
   find a methodological error that changes any conclusion." Leads: Yavimaya land ranking
   (subsumed by the first-Forest rule) and Finale tutor hold (min X 3 / 5 rejected).
-- Round 3 (both critics on the final code): pending.
+- **Critic A round 3 (coverage, HEAD 1fe3c3f), FAIL (narrow)**: Mole Module's milled-card put
+  had no hook and was missing from section 2 (+0.014 ± 0.006 per game). Also put-from-hand of an
+  affordable creature (measured +0.0278, worse) and Belbe's Portal's put (under 0.003 per game).
+  Acted on in 2a12dfa: Mole Module Target hook, both items documented in section 2.
+- **Critic B round 2 (optimization, HEAD 1fe3c3f), FAIL**: the Forsaken Monument tutor rule was in
+  the `gap3` data but untried (−0.0326 ± 0.0025 paired), and the per-game gap was weighted
+  wrongly (land overstated about 4×). Acted on in 2a12dfa: Monument, else The Immortal Sun, adopted
+  (−0.0404); per-game gaps turn-stratified.
+- Critic A round 4 and Critic B round 3 (final code): pending.
 
 ## 4. Scalability: what the current method can and cannot find
 
@@ -393,7 +440,8 @@ was found this way and then confirmed by a paired A/B.
 
 On 318a94d the remaining one-deviation gap (turn-stratified, overlapping upper bounds) was
 mostly cast (+0.42 ± 0.20; +0.36 ± 0.05 pooled with the 117e026 cast runs), discard (+0.15)
-and tutor (+0.11). Land is +0.03 ± 0.04 once stratified. Simple rules are not exhausted:
+and tutor (+0.11). Land is +0.03 ± 0.04 once stratified. On 2a12dfa ("Gap on the final code")
+it is cast +0.49 ± 0.10 and every other kind at most about +0.04. Simple rules are not exhausted:
 Critic B round 2 found the Monument/Sun tutor rule (−0.040) with a cheap fixed-category screen
 on the current code's gap data. That screen is now re-run after every adopted change ("Gap on
 the final code"). The late-turn cast and the discard gaps show no fixed category with |t| > 2.5
@@ -414,8 +462,8 @@ stop paying.
 1. Keep the **cheap fixed-category screen** on fresh current-code gap data after every
    change; it found the largest late gain. Then replace hand-written rules with **learned
    per-kind scorers trained on rollout labels**, in order of remaining stratified gap: cast
-   choice (about +0.36 per game, concentrated in the turns before the kill), discard (+0.15),
-   tutor (+0.11). Start with a linear or gradient-boosted scorer over the hand-model card weights,
+   choice first (about +0.49 per game on 2a12dfa, concentrated in the turns before the kill);
+   every other kind is at most about +0.04. Start with a linear or gradient-boosted scorer over the hand-model card weights,
    mana available and needed, lands in play, and turn. Data: `oracle-gap` on fresh seed ranges
    (CIC_GAP_KINDS per kind). Adopt only with a paired fresh-seed A/B, as now.
 2. Use **ISMCTS on a few hundred seeds** as a teacher for the cases one-deviation tests cannot
@@ -445,4 +493,5 @@ CIC_GAP_KINDS=force,target,free-cast,finale-x,timing,payment cic-sim oracle-gap 
 CIC_ORACLE_VERSUS=1 cic-sim oracle-gap reports/dumpster-dig.compile.json --first-seed 930001 --seeds 300 --per-kind 1000 --salts 0 --output vcensus.jsonl   # versus blocks
 python3 r4/subgap.py census.jsonl 300 gapnew.jsonl   # per sub-decision (analysis dir)
 CIC_PAY=old cic-sim benchmark-goldfish ...   # the old mana-planner order, for A/B
+CIC_ETALI=old cic-sim benchmark-goldfish ...   # the tier without Etali, for A/B
 ```

@@ -9438,6 +9438,13 @@ fn resolve_search_spell(
 /// gap samples (seeds 600001.. and 700001.., 2,399 cast decisions). Paired A/B on fresh seeds
 /// 20001..40000 (2 x 9,999): Cube −0.0099, + Urn −0.0200, + Mole Module −0.0537, all four
 /// −0.0601 ± 0.0027 turns per game. `CIC_ENGINE=old` restores the two-card tier (for A/B).
+///
+/// Etali, Primal Conqueror joins the tier (Dec 26, 2026). On the 2a12dfa cast gap data (seeds
+/// 961001.. and 962001.., 2,697 cast decisions) Etali was the better alternative to The
+/// Immortal Sun, The Mightstone and Weakstone and Coveted Jewel picks. With mana value 7 it is
+/// cast first within the tier. Paired A/B, 2 x 9,999 games: seeds 20001..40000 −0.0108 ± 0.0015,
+/// fresh seeds 40001..60000 −0.0113 ± 0.0015 turns per game; a tier of its own below the
+/// engines was worse (−0.0065). `CIC_ETALI=old` restores the previous tier (for A/B).
 fn is_engine_first_card(definition: &CardDefinition) -> bool {
     const ARTIFACT_ENGINES: [&str; 4] = [
         "Cosmic Cube",
@@ -9446,11 +9453,24 @@ fn is_engine_first_card(definition: &CardDefinition) -> bool {
         "Stone Calendar",
     ];
     static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OLD_ETALI: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     is_immortal_sun(definition)
         || crate::ir::is_forsaken_monument_card(definition)
         || (!*OLD.get_or_init(|| std::env::var("CIC_ENGINE").is_ok_and(|value| value == "old"))
             && definition.card_types == [CardType::Artifact]
             && ARTIFACT_ENGINES.contains(&definition.name.as_str()))
+        || (!*OLD_ETALI
+            .get_or_init(|| std::env::var("CIC_ETALI").is_ok_and(|value| value == "old"))
+            && is_etali_primal_conqueror(definition))
+}
+
+/// Etali, Primal Conqueror: the creature face carries Etali's cast-from-the-libraries ETB.
+fn is_etali_primal_conqueror(definition: &CardDefinition) -> bool {
+    definition.card_types.contains(&CardType::Creature)
+        && definition
+            .abilities
+            .iter()
+            .any(crate::ir::is_etali_etb_trigger)
 }
 
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
