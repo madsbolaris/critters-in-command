@@ -371,8 +371,17 @@ pub(super) fn cast_random_tutor(simulation: &mut Simulation) -> Result<bool> {
             .copied()
             .filter(|library_card| filter.matches(&next.definitions[library_card]))
             .collect();
-        let selected =
-            super::oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?;
+        // A lethal burn pick (no castable target) stands; otherwise the policy preference.
+        let selected = if pick.is_none() {
+            super::oracle_tutor_pick_exact(
+                &mut next.state,
+                &next.definitions,
+                selected,
+                &candidates,
+            )?
+        } else {
+            super::oracle_tutor_pick(&mut next.state, &next.definitions, selected, &candidates)?
+        };
         let result = next.state.search_library_put_in_hand(
             GOLDFISH_PLAYER,
             search,

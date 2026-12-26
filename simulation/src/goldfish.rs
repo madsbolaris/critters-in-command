@@ -5875,9 +5875,57 @@ fn oracle_force(
 /// keeps one of the planner's sources untapped, for at most this many distinct source names.
 const PAYMENT_ALTERNATIVES: usize = 4;
 
+/// Policy tutor preference (Critic B round 2): whenever a tutor's candidates include Forsaken
+/// Monument, take it, else The Immortal Sun, instead of the site's own ranking (both lead the
+/// engine-first cast tier). Paired fresh seeds 20001..40000: Monument −0.0326 ± 0.0025, then
+/// Sun −0.0404 ± 0.0026 turns per game; adding Mole Module (−0.0406) or Mystic Forge
+/// (Monument + Forge −0.0342) adds nothing. Gamble's lethal-burn pick is exempt
+/// (`oracle_tutor_pick_exact`). `CIC_TUTOR_PREF=old` disables it; any other value is a
+/// comma-separated preference list (experiments).
+fn preferred_tutor_pick(
+    definitions: &IdMap<CardInstanceId, CardDefinition>,
+    pick: Option<CardInstanceId>,
+    candidates: &[CardInstanceId],
+) -> Option<CardInstanceId> {
+    static PREFERENCE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let preference = PREFERENCE.get_or_init(|| match std::env::var("CIC_TUTOR_PREF") {
+        Ok(value) if value == "old" => Vec::new(),
+        Ok(value) => value.split(',').map(str::to_owned).collect(),
+        Err(_) => vec![
+            "Forsaken Monument".to_owned(),
+            "The Immortal Sun".to_owned(),
+        ],
+    });
+    let pick = pick?;
+    for name in preference {
+        if definitions[&pick].name == *name {
+            return Some(pick);
+        }
+        if let Some(card) = candidates
+            .iter()
+            .find(|card| definitions[card].name == *name)
+        {
+            return Some(*card);
+        }
+    }
+    Some(pick)
+}
+
 /// Oracle tutor hook (`oracle::DecisionKind::Tutor`): the policy's `pick`, or another card in
 /// `candidates` (one per distinct name). No decision when the policy fetches nothing.
 fn oracle_tutor_pick(
+    state: &mut GameState,
+    definitions: &IdMap<CardInstanceId, CardDefinition>,
+    pick: Option<CardInstanceId>,
+    candidates: &[CardInstanceId],
+) -> Result<Option<CardInstanceId>> {
+    let pick = preferred_tutor_pick(definitions, pick, candidates);
+    oracle_tutor_pick_exact(state, definitions, pick, candidates)
+}
+
+/// `oracle_tutor_pick` without the policy preference (a pick that must stand, e.g. Gamble's
+/// lethal burn).
+fn oracle_tutor_pick_exact(
     state: &mut GameState,
     definitions: &IdMap<CardInstanceId, CardDefinition>,
     pick: Option<CardInstanceId>,
@@ -10671,6 +10719,9 @@ fn resolve_cosmic_cube_trigger(
 fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
     let milled = simulation.state.mill_up_to(GOLDFISH_PLAYER, 4)?;
     let mut best: Option<(u32, CardInstanceId)> = None;
+    // Oracle only: every eligible milled card, ranked like the policy (highest mana value,
+    // then mill order).
+    let mut eligible: Vec<(u32, CardInstanceId)> = Vec::new();
     for card in milled {
         let definition = &simulation.definitions[&card];
         // Held cards are never cast or put onto the battlefield: nonland held permanents
@@ -10692,12 +10743,34 @@ fn resolve_mole_module_trigger(simulation: &mut Simulation) -> Result<()> {
             continue;
         }
         let value = mana_value(&definition.mana_cost)?;
+        if oracle::active() {
+            eligible.push((value, card));
+        }
         if best.is_none_or(|(best_value, _)| value > best_value) {
             best = Some((value, card));
         }
     }
     let Some((_, card)) = best else {
         return Ok(());
+    };
+    // Oracle (`DecisionKind::Target`, Critic A round 3): another eligible milled card (one per
+    // name, at most 4 alternatives). The milled cards are already in the graveyard, so the
+    // resample leaks nothing.
+    let card = if oracle::active() {
+        eligible.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+        let cards: Vec<CardInstanceId> = eligible.iter().map(|(_, card)| *card).collect();
+        let chosen = choose_by_name(
+            oracle::DecisionKind::Target,
+            card,
+            &cards,
+            |card| format!("mole put {}", simulation.definitions[card].name),
+            Some(4),
+        )
+        .unwrap_or(card);
+        apply_oracle_resample(&mut simulation.state)?;
+        chosen
+    } else {
+        card
     };
     let before = battlefield_objects(simulation)?;
     if is_aura_ramp_card(&simulation.definitions[&card]) {

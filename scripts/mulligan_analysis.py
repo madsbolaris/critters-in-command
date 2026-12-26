@@ -214,29 +214,49 @@ def cmd_audit(args):
 
 
 def cmd_gap(args):
+    """Honest gap per decision, and per game. The per-game figure is turn-stratified:
+    `oracle-gap` samples lean to early turns, so each turn bucket's honest mean is weighted by
+    that bucket's census rate (Critic B, round 2); the unstratified product is biased."""
+    cap = 9
     gaps = collections.defaultdict(list)
+    by_turn = collections.defaultdict(list)
     for row in rows(args.gap):
         options = row["options"]
         if len(options) < 2:
             continue
         n = len(options[0][2]) // 2
         best = min(options, key=lambda o: np.mean(o[2][:n]))
-        gaps[row["kind"]].append(np.mean(options[0][2][n:]) - np.mean(best[2][n:]))
-    per_game = {}
+        gap = np.mean(options[0][2][n:]) - np.mean(best[2][n:])
+        gaps[row["kind"]].append(gap)
+        by_turn[(row["kind"], min(row["turn"], cap))].append(gap)
+    per_game, per_turn = {}, collections.Counter()
     if args.census:
         # Census: `oracle-gap --salts 0 --per-kind 1000` lists every multi-option decision.
         census = rows([args.census])
         seeds = len({row["seed"] for row in census}) if args.census_seeds is None else args.census_seeds
         for row in census:
             per_game[row["kind"]] = per_game.get(row["kind"], 0) + 1 / seeds
-    print("| kind | n | honest gap per decision | decisions per game | gap per game |")
+            per_turn[(row["kind"], min(row["turn"], cap))] += 1 / seeds
+    print("| kind | n | honest gap per decision | decisions per game | gap per game (turn-stratified) |")
     print("|---|---|---|---|---|")
     for kind, values in sorted(gaps.items()):
         values = np.array(values)
         se = values.std() / np.sqrt(len(values))
         rate = per_game.get(kind)
-        tail = ("%.2f | %+.3f ± %.3f" % (rate, values.mean() * rate, se * rate)
-                if rate is not None else "– | –")
+        if rate is None:
+            tail = "– | –"
+        else:
+            total = variance = 0.0
+            for turn in range(cap + 1):
+                cell = by_turn.get((kind, turn))
+                weight = per_turn.get((kind, turn), 0.0)
+                if not cell or not weight:
+                    continue
+                cell = np.array(cell)
+                cell_se2 = cell.var(ddof=1) / len(cell) if len(cell) > 1 else cell.mean() ** 2
+                total += cell.mean() * weight
+                variance += cell_se2 * weight * weight
+            tail = "%.2f | %+.3f ± %.3f" % (rate, total, np.sqrt(variance))
         print("| %s | %d | %+.3f ± %.3f | %s |" % (kind, len(values), values.mean(), se, tail))
 
 

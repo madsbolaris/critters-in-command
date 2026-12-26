@@ -15,12 +15,13 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + oracle-fit cleanup-discard table (75ac182) | 8.5320 | 8 | 10 | 8.5357 | 8 | 10 | efed5fb1 / 4a893e99 |
 | + first Forest while Utopia Sprawl is unplayed (117e026) | 8.5165 | 8 | 10 | 8.5237 | 8 | 10 | 4eef9282 / eee36771 |
 | + four artifact engines join the engine-first tier (318a94d) | 8.4520 | 8 | 10 | 8.4593 | 8 | 10 | f7cddeeb / 29ca5281 |
-| + mana planner taps Lotus Petal and Urza's Saga last (final) | **8.4440** | **8** | **10** | **8.4534** | **8** | **10** | 89c6b75b / fa1ad806 |
+| + mana planner taps Lotus Petal and Urza's Saga last (1fe3c3f) | 8.4440 | 8 | 10 | 8.4534 | 8 | 10 | 89c6b75b / fa1ad806 |
+| + every tutor takes Forsaken Monument, else The Immortal Sun (Critic B round 2; final) | **8.4125** | **8** | **10** | **8.4101** | **8** | **10** | 3a5f8462 / 084b1856 |
 
 Mads's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.34 turns (2k: 8.7885 → 8.4440) / 0.35 turns (9,999: 8.8031 → 8.4534). Wins by turn 10: 92.6% → 96.1% (2k),
-93.05% → 95.74% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+fell 0.38 turns (2k: 8.7885 → 8.4125) / 0.39 turns (9,999: 8.8031 → 8.4101). Wins by turn 10: 92.6% → 95.9% (2k),
+93.05% → 95.91% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
 discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
@@ -166,27 +167,30 @@ estimate is biased slightly against the oracle).
 A per-game gap is an upper bound on what a rule can recover: each decision is scored with
 everything after it played by the policy, and gaps from different decisions overlap.
 
-**Gap table on the final policy code (318a94d; the payment change since then touches 0.9% of
-games).** Run `final/gap3.jsonl`: seeds 800001.., 200 seeds, 12 salts, all original kinds.
-The cast row pools gap3 with the fixed-hook cast runs (seeds 600001.. and 700001..). Decisions
-per game come from a 300-seed census (seeds 900001..).
+**Gap table on 318a94d, turn-stratified** (`final/gap3.jsonl`: seeds 800001.., 200 seeds,
+12 salts; per game from the 300-seed census, seeds 900001..). Critic B round 2 found that the
+earlier per-game column (mean gap × decisions per game) was biased. `oracle-gap` samples lean
+to early turns: 51% of sampled land decisions are on turn 1 against 21% in the census. Each turn
+bucket's honest mean is now weighted by that bucket's census rate
+(`scripts/mulligan_analysis.py gap`). Fresh data on the final code follows in "Gap on the final
+code" below.
 
-| kind | n | honest gap per decision | decisions per game | gap per game |
+| kind | n | honest gap per decision | decisions per game | gap per game (turn-stratified) |
 |---|---|---|---|---|
-| attack-target | 400 | +0.004 ± 0.002 | 4.85 | +0.018 ± 0.011 |
+| attack-target | 400 | +0.004 ± 0.002 | 4.85 | +0.022 ± 0.012 |
 | bottom | 79 | +0.002 ± 0.036 | 0.46 | +0.001 ± 0.017 |
-| cast (gap3 + gapcast + gapcast2) | 2,799 | +0.027 ± 0.004 | 11.55 | +0.314 ± 0.047 |
+| cast | 400 | +0.027 ± 0.010 | 11.55 | +0.415 ± 0.204 |
 | color | 67 | +0.010 ± 0.010 | 0.31 | +0.003 ± 0.003 |
-| discard | 277 | +0.033 ± 0.012 | 4.06 | +0.134 ± 0.048 |
-| gate | 301 | +0.016 ± 0.009 | 3.06 | +0.049 ± 0.028 |
-| land | 386 | +0.024 ± 0.010 | 4.70 | +0.114 ± 0.046 |
+| discard | 277 | +0.033 ± 0.012 | 4.06 | +0.145 ± 0.066 |
+| gate | 301 | +0.016 ± 0.009 | 3.06 | +0.042 ± 0.028 |
+| land | 386 | +0.024 ± 0.010 | 4.70 | +0.026 ± 0.042 (was +0.114 unstratified) |
 | mulligan | 323 | −0.059 ± 0.025 | 2.13 | −0.127 ± 0.054 |
-| search | 373 | +0.008 ± 0.005 | 3.61 | +0.027 ± 0.019 |
-| tutor | 136 | +0.169 ± 0.104 | 0.65 | +0.109 ± 0.068 |
+| search | 373 | +0.008 ± 0.005 | 3.61 | +0.023 ± 0.016 |
+| tutor | 136 | +0.169 ± 0.104 | 0.65 | +0.114 ± 0.073 |
 
-On the final code no single fixed alternative in the cast gap has |t| > 2 (`castagg.py`). The
-cast, discard and land gaps are spread across many state-specific choices, which section 4
-addresses.
+The cast gap is concentrated late. Turns 7-8 contribute about +0.20 of it, and decisions on
+the turn before the policy's kill turn average +0.051 ± 0.012 per decision (Critic B, n = 437).
+The winning alternatives there are diffuse: "hold" in 29 cases, a different card in 40.
 
 ### Oracled decision points
 
@@ -253,17 +257,18 @@ are no-ops outside oracle mode: the passive hashes stayed f7cddeeb / 29ca5281 wi
 | Cosmic Cube top six | Target | other eligible cards (≤ 4) or cast nothing |
 | Fetch crack timing | Timing | hold the crack for the rest of the main phase |
 | Shock land | Timing | enter tapped instead of paying 2 life |
+| Mole Module's milled-card put (added after Critic A round 3) | Target (`resolve_mole_module_trigger`, after the mill: no leak) | other eligible milled cards, ≤ 4 names |
 | Versus blocks | Block (`CIC_ORACLE_VERSUS=1` runs oracle lines in versus mode) | predicted blocks, none, or one dropped (≤ 3); when the predictor blocks nothing, one block per attacker by its first legal blocker (≤ 3) |
 
 **Measured gap** (`r4/gapnew.jsonl`: seeds 910001.., 400 seeds, ≤ 3 decisions per kind per
 seed, 12 salts, honest split-salt; per game from the 300-seed census):
 
-| step | n | honest gap per decision | per game | gap per game |
+| step | n | honest gap per decision | per game | gap per game (unstratified; stratified) |
 |---|---|---|---|---|
-| payment | 1,174 | +0.005 ± 0.002 | 6.21 | **+0.032 ± 0.011** |
-| Cube top six | 177 | +0.038 ± 0.014 | 0.56 | **+0.021 ± 0.008** |
-| Coercive Portal force | 103 | +0.034 ± 0.035 | 0.35 | +0.012 ± 0.012 |
-| Saga chapter III | 66 | +0.068 ± 0.053 | 0.15 | +0.010 ± 0.008 |
+| payment | 1,174 | +0.005 ± 0.002 | 6.21 | **+0.032 ± 0.011**; +0.024 ± 0.009 |
+| Cube top six | 177 | +0.038 ± 0.014 | 0.56 | **+0.021 ± 0.008**; +0.020 ± 0.007 |
+| Coercive Portal force | 103 | +0.034 ± 0.035 | 0.35 | +0.012 ± 0.012; +0.017 ± 0.017 |
+| Saga chapter III | 66 | +0.068 ± 0.053 | 0.15 | +0.010 ± 0.008; +0.002 ± 0.003 |
 | force tap-activation | 188 | +0.020 ± 0.010 | 0.38 | +0.008 ± 0.004 |
 | Rings fetch copy | 30 | +0.056 ± 0.038 | 0.10 | +0.005 ± 0.004 |
 | equip target | 42 | +0.036 ± 0.032 | 0.10 | +0.004 ± 0.003 |
@@ -281,8 +286,14 @@ Only payment and the Cube pick exceed 2 SE and about 0.01 per game, and both wer
 (below). Versus blocks: in 300 versus games (seeds 930001..; 2,000-game benchmark
 `goldfish_blocks` = 0) the goldfish never had an untapped creature that could block an
 attacker. Its creatures are tapped from attacking, or are artifacts whose Bello animation has
-ended, so blocking is single-option in practice. Put-from-hand never came up in the census
-(under 1 in 300 games).
+ended, so blocking is single-option in practice.
+
+Put-from-hand (Quicksilver Amulet, Monster Manual): the Target hook offers only creatures the
+goldfish cannot pay for, as the policy does. Critic A round 3 measured the missing option,
+putting an affordable big creature (mana value ≥ 6) instead of casting it, as a policy arm:
+paired fresh seeds +0.0278 ± 0.0016, i.e. worse. Mole Module's put was missing from the first
+version of this table. Critic A measured it at +0.014 ± 0.006 per game (0.62 decisions per
+game) and it now has a hook (row above; measured below).
 
 ### Decision points still not oracled, and why
 
@@ -297,6 +308,11 @@ ended, so blocking is single-option in practice. Put-from-hand never came up in 
 | Held cards (Beast Within, Vandalblast, ...) | `is_never_played_card` | No opposing permanents or spells in the goldfish. |
 | Random discard (Gamble, Reckless Handling) | `random_spells` | Random by the card's text; the cast is gated and the tutor target oracled. |
 | Payment of activation costs and other spells | `plan_mana_sources` callers | Bounded out: the cast-path payment gap is +0.005 per decision; activations are rarer (Gate kind 3.1 per game). |
+| Belbe's Portal's put | never activated (`is_cast_only_portal_forge_card`) | Critic A round 3: an untapped Portal with a Dinosaur in hand and {3} payable at cleanup happened 5 times in 2,000 games, i.e. under 0.003 per game. |
+| Trading Post's discard-for-life card | `goldfish.rs` Trading Post modes | Discards the first non-commander card; all Trading Post activations: 13 in 300 games. |
+| Hammer of Purphoros's land sacrifice; sacrifice costs | `spare_land`, `expendable_token` | Only a plain spare land or an expendable token is sacrificed; the alternatives are near-identical or worse (a real card). |
+| Monster Manual's adventure, Sokenzan's channel | `shortcut-audit.md` row 10 | Never used (documented under-uses). |
+| Colour of excess mana from any-colour sources | `choose_mana_for_cost`, `choose_mana_for_playable_card` | The planner pays exact costs, so the excess colour almost never matters. |
 
 ### Changes tried from the gap data
 
@@ -320,15 +336,19 @@ analysis notes. The baseline is shown in each row.
 | Engine-first tier: Cosmic Cube, Blinkmoth Urn, Mole Module, Stone Calendar cast before ramp (with Immortal Sun / Forsaken Monument) | fixed-hook cast gaps (seeds 600001.., 700001.., 2,399 cast decisions): these were the alternatives that most often beat the ramp-first pick | 8.5165 / 8.5237 | 8.4520 / 8.4593 | **adopted**: paired fresh seeds 20001..40000: Cube −0.0099 ± 0.0015, + Urn −0.0200 ± 0.0020, + Mole Module −0.0537 ± 0.0025, all four −0.0601 ± 0.0027 (2,561 games changed); Cube + Urn + Calendar −0.0259; all four + Belbe's Portal + Ring of Three Wishes −0.0354 (worse than four). `CIC_ENGINE=old` reproduces 4eef9282 |
 | Mana planner: sacrifice-for-mana sources (Lotus Petal) and Urza's Saga planned after the other renewable sources | payment gap +0.032 ± 0.011 per game; "keep Urza's Saga untapped" (−0.045, n = 22) and "keep Lotus Petal untapped" (−0.092, n = 10) were the best fixed alternatives | 8.4520 / 8.4593 | 8.4440 / 8.4534 | **adopted** (final): paired fresh seeds 20001..40000, −0.0061 ± 0.0009 (183 games changed). Petal alone −0.0049 ± 0.0008, Saga alone −0.0013 ± 0.0004. Also every source with a non-mana activated ability last: +0.0082 ± 0.0014 (rejected), and that plus Petal: +0.0031 ± 0.0016 (rejected). `CIC_PAY=old` reproduces f7cddeeb |
 | Cosmic Cube top six: the best opening-hand-model weight instead of the highest mana value | Cube gap +0.021 ± 0.008 per game, with no recurring better card (most decisions are "pick vs nothing", where the pick wins) | 8.4440 / 8.4534 (paired) | paired +0.0016 ± 0.0010 | rejected |
+| Every tutor (Moonsilver Key, free Demonic Tutor, Inventors' Fair, search-to-hand, Gamble, Finale's pick, ...) takes Forsaken Monument whenever it is a candidate, else The Immortal Sun (`preferred_tutor_pick`; Gamble's lethal-burn pick exempt) | Critic B round 2: on `gap3` (318a94d), Monument as an alternative beat the policy's pick by −0.362 ± 0.080 per decision (n = 23, t = −4.5); every alternative to a Monument pick was worse. The signal appeared once 318a94d put Monument in the engine-first tier; the baa4e87 data had shown none. | 8.4440 / 8.4534 | 8.4125 / 8.4101 | **adopted** (final): paired fresh seeds 20001..40000, Monument −0.0326 ± 0.0025, + Sun −0.0404 ± 0.0026 (1,745 games changed). Rejected extensions: + Mole Module −0.0406 (same), Monument + Mole −0.0365, Monument + Mystic Forge −0.0342. Key only: −0.0047. `CIC_TUTOR_PREF=old` reproduces 89c6b75b |
 
 The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
 only applies when every card in hand has an opening-hand model weight (the Bello deck), so
 other decks keep the old rule. Paired A/B runs use the new diagnostic
 `CIC_SEED_OFFSET` / `CIC_GAME_LOG` benchmark variables (seeds n+1..n+games, one line per game).
 
-The rest of the tutor gap has no stable structure. Akroma's Memorial, Monster Manual and
-Belbe's Portal picks each lose to a different card on each seed (see the per-pick table in
-the analysis). A first discard rule (highest mana value) failed, but a shrunk per-card score table
+The tutor structure claim was wrong on the final code (Critic B round 2). On the baa4e87 data
+(gap1/gap2) the per-pick table showed no stable pattern: Akroma's Memorial, Monster Manual and
+Belbe's Portal picks each lost to a different card on each seed, and the Monument delta was
+noise (+0.031 ± 0.127, n = 19). After the engine tier raised Monument's value in hand, the
+`gap3` screen showed it clearly. Every structure screen is now re-run on gap data from the
+current code after each adopted change. A first discard rule (highest mana value) failed, but a shrunk per-card score table
 captured part of the discard gap (above).
 
 ## 3. Critic review
@@ -371,10 +391,14 @@ was found this way and then confirmed by a paired A/B.
 | **Bounded alternatives** | The oracle sees only the alternatives a hook lists: top-k by name, "keep one source untapped" payments, one force option per phase. | The bounds are stated per hook in section 2. |
 | **Gaps overlap; a gap is not a rule** | A per-game gap is an upper bound on what any rule can recover. Converting a gap into a rule is manual feature-finding: of 14 arms, 6 were adopted. | The cast gap of +0.31 ± 0.05 per game is diffuse: no fixed alternative card has \|t\| > 2 on the final code (section 2). |
 
-The remaining one-deviation gap on the final code adds up to about +0.7 turns per game, as an
-overlapping upper bound. Most of it is cast (+0.31), discard (+0.13), land (+0.11) and tutor
-(+0.11). By construction these are **state-specific** choices that no single-feature rule
-reproduces. Hand-written rules have reached their limit.
+On 318a94d the remaining one-deviation gap (turn-stratified, overlapping upper bounds) was
+mostly cast (+0.42 ± 0.20; +0.36 ± 0.05 pooled with the 117e026 cast runs), discard (+0.15)
+and tutor (+0.11). Land is +0.03 ± 0.04 once stratified. Simple rules are not exhausted:
+Critic B round 2 found the Monument/Sun tutor rule (−0.040) with a cheap fixed-category screen
+on the current code's gap data. That screen is now re-run after every adopted change ("Gap on
+the final code"). The late-turn cast and the discard gaps show no fixed category with |t| > 2.5
+across 55-64 categories. Those gaps are state-specific, and that is where hand-written rules
+stop paying.
 
 ### Better methods
 
@@ -382,14 +406,16 @@ reproduces. Hand-written rules have reached their limit.
 |---|---|---|---|
 | **Determinized MCTS / ISMCTS over the decision tape** (sample libraries, search several decisions deep, UCT) | Coordinated deviations, i.e. a multi-step lookahead. | About 60 decisions per game and about 4 ms per rollout. 1,000 rollouts per decision is about 4 s per decision, or about 4 min per game: about 4 CPU-days per 9,999-game benchmark. It is too slow as the benchmarked policy, but usable as an offline teacher on a few hundred seeds. The tape (`oracle::decide`, deterministic replay) is already the right interface. Plain per-determinization search overestimates (strategy fusion); resampling at each node, as `oracle-gap` does for one step, avoids that. | Useful as a **teacher / two-deviation gap measure**, not as the policy. |
 | **Beam search over decisions** (keep the best k partial lines by a heuristic score) | Cheaper lookahead. | Needs a mid-game value estimate to rank partial lines. The per-turn damage progress is too crude: the existing full-knowledge line search uses it and finds foresight, not policy errors (0.35 turns from the library order alone). | A weaker ISMCTS; **not recommended** on its own. |
-| **Learned value / policy from oracle data** (approximate policy iteration): label states with the rollout-best action (the honest gap data is exactly that), fit a per-kind scorer on state features, make it the policy, re-measure, repeat (DAgger-style) | Turns diffuse, state-specific gaps into a policy. Each iteration is one policy-improvement step. Cheap at play time. | Already proven twice here: the opening-hand model (a ridge value model, R² 0.82, −0.19 turns) and the cleanup-discard table (−0.013) are one-iteration instances, and they gave the two largest data-driven gains. Needs feature extraction per decision kind and about 10k labelled decisions per kind (about 1-2 h of `oracle-gap` per kind on 4 CPUs). Every iteration still gets a paired A/B. | **Recommended.** |
+| **Learned value / policy from oracle data** (approximate policy iteration): label states with the rollout-best action (the honest gap data is exactly that), fit a per-kind scorer on state features, make it the policy, re-measure, repeat (DAgger-style) | Turns diffuse, state-specific gaps into a policy. Each iteration is one policy-improvement step. Cheap at play time. | Already proven twice here: the opening-hand model (a ridge value model, R² 0.82, −0.19 turns) and the cleanup-discard table (−0.013) are one-iteration instances, and the hand model gave the largest single gain of the audit. Needs feature extraction per decision kind and about 10k labelled decisions per kind (about 1-2 h of `oracle-gap` per kind on 4 CPUs). Every iteration still gets a paired A/B. | **Recommended.** |
 | **Counterfactual regret minimization** | Equilibrium strategies in adversarial imperfect-information games. | The goldfish is a single-agent problem with chance (the library order) and no adversary. Versus opponents are fixed scripted agents, so the best response is also single-agent. CFR's regret matching reduces to expected-value maximization here, at much higher cost (the information sets are whole hand/board/library-knowledge states). | **Not applicable**; not recommended. |
 
 ### Recommendation
 
-1. Replace hand-written rules with **learned per-kind scorers trained on rollout labels**, in
-   order of remaining gap: cast choice (+0.31 per game), discard (+0.13), land (+0.11), tutor
-   (+0.11). Start with a linear or gradient-boosted scorer over the hand-model card weights,
+1. Keep the **cheap fixed-category screen** on fresh current-code gap data after every
+   change; it found the largest late gain. Then replace hand-written rules with **learned
+   per-kind scorers trained on rollout labels**, in order of remaining stratified gap: cast
+   choice (about +0.36 per game, concentrated in the turns before the kill), discard (+0.15),
+   tutor (+0.11). Start with a linear or gradient-boosted scorer over the hand-model card weights,
    mana available and needed, lands in play, and turn. Data: `oracle-gap` on fresh seed ranges
    (CIC_GAP_KINDS per kind). Adopt only with a paired fresh-seed A/B, as now.
 2. Use **ISMCTS on a few hundred seeds** as a teacher for the cases one-deviation tests cannot
