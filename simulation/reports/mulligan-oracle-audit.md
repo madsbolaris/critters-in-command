@@ -14,12 +14,13 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + Moonsilver Key: Forsaken Monument over Coveted Jewel (baa4e87) | 8.5390 | 8 | 10 | 8.5460 | 8 | 10 | db82eeeb / 8c17d9d6 |
 | + oracle-fit cleanup-discard table (75ac182) | 8.5320 | 8 | 10 | 8.5357 | 8 | 10 | efed5fb1 / 4a893e99 |
 | + first Forest while Utopia Sprawl is unplayed (117e026) | 8.5165 | 8 | 10 | 8.5237 | 8 | 10 | 4eef9282 / eee36771 |
-| + four artifact engines join the engine-first tier (final) | **8.4520** | **8** | **10** | **8.4593** | **8** | **10** | f7cddeeb / 29ca5281 |
+| + four artifact engines join the engine-first tier (318a94d) | 8.4520 | 8 | 10 | 8.4593 | 8 | 10 | f7cddeeb / 29ca5281 |
+| + mana planner taps Lotus Petal and Urza's Saga last (final) | **8.4440** | **8** | **10** | **8.4534** | **8** | **10** | 89c6b75b / fa1ad806 |
 
 Mads's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.34 turns (2k: 8.7885 → 8.4520) / 0.34 turns (9,999: 8.8031 → 8.4593). Wins by turn 10: 92.6% → 96.1% (2k),
-93.05% → 95.68% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+fell 0.34 turns (2k: 8.7885 → 8.4440) / 0.35 turns (9,999: 8.8031 → 8.4534). Wins by turn 10: 92.6% → 96.1% (2k),
+93.05% → 95.74% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
 discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
@@ -165,6 +166,28 @@ estimate is biased slightly against the oracle).
 A per-game gap is an upper bound on what a rule can recover: each decision is scored with
 everything after it played by the policy, and gaps from different decisions overlap.
 
+**Gap table on the final policy code (318a94d; the payment change since then touches 0.9% of
+games).** Run `final/gap3.jsonl`: seeds 800001.., 200 seeds, 12 salts, all original kinds.
+The cast row pools gap3 with the fixed-hook cast runs (seeds 600001.. and 700001..). Decisions
+per game come from a 300-seed census (seeds 900001..).
+
+| kind | n | honest gap per decision | decisions per game | gap per game |
+|---|---|---|---|---|
+| attack-target | 400 | +0.004 ± 0.002 | 4.85 | +0.018 ± 0.011 |
+| bottom | 79 | +0.002 ± 0.036 | 0.46 | +0.001 ± 0.017 |
+| cast (gap3 + gapcast + gapcast2) | 2,799 | +0.027 ± 0.004 | 11.55 | +0.314 ± 0.047 |
+| color | 67 | +0.010 ± 0.010 | 0.31 | +0.003 ± 0.003 |
+| discard | 277 | +0.033 ± 0.012 | 4.06 | +0.134 ± 0.048 |
+| gate | 301 | +0.016 ± 0.009 | 3.06 | +0.049 ± 0.028 |
+| land | 386 | +0.024 ± 0.010 | 4.70 | +0.114 ± 0.046 |
+| mulligan | 323 | −0.059 ± 0.025 | 2.13 | −0.127 ± 0.054 |
+| search | 373 | +0.008 ± 0.005 | 3.61 | +0.027 ± 0.019 |
+| tutor | 136 | +0.169 ± 0.104 | 0.65 | +0.109 ± 0.068 |
+
+On the final code no single fixed alternative in the cast gap has |t| > 2 (`castagg.py`). The
+cast, discard and land gaps are spread across many state-specific choices, which section 4
+addresses.
+
 ### Oracled decision points
 
 - **Mulligan** (`london_mulligan`): keep/mulligan at every unforced step.
@@ -206,35 +229,74 @@ everything after it played by the policy, and gaps from different decisions over
 All new hooks are no-ops outside oracle mode. Passive hashes were unchanged with them
 (45848c5d).
 
-### Decision points not oracled, and why
+### Remaining steps oracled (Dec 26, 2026, 065e4e8)
 
-Each of these was checked against the code. They are either single-option in the goldfish,
-dominated, or a feasibility solver rather than a choice.
+Every step on the previous not-oracled list now has an oracle hook. Where enumerating every
+alternative was infeasible, the hook offers a bounded set (the bound is given below). All hooks
+are no-ops outside oracle mode: the passive hashes stayed f7cddeeb / 29ca5281 with them. Test:
+`remaining_decision_kinds_fire_and_replay`.
+
+| step | hook (kind) | alternatives offered (bound) |
+|---|---|---|
+| Attackers: a `{T}` ability over the source's attack | `force-tap-activation` (Force), outside the "activation" gate's probe | the first approved activation the attack rule declines, once per main phase |
+| Mana payment | `oracle_payment` (Payment), every cast through `activate_available_mana` | the planner's plan, or the plan that keeps one of its sources untapped, one per distinct source name, ≤ 4 (`PAYMENT_ALTERNATIVES`); activation payments not covered |
+| Finale of Devastation X (tutor) | FinaleX | X = mana value of each distinct creature an affordable X reaches, ≤ 4 below the policy's |
+| Finale pump below lethal | `force-finale-pump` (Force) | cast the X ≥ 10 pump even when it is not projected lethal |
+| Coercive Portal | `force-coercive-portal` (Force) | cast when the homage/lethal rule declines |
+| Rings of Brighthearth copies | Force, both ways | fetch copy: pay when declined / decline when paid; Aggravated Assault copy: decline |
+| Crew | Force, both ways | crew when the policy declines (lost attack ≥ vehicle power) or skip a crew |
+| Equip target | Target | other eligible creatures, ≤ 4 names |
+| Aura land target | Target | other lands, ≤ 4 (name + tapped state) |
+| Urza's Saga chapter III | Target | other eligible artifacts by key, ≤ 5 |
+| Voltaic Key untap / put-from-hand | Target | other ranked targets, ≤ 4 |
+| Discover hit | FreeCast | cast free or put into the hand |
+| Cosmic Cube top six | Target | other eligible cards (≤ 4) or cast nothing |
+| Fetch crack timing | Timing | hold the crack for the rest of the main phase |
+| Shock land | Timing | enter tapped instead of paying 2 life |
+| Versus blocks | Block (`CIC_ORACLE_VERSUS=1` runs oracle lines in versus mode) | predicted blocks, none, or one dropped (≤ 3); when the predictor blocks nothing, one block per attacker by its first legal blocker (≤ 3) |
+
+**Measured gap** (`r4/gapnew.jsonl`: seeds 910001.., 400 seeds, ≤ 3 decisions per kind per
+seed, 12 salts, honest split-salt; per game from the 300-seed census):
+
+| step | n | honest gap per decision | per game | gap per game |
+|---|---|---|---|---|
+| payment | 1,174 | +0.005 ± 0.002 | 6.21 | **+0.032 ± 0.011** |
+| Cube top six | 177 | +0.038 ± 0.014 | 0.56 | **+0.021 ± 0.008** |
+| Coercive Portal force | 103 | +0.034 ± 0.035 | 0.35 | +0.012 ± 0.012 |
+| Saga chapter III | 66 | +0.068 ± 0.053 | 0.15 | +0.010 ± 0.008 |
+| force tap-activation | 188 | +0.020 ± 0.010 | 0.38 | +0.008 ± 0.004 |
+| Rings fetch copy | 30 | +0.056 ± 0.038 | 0.10 | +0.005 ± 0.004 |
+| equip target | 42 | +0.036 ± 0.032 | 0.10 | +0.004 ± 0.003 |
+| Aura land | 151 | +0.006 ± 0.004 | 0.44 | +0.002 ± 0.002 |
+| Finale X | 19 | +0.026 ± 0.019 | 0.04 | +0.001 ± 0.001 |
+| shock tapped | 53 | +0.003 ± 0.016 | 0.15 | +0.001 ± 0.002 |
+| Finale pump force | 4 | +0.125 ± 0.125 | 0.003 | +0.000 |
+| Rings Aggravated Assault copy | 2 | 0 | 0.007 | 0 |
+| Voltaic Key untap | 34 | −0.005 ± 0.005 | 0.04 | −0.000 |
+| discover hit | 43 | 0.000 (casting free always as good or better) | 0.08 | 0 |
+| fetch timing | 698 | −0.012 ± 0.009 | 1.92 | −0.023 ± 0.017 (cracking at once is right) |
+| versus blocks | 0 decisions | single-option | 0 in 300 versus games | 0 |
+
+Only payment and the Cube pick exceed 2 SE and about 0.01 per game, and both were A/B-tested
+(below). Versus blocks: in 300 versus games (seeds 930001..; 2,000-game benchmark
+`goldfish_blocks` = 0) the goldfish never had an untapped creature that could block an
+attacker. Its creatures are tapped from attacking, or are artifacts whose Bello animation has
+ended, so blocking is single-option in practice. Put-from-hand never came up in the census
+(under 1 in 300 games).
+
+### Decision points still not oracled, and why
 
 | decision | where | why not oracled |
 |---|---|---|
-| Which creatures attack | `combat_phase` | Goldfish opponents never block, so attacking with every untapped creature is dominant. The one trade-off, a creature whose `{T}` ability outvalues its attack (`attack_outvalues_tap_activation`), is a measured rule; the per-activation gate lets the oracle decline the activation but not force it over the attack. |
-| Blocks | `versus::choose_blocks` | Versus mode only; the passive goldfish has no opposing attackers. |
-| Mana payment (which sources tap) and any-color choices | `plan_mana_sources`, `choose_mana_for_cost`, `choose_mana_for_playable_card` | A constraint solver that finds a payment and keeps the most flexible sources untapped. A spell that is castable either way is decided by the Cast oracle; a different payment can only matter through a second spell the same phase, which the Cast oracle also sees. The alternatives are combinatorial and mostly equivalent. |
-| Finale of Devastation X | `cast_finale` (`largest_payable_x`) | X is the mana value of the chosen creature (the minimum that fetches it); larger X only matters at X ≥ 10, which is the gated "finale-pump" option. The creature itself is now a Tutor decision. |
-| Modal ETB: The Mightstone and Weakstone | `goldfish_mode_effects` | The only supported modal trigger. The boost mode can only target the goldfish's own creatures (opponents have none), so it never advances a goldfish game. Draw is dominant. |
-| Discover / Cosmic Cube free cast | `resolve_discover`, `is_free_castable_permanent` | Cast it free versus put it in hand: casting a permanent the policy would cast anyway, for free, dominates. Non-permanents go to hand (the only legal use). |
-| Rings of Brighthearth copies | `copy_search_with_rings`, Aggravated Assault (line ~5364) | Paid only for fetch searches (when the best affordable play survives the {2}) and Aggravated Assault copies; every other copy is declined. Not separately oracled. Rings is rarely in play: its opening-hand weight is the worst in the deck (+0.46), so it is bottomed or discarded. |
-| Equip target (Conqueror's Flail) | `equip_target` | Do/skip is gated ("equip"). The target must stay a creature and be able to attack. No goldfish creature is ever blocked, so every attacker's power counts the same and the choice among eligible targets cannot change damage. |
-| Aura land target (Utopia Sprawl, Wild Growth) | `aura_land_target` | Any untapped land of the right type is equivalent; the color is now oracled. |
-| Planeswalker ability choice (Sarkhan Unbroken) | `planeswalker::activate_planeswalkers` | Already chosen by the predictor over clone resolutions of each loyalty ability versus none, and gated ("planeswalker"). |
-| Opponent choices (opponents' votes, opponent free casts) | `opponent.rs`, `etali_saga.rs` | Not the goldfish player's decisions. |
-| The goldfish's own Coercive Portal vote | `opponent::predict_portal_votes` | Chosen by the predictor over the outcomes; rare (Portal is cast about 0.023 times per game). |
-| Etali's "cast any number of the revealed cards" | `etali_saga.rs` (free casts) | The policy casts every free hit, which is dominant in a goldfish game (free mana value, no downside). |
-| Cragcrown Pathway face | goldfish land play | Always the red face. Critic A measured forcing green: 9,999 8.5955 vs 8.5976 (−0.002, noise). |
-| Belbe's Portal activation, Zoological Study (Monster Manual adventure), held cards (Beast Within/Chaos Warp on own permanents, Burgeoning, Vandalblast, Heroic Intervention, Subterranean Tremors, Abrade, Krosan Grip, Force of Vigor, Deflecting Swat, Tibalt's Trickery as a counterspell) | `is_never_played_card`, `is_policy_cast_spell` | Never useful against goldfish opponents (no opposing permanents, spells or attackers), or documented under-uses. Monster Manual and Quicksilver Amulet put-from-hand together happen about 0.017 times per game, under 0.01. |
-| Urza's Saga chapter III target | `etali_saga.rs` (renewable yield first) | Sol Ring 1,829, Voltaic Key 349, Lotus Petal 79 of 2,257 (Critic A run); the yield rule is dominant. |
-| Cosmic Cube top-six pick, Mole Module put, crew, Voltaic Key untap target | `resolve_cosmic_cube_trigger`, `choose_activation`, `crew_vehicles` | Each takes the highest mana value or yield; do/skip of the activations is gated per activation. These are rare (Voltaic Key about 0.29 per game) and look dominant; not measured individually. |
-| Shocklands pay 2 life; fetch lands crack at once | `ConserveLife`, `activate_available_searches` | Life is irrelevant against goldfish opponents (no damage is dealt to the goldfish), so untapped is dominant; cracking at once shuffles before any draw and enables landfall now. |
-| Skip-only gates (finale-pump below X ≥ 10, Coercive Portal casts, Rings copies) | `gated` | The oracle can skip these but not force them. Measured policy thresholds: Finale ungated pump 9.474 vs 9.472, and fetch thresholds in the `cast_finale` docs. Portal is an end-game card by design. Rings copies are paid only where they add a land or a combat. Hanweir haste, the one force case Critic A flagged as plausible, now has an oracle force option. |
-| Random discard (Gamble, Reckless Handling) | `random_spells` | Random by the card's text; whether to cast is gated ("random-tutor") and the tutor target is oracled. |
-| Mulligan steps 3+ | `london_mulligan` | The land rule decides, but the Mulligan oracle covers every step (the gap rows include them); reached in under 5% of games. |
-
+| Blocks in passive goldfish | – | Passive opponents never attack. |
+| Modal ETB: The Mightstone and Weakstone | `goldfish_mode_effects` | The boost mode can only target the goldfish's own creatures, so it never advances a goldfish game. Draw is dominant. |
+| Planeswalker ability choice | `planeswalker::activate_planeswalkers` | Already chosen by the predictor over clone resolutions of each loyalty ability, and gated. |
+| Opponent choices, the goldfish's own Portal vote | `opponent.rs`, `etali_saga.rs` | Not the goldfish's decisions, or chosen by the predictor over the outcomes. |
+| Etali's "cast any number" | `etali_saga.rs` | Casting every free hit is dominant (free mana value, no downside), the same as the measured discover hit (0 gap, n = 43). |
+| Cragcrown Pathway face | land play | Measured by Critic A: forcing green −0.002 (9,999), noise. |
+| Held cards (Beast Within, Vandalblast, ...) | `is_never_played_card` | No opposing permanents or spells in the goldfish. |
+| Random discard (Gamble, Reckless Handling) | `random_spells` | Random by the card's text; the cast is gated and the tutor target oracled. |
+| Payment of activation costs and other spells | `plan_mana_sources` callers | Bounded out: the cast-path payment gap is +0.005 per decision; activations are rarer (Gate kind 3.1 per game). |
 
 ### Changes tried from the gap data
 
@@ -256,6 +318,8 @@ analysis notes. The baseline is shown in each row.
 | Jeska's Will / Commune cast early (Critic A round 2, finding 2) | new oracle forcing gate `force-early-last-resort` | 8.5320 / – | as a policy rule +0.0030 ± 0.0017; Critic A's naive arm +0.0477 ± 0.0036 | rejected (oracle option kept) |
 | Finale of Devastation as tutor: hold for min X 3 / 5 (Critic B finding 5) | finale-tutor skip gap +0.127 ± 0.052 per decision, ~0.1 per game | 8.5165 | +0.0001 ± 0.0016 / −0.0033 ± 0.0019 | rejected (under 2 SE / under 0.01) |
 | Engine-first tier: Cosmic Cube, Blinkmoth Urn, Mole Module, Stone Calendar cast before ramp (with Immortal Sun / Forsaken Monument) | fixed-hook cast gaps (seeds 600001.., 700001.., 2,399 cast decisions): these were the alternatives that most often beat the ramp-first pick | 8.5165 / 8.5237 | 8.4520 / 8.4593 | **adopted**: paired fresh seeds 20001..40000: Cube −0.0099 ± 0.0015, + Urn −0.0200 ± 0.0020, + Mole Module −0.0537 ± 0.0025, all four −0.0601 ± 0.0027 (2,561 games changed); Cube + Urn + Calendar −0.0259; all four + Belbe's Portal + Ring of Three Wishes −0.0354 (worse than four). `CIC_ENGINE=old` reproduces 4eef9282 |
+| Mana planner: sacrifice-for-mana sources (Lotus Petal) and Urza's Saga planned after the other renewable sources | payment gap +0.032 ± 0.011 per game; "keep Urza's Saga untapped" (−0.045, n = 22) and "keep Lotus Petal untapped" (−0.092, n = 10) were the best fixed alternatives | 8.4520 / 8.4593 | 8.4440 / 8.4534 | **adopted** (final): paired fresh seeds 20001..40000, −0.0061 ± 0.0009 (183 games changed). Petal alone −0.0049 ± 0.0008, Saga alone −0.0013 ± 0.0004. Also every source with a non-mana activated ability last: +0.0082 ± 0.0014 (rejected), and that plus Petal: +0.0031 ± 0.0016 (rejected). `CIC_PAY=old` reproduces f7cddeeb |
+| Cosmic Cube top six: the best opening-hand-model weight instead of the highest mana value | Cube gap +0.021 ± 0.008 per game, with no recurring better card (most decisions are "pick vs nothing", where the pick wins) | 8.4440 / 8.4534 (paired) | paired +0.0016 ± 0.0010 | rejected |
 
 The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
 only applies when every card in hand has an opening-hand model weight (the Bello deck), so
@@ -287,6 +351,54 @@ implementer's summary. Verdict files are in `~/workspace/cic-goldfish-analysis/c
   (subsumed by the first-Forest rule) and Finale tutor hold (min X 3 / 5 rejected).
 - Round 3 (both critics on the final code): pending.
 
+## 4. Scalability: what the current method can and cannot find
+
+### What the current method is
+
+`oracle-gap` is a **one-deviation rollout test**. For a sampled decision on the policy's line it
+replays the game to that decision, takes one alternative, resamples the unseen library
+(12 salts), and plays the rest with the policy. The honest split-salt estimate of
+Q^π(s, a) − Q^π(s, π(s)) is a one-step policy-improvement gap. Every adopted change in this audit
+was found this way and then confirmed by a paired A/B.
+
+### Its limits, measured on this code
+
+| limit | consequence | evidence here |
+|---|---|---|
+| **One deviation only** | A gain that needs two coordinated changes, such as holding mana now *and* spending it differently next turn, scores as a loss, because the policy plays the continuation. | Jeska's Will / Commune early: Critic A round 2 found it as an oracle gain, but as a policy rule it measured +0.0030 ± 0.0017 (worse), because the follow-up play did not change. |
+| **Policy continuation bias** | The gap measures how good an action is *for this policy*. After a rule changes, every other gap is stale. | The discard gap moved from +0.054 to +0.134 per game between baa4e87 and 318a94d as other rules changed. |
+| **Cost** | Each option at each sampled decision costs 12 full replays from turn 0. The final-code all-kinds run (2,742 decisions, about 99k rollouts) took about 10 min on 4 CPUs. Detecting 0.01 turns per game for a kind seen 4 times per game needs a per-decision SE of about 0.0025, i.e. about 10,000 sampled decisions. | The new-kind run: 2,784 decisions in about 45 min. |
+| **Bounded alternatives** | The oracle sees only the alternatives a hook lists: top-k by name, "keep one source untapped" payments, one force option per phase. | The bounds are stated per hook in section 2. |
+| **Gaps overlap; a gap is not a rule** | A per-game gap is an upper bound on what any rule can recover. Converting a gap into a rule is manual feature-finding: of 14 arms, 6 were adopted. | The cast gap of +0.31 ± 0.05 per game is diffuse: no fixed alternative card has \|t\| > 2 on the final code (section 2). |
+
+The remaining one-deviation gap on the final code adds up to about +0.7 turns per game, as an
+overlapping upper bound. Most of it is cast (+0.31), discard (+0.13), land (+0.11) and tutor
+(+0.11). By construction these are **state-specific** choices that no single-feature rule
+reproduces. Hand-written rules have reached their limit.
+
+### Better methods
+
+| method | what it fixes | cost / fit here | verdict |
+|---|---|---|---|
+| **Determinized MCTS / ISMCTS over the decision tape** (sample libraries, search several decisions deep, UCT) | Coordinated deviations, i.e. a multi-step lookahead. | About 60 decisions per game and about 4 ms per rollout. 1,000 rollouts per decision is about 4 s per decision, or about 4 min per game: about 4 CPU-days per 9,999-game benchmark. It is too slow as the benchmarked policy, but usable as an offline teacher on a few hundred seeds. The tape (`oracle::decide`, deterministic replay) is already the right interface. Plain per-determinization search overestimates (strategy fusion); resampling at each node, as `oracle-gap` does for one step, avoids that. | Useful as a **teacher / two-deviation gap measure**, not as the policy. |
+| **Beam search over decisions** (keep the best k partial lines by a heuristic score) | Cheaper lookahead. | Needs a mid-game value estimate to rank partial lines. The per-turn damage progress is too crude: the existing full-knowledge line search uses it and finds foresight, not policy errors (0.35 turns from the library order alone). | A weaker ISMCTS; **not recommended** on its own. |
+| **Learned value / policy from oracle data** (approximate policy iteration): label states with the rollout-best action (the honest gap data is exactly that), fit a per-kind scorer on state features, make it the policy, re-measure, repeat (DAgger-style) | Turns diffuse, state-specific gaps into a policy. Each iteration is one policy-improvement step. Cheap at play time. | Already proven twice here: the opening-hand model (a ridge value model, R² 0.82, −0.19 turns) and the cleanup-discard table (−0.013) are one-iteration instances, and they gave the two largest data-driven gains. Needs feature extraction per decision kind and about 10k labelled decisions per kind (about 1-2 h of `oracle-gap` per kind on 4 CPUs). Every iteration still gets a paired A/B. | **Recommended.** |
+| **Counterfactual regret minimization** | Equilibrium strategies in adversarial imperfect-information games. | The goldfish is a single-agent problem with chance (the library order) and no adversary. Versus opponents are fixed scripted agents, so the best response is also single-agent. CFR's regret matching reduces to expected-value maximization here, at much higher cost (the information sets are whole hand/board/library-knowledge states). | **Not applicable**; not recommended. |
+
+### Recommendation
+
+1. Replace hand-written rules with **learned per-kind scorers trained on rollout labels**, in
+   order of remaining gap: cast choice (+0.31 per game), discard (+0.13), land (+0.11), tutor
+   (+0.11). Start with a linear or gradient-boosted scorer over the hand-model card weights,
+   mana available and needed, lands in play, and turn. Data: `oracle-gap` on fresh seed ranges
+   (CIC_GAP_KINDS per kind). Adopt only with a paired fresh-seed A/B, as now.
+2. Use **ISMCTS on a few hundred seeds** as a teacher for the cases one-deviation tests cannot
+   score (cast-vs-hold sequencing, Jeska's Will timing). Its two-deviation gap tells whether a
+   learned scorer needs lookahead features.
+3. Keep `oracle-gap` as the **measurement** tool: honest split-salt, per-kind, with every new
+   hook a no-op outside oracle mode (passive hashes pinned).
+4. Do not pursue CFR for goldfish or versus-vs-scripted-agents.
+
 ## Reproduce
 
 ```
@@ -302,4 +414,9 @@ python3 ../scripts/discard_table.py gap1.jsonl gap2.jsonl --rust src/goldfish/di
 CIC_MULL=off cic-sim benchmark-goldfish ...   # the old land rule, for A/B
 CIC_DISCARD=off cic-sim benchmark-goldfish ...   # the old discard rule, for A/B
 CIC_SEED_OFFSET=20000 CIC_GAME_LOG=g.tsv cic-sim benchmark-goldfish ... --games 9999   # paired A/B on fresh seeds
+cic-sim oracle-gap reports/dumpster-dig.compile.json --first-seed 900001 --seeds 300 --per-kind 1000 --salts 0 --output census.jsonl   # census
+CIC_GAP_KINDS=force,target,free-cast,finale-x,timing,payment cic-sim oracle-gap reports/dumpster-dig.compile.json --first-seed 910001 --seeds 400 --per-kind 3 --max-options 6 --salts 12 --output gapnew.jsonl
+CIC_ORACLE_VERSUS=1 cic-sim oracle-gap reports/dumpster-dig.compile.json --first-seed 930001 --seeds 300 --per-kind 1000 --salts 0 --output vcensus.jsonl   # versus blocks
+python3 r4/subgap.py census.jsonl 300 gapnew.jsonl   # per sub-decision (analysis dir)
+CIC_PAY=old cic-sim benchmark-goldfish ...   # the old mana-planner order, for A/B
 ```

@@ -1763,17 +1763,56 @@ fn choose_blocks(
 }
 
 /// Oracle hook for the goldfish's blocks (`DecisionKind::Block`): the predictor's blocks, no
-/// blocks, or the predictor's blocks with one block dropped (at most 3 such alternatives).
+/// blocks, or the predictor's blocks with one block dropped (at most 3 such alternatives);
+/// when the predictor blocks nothing, a single block by the first legal blocker of each of
+/// the first 3 attackers that has one.
 fn oracle_blocks(
     simulation: &mut Simulation,
+    attacks: &[(CardInstanceId, PlayerId)],
     blocks: BTreeMap<CardInstanceId, CardInstanceId>,
 ) -> Result<BTreeMap<CardInstanceId, CardInstanceId>> {
-    if !oracle::active() || blocks.is_empty() {
+    if !oracle::active() {
         return Ok(blocks);
     }
     let mut options: Vec<(String, BTreeMap<CardInstanceId, CardInstanceId>)> =
         vec![("predicted blocks".to_owned(), blocks.clone())];
-    options.push(("no blocks".to_owned(), BTreeMap::new()));
+    if blocks.is_empty() {
+        let mut blockers = Vec::new();
+        for card in simulation.state.cards_in(Zone::Battlefield) {
+            let object = simulation.state.object(*card)?;
+            if object.controller == GOLDFISH_PLAYER
+                && !object.tapped
+                && dynamic_characteristics(simulation, *card)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            {
+                blockers.push(*card);
+            }
+        }
+        for (attacker, target) in attacks {
+            if *target != GOLDFISH_PLAYER || options.len() > 3 {
+                continue;
+            }
+            for blocker in &blockers {
+                if can_block(simulation, GOLDFISH_PLAYER, *blocker, *attacker)? {
+                    options.push((
+                        format!(
+                            "block {} with {}",
+                            simulation.definitions[attacker].name,
+                            simulation.definitions[blocker].name
+                        ),
+                        BTreeMap::from([(*attacker, *blocker)]),
+                    ));
+                    break;
+                }
+            }
+        }
+        if options.len() == 1 {
+            return Ok(blocks);
+        }
+    } else {
+        options.push(("no blocks".to_owned(), BTreeMap::new()));
+    }
     if blocks.len() > 1 {
         for (attacker, blocker) in blocks.iter().take(3) {
             let mut fewer = blocks.clone();
@@ -1888,7 +1927,7 @@ fn opponent_combat(simulation: &mut Simulation, opponent: PlayerId) -> Result<()
         let attacks = declare_attack(simulation, &attackers)?;
         let mut blocks = BTreeMap::new();
         choose_blocks(simulation, GOLDFISH_PLAYER, &attacks, &mut blocks)?;
-        let blocks = oracle_blocks(simulation, blocks)?;
+        let blocks = oracle_blocks(simulation, &attacks, blocks)?;
         count_blocks(simulation, &blocks, "goldfish_blocks")?;
         transition_to(simulation, Phase::Combat, Step::DeclareBlockers)?;
         unblocked_attack_triggers(simulation, &attacks, &blocks)?;

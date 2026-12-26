@@ -7514,6 +7514,20 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
     Ok(true)
 }
 
+/// `CIC_PAY=old`: the planner order before Dec 26, 2026 (Lotus Petal and Urza's Saga in
+/// battlefield order with the other sources), for A/B.
+fn old_payment_order() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var("CIC_PAY").is_ok_and(|value| value == "old"))
+}
+
+fn sacrifices_for_mana(definition: &CardDefinition) -> bool {
+    definition
+        .abilities
+        .iter()
+        .any(|ability| ability.kind == AbilityKind::Mana && cost_contains_sacrifice(&ability.cost))
+}
+
 /// Oracle payment hook (`DecisionKind::Payment`) for the spell `activate_available_mana` pays
 /// for: the planner's `plan`, or the plan that keeps one of its sources untapped
 /// (`plan_mana_sources_excluding`), one per distinct source name, at most
@@ -7620,10 +7634,18 @@ fn plan_mana_sources_excluding(
             attack_capable.insert(*card);
         }
     }
+    // Like Treasures, a sacrifice-for-mana source (Lotus Petal) is used up, and Urza's Saga
+    // taps for its Constructs too, so both are planned after the other renewable sources
+    // (paired fresh seeds 20001..40000: −0.0061 ± 0.0009 turns per game; `CIC_PAY=old`
+    // restores the previous order).
+    let new_order = !old_payment_order();
     cards.sort_by_key(|card| {
+        let definition = &simulation.definitions[card];
         (
             attack_capable.contains(card),
             is_treasure(simulation, *card),
+            new_order && sacrifices_for_mana(definition),
+            new_order && etali_saga::is_urzas_saga(definition),
         )
     });
     // Lethal holdback: when the creatures that would attack right now already kill every
