@@ -9513,17 +9513,40 @@ fn is_etali_primal_conqueror(definition: &CardDefinition) -> bool {
 /// per decision; paired seeds 20001..40000 −0.0119 ± 0.0011, fresh 70001..90000
 /// −0.0090 ± 0.0010; adding Three Visits or Exploration + Wild Growth did not replicate).
 /// `CIC_COMMANDER=old` restores the commander always first (for A/B).
+/// Coveted Jewel and Bonehoard Dracosaur joined the list after Critic B round 4 (fresh 62a2812
+/// cast gap: Bello picks lost to Jewel −0.733, n = 5, and to Dracosaur −0.433, n = 5; paired
+/// increments −0.0026 ± 0.0005 and −0.0030 ± 0.0007). `CIC_BELLO_LATE=old` drops those two.
 fn is_before_commander_card(definition: &CardDefinition) -> bool {
     static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    !*OLD.get_or_init(|| std::env::var("CIC_COMMANDER").is_ok_and(|value| value == "old"))
-        && matches!(definition.name.as_str(), "Thran Dynamo" | "Blinkmoth Urn")
+    static OLD_LATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    !env_is_old(&OLD, "CIC_COMMANDER")
+        && (matches!(definition.name.as_str(), "Thran Dynamo" | "Blinkmoth Urn")
+            || (!env_is_old(&OLD_LATE, "CIC_BELLO_LATE")
+                && matches!(
+                    definition.name.as_str(),
+                    "Coveted Jewel" | "Bonehoard Dracosaur"
+                )))
+}
+
+/// True when the A/B switch `var` is set to `old` (read once per process).
+fn env_is_old(cell: &'static std::sync::OnceLock<bool>, var: &str) -> bool {
+    *cell.get_or_init(|| std::env::var(var).is_ok_and(|value| value == "old"))
 }
 
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
+    // Rings of Brighthearth is never cast (Critic B round 4: "hold" beat casting it in every gap
+    // dataset, pooled n = 94, t about −3; paired −0.0078 ± 0.0015; postcombat-only −0.0069).
+    // Its copies matter only with fetch or Assault activations; a Bello 4/4 or a ramp spell is
+    // worth more. `CIC_RINGS=old` casts it again (for A/B).
+    static OLD_RINGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let rings_cast = env_is_old(&OLD_RINGS, "CIC_RINGS");
     let mut cards = Vec::new();
     for card in &playable_cards(simulation)? {
         let definition = &simulation.definitions[card];
         if !is_castable_card(definition) {
+            continue;
+        }
+        if !rings_cast && definition.name == "Rings of Brighthearth" {
             continue;
         }
         // An Aura needs a land (Utopia Sprawl: a Forest) of the goldfish's own to enchant.
@@ -9554,7 +9577,27 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
     }
     // A stable sort keeps hand order among equal priorities.
     cards.sort_by_key(|(priority, _)| *priority);
-    Ok(cards.into_iter().map(|(_, card)| card).collect())
+    let mut order: Vec<CardInstanceId> = cards.into_iter().map(|(_, card)| card).collect();
+    // Ghalta, Stampede Tyrant goes just before Etali when Etali would come first (Critic B
+    // round 4: Etali picks lost to Ghalta −0.383 per decision, n = 10, t −3.7; paired
+    // −0.0057 ± 0.0006). Ghalta puts the hand's creatures in at once, which Etali's free casts
+    // then add to. `CIC_GHALTA=old` keeps Etali first (for A/B).
+    static OLD_GHALTA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !env_is_old(&OLD_GHALTA, "CIC_GHALTA") {
+        let etali = order
+            .iter()
+            .position(|card| is_etali_primal_conqueror(&simulation.definitions[card]));
+        let ghalta = order
+            .iter()
+            .position(|card| simulation.definitions[card].name == "Ghalta, Stampede Tyrant");
+        if let (Some(etali), Some(ghalta)) = (etali, ghalta)
+            && etali < ghalta
+        {
+            let card = order.remove(ghalta);
+            order.insert(etali, card);
+        }
+    }
+    Ok(order)
 }
 
 /// The cards the goldfish player may play now from where they are: the hand, in hand order,
