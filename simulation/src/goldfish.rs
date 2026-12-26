@@ -7435,7 +7435,10 @@ fn activate_available_searches(simulation: &mut Simulation) -> Result<()> {
                 continue;
             }
             let effect = &simulation.definitions[&source].abilities[index].effects[0];
-            let choice = choose_search_card(simulation, GOLDFISH_PLAYER, effect)?;
+            // Only a check that the search finds something: suspended, so oracle mode records
+            // no phantom Search decision (the real one is recorded on resolution).
+            let choice =
+                oracle::suspended(|| choose_search_card(simulation, GOLDFISH_PLAYER, effect))?;
             if matches!(&choice, LibrarySearchChoice::Select(cards) if cards.is_empty())
                 || simulation.state.player(GOLDFISH_PLAYER)?.life <= 1
             {
@@ -7486,16 +7489,20 @@ fn activate_available_mana(simulation: &mut Simulation) -> Result<bool> {
         return Ok(false);
     }
     let mut candidates = Vec::new();
+    let mut order = cast_priority_order(simulation)?;
     if simulation.state.zone_of(simulation.commander)? == Zone::Command(GOLDFISH_PLAYER) {
-        let cost = simulation.state.casting_cost(
-            simulation.commander,
-            GOLDFISH_PLAYER,
-            &simulation.definitions,
-            &crate::game::CostReductionChoice::Maximum,
-        )?;
-        candidates.push((simulation.commander, cost.symbols, cost.additional_generic));
+        // The commander first, after the few mana engines that are better cast before it.
+        let mut first: Vec<_> = order
+            .iter()
+            .copied()
+            .filter(|card| is_before_commander_card(&simulation.definitions[card]))
+            .collect();
+        order.retain(|card| !first.contains(card));
+        first.push(simulation.commander);
+        first.append(&mut order);
+        order = first;
     }
-    for card in cast_priority_order(simulation)? {
+    for card in order {
         let cost = simulation.state.casting_cost(
             card,
             GOLDFISH_PLAYER,
@@ -9002,7 +9009,34 @@ fn cast_next_permanent(simulation: &mut Simulation) -> Result<bool> {
     let oracle_mode = oracle::active();
     let mut candidates = Vec::new();
     if commander_castable_now(simulation)? {
-        candidates.push(simulation.commander);
+        // The mana engines cast before the commander (`is_before_commander_card`), when
+        // affordable; in oracle mode all of them, so option 0 stays the policy's pick.
+        for card in cast_priority_order(simulation)? {
+            let definition = &simulation.definitions[&card];
+            if !is_before_commander_card(definition) {
+                continue;
+            }
+            let cost = simulation.state.casting_cost(
+                card,
+                GOLDFISH_PLAYER,
+                &simulation.definitions,
+                &crate::game::CostReductionChoice::Maximum,
+            )?;
+            if can_pay(
+                &simulation.state,
+                &cost.symbols,
+                cost.additional_generic,
+                spell_may_spend_restricted_mana(definition),
+            )? {
+                candidates.push(card);
+                if !oracle_mode {
+                    break;
+                }
+            }
+        }
+        if candidates.is_empty() || oracle_mode {
+            candidates.push(simulation.commander);
+        }
     }
     if candidates.is_empty() || oracle_mode {
         for card in cast_priority_order(simulation)? {
@@ -9419,7 +9453,8 @@ fn resolve_search_spell(
 }
 
 /// Castable hand cards in the order the goldfish tries to cast them (the commander, when in the
-/// command zone, is always tried first by its callers: Bello enables every other threat).
+/// command zone, is tried first by its callers: Bello enables every other threat; only Thran
+/// Dynamo and Blinkmoth Urn go before it, `is_before_commander_card`).
 /// Ramp first — permanents with a mana ability and the castable sorceries (all land searches) —
 /// because mana made now is spendable this turn and every later turn; then higher mana value
 /// first, so the turn's mana goes to the biggest play (with Bello, mana value 4+ artifacts and
@@ -9473,6 +9508,17 @@ fn is_etali_primal_conqueror(definition: &CardDefinition) -> bool {
             .any(crate::ir::is_etali_etb_trigger)
 }
 
+/// Thran Dynamo and Blinkmoth Urn are cast before the commander when both are castable
+/// (Critic B round 3: on the 2a12dfa cast gap data they beat the Bello pick by −0.27 and −0.28
+/// per decision; paired seeds 20001..40000 −0.0119 ± 0.0011, fresh 70001..90000
+/// −0.0090 ± 0.0010; adding Three Visits or Exploration + Wild Growth did not replicate).
+/// `CIC_COMMANDER=old` restores the commander always first (for A/B).
+fn is_before_commander_card(definition: &CardDefinition) -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    !*OLD.get_or_init(|| std::env::var("CIC_COMMANDER").is_ok_and(|value| value == "old"))
+        && matches!(definition.name.as_str(), "Thran Dynamo" | "Blinkmoth Urn")
+}
+
 fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
     let mut cards = Vec::new();
     for card in &playable_cards(simulation)? {
@@ -9494,7 +9540,17 @@ fn cast_priority_order(simulation: &Simulation) -> Result<Vec<CardInstanceId>> {
         // Forge: casting it reveals the next card, which may be castable too.
         let zone = simulation.state.zone_of(*card)?;
         let elsewhere = zone == Zone::Exile || zone == Zone::Library(GOLDFISH_PLAYER);
-        cards.push((std::cmp::Reverse((engine, ramp, value, elsewhere)), *card));
+        // Mole Module first within the engine tier (Critic A round 4 lead; paired −0.0060 and
+        // fresh −0.0055 ± 0.0009). `CIC_MOLE_FIRST=old` restores mana-value order (for A/B).
+        static OLD_MOLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let mole_first = engine
+            && definition.name == "Mole Module"
+            && !*OLD_MOLE
+                .get_or_init(|| std::env::var("CIC_MOLE_FIRST").is_ok_and(|value| value == "old"));
+        cards.push((
+            std::cmp::Reverse((engine, ramp, mole_first, value, elsewhere)),
+            *card,
+        ));
     }
     // A stable sort keeps hand order among equal priorities.
     cards.sort_by_key(|(priority, _)| *priority);

@@ -120,6 +120,9 @@ pub(super) fn take_resample() -> Option<u64> {
     TAPE.with(|tape| {
         tape.borrow_mut()
             .as_mut()
+            // A suspended probe must not consume a pending salt: the real line would then
+            // never be resampled (Critic A round 4, finding 1).
+            .filter(|tape| tape.suspended == 0)
             .and_then(|tape| tape.resample_pending.take())
     })
 }

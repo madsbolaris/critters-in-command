@@ -17,12 +17,13 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + four artifact engines join the engine-first tier (318a94d) | 8.4520 | 8 | 10 | 8.4593 | 8 | 10 | f7cddeeb / 29ca5281 |
 | + mana planner taps Lotus Petal and Urza's Saga last (1fe3c3f) | 8.4440 | 8 | 10 | 8.4534 | 8 | 10 | 89c6b75b / fa1ad806 |
 | + every tutor takes Forsaken Monument, else The Immortal Sun (Critic B round 2, 2a12dfa) | 8.4125 | 8 | 10 | 8.4101 | 8 | 10 | 3a5f8462 / 084b1856 |
-| + Etali, Primal Conqueror joins the engine-first cast tier (final) | **8.4030** | **8** | **10** | **8.4023** | **8** | **10** | 7310c7d5 / ae58384b |
+| + Etali, Primal Conqueror joins the engine-first cast tier (0dfb39e) | 8.4030 | 8 | 10 | 8.4023 | 8 | 10 | 7310c7d5 / ae58384b |
+| + Thran Dynamo / Blinkmoth Urn before Bello (Critic B round 3), Mole Module first in the engine tier (Critic A round 4) (final) | **8.3895** | **8** | **10** | **8.3862** | **8** | **10** | 2bb39f00 / e8478f72 |
 
 Mads's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
-fell 0.39 turns (2k: 8.7885 → 8.4030) / 0.40 turns (9,999: 8.8031 → 8.4023). Wins by turn 10: 92.6% → 96.1% (2k),
-93.05% → 95.95% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
+fell 0.40 turns (2k: 8.7885 → 8.3895) / 0.42 turns (9,999: 8.8031 → 8.3862). Wins by turn 10: 92.6% → 96.15% (2k),
+93.05% → 96.03% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old
 discard rule (db82eeeb / 8c17d9d6); with the
 other two changes the hashes are the e1ebcce3 / 11e127f1 baseline plus those changes.
 
@@ -228,7 +229,10 @@ policy is not beaten). The fixed-category screen finds nothing past its Bonferro
 alternative (t = −1.41, n = 89, on the 2,697 cast decisions of `r6/gapcast.jsonl` +
 `r8/gapall.jsonl`), most of it against The Immortal Sun (−0.260 ± 0.120, n = 8) and The
 Mightstone and Weakstone (−0.139 ± 0.067, n = 9) picks. It was below the bound, so it was only
-adopted after a paired A/B on two separate fresh seed blocks (next table).
+adopted after a paired A/B on two separate fresh seed blocks (next table). The two later
+rules came from leads these screens could not see: Critic B round 3 summed each row's per-game
+contribution by the policy's pick (Bello first, against Thran Dynamo / Blinkmoth Urn, n = 5-7),
+and Critic A round 4's fresh 0dfb39e data showed Mole Module first within the engine tier.
 
 ### Oracled decision points
 
@@ -349,7 +353,9 @@ game) and it now has a hook (row above; measured below).
 | Belbe's Portal's put | never activated (`is_cast_only_portal_forge_card`) | Critic A round 3: an untapped Portal with a Dinosaur in hand and {3} payable at cleanup happened 5 times in 2,000 games, i.e. under 0.003 per game. |
 | Trading Post's discard-for-life card | `goldfish.rs` Trading Post modes | Discards the first non-commander card; all Trading Post activations: 13 in 300 games. |
 | Hammer of Purphoros's land sacrifice; sacrifice costs | `spare_land`, `expendable_token` | Only a plain spare land or an expendable token is sacrificed; the alternatives are near-identical or worse (a real card). |
-| Monster Manual's adventure, Sokenzan's channel | `shortcut-audit.md` row 10 | Never used (documented under-uses). |
+| Monster Manual's adventure, Sokenzan's channel | `shortcut-audit.md` row 10 | Never used (documented under-uses), and not measured. The alternatives are weak (two 1/1 Spirits; mill five and take a creature instead of a hasty 4/4 artifact) and rare: Critic A round 4 judges each below 0.01 per game. |
+| Ghalta's "put any number"; Bootleggers' Stash Treasure banking | `goldfish.rs` | Dominant: every eligible creature is put; only lands idle after the last main phase are tapped (Critic A round 4). |
+| Fanatic of Rhonas eternalize, Command Beacon, Trumpeting Carnosaur's discard damage, Boseiju's channel, Hanweir's meld | `shortcut-audit.md` row 10 | Documented under-uses there; never chosen, irrelevant or dominated in goldfish. |
 | Colour of excess mana from any-colour sources | `choose_mana_for_cost`, `choose_mana_for_playable_card` | The planner pays exact costs, so the excess colour almost never matters. |
 
 ### Changes tried from the gap data
@@ -376,6 +382,8 @@ analysis notes. The baseline is shown in each row.
 | Cosmic Cube top six: the best opening-hand-model weight instead of the highest mana value | Cube gap +0.021 ± 0.008 per game, with no recurring better card (most decisions are "pick vs nothing", where the pick wins) | 8.4440 / 8.4534 (paired) | paired +0.0016 ± 0.0010 | rejected |
 | Every tutor (Moonsilver Key, free Demonic Tutor, Inventors' Fair, search-to-hand, Gamble, Finale's pick, ...) takes Forsaken Monument whenever it is a candidate, else The Immortal Sun (`preferred_tutor_pick`; Gamble's lethal-burn pick exempt) | Critic B round 2: on `gap3` (318a94d), Monument as an alternative beat the policy's pick by −0.362 ± 0.080 per decision (n = 23, t = −4.5); every alternative to a Monument pick was worse. The signal appeared once 318a94d put Monument in the engine-first tier; the baa4e87 data had shown none. | 8.4440 / 8.4534 | 8.4125 / 8.4101 | **adopted** (final): paired fresh seeds 20001..40000, Monument −0.0326 ± 0.0025, + Sun −0.0404 ± 0.0026 (1,745 games changed). Rejected extensions: + Mole Module −0.0406 (same), Monument + Mole −0.0365, Monument + Mystic Forge −0.0342. Key only: −0.0047. `CIC_TUTOR_PREF=old` reproduces 89c6b75b |
 | Etali, Primal Conqueror joins the engine-first cast tier (`is_engine_first_card`; mana value 7, so it is cast first within the tier) | cast screen on 2a12dfa (2,697 cast decisions, seeds 961001.. and 962001..): Etali the strongest alternative card, t = −1.41 (n = 89), mostly against The Immortal Sun, The Mightstone and Weakstone and Coveted Jewel picks; below the Bonferroni bound, so replicated before adoption | 8.4125 / 8.4101 | 8.4030 / 8.4023 | **adopted** (final): paired seeds 20001..40000 −0.0108 ± 0.0015 (900 games changed); replicated on fresh seeds 40001..60000 −0.0113 ± 0.0015 (818 changed). Rejected: a tier of its own below the engines, above ramp, −0.0065 ± 0.0012 (+0.0048 ± 0.0009 against the adopted arm). `CIC_ETALI=old` reproduces 3a5f8462 (game logs identical to the 2a12dfa baseline) |
+| Thran Dynamo and Blinkmoth Urn cast before Bello while Bello is in the command zone (`is_before_commander_card`, both cast sites; in oracle mode they lead the candidates, so option 0 stays the policy's pick) | Critic B round 3: per-game gap contributions summed by policy pick put the Bello pick on top (+0.064 ± 0.020 per game); against it Blinkmoth Urn −0.283 ± 0.094 (n = 5), Thran Dynamo −0.274 ± 0.102 (n = 7). Too rare for the n ≥ 8 screens | 8.4030 / 8.4023 | 8.3965 / 8.3931 (alone) | **adopted** (final): Critic B paired seeds 20001..40000 −0.0119 ± 0.0011, fresh 70001..90000 −0.0090 ± 0.0010; replicated here on fresh 40001..60000 −0.0088 ± 0.0011 (game logs identical to Critic B's arm). Rejected: Dynamo only (+0.0015 ± 0.0006 against both), + Three Visits and + Exploration + Wild Growth (better on the selection block, −0.0011 / −0.0009 on fresh seeds: winner's curse), every engine-first card + Dynamo −0.0083. `CIC_COMMANDER=old` restores the commander always first |
+| Mole Module first within the engine-first tier (before the higher mana value engines) | Critic A round 4, fresh cast gap on 0dfb39e (seeds 980001..): Mole Module as the alternative to another engine-tier pick −0.292 ± 0.083 per decision (n = 6), post hoc | 8.4030 / 8.4023 | – | **adopted** (final): paired seeds 20001..40000 −0.0060 ± 0.0009, fresh 40001..60000 −0.0055 ± 0.0009; on top of the commander rule −0.0056 ± 0.0009 / fresh −0.0053 ± 0.0009. Both rules together against 0dfb39e: −0.0175 ± 0.0014, fresh −0.0141 ± 0.0013. Under the 0.01 bar alone, adopted because it replicated at t ≈ 6 on disjoint seeds, as the Petal/Saga planner change was. `CIC_MOLE_FIRST=old` restores mana-value order; with `CIC_COMMANDER=old` too it reproduces 7310c7d5 |
 
 The discard table is fit on seeds 400001.. and 500001.., disjoint from every benchmark seed. It
 only applies when every card in hand has an opening-hand model weight (the Bello deck), so
@@ -416,7 +424,29 @@ implementer's summary. Verdict files are in `~/workspace/cic-goldfish-analysis/c
   the `gap3` data but untried (−0.0326 ± 0.0025 paired), and the per-game gap was weighted
   wrongly (land overstated about 4×). Acted on in 2a12dfa: Monument, else The Immortal Sun, adopted
   (−0.0404); per-game gaps turn-stratified.
-- Critic A round 4 and Critic B round 3 (final code): pending.
+- **Critic A round 4 (coverage, HEAD 0dfb39e), PASS**: "Each real choice is either oracled with
+  real alternatives or has a valid reason in section 2. I found no unoracled point with a
+  plausible gain above about 0.01 turns per game, and no hook that is broken enough to hide a
+  gain." It replicated the Etali A/B (−0.0129 ± 0.0022, seeds 70001..80000) and the "Gap on the
+  final code" table, and ran fresh cast/tutor/target gaps on 0dfb39e (cast +0.40 ± 0.12 per game).
+  Measurement findings, acted on: (1) a pending resample salt could be taken inside a suspended
+  probe (4 of about 340 search rows): `take_resample` now ignores suspended tapes; (2) the fetch
+  emptiness check recorded a phantom Search decision on every crack: now suspended (the search
+  decisions per game in the tables above, about 3.7, include those phantoms; the real count is
+  about 2.2, and the per-game search gap was unbiased since phantom rows have 0 gap); (3) the
+  resample reshuffles cards the player put on the bottom (Commune, Cosmic Cube, mulligan
+  bottoms), which flatters "send a better card to the bottom" alternatives: those gaps are upper
+  bounds, consistent with the Cube rule failing its A/B; documented, not changed. Its lead,
+  Mole Module first in the engine tier, was A/B-tested and adopted (section 2). Documentation
+  gaps added to the not-oracled table.
+- **Critic B round 3 (optimization, HEAD 0dfb39e), FAIL**: "When Bello is still in the command
+  zone, cast Thran Dynamo or Blinkmoth Urn first if either is castable" was untested, pooled
+  −0.0105 ± 0.0007 over 39,996 paired games. Found by summing the per-game gap contribution by
+  the policy's pick; the n ≥ 8 screens could not see pairs with n = 5-7. The Etali adoption, the
+  round-2 fixes and the stratification (re-stratified by turn × kill turn: cast +0.509 against
+  +0.486) were judged sound; mulligan: no exploitable disagreement. Acted on: the rule adopted
+  (section 2, replicated on fresh seeds 40001..60000), and the contribution-sum screen added to
+  the method (section 4).
 
 ## 4. Scalability: what the current method can and cannot find
 
@@ -436,14 +466,15 @@ was found this way and then confirmed by a paired A/B.
 | **Policy continuation bias** | The gap measures how good an action is *for this policy*. After a rule changes, every other gap is stale. | The discard gap moved from +0.054 to +0.134 per game between baa4e87 and 318a94d as other rules changed. |
 | **Cost** | Each option at each sampled decision costs 12 full replays from turn 0. The final-code all-kinds run (2,742 decisions, about 99k rollouts) took about 10 min on 4 CPUs. Detecting 0.01 turns per game for a kind seen 4 times per game needs a per-decision SE of about 0.0025, i.e. about 10,000 sampled decisions. | The new-kind run: 2,784 decisions in about 45 min. |
 | **Bounded alternatives** | The oracle sees only the alternatives a hook lists: top-k by name, "keep one source untapped" payments, one force option per phase. | The bounds are stated per hook in section 2. |
-| **Gaps overlap; a gap is not a rule** | A per-game gap is an upper bound on what any rule can recover. Converting a gap into a rule is manual feature-finding: of 14 arms, 6 were adopted. | The cast gap of +0.31 ± 0.05 per game is diffuse: no fixed alternative card has \|t\| > 2 on the final code (section 2). |
+| **Gaps overlap; a gap is not a rule** | A per-game gap is an upper bound on what any rule can recover. Converting a gap into a rule is manual feature-finding: of 14 arms, 6 were adopted. | The cast gap of +0.31 ± 0.05 per game is diffuse: no fixed alternative card or (pick, alternative) pair passes its Bonferroni bound on the final code (three pairs at \|t\| ≈ 2.1-2.2; section 2). |
 
 On 318a94d the remaining one-deviation gap (turn-stratified, overlapping upper bounds) was
 mostly cast (+0.42 ± 0.20; +0.36 ± 0.05 pooled with the 117e026 cast runs), discard (+0.15)
 and tutor (+0.11). Land is +0.03 ± 0.04 once stratified. On 2a12dfa ("Gap on the final code")
 it is cast +0.49 ± 0.10 and every other kind at most about +0.04. Simple rules are not exhausted:
 Critic B round 2 found the Monument/Sun tutor rule (−0.040) with a cheap fixed-category screen
-on the current code's gap data. That screen is now re-run after every adopted change ("Gap on
+on the current code's gap data, and Critic B round 3 the Dynamo/Urn-before-Bello rule (−0.0105)
+with a contribution sum by policy pick. Those screens are now re-run after every adopted change ("Gap on
 the final code"). The late-turn cast and the discard gaps show no fixed category with |t| > 2.5
 across 55-64 categories. Those gaps are state-specific, and that is where hand-written rules
 stop paying.
@@ -459,7 +490,9 @@ stop paying.
 
 ### Recommendation
 
-1. Keep the **cheap fixed-category screen** on fresh current-code gap data after every
+1. Keep the **cheap fixed-category screen**, plus a **contribution-sum table** (the per-game gap
+   contribution summed by policy pick and by (pick, alternative), Critic B round 3's
+   `critic-b/r3/contrib.py`, which finds rare pairs with a large delta), on fresh current-code gap data after every
    change; it found the largest late gain. Then replace hand-written rules with **learned
    per-kind scorers trained on rollout labels**, in order of remaining stratified gap: cast
    choice first (about +0.49 per game on 2a12dfa, concentrated in the turns before the kill);
@@ -494,4 +527,5 @@ CIC_ORACLE_VERSUS=1 cic-sim oracle-gap reports/dumpster-dig.compile.json --first
 python3 r4/subgap.py census.jsonl 300 gapnew.jsonl   # per sub-decision (analysis dir)
 CIC_PAY=old cic-sim benchmark-goldfish ...   # the old mana-planner order, for A/B
 CIC_ETALI=old cic-sim benchmark-goldfish ...   # the tier without Etali, for A/B
+CIC_COMMANDER=old CIC_MOLE_FIRST=old cic-sim benchmark-goldfish ...   # commander always first, engine tier by mana value (0dfb39e)
 ```
