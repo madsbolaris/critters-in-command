@@ -77,7 +77,7 @@ the same folder):
     preview image must not appear anywhere else in the file.
   Any deviation from this layout is a hard error.
 
-* Card-frequency selection (Matthew, Dec 20, 2026), by how many of the
+* Card-frequency selection (Mads, Dec 20, 2026), by how many of the
   repo's decks run a card: 1 deck = MUST appear in the flavor narrative
   (hard error if missing), 2 = SHOULD (warning if missing), 3+ = MAY.
   There is deliberately no NEVER tier: a common card that sounds good in

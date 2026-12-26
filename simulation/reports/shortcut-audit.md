@@ -113,7 +113,7 @@ have boards.
 
 ## What the predictor concluded about Coercive Portal
 
-Matthew asked whether opponents would refuse carnage when the goldfish has a board of
+Mads asked whether opponents would refuse carnage when the goldfish has a board of
 indestructible artifacts and can easily recast Bello. The predictor's answer depends on
 the opponents' own boards:
 

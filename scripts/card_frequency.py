@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Card-frequency analysis across all decks, for README card selection.
 
-Matthew's rule (Dec 20, 2026), by number of decks (of 16) running a card:
+Mads's rule (Dec 20, 2026), by number of decks (of 16) running a card:
   1 deck   MUST   appear in the deck's README
   2 decks  SHOULD appear
   3+       MAY    appear (no NEVER tier: a common card that sounds good
-                  in the story is not blocked — Matthew, Dec 20, 2026)
+                  in the story is not blocked — Mads, Dec 20, 2026)
 
 Reads deckcheck.toml paths + each deck's decklist.dck (commander included,
 duplicates within a deck counted once). Writes analysis/card-frequency.md
@@ -72,7 +72,7 @@ def main() -> None:
         "regenerate after any DeckCheck sync. Commander included; a card",
         "counts once per deck however many copies the deck runs.",
         "",
-        "README selection rule (Matthew, Dec 20, 2026):",
+        "README selection rule (Mads, Dec 20, 2026):",
         "",
         "| Decks running it | README |",
         "|---|---|",

@@ -1,6 +1,6 @@
 # Etali opponent-card definitions (Dec 21, 2026)
 
-Goal (Matthew, Dec 21, 2026): about 90% of Etali, Primal Conqueror's opponent hits had no
+Goal (Mads, Dec 21, 2026): about 90% of Etali, Primal Conqueror's opponent hits had no
 supported definition and stayed exiled. This work adds verified definitions for opponent
 profile cards family by family, ordered by hit weight, fail-closed (no stubs, no
 approximations).

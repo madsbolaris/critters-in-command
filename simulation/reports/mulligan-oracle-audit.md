@@ -16,7 +16,7 @@ turns. Benchmarks: `benchmark-goldfish` 2,000 games `--max-turns 20` and 9,999 g
 | + first Forest while Utopia Sprawl is unplayed (117e026) | 8.5165 | 8 | 10 | 8.5237 | 8 | 10 | 4eef9282 / eee36771 |
 | + four artifact engines join the engine-first tier (final) | **8.4520** | **8** | **10** | **8.4593** | **8** | **10** | f7cddeeb / 29ca5281 |
 
-Matthew's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
+Mads's suspicion was right: the mulligan was the biggest leak. The opening-hand model alone
 took 0.19-0.21 turns off the mean and one turn off both the median and p95. In total the mean
 fell 0.34 turns (2k: 8.7885 → 8.4520) / 0.34 turns (9,999: 8.8031 → 8.4593). Wins by turn 10: 92.6% → 96.1% (2k),
 93.05% → 95.68% (9,999). `CIC_MULL=off` reproduces the old mulligan rule exactly and `CIC_DISCARD=off` the old

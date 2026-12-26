@@ -167,7 +167,7 @@ class CheckResultsTests(unittest.TestCase):
                     "id": "two",
                     "method": "testTwo",
                     "reason": "known engine divergence",
-                    "waived_by": "Matthew, Dec 20, 2026 — no upstream tracker",
+                    "waived_by": "Mads, Dec 20, 2026 — no upstream tracker",
                 }
             ]
         )
@@ -176,7 +176,7 @@ class CheckResultsTests(unittest.TestCase):
         # The waived method still must not be tested, and the message names
         # who waived it.
         self.write_report(self.case() + self.case("testTwo"), count=2)
-        with self.assertRaisesRegex(ValueError, "waived.*waived by Matthew"):
+        with self.assertRaisesRegex(ValueError, "waived.*waived by Mads"):
             self.check()
 
     def test_waiver_needs_exactly_one_of_tracker_or_waived_by(self):
@@ -184,7 +184,7 @@ class CheckResultsTests(unittest.TestCase):
         for extra, message in (
             ({}, "exactly one of tracker or waived_by"),
             (
-                {"tracker": "https://example.invalid/issue", "waived_by": "Matthew"},
+                {"tracker": "https://example.invalid/issue", "waived_by": "Mads"},
                 "exactly one of tracker or waived_by, not both",
             ),
             ({"waived_by": "   "}, "requires a nonempty waived_by"),

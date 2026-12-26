@@ -10,7 +10,7 @@ two provenance fields:
 * ``tracker``: an ``https://`` URL of the upstream issue tracking the
   divergence (the Blood Moon / Blood Sun waivers), or
 * ``waived_by``: a nonempty statement of who directed a trackerless waiver
-  and when (e.g. ``"Matthew, Dec 20, 2026 — no upstream tracker"``).
+  and when (e.g. ``"Mads, Dec 20, 2026 — no upstream tracker"``).
 
 Both present or both absent is an error, so a trackerless waiver is always
 explicit, never silent. A waived scenario is not required to pass and must not

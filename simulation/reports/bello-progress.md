@@ -63,7 +63,7 @@ warnings, cargo test (688 lib + integration suites, 1 ignored), Python 35/35,
 verify-phase1 OK, compile 100/100. Report: reports/etali-saga.md.
 
 ## Oracle optimal-line analysis Dec 21, 2026 — seed-pure RNG; land-drop ranking + Immortal Sun/Monument first; mean 9.204 -> 9.107 (2k)
-Matthew: full-information oracle line per seed, mine where it beats the policy, adopt
+Mads: full-information oracle line per seed, mine where it beats the policy, adopt
 only behaviors that pass a same-seed A/B and need no future knowledge. RNG redesigned
 first: every outcome is a pure function of (seed, stream, index) with split streams
 (library shuffle per player, bottom order, choice) and keyed shuffles, so counterfactual
@@ -82,7 +82,7 @@ warnings, cargo test (677 lib + integration suites, 1 ignored), Python 35/35,
 verify-phase1 OK, compile 100/100. Report: reports/oracle-line-analysis.md.
 
 ## Opponent predictor + shortcut audit Dec 21, 2026 — Coercive Portal cast; mean 9.2065 -> 9.2025 (2k)
-Matthew: model what opponents would do from the board instead of holding Portal, and
+Mads: model what opponents would do from the board instead of holding Portal, and
 list every shortcut. New `src/goldfish/opponent.rs`: outcome-based predictor (apply
 each option's rules effect to a clone, score with `position_score` = own value minus
 share of others' two-turn damage-equivalent value; `choose_option` is the hook for
@@ -137,7 +137,7 @@ p95 12, hash 7f96709d. 9,999: mean 9.424->9.242, by t10 87.9%, p95 12,
 Still held / decisions pending: Coercive Portal (opponent vote rule),
 Etali (opponent libraries not wired), Urza's Saga (no Saga model),
 Gamble / Reckless Handling / Tibalt's Trickery (random discard/counter as
-a policy decision — Matthew's call); interaction with no useful target vs
+a policy decision — Mads's call); interaction with no useful target vs
 passive opponents: Abrade, Beast Within, Chaos Warp, Krosan Grip,
 Deflecting Swat, Force of Vigor, Untimely Malfunction, Heroic
 Intervention, Vandalblast, Burgeoning, Subterranean Tremors; unused
@@ -145,9 +145,9 @@ activations: Hanweir haste/meld, Horizon, Command Beacon, Belbe's Portal,
 Mystic Forge. Remaining levers are small (<0.1 mean each).
 
 ## Bello goldfish policy Dec 20, 2026 — median win turn 12 -> 10
-Matthew paused Baylen (38/100, partial ETB slice untouched in main tree)
+Mads paused Baylen (38/100, partial ETB slice untouched in main tree)
 and prioritized goldfish speed after dev-tunnel check (blocked: login
-expired, needs Matthew re-login; see QUEUED-TASKS.md).
+expired, needs Mads re-login; see QUEUED-TASKS.md).
 Slice 1 (5036d7b): mana_utilization metrics (hash-neutral) + split attacks
 across opponents (overkill 32% of damage), tap would-be attackers last,
 discard policy-dead cards first, cast priority. Median 12->11, mode 10,
@@ -157,7 +157,7 @@ Mystic Forge, Belbe's Portal, The One Ring (protection+upkeep modeled),
 Immortal Sun (+1/+1); mulligan counts only playable lands; deep-mulligan
 bottoming crash fixed. Median 10, mode 10, p95 15, mean 10.52, 61% by
 t10 (2k, hash f01b05b4...); 10k median 10, p95 14, 62.9% by t10, 29.6s.
-Still held: Coercive Portal (needs opponent voting rule — Matthew's
+Still held: Coercive Portal (needs opponent voting rule — Mads's
 call), Etali (opponent libraries not wired), Urza's Saga (no Saga model),
 plus Moonsilver Key/Carnosaur/Bonehoard/Forsaken Monument/Rings/Flail/
 Fanatic/Vaultborn/Wild Growth/Utopia Sprawl and held instants/sorceries.
@@ -165,7 +165,7 @@ Work done in worktree ~/workspace/cic-goldfish; pushed main + branch.
 
 ## Baylen compile (started Dec 20, 2026) — PAUSED on Claude limit, resets 16:40 UTC
 
-Matthew's next-deck mandate: Baylen ("Somebunny Brought the Whole Warren")
+Mads's next-deck mandate: Baylen ("Somebunny Brought the Whole Warren")
 to 100/100 so Baylen vs Bello head-to-head becomes possible. Baseline
 26/100. Slice 1 (841fd84): Arcane Signet/Branchloft/Brushland/Horizon
 Canopy/Plains -> 32/100. Slice 2 (6c93a35): token makers Hop to It,
@@ -186,7 +186,7 @@ Goal: Bello 100/100 compile (`compile-deck` accepts every card) AND a full
 `benchmark-goldfish` run end to end, with all repo gates passing
 (fmt, clippy, cargo test, Python xmage-adapter tests, verify-phase1).
 Branch: `simulator/coverage-dual-lands`. Push directly to origin/main after
-every verified slice (Matthew, Dec 14, 2026).
+every verified slice (Mads, Dec 14, 2026).
 
 ## DONE Dec 20, 2026 — Bello 100/100 compile, goldfish 10,000 games in 29.2 s (60 s gate passes)
 
@@ -224,7 +224,7 @@ every verified slice (Matthew, Dec 14, 2026).
 
 ## Trading Post + Unwinding Clock trackerless waivers Dec 20, 2026 — Bello 100/100 compile; goldfish completes but FAILS its 60 s time gate
 
-- **Decision (Matthew, Dec 20, 2026):** waive Trading Post and Unwinding Clock's
+- **Decision (Mads, Dec 20, 2026):** waive Trading Post and Unwinding Clock's
   divergent scenarios WITHOUT an upstream tracker. This supersedes every "never waive"
   note below for these two cards (those notes stand as the record of the time). Only
   the three divergent scenarios are waived; every other scenario still verifies live.
@@ -234,7 +234,7 @@ every verified slice (Matthew, Dec 14, 2026).
   `waived_by: Option<String>`, `validate()`) and `xmage-adapter/check_results.py`
   (`waiver_provenance`). Tests cover acceptance plus both/neither/blank rejection.
   Existing tracked manifests (Stomping Ground + shocklands) validate unchanged.
-- **Waived** (`waived_by: "Matthew, Dec 20, 2026 — no upstream tracker"`, full
+- **Waived** (`waived_by: "Mads, Dec 20, 2026 — no upstream tracker"`, full
   id/method/semantics kept):
   - Trading Post `returnIgnoresOpponentGraveyard`: `FILTER_CARD_ARTIFACT_FROM_YOUR_GRAVEYARD`
     has no owner predicate and `possibleTargets` walks every graveyard, so an opponent's
@@ -312,7 +312,7 @@ every verified slice (Matthew, Dec 14, 2026).
 - benchmark-goldfish refuses to run at 98/100: "compiled deck has 2
   unsupported cards; refusing success-shaped simulation" (fail-closed).
 - Only Trading Post + Unwinding Clock remain, blocked/unwaived (pinned-XMage
-  divergences, no upstream tracker). Waiver decision escalated to Matthew
+  divergences, no upstream tracker). Waiver decision escalated to Mads
   Dec 20, 2026: file upstream issues then tracked waivers, waive without
   tracker, or leave blocked at 98/100.
 
@@ -442,7 +442,7 @@ every verified slice (Matthew, Dec 14, 2026).
   Pathway, Etali Primal Conqueror, Fanatic of Rhonas, Hanweir Battlements,
   Monster Manual, The One Ring, Trumpeting Carnosaur, Urza's Saga,
   Vaultborn Tyrant, plus blocked Trading Post + Unwinding Clock (never
-  waive, awaiting Matthew's decision).
+  waive, awaiting Mads's decision).
 
 ## Library filters: Belbe's Portal + Moonsilver Key + Mystic Forge Dec 15, 2026 — Bello 88/100, extraction 126/860
 
@@ -582,7 +582,7 @@ every verified slice (Matthew, Dec 14, 2026).
 - Next: alt-cost/modal (Deflecting Swat, Force of Vigor, Untimely
   Malfunction, Tibalt's Trickery, Reckless Handling), then library filters
   (Belbe's Portal, Moonsilver Key, Mystic Forge), MDFC/meld/saga/rest.
-  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
+  Trading Post + Unwinding Clock blocked, never waive (awaiting Mads).
 
 ## Lands: Horizon of Progress + Forsaken Monument + Command Beacon Dec 14, 2026 — Bello 77/100, extraction 115/860
 
@@ -609,7 +609,7 @@ every verified slice (Matthew, Dec 14, 2026).
   never cast. Full benchmark-goldfish still refuses (23 unsupported).
 - Next: upkeep/draw (Bonehoard Dracosaur, Coercive Portal, The Immortal
   Sun), then alt-cost/modal, library filters, MDFC/meld/saga/rest.
-  Trading Post + Unwinding Clock blocked, never waive (awaiting Matthew).
+  Trading Post + Unwinding Clock blocked, never waive (awaiting Mads).
 
 ## Reuse: Sokenzan + Utopia Sprawl + Tyrranax Rex Dec 14, 2026 — Bello 74/100, extraction 112/860
 
@@ -639,7 +639,7 @@ every verified slice (Matthew, Dec 14, 2026).
   lands family (Cragcrown Pathway MDFC, Horizon of Progress, Forsaken
   Monument, Command Beacon, Hanweir Battlements meld), then upkeep/draw,
   alt-cost/modal, library filters, rest. Trading Post + Unwinding Clock
-  blocked, never waive (awaiting Matthew).
+  blocked, never waive (awaiting Mads).
 
 ## No-mapped-constructor 3: Cosmic Cube + Rings of Brighthearth Dec 14, 2026 — Bello 71/100, extraction 109/860
 
@@ -692,7 +692,7 @@ every verified slice (Matthew, Dec 14, 2026).
   Rhonas, Vaultborn Tyrant, Conqueror's Flail, Trumpeting Carnosaur, The One
   Ring, Monster Manual, Urza's Saga, Etali (missing public class). Trading
   Post + Unwinding Clock remain blocked/unsupported, never waive (awaiting
-  Matthew).
+  Mads).
 
 ## No-mapped-constructor 2: Mole Module + Displaced Dinosaurs Dec 13, 2026 — Bello 69/100, extraction 107/860
 
@@ -724,7 +724,7 @@ every verified slice (Matthew, Dec 14, 2026).
   it, never drop the block.
 - Next: Cosmic Cube + Rings of Brighthearth, then re-derive families from the
   compile report (31 unsupported at 69/100). Trading Post + Unwinding Clock
-  remain blocked/unsupported, never waive (awaiting Matthew).
+  remain blocked/unsupported, never waive (awaiting Mads).
 
 ## No-mapped-constructor 1: Yavimaya + Burgeoning + Vandalblast Dec 13, 2026 — Bello 67/100, extraction 105/860
 
@@ -738,7 +738,7 @@ every verified slice (Matthew, Dec 14, 2026).
   you don't control (goldfish holds Burgeoning/Vandalblast, documented).
 - Next: remaining no-mapped-constructor (Cosmic Cube, Displaced Dinosaurs,
   Mole Module, Rings of Brighthearth), batch 2-3; 33 unsupported.
-  Trading Post + Unwinding Clock blocked, unwaived, awaiting Matthew.
+  Trading Post + Unwinding Clock blocked, unwaived, awaiting Mads.
 
 ## Unknown-variable addAbility: Aggravated Assault + Boseiju + Wild Growth Dec 13, 2026 — Bello 64/100, extraction 102/860; then PAUSED on Pro limit
 
@@ -752,12 +752,12 @@ every verified slice (Matthew, Dec 14, 2026).
   verify-phase1 OK, compile-deck 64/100, audit-decks 102/860.
 - PAUSED: pause recorded cr.py + runstate; cron reports READY after 18:10
   UTC, main chat spawns coordinator with COORDINATOR-BRIEF.md + fresh owner
-  token, clears cr.py only after runstate running. Message Matthew on pause
+  token, clears cr.py only after runstate running. Message Mads on pause
   and resume. Tree clean at slice commit; no partial work.
 - Next: no-mapped-constructor family (Burgeoning, Cosmic Cube, Displaced
   Dinosaurs, Mole Module, Rings of Brighthearth, Vandalblast, Yavimaya),
   batch 2-3; re-derive from dumpster-dig.compile.json (36 unsupported).
-  Trading Post + Unwinding Clock blocked, unwaived, awaiting Matthew.
+  Trading Post + Unwinding Clock blocked, unwaived, awaiting Mads.
 
 ## Spells-2: Heroic Intervention + Krosan Grip + Commune with Dinosaurs Dec 13, 2026 — Bello 61/100, extraction 99/860
 
@@ -775,7 +775,7 @@ every verified slice (Matthew, Dec 14, 2026).
   Endures, Wild Growth), then no-mapped-constructor family (Burgeoning,
   Cosmic Cube, Displaced Dinosaurs, Mole Module, Rings of Brighthearth,
   Vandalblast, Yavimaya). 39 unsupported at 61/100. Trading Post +
-  Unwinding Clock blocked, unwaived, awaiting Matthew.
+  Unwinding Clock blocked, unwaived, awaiting Mads.
 
 ## PAUSED on Claude Pro limit Dec 13, 2026 ~09:48 UTC — spells-2 in flight; Bello 58/100
 
@@ -783,7 +783,7 @@ every verified slice (Matthew, Dec 14, 2026).
   during spells-2. Pause recorded in cr.py (`bello-coordinator`) +
   runstate; cron reports READY after reset, main chat spawns coordinator
   with COORDINATOR-BRIEF.md + fresh owner token, clears cr.py only after
-  runstate shows running. Message Matthew on pause and resume.
+  runstate shows running. Message Mads on pause and resume.
 - This window: spells slice committed b03c7eb (Beast Within/Abrade/Chaos
   Warp live 6/6 each, Bello 56/100, extraction 94/860); X-spells committed
   32b39e5 (Finale of Devastation + Subterranean Tremors live 6/6 each,
@@ -805,7 +805,7 @@ every verified slice (Matthew, Dec 14, 2026).
   61/100, extraction 99/860. Then unknown-variable addAbility family
   (Aggravated Assault, Boseiju Who Endures, Wild Growth), then
   no-mapped-constructor family. 42 unsupported at 58/100. Trading Post +
-  Unwinding Clock blocked, never waive (awaiting Matthew).
+  Unwinding Clock blocked, never waive (awaiting Mads).
 
 ## ETB draw: Coveted Jewel + The Mightstone and Weakstone Dec 13, 2026 — Bello 53/100, extraction 91/860
 
@@ -871,7 +871,7 @@ every verified slice (Matthew, Dec 14, 2026).
   runstate shows running.
 - This window: tokens slice committed 1363645 (Hammer live 11/11, Bello
   49/100; Trading Post BLOCKED on trackerless XMage divergence — opponent-
-  graveyard targeting — unwaived, needs Matthew's decision, like Unwinding
+  graveyard targeting — unwaived, needs Mads's decision, like Unwinding
   Clock). Portable JDK/Maven toolchain in ~/tools verified live with no
   java/mvn on PATH (44bccb1). Static slice committed 7f064a9 (Akroma's
   Memorial + Bootleggers' Stash live 9/9 each, Bello 51/100, extraction
@@ -894,7 +894,7 @@ every verified slice (Matthew, Dec 14, 2026).
   ~/tools first, apt last resort. Verified: live Hammer bundle BUILD SUCCESS
   with no java/mvn on PATH, no AUTO_SERVER warning. COORDINATOR-BRIEF +
   AGENTS.md updated. Trading Post + Unwinding Clock blocked on trackerless
-  XMage divergences, unwaived, need Matthew's decision.
+  XMage divergences, unwaived, need Mads's decision.
 - Next: static GainAbilityControlled (Akroma's Memorial, Bootleggers' Stash),
   ETB draw (Coveted Jewel, Mightstone and Weakstone), spells.
 
@@ -915,7 +915,7 @@ every verified slice (Matthew, Dec 14, 2026).
   predicate, and `TargetCard.possibleTargets` walks every player's graveyard, so an artifact
   card in the opponent's graveyard is a legal target ("Must not have playable ability, but
   found: {1}, {T}, Sacrifice a creature"). Not waived, scenario kept (Unwinding Clock
-  precedent). No `live.json`; compile-deck keeps it unsupported. Needs Matthew's decision
+  precedent). No `live.json`; compile-deck keeps it unsupported. Needs Mads's decision
   (e.g. report upstream / a tracked waiver).
 
 
@@ -1012,7 +1012,7 @@ every verified slice (Matthew, Dec 14, 2026).
 - Remaining risks: STALLED repeat-suppression depends on cron seeing its
   previous message (else every 15 min); watchdog counts any cr.py item as a
   valid pause; claude/rustup reinstall commands untested (claude needs
-  Matthew login); keepalive may delay STALLED up to --max-minutes (2h) if
+  Mads login); keepalive may delay STALLED up to --max-minutes (2h) if
   coordinator cancelled mid-call.
 - Bello resumes under hardened system: finish partial Inventors' Fair
   (uncommitted simulation/src/{codegen,engine,goldfish,ir}.rs, gates not
@@ -1024,7 +1024,7 @@ every verified slice (Matthew, Dec 14, 2026).
   Inventors' Fair slice. Pause recorded in cr.py (`bello-coordinator`);
   cron reports READY to the side chat after 17:10 UTC, main chat spawns
   the next coordinator (never spawn inside the cron check).
-- **Matthew's direction: the next window's FIRST task is orchestration
+- **Mads's direction: the next window's FIRST task is orchestration
   hardening** per ~/workspace/claude-resume/INFRA-HARDENING.md (heartbeat
   state file, liveness watchdog with claim/lease, resume surviving cron
   timeouts/VM replacement/cancellation, checkpointing, pause/resume
@@ -1066,7 +1066,7 @@ every verified slice (Matthew, Dec 14, 2026).
   targeted tests while iterating; one-line progress markers per step for
   checkpointing.
 - Next: Inventors' Fair, then tokens/static/spells per family map. NOTE:
-  Matthew directed the NEXT Claude budget window goes to orchestration
+  Mads directed the NEXT Claude budget window goes to orchestration
   hardening (~/workspace/claude-resume/INFRA-HARDENING.md) before further
   slices; the pause record must queue that first. Unwinding Clock blocked,
   never waive.
@@ -1186,7 +1186,7 @@ every verified slice (Matthew, Dec 14, 2026).
   cargo lib 248/248, Python 33/33, verify-phase1).
 - Next: triggered extractor/runtime family. Unwinding Clock stays
   blocked/skipped (two trackerless divergences, never waive without
-  Matthew's decision).
+  Mads's decision).
 
 ## Paused on Claude Pro limit (Dec 11, 2026 21:02 MST / Dec 12 04:02 UTC) — superseded above
 
@@ -1276,7 +1276,7 @@ Recommended order after activated: triggered extractor/runtime -> tokens ->
 static characteristics/colors -> spell core then stack spells -> leftovers ->
 attachment -> hand/graveyard/channel -> X/dynamic -> library-top/exile ->
 opponent/combat/copy -> multi-face/meld/saga. Unwinding Clock remains the
-known cap at 99/100 absent Matthew's waiver decision. Goldfish policy choices
+known cap at 99/100 absent Mads's waiver decision. Goldfish policy choices
 (instants vs inert opponents, channel vs land play, X sizing, One Ring
 burden, aura color, Rings copy payment) must be explicit and conservative,
 never silently skip supported behavior.
@@ -1446,10 +1446,10 @@ Bootleggers' Stash, Burgeoning, and others. Re-measure after (b)/(c).
   additional beginning phase; the Clock ("during EACH other player's
   untap step") should untap Sol Ring a second time. XMage left it tapped.
   Scenario right; XMage wrong. DECISION: the two new divergences are NOT
-  waived on my own — the original waiver (Matthew: "waive them and
+  waived on my own — the original waiver (Mads: "waive them and
   proceed") covered Blood Moon/Sun with a NAMED tracker (#4202); these
   have NO upstream tracker, and filing upstream XMage issues is an
-  outward action needing Matthew's approval. Recorded as blocked
+  outward action needing Mads's approval. Recorded as blocked
   (divergence, no tracker); report at the end / at a genuine stop.
 - **10-card dual-land batch — DONE (Dec 11).** All 10 verified live and
   committed (Spark derivation, no Claude calls): Temple Garden `0fdacbc`,
@@ -1507,7 +1507,7 @@ groups (c)/(d) will partly resolve as (b) lands.
   MultipleClocksRemoveOnlyOneStunCounterPerStep (two Clocks, one untap
   step) and AdditionalBeginningPhaseUntapsArtifactsAgainInSameTurn
   (Sphinx of the Second Sun additional beginning phase). Plus one
-  test-setup failure (Clue token never existed). Needs Matthew's decision
+  test-setup failure (Clue token never existed). Needs Mads's decision
   (waive the two divergences) or an XMage fix to complete. Reported at
   the end / at a genuine stop; do not waive on my own, do not file
   upstream issues without approval.
@@ -1522,4 +1522,4 @@ groups (c)/(d) will partly resolve as (b) lands.
 
 - Claude Code Pro subscription limits reached (5-hour session / weekly).
 - Saved login expires (refresh token expires Jan 9, 2027).
-- A design decision only Matthew can make blocks ALL remaining families.
+- A design decision only Mads can make blocks ALL remaining families.

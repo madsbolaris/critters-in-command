@@ -1,6 +1,6 @@
 # Opponent turns and blocks, stage 1 (Dec 22, 2026)
 
-Goal (Matthew, Dec 22, 2026): remove shortcut #1 (passive opponents) in stages. Stage 1:
+Goal (Mads, Dec 22, 2026): remove shortcut #1 (passive opponents) in stages. Stage 1:
 the three pinned opponent profiles (The Ur-Dragon, Yuriko, Atraxa; `opponents/`) take real
 turns, cast their supported cards, attack the Bello player when it pays, and block Bello's
 attackers when it pays, with the opponent predictor choosing. Unsupported cards are named

@@ -74,7 +74,7 @@ pub struct XmageWaivedScenario {
     /// one of `tracker` and `waived_by` must be present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<String>,
-    /// Who directed a trackerless waiver and when, e.g. "Matthew, Dec 20,
+    /// Who directed a trackerless waiver and when, e.g. "Mads, Dec 20,
     /// 2026 — no upstream tracker". Makes a trackerless waiver explicit,
     /// never silent. Exactly one of `tracker` and `waived_by` must be present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -540,7 +540,7 @@ mod tests {
             m.waived_scenarios[0].tracker = None
         });
         with("both tracker and waived_by", &|m| {
-            m.waived_scenarios[0].waived_by = Some("Matthew, Dec 20, 2026".into())
+            m.waived_scenarios[0].waived_by = Some("Mads, Dec 20, 2026".into())
         });
         with("blank waived_by", &|m| {
             m.waived_scenarios[0].tracker = None;
@@ -578,7 +578,7 @@ mod tests {
         let mut waived = manifest.clone();
         waived.waived_scenarios.push(XmageWaivedScenario {
             tracker: None,
-            waived_by: Some("Matthew, Dec 20, 2026 — no upstream tracker".into()),
+            waived_by: Some("Mads, Dec 20, 2026 — no upstream tracker".into()),
             ..waiver("trackerless", "TrackerlessDivergenceIsWaived")
         });
         waived.validate().unwrap();

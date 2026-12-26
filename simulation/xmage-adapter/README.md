@@ -44,7 +44,7 @@ method, semantics) plus a nonempty `reason` and exactly one provenance field:
 - `tracker`: an `https://` URL of the upstream issue tracking the divergence;
   or
 - `waived_by`: a nonempty statement of who directed a trackerless waiver and
-  when, e.g. `"Matthew, Dec 20, 2026 — no upstream tracker"`.
+  when, e.g. `"Mads, Dec 20, 2026 — no upstream tracker"`.
 
 Both present or both absent is a validation error, so a waiver without an
 upstream tracker is always explicit and attributed, never silent. A waived
@@ -71,7 +71,7 @@ https://github.com/magefree/mage/issues/4202 (open since Nov 2017, no fix;
 architectural). If upstream ever fixes it, move the scenario back to
 `required_scenarios` and regenerate.
 
-Trackerless waivers (`waived_by`, Matthew's direction, Dec 20, 2026): the
+Trackerless waivers (`waived_by`, Mads's direction, Dec 20, 2026): the
 pinned engine diverges and no upstream issue exists.
 
 - Trading Post `returnIgnoresOpponentGraveyard`: the return mode's target

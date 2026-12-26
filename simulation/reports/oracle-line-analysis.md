@@ -1,6 +1,6 @@
 # Bello goldfish: oracle optimal-line analysis (Dec 21, 2026)
 
-Matthew's request: replay each seed with full information (known library order, every
+Mads's request: replay each seed with full information (known library order, every
 future draw), search for the fastest line, and use the gap to the policy to find
 behaviors the policy is missing. No behavior is adopted on oracle evidence alone: each
 candidate is written as a policy rule and kept only if a same-seed A/B shows a gain.
