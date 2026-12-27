@@ -22,6 +22,11 @@
 //!   `setText` is cosmetic), then `effect = new DiscardControllerEffect(1, true)` (one card at
 //!   random). Claimed by the card class name `Gamble`, so any deviation fails closed.
 //!
+//! - Eladamri's Call (`ir::is_eladamris_call_card`): claimed by the card class name
+//!   `EladamrisCall`; its only members are the `FilterCard("creature card")` with
+//!   `CardType.CREATURE.getPredicate()` (verified token for token), and its spell is
+//!   `SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true, true)` (revealed).
+//!
 //! A source naming no card-local effect and not Gamble is not claimed (`Ok(None)`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -208,6 +213,24 @@ const DEMONIC_TUTOR_STATEMENTS: &[&str] = &[
     "this.getSpellAbility().addEffect(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(), false, true))",
 ];
 
+const ELADAMRIS_CALL_IMPORTS: &[&str] = &[
+    "mage.abilities.effects.common.search.SearchLibraryPutInHandEffect",
+    "mage.constants.CardType",
+    "mage.filter.FilterCard",
+    "mage.target.common.TargetCardInLibrary",
+];
+
+/// Eladamri's Call's members before its constructor: the creature-card filter.
+const ELADAMRIS_CALL_MEMBERS: &str = r#"private static final FilterCard filter = new FilterCard("creature card");
+    static {
+        filter.add(CardType.CREATURE.getPredicate());
+    }"#;
+
+const ELADAMRIS_CALL_STATEMENTS: &[&str] = &[
+    r#"super(ownerId,setInfo,new CardType[]{CardType.INSTANT},"{G}{W}")"#,
+    "this.getSpellAbility().addEffect(new SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true, true))",
+];
+
 const COUNTERSPELL_IMPORTS: &[&str] = &[
     "mage.abilities.effects.common.CounterTargetEffect",
     "mage.target.TargetSpell",
@@ -237,6 +260,7 @@ enum Shape {
     Reckless,
     Gamble,
     DemonicTutor,
+    EladamrisCall,
     Counterspell,
     Negate,
 }
@@ -273,6 +297,7 @@ pub fn extract_random_spells(
     }
     match card_class(source).as_deref() {
         Ok("DemonicTutor") => claimed.push(Shape::DemonicTutor),
+        Ok("EladamrisCall") => claimed.push(Shape::EladamrisCall),
         Ok("Counterspell") => claimed.push(Shape::Counterspell),
         Ok("Negate") => claimed.push(Shape::Negate),
         _ => {}
@@ -292,6 +317,7 @@ pub fn extract_random_spells(
         Shape::Reckless => RECKLESS_STATEMENTS,
         Shape::Gamble => GAMBLE_STATEMENTS,
         Shape::DemonicTutor => DEMONIC_TUTOR_STATEMENTS,
+        Shape::EladamrisCall => ELADAMRIS_CALL_STATEMENTS,
         Shape::Counterspell => COUNTERSPELL_STATEMENTS,
         Shape::Negate => NEGATE_STATEMENTS,
     };
@@ -321,13 +347,18 @@ pub fn extract_random_spells(
     let local = match shape {
         Shape::Trickery => Some((TRICKERY_EFFECT_NAME, TRICKERY_EFFECT)),
         Shape::Reckless => Some((RECKLESS_EFFECT_NAME, RECKLESS_EFFECT)),
-        Shape::Gamble | Shape::DemonicTutor | Shape::Counterspell | Shape::Negate => None,
+        Shape::Gamble
+        | Shape::DemonicTutor
+        | Shape::EladamrisCall
+        | Shape::Counterspell
+        | Shape::Negate => None,
     };
     let imports = match shape {
         Shape::Trickery => TRICKERY_IMPORTS,
         Shape::Reckless => RECKLESS_IMPORTS,
         Shape::Gamble => GAMBLE_IMPORTS,
         Shape::DemonicTutor => DEMONIC_TUTOR_IMPORTS,
+        Shape::EladamrisCall => ELADAMRIS_CALL_IMPORTS,
         Shape::Counterspell => COUNTERSPELL_IMPORTS,
         Shape::Negate => NEGATE_IMPORTS,
     };
@@ -344,7 +375,13 @@ pub fn extract_random_spells(
     if declared != expected_classes {
         bail!("unmapped class declarations: expected {expected_classes}, found {declared}");
     }
-    if !java_tokens(&members_before_constructor(source, &class)?)?.is_empty() {
+    let members = java_tokens(&members_before_constructor(source, &class)?)?;
+    let expected_members = if shape == Shape::EladamrisCall {
+        java_tokens(ELADAMRIS_CALL_MEMBERS)?
+    } else {
+        vec![]
+    };
+    if members != expected_members {
         bail!("unmapped {shape:?} class members before its constructor");
     }
     if let Some((local_name, local_class)) = local {
@@ -421,6 +458,23 @@ pub fn extract_random_spells(
                 bail!("unmapped Demonic Tutor card shape");
             }
             &["SearchLibraryPutInHandEffect", "TargetCardInLibrary"]
+        }
+        Shape::EladamrisCall => {
+            card.abilities = vec![spell(
+                vec![],
+                vec![Effect::SearchLibraryPutInHand {
+                    filter: crate::ir::creature_card_search_filter(),
+                    reveal: true,
+                }],
+            )];
+            if !crate::ir::is_eladamris_call_card(&card) {
+                bail!("unmapped Eladamri's Call card shape");
+            }
+            &[
+                "SearchLibraryPutInHandEffect",
+                "TargetCardInLibrary",
+                "FilterCard",
+            ]
         }
         Shape::Counterspell | Shape::Negate => {
             let target = if shape == Shape::Counterspell {

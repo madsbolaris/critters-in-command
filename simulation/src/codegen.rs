@@ -1253,6 +1253,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::UntapAllControlledCreatures => {
             line(output, indent, "Effect::UntapAllControlledCreatures,")
         }
+        Effect::ReturnCreatureCardsFromGraveyardToBattlefield { maximum_mana_value } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::ReturnCreatureCardsFromGraveyardToBattlefield {{ maximum_mana_value: {maximum_mana_value} }},"
+            ),
+        ),
         Effect::AdditionalCombatAndMainPhase => {
             line(output, indent, "Effect::AdditionalCombatAndMainPhase,")
         }

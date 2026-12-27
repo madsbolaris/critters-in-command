@@ -1,0 +1,12 @@
+{
+  "name": "Raise the Past",
+  "slug": "raise-the-past",
+  "xmage_class": "RaiseThePast",
+  "xmage_package": "mage.cards.r",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "730f6bca0634d52b372fc64bddc098a973ebf2b86c7ac6bfa4b55b56fd380e93",
+  "generated_module": "raise_the_past",
+  "adapter_class": "CicGeneratedRaiseThePastTest"
+}

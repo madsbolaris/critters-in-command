@@ -141,6 +141,10 @@ enum Shape {
 
 /// True if the ability has any part of this family.
 fn is_family_ability(ability: &Ability) -> bool {
+    // Vitalize's untap-all spell belongs to `spells`.
+    if crate::ir::is_vitalize_spell(ability) {
+        return false;
+    }
     // Equip and eternalize are sorcery-speed too; they belong to `flail_fanatic_vaultborn`.
     if super::flail_fanatic_vaultborn::owns_ability(ability) {
         return false;

@@ -1,0 +1,46 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "48d544ac0534072f8f595d5ebc0863dc9479b277c5369219691a3f1a00ed811c",
+  "adapter_source_sha256": "835f0e3f6738ebe9f4358afe6cac08cc070ff2712e41e82bbb79a5ae4b8d44b2",
+  "prompt_sha256": "b9f5a62d94bd14942096f1c72f24e7cba8ab0c59547cba34b29c09cd36f3133d",
+  "scenarios": {
+    "free-with-commander": {
+      "method": "freeWithCommanderProtectsCreatures",
+      "status": "passed",
+      "semantics": [
+        "if you control a commander, you may cast it without paying its mana cost",
+        "creatures you control gain indestructible until end of turn"
+      ]
+    },
+    "no-commander-pays": {
+      "method": "withoutCommanderPaysManaCost",
+      "status": "passed",
+      "semantics": [
+        "without a commander on the battlefield the mana cost {2}{W} is paid",
+        "creatures you control gain indestructible until end of turn"
+      ]
+    },
+    "opponent-unaffected": {
+      "method": "opponentCreaturesNotIndestructible",
+      "status": "passed",
+      "semantics": [
+        "only creatures you control gain indestructible"
+      ]
+    },
+    "ends-at-cleanup": {
+      "method": "indestructibleEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the indestructible grant lasts until end of turn"
+      ]
+    },
+    "opponents-turn": {
+      "method": "freeOnOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "instant: castable on an opponent's turn, still free with a commander"
+      ]
+    }
+  }
+}

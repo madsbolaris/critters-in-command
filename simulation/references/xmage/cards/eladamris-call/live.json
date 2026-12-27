@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "992d3930b41e2c868cd0120d354132e7b281948a244d93dbbee1a69700dcb22c",
+  "adapter_source_sha256": "ffbadeddf6f3e552b3296aa239c872790b40e870a761b7891f6e91957cd19658",
+  "prompt_sha256": "4eb7ddcd545bc22ecaf86cd1376b5f9ec2fbd3b8b7815a9faf10f0a54b0b111b",
+  "scenarios": {
+    "tutor-creature": {
+      "method": "tutorsACreatureIntoHand",
+      "status": "passed",
+      "semantics": [
+        "search your library for a creature card and put it into your hand",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "tutor-artifact-creature": {
+      "method": "tutorsAnArtifactCreatureIntoHand",
+      "status": "passed",
+      "semantics": [
+        "an artifact creature card is a creature card"
+      ]
+    },
+    "noncreature-not-found": {
+      "method": "noncreatureCardsCannotBeFound",
+      "status": "passed",
+      "semantics": [
+        "only creature cards can be found: lands and noncreature artifacts stay in the library",
+        "with no creature card the search finds nothing and the spell still resolves"
+      ]
+    },
+    "reveal": {
+      "method": "tutoredCardIsRevealed",
+      "status": "passed",
+      "semantics": [
+        "the found card is revealed"
+      ]
+    },
+    "no-discard": {
+      "method": "otherHandCardsAreKept",
+      "status": "passed",
+      "semantics": [
+        "nothing is discarded",
+        "the other hand cards stay in hand"
+      ]
+    },
+    "cost": {
+      "method": "costsGreenAndWhite",
+      "status": "passed",
+      "semantics": [
+        "mana cost {G}{W}",
+        "two lands are tapped to cast it"
+      ]
+    },
+    "instant": {
+      "method": "castInCombat",
+      "status": "passed",
+      "semantics": [
+        "instant: castable during combat"
+      ]
+    }
+  }
+}

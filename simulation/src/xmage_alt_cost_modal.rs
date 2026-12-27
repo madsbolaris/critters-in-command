@@ -22,7 +22,13 @@
 //!   restricted by `NumberOfTargetsPredicate(1)`, and `CantBlockTargetEffect(Duration.EndOfTurn)`
 //!   + `TargetCreaturePermanent(1, 2)`.
 //!
-//! A source naming none of the three cards' marker pairs is not claimed (`Ok(None)`).
+//! - Flawless Maneuver (`ir::is_flawless_maneuver_card`): Deflecting Swat's
+//!   `AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)`, then
+//!   `GainAbilityControlledEffect(IndestructibleAbility.getInstance(), Duration.EndOfTurn,
+//!   StaticFilters.FILTER_PERMANENT_CREATURES)` (creatures you control gain indestructible
+//!   until end of turn, the affected set fixed on resolution).
+//!
+//! A source naming none of the four cards' marker pairs is not claimed (`Ok(None)`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,6 +49,23 @@ const SWAT_IMPORTS: &[&str] = &[
     "mage.abilities.hint.common.ControlACommanderHint",
     "mage.constants.CardType",
     "mage.target.TargetStackObject",
+];
+
+const MANEUVER_IMPORTS: &[&str] = &[
+    "mage.abilities.condition.common.ControlACommanderCondition",
+    "mage.abilities.costs.AlternativeCostSourceAbility",
+    "mage.abilities.effects.common.continuous.GainAbilityControlledEffect",
+    "mage.abilities.hint.common.ControlACommanderHint",
+    "mage.abilities.keyword.IndestructibleAbility",
+    "mage.constants.CardType",
+    "mage.constants.Duration",
+    "mage.filter.StaticFilters",
+];
+
+const MANEUVER_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.INSTANT}, "{2}{W}")"#,
+    "this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance).addHint(ControlACommanderHint.instance))",
+    "this.getSpellAbility().addEffect(new GainAbilityControlledEffect(IndestructibleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_PERMANENT_CREATURES))",
 ];
 
 const VIGOR_IMPORTS: &[&str] = &[
@@ -125,6 +148,7 @@ enum Shape {
     Swat,
     Vigor,
     Malfunction,
+    Maneuver,
 }
 
 fn spell(targets: Vec<TargetSpec>, effects: Vec<Effect>) -> Ability {
@@ -170,6 +194,10 @@ pub fn extract_alt_cost_modal(
             has("NumberOfTargetsPredicate") && has("ChooseNewTargetsTargetEffect"),
             Shape::Malfunction,
         ),
+        (
+            has("ControlACommanderCondition") && has("GainAbilityControlledEffect"),
+            Shape::Maneuver,
+        ),
     ];
     let claimed: Vec<Shape> = markers
         .iter()
@@ -188,6 +216,7 @@ pub fn extract_alt_cost_modal(
         Shape::Swat => SWAT_STATEMENTS,
         Shape::Vigor => VIGOR_STATEMENTS,
         Shape::Malfunction => MALFUNCTION_STATEMENTS,
+        Shape::Maneuver => MANEUVER_STATEMENTS,
     };
     let statements = split_statements(&body)?;
     if statements.len() != templates.len() {
@@ -216,6 +245,7 @@ pub fn extract_alt_cost_modal(
         Shape::Swat => SWAT_IMPORTS,
         Shape::Vigor => VIGOR_IMPORTS,
         Shape::Malfunction => MALFUNCTION_IMPORTS,
+        Shape::Maneuver => MANEUVER_IMPORTS,
     };
     for import in imports {
         if !source.contains(&format!("import {import};")) {
@@ -231,7 +261,7 @@ pub fn extract_alt_cost_modal(
     }
     let members = java_tokens(&members_before_constructor(source, &class)?)?;
     let expected_members = java_tokens(match shape {
-        Shape::Swat => "",
+        Shape::Swat | Shape::Maneuver => "",
         Shape::Vigor => VIGOR_MEMBERS,
         Shape::Malfunction => MALFUNCTION_MEMBERS,
     })?;
@@ -259,6 +289,27 @@ pub fn extract_alt_cost_modal(
                 "AlternativeCostSourceAbility",
                 "ChooseNewTargetsTargetEffect",
                 "TargetStackObject",
+            ]
+        }
+        Shape::Maneuver => {
+            card.abilities = vec![
+                alternative_cost(
+                    Condition::CommanderControlled,
+                    AlternativeSpellCost::WithoutPayingManaCost,
+                ),
+                spell(
+                    vec![],
+                    vec![Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                        keyword: crate::ir::Keyword::Indestructible,
+                    }],
+                ),
+            ];
+            if !crate::ir::is_flawless_maneuver_card(&card) {
+                bail!("unmapped Flawless Maneuver card shape");
+            }
+            &[
+                "AlternativeCostSourceAbility",
+                "GainAbilityControlledEffect",
             ]
         }
         Shape::Vigor => {

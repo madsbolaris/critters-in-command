@@ -157,6 +157,11 @@ enum Shape {
     SubterraneanTremors,
     KrosanGrip,
     HeroicIntervention,
+    /// "Untap all creatures you control." (`ir::is_vitalize_spell`).
+    Vitalize,
+    /// "Return all creature cards with mana value 2 or less from your graveyard to the
+    /// battlefield." (`ir::is_raise_the_past_spell`).
+    RaiseThePast,
     CommuneWithDinosaurs,
     /// "Create N <token>." (Hop to It).
     TokenSpell,
@@ -189,6 +194,7 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
                 crate::ir::is_removal_spell_effect(effect) || matches!(effect, Effect::Modal { .. })
             }))
         || crate::ir::is_token_spell(ability)
+        || crate::ir::is_vitalize_spell(ability)
         || ability.effects.iter().any(|effect| {
             crate::ir::is_removal_spell_effect(effect)
                 || crate::ir::is_x_spell_effect(effect)
@@ -221,8 +227,7 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         return None;
     }
     if crate::ir::is_utility_spell(ability) {
-        let heroic = crate::ir::is_heroic_intervention_spell(ability);
-        let expected = if heroic {
+        let expected = if crate::ir::is_instant_utility_spell(ability) {
             CardType::Instant
         } else {
             CardType::Sorcery
@@ -230,8 +235,12 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         if card.card_types != [expected] {
             return None;
         }
-        return Some(Some(if heroic {
+        return Some(Some(if crate::ir::is_heroic_intervention_spell(ability) {
             Shape::HeroicIntervention
+        } else if crate::ir::is_vitalize_spell(ability) {
+            Shape::Vitalize
+        } else if crate::ir::is_raise_the_past_spell(ability) {
+            Shape::RaiseThePast
         } else {
             Shape::CommuneWithDinosaurs
         }));
@@ -1502,6 +1511,196 @@ fn heroic_cases() -> Vec<Case> {
     cases
 }
 
+fn tapped(entry: (WorldCard, SpellRole)) -> (WorldCard, SpellRole) {
+    let (mut card, role) = entry;
+    card.tapped = true;
+    (card, role)
+}
+
+fn vitalize_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        tapped(creature("Own Bear", 2, 0)),                          // 0
+        tapped(permanent("Own Land", vec![CardType::Land], 0)),      // 1
+        tapped(permanent("Own Relic", vec![CardType::Artifact], 0)), // 2
+        tapped(creature("Opp Bear", 2, 1)),                          // 3
+        tapped(with_role(creature("Soldier", 1, 0), SpellRole::Token)), // 4
+        creature("Untapped Bear", 2, 0),                             // 5
+        tapped(permanent(
+            "Own Construct",
+            vec![CardType::Artifact, CardType::Creature],
+            0,
+        )), // 6
+    ]
+}
+
+/// Vitalize's cases: on resolution every creature its controller controls untaps (tokens and
+/// artifact creatures included); lands, noncreature artifacts, and the opponent's creatures
+/// stay tapped; a creature controlled only from resolution on is untapped, one given away
+/// before resolution is not; an already untapped creature stays untapped.
+fn vitalize_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolved = || scenario(vitalize_world(), vec![cast(0, vec![]), ResolveAll]);
+    let mut cases = vec![
+        (
+            "own-creatures-untap",
+            resolved(),
+            vec!["effect.untap", "filter.controlled-creature"],
+        ),
+        (
+            "lands-and-artifacts-stay-tapped",
+            probed(resolved(), 1),
+            vec!["filter.creature"],
+        ),
+        (
+            "token-and-artifact-creature-untap",
+            probed(resolved(), 6),
+            vec!["filter.creature", "effect.untap"],
+        ),
+        (
+            "opponent-creature-stays-tapped",
+            probed(resolved(), 3),
+            vec!["effect.controller"],
+        ),
+        (
+            "stolen-before-resolution-untaps",
+            scenario(
+                vitalize_world(),
+                vec![cast(0, vec![]), GainControl(3, 0), ResolveAll],
+            ),
+            vec!["effect.controller", "effect.on-resolution"],
+        ),
+        (
+            "given-away-before-resolution-stays-tapped",
+            scenario(
+                vitalize_world(),
+                vec![cast(0, vec![]), GainControl(0, 1), ResolveAll],
+            ),
+            vec!["effect.controller", "effect.on-resolution"],
+        ),
+        (
+            "on-stack-nothing-untaps-yet",
+            scenario(vitalize_world(), vec![cast(0, vec![])]),
+            vec!["spell.stack"],
+        ),
+        (
+            "countered-untaps-nothing",
+            scenario(vitalize_world(), vec![cast(0, vec![]), CounterTop]),
+            vec!["spell.stack"],
+        ),
+    ];
+    cases.extend(targetless_cast_cases(vitalize_world));
+    cases
+}
+
+fn grave(
+    name: &str,
+    card_types: Vec<CardType>,
+    mana_value: u8,
+    owner: usize,
+) -> (WorldCard, SpellRole) {
+    with_mana_value(
+        (
+            world_card(name, card_types, owner, WorldZone::Graveyard),
+            SpellRole::Plain,
+        ),
+        mana_value,
+    )
+}
+
+/// Raise the Past's world: 0 Grave Zero, 1 Grave One, 2 Grave Two (creature cards in A's
+/// graveyard, mana value 0-2), 3 Grave Three (mana value 3), 4 Grave Relic (a mana value 1
+/// artifact), 5 Grave Construct (a mana value 2 artifact creature), 6 Opp Grave (B's mana
+/// value 1 creature card), 7 Grave Land (a land), 8 Grave Scout (mana value 2, "When this
+/// enters, draw a card."), 9 Own Bear (A's battlefield), 10 Hand Two (a mana value 2 creature
+/// card in A's hand).
+fn raise_world() -> Vec<(WorldCard, SpellRole)> {
+    let creature_card = vec![CardType::Creature];
+    vec![
+        grave("Grave Zero", creature_card.clone(), 0, 0),
+        grave("Grave One", creature_card.clone(), 1, 0),
+        grave("Grave Two", creature_card.clone(), 2, 0),
+        grave("Grave Three", creature_card.clone(), 3, 0),
+        grave("Grave Relic", vec![CardType::Artifact], 1, 0),
+        grave(
+            "Grave Construct",
+            vec![CardType::Artifact, CardType::Creature],
+            2,
+            0,
+        ),
+        grave("Opp Grave", creature_card.clone(), 1, 1),
+        grave("Grave Land", vec![CardType::Land], 0, 0),
+        with_role(
+            grave("Grave Scout", creature_card.clone(), 2, 0),
+            SpellRole::EntersDraw,
+        ),
+        creature("Own Bear", 2, 0),
+        {
+            let (mut card, role) = in_hand("Hand Two", 0);
+            card.mana_value = 2;
+            (card, role)
+        },
+    ]
+}
+
+/// Raise the Past's cases: on resolution every creature card with mana value 2 or less in its
+/// controller's graveyard (an artifact creature included) enters untapped under their
+/// control; mana value 3, noncreature cards, the opponent's graveyard, and cards elsewhere stay
+/// put; an enters trigger of a returned card triggers after the spell resolves; a card put
+/// into the graveyard while it is on the stack is returned, one exiled first is not.
+fn raise_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolved = || scenario(raise_world(), vec![cast(0, vec![]), ResolveAll]);
+    let mut cases = vec![
+        (
+            "returns-small-creatures",
+            probed(resolved(), 2),
+            vec!["effect.return-all", "filter.mana-value"],
+        ),
+        (
+            "mana-value-zero-returns",
+            probed(resolved(), 0),
+            vec!["filter.mana-value"],
+        ),
+        (
+            "mana-value-three-stays",
+            probed(resolved(), 3),
+            vec!["filter.mana-value"],
+        ),
+        (
+            "artifact-stays-artifact-creature-returns",
+            probed(resolved(), 5),
+            vec!["filter.creature"],
+        ),
+        (
+            "opponent-graveyard-untouched",
+            probed(resolved(), 6),
+            vec!["effect.controller"],
+        ),
+        (
+            "returned-scout-draws",
+            scenario(raise_world(), vec![cast(0, vec![]), ResolveAll]),
+            vec!["effect.return-all", "trigger.enters"],
+        ),
+        (
+            "exiled-in-response-stays",
+            scenario(raise_world(), vec![cast(0, vec![]), Exile(1), ResolveAll]),
+            vec!["effect.on-resolution"],
+        ),
+        (
+            "countered-returns-nothing",
+            scenario(raise_world(), vec![cast(0, vec![]), CounterTop]),
+            vec!["spell.stack"],
+        ),
+        (
+            "returned-creature-untapped",
+            probed(resolved(), 1),
+            vec!["effect.untapped"],
+        ),
+    ];
+    cases.extend(targetless_cast_cases(raise_world));
+    cases
+}
+
 fn grip_world() -> Vec<(WorldCard, SpellRole)> {
     vec![
         permanent("Relic", vec![CardType::Artifact], 1), // 0
@@ -1997,6 +2196,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::SubterraneanTremors => ("subterranean-tremors", tremors_cases()),
         Shape::KrosanGrip => ("krosan-grip", grip_cases()),
         Shape::HeroicIntervention => ("heroic-intervention", heroic_cases()),
+        Shape::Vitalize => ("vitalize", vitalize_cases()),
+        Shape::RaiseThePast => ("raise-the-past", raise_cases()),
         Shape::CommuneWithDinosaurs => ("commune-with-dinosaurs", commune_cases()),
         Shape::TokenSpell => ("token-spell", token_spell_cases()),
         Shape::XTokenSpell => ("x-token-spell", x_token_spell_cases(card)),

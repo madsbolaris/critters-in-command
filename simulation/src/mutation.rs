@@ -1845,6 +1845,56 @@ pub fn flail_fanatic_vaultborn_mutations(card: &CardDefinition) -> Vec<SemanticM
                 card.abilities[0].targets.clear();
             }),
         ]
+    } else if crate::ir::is_eladamris_call_card(card) {
+        // The scenario engine casts from a scripted hand without timing checks, so the
+        // instant type is covered by the live suite (`castInCombat`).
+        structural_edits = vec![
+            ("Eladamri's Call costs {1}{G}{W}", |card| {
+                card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Green, ManaSymbol::White];
+            }),
+            ("it is a sorcery", |card| {
+                card.card_types = vec![CardType::Sorcery];
+            }),
+        ];
+        vec![
+            ("it tutors an artifact", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::artifact_card_search_filter(),
+                    reveal: true,
+                };
+            }),
+            ("it tutors any card", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::any_card_search_filter(),
+                    reveal: true,
+                };
+            }),
+            ("it tutors a land", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::SearchLibraryFilter {
+                        card_types: vec![CardType::Land],
+                        subtypes_any: vec![],
+                        basic: None,
+                    },
+                    reveal: true,
+                };
+            }),
+            ("the tutored card is not revealed", |card| {
+                card.abilities[0].effects[0] = E::SearchLibraryPutInHand {
+                    filter: crate::ir::creature_card_search_filter(),
+                    reveal: false,
+                };
+            }),
+            ("it also discards at random", |card| {
+                card.abilities[0].effects.push(E::DiscardAtRandom);
+            }),
+            ("it never tutors", |card| {
+                card.abilities[0].effects.clear();
+            }),
+            ("it targets a spell", |card| {
+                card.abilities[0].targets = vec![crate::ir::stack_object_target()];
+            }),
+        ]
     } else if crate::ir::is_demonic_tutor_card(card) {
         structural_edits = vec![("Demonic Tutor costs {B}", |card| {
             card.mana_cost = vec![ManaSymbol::Black];
@@ -2178,6 +2228,60 @@ pub fn alt_cost_modal_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
             }),
             ("it does nothing", |card| {
                 card.abilities[1].effects.clear();
+            }),
+        ]
+    } else if crate::ir::is_flawless_maneuver_card(card) {
+        structural_edits = vec![("Maneuver costs {1}{W}", |card| {
+            card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::White];
+        })];
+        fn grant(card: &mut CardDefinition, keyword: crate::ir::Keyword) {
+            card.abilities[1].effects =
+                vec![E::GainKeywordControlledCreaturesUntilEndOfTurn { keyword }];
+        }
+        vec![
+            ("the free cast needs your turn instead", |card| {
+                alternative(card, Condition::YourTurn, Alt::WithoutPayingManaCost)
+            }),
+            ("the free cast needs no commander", |card| {
+                alternative(
+                    card,
+                    Condition::Not(Box::new(Condition::CommanderControlled)),
+                    Alt::WithoutPayingManaCost,
+                )
+            }),
+            ("the free cast also needs your turn", |card| {
+                alternative(
+                    card,
+                    Condition::And(vec![Condition::CommanderControlled, Condition::YourTurn]),
+                    Alt::WithoutPayingManaCost,
+                )
+            }),
+            ("the alternative cost exiles a white card", |card| {
+                alternative(card, Condition::CommanderControlled, exile(Color::White))
+            }),
+            ("the alternative cost is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("it grants hexproof instead", |card| {
+                grant(card, crate::ir::Keyword::Hexproof)
+            }),
+            ("it grants trample instead", |card| {
+                grant(card, crate::ir::Keyword::Trample)
+            }),
+            ("it does nothing", |card| {
+                card.abilities[1].effects.clear();
+            }),
+            (
+                "it grants every permanent you control indestructible",
+                |card| {
+                    card.abilities[1].effects =
+                        vec![E::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                            keyword: crate::ir::Keyword::Indestructible,
+                        }];
+                },
+            ),
+            ("it targets a creature", |card| {
+                card.abilities[1].targets = vec![crate::ir::creature_permanent_target()];
             }),
         ]
     } else if crate::ir::is_force_of_vigor_card(card) {
@@ -3611,6 +3715,43 @@ pub fn utility_spell_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                     let filter = filter(ability);
                     filter.card_types.clear();
                     filter.subtypes.clear();
+                }),
+            ]
+        } else if crate::ir::is_raise_the_past_spell(ability) {
+            fn maximum(ability: &mut crate::ir::Ability, value: u8) {
+                ability.effects = vec![Effect::ReturnCreatureCardsFromGraveyardToBattlefield {
+                    maximum_mana_value: value,
+                }];
+            }
+            vec![
+                ("mana value 1 or less", |ability| maximum(ability, 1)),
+                ("mana value 3 or less", |ability| maximum(ability, 3)),
+                ("mana value 0 or less", |ability| maximum(ability, 0)),
+                ("returns nothing", |ability| {
+                    ability.effects.clear();
+                }),
+                (
+                    "returns one target creature card to hand instead",
+                    |ability| {
+                        ability.effects = vec![Effect::ReturnFromGraveyardToHandTarget];
+                        ability.targets = vec![crate::ir::creature_permanent_target()];
+                    },
+                ),
+            ]
+        } else if crate::ir::is_vitalize_spell(ability) {
+            vec![
+                ("untaps nothing", |ability| {
+                    ability.effects.clear();
+                }),
+                ("untaps one target instead", |ability| {
+                    ability.effects = vec![Effect::UntapTarget];
+                    ability.targets = vec![crate::ir::creature_permanent_target()];
+                }),
+                ("grants indestructible instead", |ability| {
+                    ability.effects =
+                        vec![Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn {
+                            keyword: Keyword::Indestructible,
+                        }];
                 }),
             ]
         } else {

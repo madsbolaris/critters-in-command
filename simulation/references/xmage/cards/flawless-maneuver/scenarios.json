@@ -1,0 +1,11 @@
+{
+  "card": "Flawless Maneuver",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "free-with-commander", "method": "freeWithCommanderProtectsCreatures", "semantics": ["if you control a commander, you may cast it without paying its mana cost", "creatures you control gain indestructible until end of turn"]},
+    {"id": "no-commander-pays", "method": "withoutCommanderPaysManaCost", "semantics": ["without a commander on the battlefield the mana cost {2}{W} is paid", "creatures you control gain indestructible until end of turn"]},
+    {"id": "opponent-unaffected", "method": "opponentCreaturesNotIndestructible", "semantics": ["only creatures you control gain indestructible"]},
+    {"id": "ends-at-cleanup", "method": "indestructibleEndsAtEndOfTurn", "semantics": ["the indestructible grant lasts until end of turn"]},
+    {"id": "opponents-turn", "method": "freeOnOpponentsTurn", "semantics": ["instant: castable on an opponent's turn, still free with a commander"]}
+  ]
+}

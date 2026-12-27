@@ -1,0 +1,11 @@
+{
+  "card": "Vitalize",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "untap-own-creatures", "method": "untapsCreaturesYouControl", "semantics": ["untap all creatures you control", "an artifact creature is a creature", "the spell goes to the graveyard"]},
+    {"id": "noncreatures-stay-tapped", "method": "landsAndArtifactsStayTapped", "semantics": ["only creatures untap: lands and noncreature artifacts stay tapped"]},
+    {"id": "opponent-stays-tapped", "method": "opponentCreaturesStayTapped", "semantics": ["only creatures you control untap"]},
+    {"id": "instant", "method": "untapsAttackerDuringCombat", "semantics": ["instant: castable during combat", "an untapped attacker keeps attacking"]},
+    {"id": "cost", "method": "costsGreen", "semantics": ["mana cost {G}"]}
+  ]
+}

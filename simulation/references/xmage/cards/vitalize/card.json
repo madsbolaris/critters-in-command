@@ -1,0 +1,12 @@
+{
+  "name": "Vitalize",
+  "slug": "vitalize",
+  "xmage_class": "Vitalize",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9e923b85273768fc6fcea4a575b38e2488083cea5340a473b729c88c3ee5138c",
+  "generated_module": "vitalize",
+  "adapter_class": "CicGeneratedVitalizeTest"
+}

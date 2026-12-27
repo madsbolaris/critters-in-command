@@ -2797,6 +2797,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::Convoke
         | Effect::LookAtTopCardsPickToHandRestToBottom { .. }
         | Effect::UntapAllControlledCreatures
+        | Effect::ReturnCreatureCardsFromGraveyardToBattlefield { .. }
         | Effect::AdditionalCombatAndMainPhase
         | Effect::TargetControllerMaySearchLandWithBasicLandTypeOntoBattlefield
         | Effect::EnchantLand

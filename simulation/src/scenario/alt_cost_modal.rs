@@ -127,6 +127,7 @@ enum Shape {
     Swat,
     Vigor,
     Malfunction,
+    Maneuver,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -145,6 +146,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_untimely_malfunction_card(card) {
         return Some(Some(Shape::Malfunction));
+    }
+    if crate::ir::is_flawless_maneuver_card(card) {
+        return Some(Some(Shape::Maneuver));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -741,6 +745,198 @@ fn vigor_cases() -> Vec<Case> {
 /// Knight (B's), 3 Green Bear (B's), 4 Red Pup (B's), 5 Murder Bolt (B's hand), 6 Gold Hound
 /// (A's), 7 Twin Doom (B's hand), 8 Tin Construct (B's), 9 Unbreakable Relic (B's), 10 Veiled
 /// Drake (A's, hexproof), 11 Commander (A's).
+/// Flawless Maneuver's world: 0 Maneuver (A's hand), 1 Commander (A's, in `commander` or in
+/// hand), 2 Murder Bolt (B's hand), 3 White Knight (A's), 4 Green Bear (B's), 5 Tin Construct
+/// (A's artifact creature), 6 Twin Doom (B's hand), 7 a second Murder Bolt (B's hand), 8
+/// Colorless Trinket (A's noncreature artifact, never granted indestructible).
+fn maneuver_world(commander: Option<AcZone>) -> Vec<AcCard> {
+    use AcRole::*;
+    vec![
+        held(UnderTest, 0),
+        AcCard {
+            role: Commander,
+            owner: 0,
+            zone: commander.unwrap_or(AcZone::Hand),
+        },
+        held(Removal, 1),
+        on(Knight, 0),
+        on(Bear, 1),
+        on(Construct, 0),
+        held(DoubleRemoval, 1),
+        held(Removal, 1),
+        on(Rock, 0),
+    ]
+}
+
+/// Flawless Maneuver's cases: cast normally or for free while its caster controls a commander
+/// (any player's, on either player's turn); on resolution the creatures its controller
+/// controls (an artifact creature and the commander included) gain indestructible until
+/// cleanup, so B's destroy spells don't destroy them; the opponent's creatures, creatures
+/// controlled only after resolution, and creatures destroyed while it is on the stack are not
+/// protected.
+fn maneuver_cases() -> Vec<Case> {
+    use AcStep::*;
+    let with_commander = || maneuver_world(Some(AcZone::Battlefield));
+    let free = || cast_alt(0, 0, vec![], None);
+    let bolt = |target: usize| cast(2, 1, 0, vec![target]);
+    vec![
+        (
+            "free-with-commander-protects",
+            scenario(with_commander(), vec![free(), Resolve, bolt(3), Resolve]),
+            vec!["cost.alternative", "effect.indestructible"],
+        ),
+        (
+            "normal-cast-protects",
+            scenario(
+                maneuver_world(None),
+                vec![cast(0, 0, 0, vec![]), Resolve, bolt(3), Resolve],
+            ),
+            vec!["cost.mana", "effect.indestructible"],
+        ),
+        (
+            "free-without-commander-rejected",
+            scenario(maneuver_world(None), vec![free(), Resolve]),
+            vec!["condition.commander"],
+        ),
+        (
+            "free-with-opponents-commander-rejected",
+            scenario(
+                {
+                    let mut world = with_commander();
+                    world[1].owner = 1;
+                    world
+                },
+                vec![free(), Resolve],
+            ),
+            vec!["condition.commander"],
+        ),
+        (
+            "free-with-stolen-commander",
+            scenario(
+                {
+                    let mut world = with_commander();
+                    world[1].owner = 1;
+                    world
+                },
+                vec![
+                    GainControl {
+                        index: 1,
+                        player: 0,
+                    },
+                    free(),
+                    Resolve,
+                    bolt(3),
+                    Resolve,
+                ],
+            ),
+            vec!["condition.commander", "effect.indestructible"],
+        ),
+        (
+            "free-on-opponents-turn",
+            scenario(
+                with_commander(),
+                vec![EndTurn, free(), Resolve, bolt(3), Resolve],
+            ),
+            vec!["cost.alternative", "spell.instant"],
+        ),
+        (
+            "commander-protected",
+            scenario(with_commander(), vec![free(), Resolve, bolt(1), Resolve]),
+            vec!["effect.indestructible", "filter.controlled-creature"],
+        ),
+        (
+            "artifact-creature-protected",
+            scenario(with_commander(), vec![free(), Resolve, bolt(5), Resolve]),
+            vec!["filter.controlled-creature"],
+        ),
+        (
+            "opponent-creature-unprotected",
+            scenario(with_commander(), vec![free(), Resolve, bolt(4), Resolve]),
+            vec!["effect.controller"],
+        ),
+        (
+            "without-maneuver-dies",
+            scenario(with_commander(), vec![bolt(3), Resolve]),
+            vec!["effect.indestructible"],
+        ),
+        (
+            "double-removal-after",
+            scenario(
+                with_commander(),
+                vec![free(), Resolve, cast(6, 1, 0, vec![3, 5]), Resolve],
+            ),
+            vec!["effect.indestructible", "filter.controlled-creature"],
+        ),
+        (
+            "grant-ends-at-cleanup",
+            scenario(
+                with_commander(),
+                vec![free(), Resolve, EndTurn, bolt(3), Resolve],
+            ),
+            vec!["effect.duration"],
+        ),
+        (
+            "controlled-after-resolution-unprotected",
+            scenario(
+                with_commander(),
+                vec![
+                    free(),
+                    Resolve,
+                    GainControl {
+                        index: 4,
+                        player: 0,
+                    },
+                    bolt(4),
+                    Resolve,
+                ],
+            ),
+            vec!["effect.fixed-set"],
+        ),
+        (
+            "controlled-before-resolution-protected",
+            scenario(
+                with_commander(),
+                vec![
+                    free(),
+                    GainControl {
+                        index: 4,
+                        player: 0,
+                    },
+                    Resolve,
+                    bolt(4),
+                    Resolve,
+                ],
+            ),
+            vec!["effect.fixed-set", "effect.on-resolution"],
+        ),
+        (
+            "destroyed-in-response-dies",
+            scenario(with_commander(), vec![free(), bolt(3), ResolveAll]),
+            vec!["spell.stack", "effect.on-resolution"],
+        ),
+        (
+            "protects-against-two-removals",
+            scenario(
+                with_commander(),
+                vec![
+                    free(),
+                    Resolve,
+                    bolt(3),
+                    Resolve,
+                    cast(7, 1, 0, vec![3]),
+                    Resolve,
+                ],
+            ),
+            vec!["effect.indestructible"],
+        ),
+        (
+            "target-rejected",
+            scenario(with_commander(), vec![cast_alt(0, 0, vec![3], None)]),
+            vec!["target.count"],
+        ),
+    ]
+}
+
 fn malfunction_world() -> Vec<AcCard> {
     use AcRole::*;
     vec![
@@ -992,6 +1188,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Swat => ("deflecting-swat", swat_cases()),
         Shape::Vigor => ("force-of-vigor", vigor_cases()),
         Shape::Malfunction => ("untimely-malfunction", malfunction_cases()),
+        Shape::Maneuver => ("flawless-maneuver", maneuver_cases()),
     };
     Some(
         cases

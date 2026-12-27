@@ -1,0 +1,12 @@
+{
+  "name": "Flawless Maneuver",
+  "slug": "flawless-maneuver",
+  "xmage_class": "FlawlessManeuver",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "48d544ac0534072f8f595d5ebc0863dc9479b277c5369219691a3f1a00ed811c",
+  "generated_module": "flawless_maneuver",
+  "adapter_class": "CicGeneratedFlawlessManeuverTest"
+}

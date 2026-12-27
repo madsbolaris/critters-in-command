@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 71,
-  "unsupported_cards": 29,
+  "supported_cards": 75,
+  "unsupported_cards": 25,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1117,9 +1117,45 @@
     {
       "name": "Eladamri's Call",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect SearchLibraryPutInHandEffect(new TargetCardInLibrary(filter), true, true)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Eladamri's Call",
+        "mana_cost": [
+          "Green",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutInHand": {
+                  "filter": {
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "reveal": true
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Enduring Vitality",
@@ -1297,9 +1333,55 @@
     {
       "name": "Flawless Maneuver",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new AlternativeCostSourceAbility(null, ControlACommanderCondition.instance)\n                .addHint(ControlACommanderHint.instance)\n        )",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Flawless Maneuver",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "AlternativeCost": {
+                  "condition": "CommanderControlled",
+                  "cost": "WithoutPayingManaCost"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "GainKeywordControlledCreaturesUntilEndOfTurn": {
+                  "keyword": "Indestructible"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Flooded Strand",
@@ -2569,9 +2651,41 @@
     {
       "name": "Raise the Past",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect ReturnFromYourGraveyardToBattlefieldAllEffect(filter)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Raise the Past",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "ReturnCreatureCardsFromGraveyardToBattlefield": {
+                  "maximum_mana_value": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Reflecting Pool",
@@ -3571,9 +3685,33 @@
     {
       "name": "Vitalize",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect UntapAllControllerEffect(StaticFilters.FILTER_PERMANENT_CREATURE, \"Untap all creatures you control\")",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Vitalize",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "UntapAllControlledCreatures"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Warren Warleader",

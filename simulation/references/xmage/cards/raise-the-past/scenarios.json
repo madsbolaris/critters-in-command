@@ -1,0 +1,12 @@
+{
+  "card": "Raise the Past",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "returns-small-creatures", "method": "returnsCreatureCardsWithManaValueTwoOrLess", "semantics": ["return all creature cards with mana value 2 or less from your graveyard to the battlefield", "the returned creatures enter untapped", "the spell goes to the graveyard"]},
+    {"id": "mana-value-three-stays", "method": "manaValueThreeStaysInGraveyard", "semantics": ["a creature card with mana value 3 is not returned"]},
+    {"id": "noncreature-stays", "method": "noncreatureCardsStayInGraveyard", "semantics": ["only creature cards are returned: lands and noncreature artifacts stay", "an artifact creature card is a creature card"]},
+    {"id": "opponent-graveyard", "method": "opponentGraveyardUntouched", "semantics": ["only your graveyard is affected"]},
+    {"id": "enters-trigger", "method": "returnedCreatureEntersTriggers", "semantics": ["a returned creature's enters trigger triggers"]},
+    {"id": "sorcery", "method": "cannotBeCastInCombat", "semantics": ["sorcery: not castable outside a main phase"]}
+  ]
+}

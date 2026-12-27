@@ -41,6 +41,12 @@
 //! - Krosan Grip (instant): `addAbility(new SplitSecondAbility())`, `addTarget(new
 //!   TargetPermanent(StaticFilters.FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT))`, `addEffect(new
 //!   DestroyTargetEffect())`;
+//! - Vitalize (instant): `addEffect(new UntapAllControllerEffect(
+//!   StaticFilters.FILTER_PERMANENT_CREATURE, "Untap all creatures you control"))`;
+//! - Raise the Past (sorcery): `addEffect(new ReturnFromYourGraveyardToBattlefieldAllEffect(
+//!   filter))` where `filter` is the pinned local `FilterCreatureCard("creature cards with mana
+//!   value 2 or less")` restricted by `ManaValuePredicate(ComparisonType.FEWER_THAN, 3)` and
+//!   nothing else (`utility::RAISE_FILTER`, token-for-token);
 //! - Commune with Dinosaurs (sorcery): `addEffect(new LookLibraryAndPickControllerEffect(5, 1,
 //!   filter, PutCards.HAND, PutCards.BOTTOM_ANY))` where `filter` is the pinned local
 //!   `FilterCard("a Dinosaur or land card")` restricted by `Predicates.or(CardType.LAND,
@@ -314,7 +320,7 @@ pub fn extract_spell(
             bail!("Krosan Grip's shape requires split second");
         }
     } else if crate::ir::is_utility_spell(&ability) {
-        let expected = if crate::ir::is_heroic_intervention_spell(&ability) {
+        let expected = if crate::ir::is_instant_utility_spell(&ability) {
             CardType::Instant
         } else {
             CardType::Sorcery
@@ -544,6 +550,20 @@ fn parse_spell_effect(
                 card_types: vec![CardType::Creature],
             }
         }
+        // Vitalize: "Untap all creatures you control." (the text argument is the rules text).
+        "UntapAllControllerEffect"
+            if arguments.trim()
+                == r#"StaticFilters.FILTER_PERMANENT_CREATURE, "Untap all creatures you control""# =>
+        {
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.UntapAllControllerEffect",
+                    "mage.filter.StaticFilters",
+                ],
+            )?;
+            Effect::UntapAllControlledCreatures
+        }
         "DamageTargetEffect" => {
             let amount = Regex::new(r"^\s*(\d+)\s*$")?
                 .captures(arguments)
@@ -722,6 +742,32 @@ fn parse_spell_effect(
             Effect::LookAtTopCardsPickToHandRestToBottom {
                 count: 5,
                 filter: crate::ir::dinosaur_or_land_filter(),
+            }
+        }
+        // Raise the Past: "Return all creature cards with mana value 2 or less from your
+        // graveyard to the battlefield." (the pinned local `filter`, untapped).
+        "ReturnFromYourGraveyardToBattlefieldAllEffect"
+            if arguments.trim() == utility::RAISE_FILTER_VARIABLE =>
+        {
+            utility::verify_fragment(
+                source,
+                utility::RAISE_FILTER,
+                utility::RAISE_FILTER_VARIABLE,
+                1,
+            )?;
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.ReturnFromYourGraveyardToBattlefieldAllEffect",
+                    "mage.constants.ComparisonType",
+                    "mage.filter.FilterCard",
+                    "mage.filter.common.FilterCreatureCard",
+                    "mage.filter.predicate.mageobject.ManaValuePredicate",
+                ],
+            )?;
+            mapped.extend(["FilterCreatureCard", "ManaValuePredicate"].map(str::to_owned));
+            Effect::ReturnCreatureCardsFromGraveyardToBattlefield {
+                maximum_mana_value: 2,
             }
         }
         "SubterraneanTremorsEffect" if empty => {

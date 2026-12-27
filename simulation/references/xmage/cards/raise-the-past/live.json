@@ -1,0 +1,54 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "730f6bca0634d52b372fc64bddc098a973ebf2b86c7ac6bfa4b55b56fd380e93",
+  "adapter_source_sha256": "1075356e6510f9e65b19f1994ad89e3234423f7126d19d36390ce71855824915",
+  "prompt_sha256": "7aa1d652602e82add832862d9f5d45b807428b5e0c895f6c434ca0afe92953fa",
+  "scenarios": {
+    "returns-small-creatures": {
+      "method": "returnsCreatureCardsWithManaValueTwoOrLess",
+      "status": "passed",
+      "semantics": [
+        "return all creature cards with mana value 2 or less from your graveyard to the battlefield",
+        "the returned creatures enter untapped",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "mana-value-three-stays": {
+      "method": "manaValueThreeStaysInGraveyard",
+      "status": "passed",
+      "semantics": [
+        "a creature card with mana value 3 is not returned"
+      ]
+    },
+    "noncreature-stays": {
+      "method": "noncreatureCardsStayInGraveyard",
+      "status": "passed",
+      "semantics": [
+        "only creature cards are returned: lands and noncreature artifacts stay",
+        "an artifact creature card is a creature card"
+      ]
+    },
+    "opponent-graveyard": {
+      "method": "opponentGraveyardUntouched",
+      "status": "passed",
+      "semantics": [
+        "only your graveyard is affected"
+      ]
+    },
+    "enters-trigger": {
+      "method": "returnedCreatureEntersTriggers",
+      "status": "passed",
+      "semantics": [
+        "a returned creature's enters trigger triggers"
+      ]
+    },
+    "sorcery": {
+      "method": "cannotBeCastInCombat",
+      "status": "passed",
+      "semantics": [
+        "sorcery: not castable outside a main phase"
+      ]
+    }
+  }
+}

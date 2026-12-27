@@ -1,0 +1,47 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9e923b85273768fc6fcea4a575b38e2488083cea5340a473b729c88c3ee5138c",
+  "adapter_source_sha256": "2f2f606f7b1e8d969b9303dfd372c0b394f117e99e8906108c66c8044d4b0e05",
+  "prompt_sha256": "4f010411285c1ee7a371765e4f175a1252d229695c179af8821e468d8b4c4aa0",
+  "scenarios": {
+    "untap-own-creatures": {
+      "method": "untapsCreaturesYouControl",
+      "status": "passed",
+      "semantics": [
+        "untap all creatures you control",
+        "an artifact creature is a creature",
+        "the spell goes to the graveyard"
+      ]
+    },
+    "noncreatures-stay-tapped": {
+      "method": "landsAndArtifactsStayTapped",
+      "status": "passed",
+      "semantics": [
+        "only creatures untap: lands and noncreature artifacts stay tapped"
+      ]
+    },
+    "opponent-stays-tapped": {
+      "method": "opponentCreaturesStayTapped",
+      "status": "passed",
+      "semantics": [
+        "only creatures you control untap"
+      ]
+    },
+    "instant": {
+      "method": "untapsAttackerDuringCombat",
+      "status": "passed",
+      "semantics": [
+        "instant: castable during combat",
+        "an untapped attacker keeps attacking"
+      ]
+    },
+    "cost": {
+      "method": "costsGreen",
+      "status": "passed",
+      "semantics": [
+        "mana cost {G}"
+      ]
+    }
+  }
+}

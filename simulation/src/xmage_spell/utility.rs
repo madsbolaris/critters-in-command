@@ -22,6 +22,18 @@ pub(crate) const COMMUNE_FILTER: &str = r#"private static final FilterCard filte
         ));
     }"#;
 
+/// Raise the Past's locally defined filter variable name.
+pub(crate) const RAISE_FILTER_VARIABLE: &str = "filter";
+
+/// Raise the Past's filter declaration and its single static initializer: "creature cards with
+/// mana value 2 or less" is a `FilterCreatureCard` restricted by `ManaValuePredicate(
+/// ComparisonType.FEWER_THAN, 3)`, with nothing else added to it.
+pub(crate) const RAISE_FILTER: &str = r#"private static final FilterCard filter = new FilterCreatureCard("creature cards with mana value 2 or less");
+
+    static {
+        filter.add(new ManaValuePredicate(ComparisonType.FEWER_THAN, 3));
+    }"#;
+
 /// The card source contains `fragment` exactly once as a contiguous Java token run, and the
 /// variable `variable` appears nowhere else except `extra_uses` more times (its use as an
 /// argument), so no other statement can modify it.

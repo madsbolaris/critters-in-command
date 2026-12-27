@@ -794,6 +794,16 @@ pub enum Effect {
     /// ability's controller controls at that moment untaps; creatures entering or changing
     /// control afterward are unaffected. Only valid in Aggravated Assault's shape.
     UntapAllControlledCreatures,
+    /// "Return all creature cards with mana value `maximum_mana_value` or less from your
+    /// graveyard to the battlefield." (XMage `ReturnFromYourGraveyardToBattlefieldAllEffect(
+    /// FilterCreatureCard + ManaValuePredicate(FEWER_THAN, maximum + 1))`): on resolution every
+    /// such card in its controller's graveyard enters untapped under their control at once
+    /// (`moveCards`), each through the shared entry path; their enters triggers trigger
+    /// together after the spell resolves. Only valid as Raise the Past's single effect
+    /// (`is_raise_the_past_spell`).
+    ReturnCreatureCardsFromGraveyardToBattlefield {
+        maximum_mana_value: u8,
+    },
     /// "After this main phase, there is an additional combat phase followed by an additional
     /// main phase" (XMage `AddCombatAndMainPhaseEffect`). Does nothing unless it resolves in a
     /// main phase. XMage inserts the pair after the next postcombat main phase played (this
@@ -2207,9 +2217,12 @@ impl CardDefinition {
                 let commune = is_commune_with_dinosaurs_spell(ability)
                     && self.card_types == [CardType::Sorcery]
                     && self.abilities.len() == 1;
+                let raise = is_raise_the_past_spell(ability)
+                    && self.card_types == [CardType::Sorcery]
+                    && self.abilities.len() == 1;
                 let split_second = is_split_second_ability(ability) && is_krosan_grip_card(self);
-                if !(heroic || commune || split_second) {
-                    return Err("grant-until-end-of-turn, split second, and look-and-pick effects require exactly Heroic Intervention's instant, Krosan Grip's split second ability, or Commune with Dinosaurs' sorcery shape".into());
+                if !(heroic || commune || raise || split_second) {
+                    return Err("grant-until-end-of-turn, split second, look-and-pick, and return-all-from-graveyard effects require exactly Heroic Intervention's instant, Krosan Grip's split second ability, or Commune with Dinosaurs' or Raise the Past's sorcery shape".into());
                 }
             }
             let untimely_malfunction_spell =
@@ -2765,6 +2778,7 @@ pub fn is_utility_spell_effect(effect: &Effect) -> bool {
         effect,
         Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { .. }
             | Effect::LookAtTopCardsPickToHandRestToBottom { .. }
+            | Effect::ReturnCreatureCardsFromGraveyardToBattlefield { .. }
     )
 }
 
@@ -2807,9 +2821,40 @@ pub fn is_commune_with_dinosaurs_spell(ability: &Ability) -> bool {
             }]
 }
 
-/// One of the two utility-spell shapes.
+/// Vitalize's "Untap all creatures you control." (`UntapAllControllerEffect(
+/// StaticFilters.FILTER_PERMANENT_CREATURE, ...)`: every creature its controller controls on
+/// resolution untaps): a targetless spell whose single effect is
+/// `UntapAllControlledCreatures`.
+pub fn is_vitalize_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::UntapAllControlledCreatures]
+}
+
+/// Raise the Past's "Return all creature cards with mana value 2 or less from your graveyard
+/// to the battlefield.": a targetless spell whose single effect is
+/// `ReturnCreatureCardsFromGraveyardToBattlefield` with maximum mana value 2.
+pub fn is_raise_the_past_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::ReturnCreatureCardsFromGraveyardToBattlefield {
+                maximum_mana_value: 2,
+            }]
+}
+
+/// One of the utility-spell shapes: Heroic Intervention and Vitalize (instants), Commune with
+/// Dinosaurs and Raise the Past (sorceries).
 pub fn is_utility_spell(ability: &Ability) -> bool {
-    is_heroic_intervention_spell(ability) || is_commune_with_dinosaurs_spell(ability)
+    is_heroic_intervention_spell(ability)
+        || is_commune_with_dinosaurs_spell(ability)
+        || is_vitalize_spell(ability)
+        || is_raise_the_past_spell(ability)
+}
+
+/// The utility-spell shapes cast as instants (`is_utility_spell`).
+pub fn is_instant_utility_spell(ability: &Ability) -> bool {
+    is_heroic_intervention_spell(ability) || is_vitalize_spell(ability)
 }
 
 /// An effect or any effect nested inside it is a utility-spell effect or `SplitSecond`.
@@ -3043,8 +3088,9 @@ fn validate_etb_count_parts(ability: &Ability) -> Result<(), String> {
         && !is_etb_named_count_token_trigger(ability)
         && !is_controlled_creatures_overrun_trigger(ability)
         && !is_x_token_spell(ability)
+        && !is_flawless_maneuver_spell(ability)
     {
-        return Err("per-named-creature tokens, per-creature boosts, and controlled-creature keyword grants require exactly Hare Apparent's or Craterhoof Behemoth's ETB trigger shape (or the X-token spell's indestructible grant)".into());
+        return Err("per-named-creature tokens, per-creature boosts, and controlled-creature keyword grants require exactly Hare Apparent's or Craterhoof Behemoth's ETB trigger shape (or the X-token spell's or Flawless Maneuver's indestructible grant)".into());
     }
     Ok(())
 }
@@ -4666,6 +4712,41 @@ pub fn is_alt_cost_modal_card(card: &CardDefinition) -> bool {
     is_deflecting_swat_card(card)
         || is_force_of_vigor_card(card)
         || is_untimely_malfunction_card(card)
+        || is_flawless_maneuver_card(card)
+}
+
+/// Flawless Maneuver's spell ability: "Creatures you control gain indestructible until end of
+/// turn." (`GainAbilityControlledEffect(IndestructibleAbility.getInstance(), Duration.EndOfTurn,
+/// StaticFilters.FILTER_PERMANENT_CREATURES)`: the affected creatures are fixed on resolution,
+/// CR 611.2c); untargeted.
+pub fn is_flawless_maneuver_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                keyword: Keyword::Indestructible,
+            }]
+}
+
+/// Flawless Maneuver: a nonlegendary {2}{W} instant whose abilities are exactly, in XMage's
+/// constructor order, "If you control a commander, you may cast this spell without paying its
+/// mana cost." and `is_flawless_maneuver_spell`.
+pub fn is_flawless_maneuver_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [alternative, spell]
+                if is_alternative_cost_ability(
+                    alternative,
+                    &Condition::CommanderControlled,
+                    &AlternativeSpellCost::WithoutPayingManaCost,
+                ) && is_flawless_maneuver_spell(spell)
+        )
 }
 
 /// One of the three spell abilities of `is_alt_cost_modal_card`.
@@ -4673,6 +4754,7 @@ pub fn is_alt_cost_modal_spell(ability: &Ability) -> bool {
     is_deflecting_swat_spell(ability)
         || is_force_of_vigor_spell(ability)
         || is_untimely_malfunction_spell(ability)
+        || is_flawless_maneuver_spell(ability)
 }
 
 fn is_alt_cost_modal_effect(effect: &Effect) -> bool {
@@ -4879,13 +4961,50 @@ pub fn is_demonic_tutor_card(card: &CardDefinition) -> bool {
         && matches!(card.abilities.as_slice(), [spell] if is_demonic_tutor_spell(spell))
 }
 
-/// One of Tibalt's Trickery, Reckless Handling, Gamble, or Demonic Tutor (the tutor shares
-/// the family's search-to-hand resolution, without the random discard).
+/// Eladamri's Call's `FilterCard("creature card")` with `CardType.CREATURE.getPredicate()` as
+/// a library-search filter: any creature card.
+pub fn creature_card_search_filter() -> SearchLibraryFilter {
+    SearchLibraryFilter {
+        card_types: vec![CardType::Creature],
+        subtypes_any: vec![],
+        basic: None,
+    }
+}
+
+/// Eladamri's Call's spell ability: "Search your library for a creature card, reveal it, put
+/// it into your hand, then shuffle." (`SearchLibraryPutInHandEffect(new TargetCardInLibrary(
+/// filter), true, true)`: revealed; the third argument only changes the rules text);
+/// untargeted.
+pub fn is_eladamris_call_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::SearchLibraryPutInHand {
+                filter: creature_card_search_filter(),
+                reveal: true,
+            }]
+}
+
+/// Eladamri's Call: a nonlegendary {G}{W} instant whose only ability is
+/// `is_eladamris_call_spell`.
+pub fn is_eladamris_call_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Green, ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [spell] if is_eladamris_call_spell(spell))
+}
+
+/// One of Tibalt's Trickery, Reckless Handling, Gamble, Demonic Tutor, or Eladamri's Call (the
+/// tutors share the family's search-to-hand resolution, without the random discard).
 pub fn is_random_spell_card(card: &CardDefinition) -> bool {
     is_tibalts_trickery_card(card)
         || is_reckless_handling_card(card)
         || is_gamble_card(card)
         || is_demonic_tutor_card(card)
+        || is_eladamris_call_card(card)
 }
 
 /// One of the spell abilities of `is_random_spell_card`.
@@ -4894,6 +5013,7 @@ pub fn is_random_spell(ability: &Ability) -> bool {
         || is_reckless_handling_spell(ability)
         || is_gamble_spell(ability)
         || is_demonic_tutor_spell(ability)
+        || is_eladamris_call_spell(ability)
 }
 
 /// XMage's `TargetOpponent()`: exactly one opponent player. Players are not objects in any
@@ -6877,10 +6997,12 @@ fn validate_phase_channel_aura_parts(
             )
         });
     let etali_transform = is_etali_transform_ability(ability) && is_etali_card(card);
+    let vitalize = is_vitalize_spell(ability) && card.card_types == [CardType::Instant];
     if assault_parts
         && !is_aggravated_assault_ability(ability)
         && !is_flail_fanatic_sorcery_activation(card, ability)
         && !etali_transform
+        && !vitalize
     {
         return Err("sorcery-speed activation, untap-all-creatures, and additional combat-and-main-phase require exactly Aggravated Assault's shape: an untargeted activated ability with a mana cost, activated only as a sorcery, that untaps all creatures you control then adds an additional combat phase followed by an additional main phase".into());
     }

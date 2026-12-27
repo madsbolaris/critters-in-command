@@ -141,6 +141,7 @@ enum Shape {
     Reckless,
     Gamble,
     DemonicTutor,
+    EladamrisCall,
     Counter,
     Jeska,
 }
@@ -166,6 +167,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_demonic_tutor_card(card) {
         return Some(Some(Shape::DemonicTutor));
+    }
+    if crate::ir::is_eladamris_call_card(card) {
+        return Some(Some(Shape::EladamrisCall));
     }
     if crate::ir::is_counter_target_spell_card(card) {
         return Some(Some(Shape::Counter));
@@ -922,6 +926,97 @@ fn demonic_tutor_cases() -> Vec<Case> {
     ]
 }
 
+/// Eladamri's Call's cases: the Gamble world, resolved with a plain search answer: only a
+/// creature card (an artifact creature included) is tutored, revealed, the library shuffled;
+/// the search may fail to find; nothing is discarded; two copies stack and resolve in order.
+fn eladamris_call_cases() -> Vec<Case> {
+    use RsRole::*;
+    use RsStep::*;
+    let run = |players: usize, world: Vec<RsCard>, resolve: RsStep| RsScenario {
+        players,
+        world,
+        steps: vec![cast(0, 0, vec![]), resolve],
+    };
+    let tutor = |search: Option<usize>| Tutor { search };
+    // Library (from index 1 + hand size): Island, Bears, Trinket, Construct, Lion.
+    let stocked = [Island, Bears, Trinket, Construct, Lion];
+    vec![
+        (
+            "tutors-a-creature-revealed",
+            run(2, reckless_world(&[], &stocked), tutor(Some(2))),
+            vec!["effect.tutor", "filter.creature", "effect.reveal"],
+        ),
+        (
+            "tutors-an-artifact-creature",
+            run(2, reckless_world(&[Lion], &stocked), tutor(Some(5))),
+            vec!["effect.tutor", "filter.creature", "effect.no-discard"],
+        ),
+        (
+            "tutors-a-white-creature",
+            run(2, reckless_world(&[], &stocked), tutor(Some(5))),
+            vec!["effect.tutor", "filter.creature"],
+        ),
+        (
+            "noncreature-artifact-rejected",
+            run(2, reckless_world(&[], &stocked), tutor(Some(3))),
+            vec!["filter.creature"],
+        ),
+        (
+            "land-rejected",
+            run(2, reckless_world(&[], &stocked), tutor(Some(1))),
+            vec!["filter.creature"],
+        ),
+        (
+            "may-fail-to-find",
+            run(2, reckless_world(&[Lion], &stocked), tutor(None)),
+            vec!["effect.tutor", "library.fail-to-find"],
+        ),
+        (
+            "no-creature-finds-nothing",
+            run(2, reckless_world(&[], &[Island, Trinket]), tutor(None)),
+            vec!["effect.tutor", "filter.creature"],
+        ),
+        (
+            "search-hand-card-rejected",
+            run(2, reckless_world(&[Lion], &stocked), tutor(Some(1))),
+            vec!["effect.tutor"],
+        ),
+        (
+            "plain-resolution-takes-first-creature",
+            run(2, reckless_world(&[], &stocked), Resolve),
+            vec!["effect.tutor"],
+        ),
+        (
+            "random-discard-answer-rejected",
+            run(
+                2,
+                reckless_world(&[Lion], &stocked),
+                reckless(Some(3), Some(1)),
+            ),
+            vec!["effect.no-discard"],
+        ),
+        (
+            "three-players-only-the-caster-searches",
+            run(3, reckless_world(&[], &stocked), tutor(Some(2))),
+            vec!["effect.tutor", "player.controller"],
+        ),
+        (
+            "two-copies-resolve-in-order",
+            RsScenario {
+                players: 2,
+                world: reckless_world(&[UnderTest], &stocked),
+                steps: vec![
+                    cast(0, 0, vec![]),
+                    cast(1, 0, vec![]),
+                    tutor(Some(3)),
+                    tutor(Some(6)),
+                ],
+            },
+            vec!["effect.tutor", "stack.order"],
+        ),
+    ]
+}
+
 /// Gamble's cases: the same world and resolution step as Reckless Handling's, but any card is
 /// tutored (unrevealed) and the random discard never deals damage.
 fn gamble_cases() -> Vec<Case> {
@@ -1399,6 +1494,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Reckless => ("reckless-handling", reckless_cases()),
         Shape::Gamble => ("gamble", gamble_cases()),
         Shape::DemonicTutor => ("demonic-tutor", demonic_tutor_cases()),
+        Shape::EladamrisCall => ("eladamris-call", eladamris_call_cases()),
         Shape::Counter => ("counter", counter_cases()),
         Shape::Jeska => ("jeskas-will", jeska_cases()),
     };

@@ -1,0 +1,13 @@
+{
+  "card": "Eladamri's Call",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {"id": "tutor-creature", "method": "tutorsACreatureIntoHand", "semantics": ["search your library for a creature card and put it into your hand", "the spell goes to the graveyard"]},
+    {"id": "tutor-artifact-creature", "method": "tutorsAnArtifactCreatureIntoHand", "semantics": ["an artifact creature card is a creature card"]},
+    {"id": "noncreature-not-found", "method": "noncreatureCardsCannotBeFound", "semantics": ["only creature cards can be found: lands and noncreature artifacts stay in the library", "with no creature card the search finds nothing and the spell still resolves"]},
+    {"id": "reveal", "method": "tutoredCardIsRevealed", "semantics": ["the found card is revealed"]},
+    {"id": "no-discard", "method": "otherHandCardsAreKept", "semantics": ["nothing is discarded", "the other hand cards stay in hand"]},
+    {"id": "cost", "method": "costsGreenAndWhite", "semantics": ["mana cost {G}{W}", "two lands are tapped to cast it"]},
+    {"id": "instant", "method": "castInCombat", "semantics": ["instant: castable during combat"]}
+  ]
+}

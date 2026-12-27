@@ -5965,6 +5965,40 @@ impl GameState {
     /// permanent they control whose current characteristics include creature untaps through
     /// the shared untap (stun counters and can't-untap restrictions still apply), as does
     /// every unregistered legacy creature permanent they control.
+    /// Raise the Past: every creature card with mana value `maximum` or less in `controller`'s
+    /// graveyard (chosen now, in graveyard order) enters untapped under their control; the
+    /// caller queues the enters triggers once the spell has resolved.
+    fn return_creature_cards_from_graveyard(
+        &mut self,
+        controller: PlayerId,
+        maximum: u8,
+        entry_choice: &game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let graveyard = game::Zone::Graveyard(game::PlayerId::new(controller as u32));
+        let mut returned = Vec::new();
+        for card in self.game.cards_in(graveyard).to_vec() {
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if definition.card_types.contains(&CardType::Creature)
+                && definition_mana_value(definition)? <= u32::from(maximum)
+            {
+                returned.push(card);
+            }
+        }
+        for card in &returned {
+            self.enter_battlefield_without_triggers(
+                *card,
+                controller,
+                entry_choice.clone(),
+                false,
+            )?;
+        }
+        self.events.push(Event::CardsPutOntoBattlefield(returned));
+        self.sync_zone_counts()
+    }
+
     fn untap_all_controlled_creatures(&mut self, controller: PlayerId) -> Result<(), EngineError> {
         let sources = self.registered_sources();
         let mut registered = Vec::new();
@@ -8842,6 +8876,13 @@ impl GameState {
                 Effect::WinGame => self.win_game(controller)?,
                 Effect::UntapAllControlledCreatures => {
                     self.untap_all_controlled_creatures(controller)?
+                }
+                Effect::ReturnCreatureCardsFromGraveyardToBattlefield { maximum_mana_value } => {
+                    self.return_creature_cards_from_graveyard(
+                        controller,
+                        *maximum_mana_value,
+                        &entry_choice,
+                    )?
                 }
                 Effect::AdditionalCombatAndMainPhase => {
                     // XMage: "If it's somehow not a main phase when [it] resolves, all it does
