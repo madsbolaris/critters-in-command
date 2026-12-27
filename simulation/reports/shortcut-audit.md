@@ -161,3 +161,22 @@ late-game card.
 3. **Everything else (#5, #10, #11, #12, #18, #20):** tiny (Mystic Forge and the Ring draw,
    the largest part of #10, are done since Dec 22: −0.026 mean on 9,999). Etali's unsupported opponent hits
    (#8) need opponent-card semantics, not a policy change.
+
+## Metric approximations (Dec 27, `goldfish/metrics.rs`, `reports/metrics.md`)
+
+The knockout, pressure, resource, interaction and resilience metrics only observe the games.
+They do not change any policy decision or result hash. Their approximations are M1 to M8 in
+`reports/metrics.md`:
+
+- M1: passive-goldfish knockout timing is the optimistic bound, because no opponent ever
+  blocks.
+- M2: opponent life lost includes the versus opponents' own shock and fetch payments.
+- M3: lethal on board is board power against remaining life. It ignores blockers, evasion,
+  commander damage, and whether the damage can be split across opponents.
+- M4: mana spent covers spells only.
+- M5: cards drawn does not count mulligan redraws.
+- M6: removals suffered is commander casts minus "on the battlefield at game end".
+- M7: opponents cast no interaction (V3).
+- M8: columns marked "alive" average only the games still running.
+
+Open follow-up: a board-wipe recovery scenario mode for resilience.
