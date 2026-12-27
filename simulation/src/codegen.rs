@@ -587,6 +587,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
             "TriggerEvent::YouTapPermanentForColorlessMana"
         }
         TriggerEvent::YouCastColorlessSpell => "TriggerEvent::YouCastColorlessSpell",
+        TriggerEvent::CreatureEntersUnderYourControl => {
+            "TriggerEvent::CreatureEntersUnderYourControl"
+        }
     }
     .into()
 }
@@ -940,6 +943,20 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 ),
             )
         }
+        Effect::CreateTwiceThatManyTokens {
+            creature_tokens_only,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::CreateTwiceThatManyTokens {{ creature_tokens_only: {creature_tokens_only} }},"
+            ),
+        ),
+        Effect::EntersTriggersTriggerAdditionalTime => line(
+            output,
+            indent,
+            "Effect::EntersTriggersTriggerAdditionalTime,",
+        ),
         Effect::BoostSourcePerArtifactYouControl => {
             line(output, indent, "Effect::BoostSourcePerArtifactYouControl,")
         }

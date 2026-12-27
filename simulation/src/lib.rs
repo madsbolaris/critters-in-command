@@ -28,6 +28,7 @@ pub mod xmage_random_spells;
 pub mod xmage_ring_carnosaur;
 pub mod xmage_sokenzan_utopia_rex;
 pub mod xmage_spell;
+pub mod xmage_statics;
 pub mod xmage_upkeep_draw;
 pub mod xmage_urzas_saga;
 pub mod xmage_vehicle_historic;

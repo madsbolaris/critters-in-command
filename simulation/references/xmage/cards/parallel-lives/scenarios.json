@@ -1,0 +1,46 @@
+{
+  "card": "Parallel Lives",
+  "required_scenarios": [
+    {
+      "id": "one-doubler",
+      "method": "parallelLivesDoublesHalflings",
+      "semantics": [
+        "A controls Parallel Lives on the battlefield",
+        "Farmer Cotton cast for X = 1 creates 2 Halfling creature tokens for A"
+      ]
+    },
+    {
+      "id": "x-two",
+      "method": "parallelLivesDoublesXTwo",
+      "semantics": [
+        "Farmer Cotton cast for X = 2 creates 4 Halfling creature tokens"
+      ]
+    },
+    {
+      "id": "two-doublers",
+      "method": "twoParallelLivesQuadruple",
+      "semantics": [
+        "A controls two Parallel Lives",
+        "Farmer Cotton cast for X = 1 creates 4 Halfling creature tokens (2 x 2)"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsParallelLivesDoesNotDouble",
+      "semantics": [
+        "B controls Parallel Lives",
+        "A's Farmer Cotton for X = 1 creates exactly 1 Halfling",
+        "B gets no tokens"
+      ]
+    },
+    {
+      "id": "hand",
+      "method": "parallelLivesInHandDoesNothing",
+      "semantics": [
+        "Parallel Lives in A's hand (not cast) does nothing",
+        "Farmer Cotton for X = 1 creates exactly 1 Halfling"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

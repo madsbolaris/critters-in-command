@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 62,
-  "unsupported_cards": 38,
+  "supported_cards": 67,
+  "unsupported_cards": 33,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -120,9 +120,40 @@
     {
       "name": "Anointed Procession",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Anointed Procession",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTwiceThatManyTokens": {
+                  "creature_tokens_only": false
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Arcane Signet",
@@ -1840,9 +1871,45 @@
     {
       "name": "Impact Tremors",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Impact Tremors",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "CreatureEntersUnderYourControl",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DealDamage": {
+                  "player": "EachOpponent",
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Jacked Rabbit",
@@ -2110,16 +2177,73 @@
     {
       "name": "Panharmonicon",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Panharmonicon",
+        "mana_cost": [
+          {
+            "Generic": 4
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EntersTriggersTriggerAdditionalTime"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Parallel Lives",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Parallel Lives",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTwiceThatManyTokens": {
+                  "creature_tokens_only": true
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Path to Exile",
@@ -2514,9 +2638,47 @@
     {
       "name": "Seedborn Muse",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Seedborn Muse",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "SPIRIT"
+          }
+        ],
+        "power": 2,
+        "toughness": 4,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "UntapDuringUntapStep": {
+                  "condition": "OtherPlayersTurn",
+                  "card_types": [],
+                  "controller": "You"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Skullclamp",

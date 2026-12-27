@@ -1,0 +1,49 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "314e826fb153696dcb0b89fbfb63fecd18f333a07acdc745be25154bb22bab0c",
+  "adapter_source_sha256": "5eaa9f0dfa242bac5660983b1e2f99a69c635e9694693e4163d0ac3084d969f9",
+  "prompt_sha256": "eb565b03cd57f0a6bc268fe5b9969bf8c99dd488da70e3ba3a9a30393184d6f2",
+  "scenarios": {
+    "one-doubler": {
+      "method": "parallelLivesDoublesHalflings",
+      "status": "passed",
+      "semantics": [
+        "A controls Parallel Lives on the battlefield",
+        "Farmer Cotton cast for X = 1 creates 2 Halfling creature tokens for A"
+      ]
+    },
+    "x-two": {
+      "method": "parallelLivesDoublesXTwo",
+      "status": "passed",
+      "semantics": [
+        "Farmer Cotton cast for X = 2 creates 4 Halfling creature tokens"
+      ]
+    },
+    "two-doublers": {
+      "method": "twoParallelLivesQuadruple",
+      "status": "passed",
+      "semantics": [
+        "A controls two Parallel Lives",
+        "Farmer Cotton cast for X = 1 creates 4 Halfling creature tokens (2 x 2)"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsParallelLivesDoesNotDouble",
+      "status": "passed",
+      "semantics": [
+        "B controls Parallel Lives",
+        "A's Farmer Cotton for X = 1 creates exactly 1 Halfling",
+        "B gets no tokens"
+      ]
+    },
+    "hand": {
+      "method": "parallelLivesInHandDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "Parallel Lives in A's hand (not cast) does nothing",
+        "Farmer Cotton for X = 1 creates exactly 1 Halfling"
+      ]
+    }
+  }
+}

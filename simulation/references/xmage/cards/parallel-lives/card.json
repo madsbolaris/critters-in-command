@@ -1,0 +1,12 @@
+{
+  "name": "Parallel Lives",
+  "slug": "parallel-lives",
+  "xmage_class": "ParallelLives",
+  "xmage_package": "mage.cards.p",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "314e826fb153696dcb0b89fbfb63fecd18f333a07acdc745be25154bb22bab0c",
+  "generated_module": "parallel_lives",
+  "adapter_class": "CicGeneratedParallelLivesTest"
+}

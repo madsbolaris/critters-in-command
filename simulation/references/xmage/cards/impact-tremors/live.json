@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b87b687e180bb27f13726a9341064fa8054e6bcc28c18c4479aa71406cf11cd5",
+  "adapter_source_sha256": "a269eeac99ff6a291b5970a563ff03f5698c88dd42479e362ee17e0eebf7abaa",
+  "prompt_sha256": "8ced3e0180eccdfc93ab59b984dcc39ef7047337ddc9dc4ae983767ace5c0b44",
+  "scenarios": {
+    "creature": {
+      "method": "creatureEntersDealsOneToOpponent",
+      "status": "passed",
+      "semantics": [
+        "a creature entering under A's control triggers Impact Tremors",
+        "it deals 1 damage to each opponent (B: 19)",
+        "A takes no damage"
+      ]
+    },
+    "opponent-creature": {
+      "method": "opponentsCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a creature entering under B's control does not trigger A's Impact Tremors",
+        "both players stay at 20"
+      ]
+    },
+    "noncreature": {
+      "method": "noncreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a noncreature artifact entering under A's control does not trigger",
+        "a land played by A does not trigger"
+      ]
+    },
+    "tokens": {
+      "method": "creatureTokensEachTrigger",
+      "status": "passed",
+      "semantics": [
+        "Farmer Cotton entering and each Halfling creature token entering each trigger once",
+        "Food tokens do not trigger",
+        "X = 2: 3 damage in total (B: 17)"
+      ]
+    },
+    "two": {
+      "method": "twoTremorsTriggerSeparately",
+      "status": "passed",
+      "semantics": [
+        "each Impact Tremors triggers separately",
+        "one creature entering with two Tremors deals 2 (B: 18)"
+      ]
+    },
+    "hand": {
+      "method": "tremorsInHandDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "Impact Tremors in A's hand (not cast) does nothing (B: 20)"
+      ]
+    }
+  }
+}

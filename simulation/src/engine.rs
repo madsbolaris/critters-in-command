@@ -1658,14 +1658,20 @@ impl GameState {
             {
                 self.add_lore_counter(card)?;
             }
+            // Panharmonicon: triggers caused by an artifact or creature entering trigger an
+            // additional time per such effect of the triggers' controller (who controls the
+            // entering permanent for every trigger queued here).
+            let times = 1 + self.additional_entry_triggers(controller, entered_id)?;
             if !abilities_removed && let Some(definition) = self.definitions.get(&card).cloned() {
                 let queued_from = self.stack.len();
-                self.queue_source_triggers(
-                    &definition,
-                    TriggerEvent::EntersBattlefield,
-                    controller,
-                    entered_id,
-                )?;
+                for _ in 0..times {
+                    self.queue_source_triggers(
+                        &definition,
+                        TriggerEvent::EntersBattlefield,
+                        controller,
+                        entered_id,
+                    )?;
+                }
                 // An enters trigger referring to X uses the X its spell was cast with, while
                 // the card is still the object that spell became; 0 otherwise (CR 107.3m).
                 let object_id = self.game.card(card).map_err(EngineError::Game)?.object_id;
@@ -1681,12 +1687,14 @@ impl GameState {
                 // Vaultborn Tyrant's "whenever this ... enters": the source itself, whatever
                 // its power.
                 for minimum_power in this_or_another_enters_thresholds(&definition) {
-                    self.queue_source_triggers(
-                        &definition,
-                        TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power },
-                        controller,
-                        entered_id,
-                    )?;
+                    for _ in 0..times {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::ThisOrAnotherControlledCreatureEnters { minimum_power },
+                            controller,
+                            entered_id,
+                        )?;
+                    }
                 }
             }
             for watcher in &battlefield {
@@ -1700,32 +1708,109 @@ impl GameState {
                 let watcher_id = self.legacy_object_id(*watcher)?;
                 for minimum_power in controlled_creature_enters_thresholds(&definition) {
                     if self.is_creature_with_power_at_least(entered_id, minimum_power)? {
-                        self.queue_source_triggers(
-                            &definition,
-                            TriggerEvent::ControlledCreatureEnters { minimum_power },
-                            controller,
-                            watcher_id,
-                        )?;
-                    }
-                }
-                // "... or another creature with power N or greater you control enters".
-                if *watcher != card {
-                    for minimum_power in this_or_another_enters_thresholds(&definition) {
-                        if self.is_creature_with_power_at_least(entered_id, minimum_power)? {
+                        for _ in 0..times {
                             self.queue_source_triggers(
                                 &definition,
-                                TriggerEvent::ThisOrAnotherControlledCreatureEnters {
-                                    minimum_power,
-                                },
+                                TriggerEvent::ControlledCreatureEnters { minimum_power },
                                 controller,
                                 watcher_id,
                             )?;
                         }
                     }
                 }
+                // "... or another creature with power N or greater you control enters".
+                if *watcher != card {
+                    for minimum_power in this_or_another_enters_thresholds(&definition) {
+                        if self.is_creature_with_power_at_least(entered_id, minimum_power)? {
+                            for _ in 0..times {
+                                self.queue_source_triggers(
+                                    &definition,
+                                    TriggerEvent::ThisOrAnotherControlledCreatureEnters {
+                                        minimum_power,
+                                    },
+                                    controller,
+                                    watcher_id,
+                                )?;
+                            }
+                        }
+                    }
+                }
+                // Impact Tremors: "whenever a creature you control enters", whatever its power.
+                let tremors = definition.abilities.iter().any(|ability| {
+                    ability.trigger.as_ref().map(|trigger| trigger.event)
+                        == Some(TriggerEvent::CreatureEntersUnderYourControl)
+                });
+                if tremors && self.is_creature(entered_id)? {
+                    for _ in 0..times {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::CreatureEntersUnderYourControl,
+                            controller,
+                            watcher_id,
+                        )?;
+                    }
+                }
             }
         }
         Ok(())
+    }
+
+    /// Whether a battlefield permanent is currently a creature, from its characteristics under
+    /// every registered continuous effect.
+    fn is_creature(&self, permanent_id: ObjectId) -> Result<bool, EngineError> {
+        let characteristics = self.characteristics_for(&self.registered_sources(), permanent_id)?;
+        Ok(characteristics.card_types.contains(&CardType::Creature))
+    }
+
+    /// How many additional times a trigger controlled by `controller` and caused by
+    /// `entered_id` entering triggers (Panharmonicon, `Effect::EntersTriggersTriggerAdditionalTime`):
+    /// 0 unless the entered permanent is now an artifact or creature; otherwise one per
+    /// registered battlefield permanent `controller` controls with that static ability and its
+    /// abilities (including permanents that entered at the same time).
+    fn additional_entry_triggers(
+        &self,
+        controller: PlayerId,
+        entered_id: ObjectId,
+    ) -> Result<usize, EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let mut additional = 0;
+        for (source, id) in &self.registered_permanents {
+            if self.game.zone_of(*source).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                continue;
+            }
+            let object = self.game.object(*source).map_err(EngineError::Game)?;
+            if object.controller != player
+                || object.abilities_removed
+                || self.modifiers.source_abilities_removed
+                || self.modifiers.abilities_removed_from.contains(id)
+            {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(source) else {
+                continue;
+            };
+            additional += definition
+                .abilities
+                .iter()
+                .filter(|ability| {
+                    ability.kind == AbilityKind::Static
+                        && ability
+                            .effects
+                            .contains(&Effect::EntersTriggersTriggerAdditionalTime)
+                })
+                .count();
+        }
+        if additional == 0 {
+            return Ok(0);
+        }
+        let characteristics = self.characteristics_for(&self.registered_sources(), entered_id)?;
+        if characteristics.card_types.contains(&CardType::Artifact)
+            || characteristics.card_types.contains(&CardType::Creature)
+        {
+            Ok(additional)
+        } else {
+            Ok(0)
+        }
     }
 
     /// Whether a battlefield permanent is currently a creature with at least `power` power,
@@ -7801,6 +7886,10 @@ impl GameState {
         if self.definitions.is_empty() {
             return Err(EngineError::MissingDefinition);
         }
+        // A doubled token copy (several copies from one creation) is not modeled.
+        if self.token_multiplier(controller, &definition.card_types)? != 1 {
+            return Err(EngineError::UnsupportedTokenCopy);
+        }
         self.game.turn.number = u64::from(self.turn);
         let token = self
             .game
@@ -9140,6 +9229,8 @@ impl GameState {
                 // Static; never resolves from the stack.
                 Effect::SagaLoreCounters { .. }
                 | Effect::BoostSourcePerArtifactYouControl
+                | Effect::CreateTwiceThatManyTokens { .. }
+                | Effect::EntersTriggersTriggerAdditionalTime
                 | Effect::BoostColorlessCreaturesYouControl { .. }
                 | Effect::BoostCreaturesYouControl { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
@@ -9720,6 +9811,10 @@ impl GameState {
             .map_err(|_| EngineError::StaticEffectCannotResolve)?;
         let definition = token.card_definition();
         self.game.turn.number = u64::from(self.turn);
+        // Token doublers controlled by the receiver replace the creation (CR 614.1a, 616.1).
+        let amount = amount
+            .checked_mul(self.token_multiplier(receiver, &token.card_types)?)
+            .ok_or(EngineError::StaticEffectCannotResolve)?;
         let mut tokens = Vec::new();
         for _ in 0..amount {
             let created = self
@@ -9737,6 +9832,53 @@ impl GameState {
         }
         self.sync_zone_counts()?;
         Ok(tokens)
+    }
+
+    /// How many times a token creation under `receiver`'s control is multiplied by token
+    /// doublers (`Effect::CreateTwiceThatManyTokens`, XMage `CreateTwiceThatManyTokensEffect`):
+    /// 2 for each registered battlefield permanent `receiver` controls with that static ability
+    /// and its abilities (a creature-tokens-only doubler applies only if `card_types` has
+    /// Creature). Each replacement applies once to the event (CR 616.1), so they multiply.
+    fn token_multiplier(
+        &self,
+        receiver: PlayerId,
+        card_types: &[CardType],
+    ) -> Result<u16, EngineError> {
+        let player = game::PlayerId::new(receiver as u32);
+        let mut multiplier: u16 = 1;
+        for (source, id) in &self.registered_permanents {
+            if self.game.zone_of(*source).map_err(EngineError::Game)? != game::Zone::Battlefield {
+                continue;
+            }
+            let object = self.game.object(*source).map_err(EngineError::Game)?;
+            if object.controller != player
+                || object.abilities_removed
+                || self.modifiers.source_abilities_removed
+                || self.modifiers.abilities_removed_from.contains(id)
+            {
+                continue;
+            }
+            let Some(definition) = self.definitions.get(source) else {
+                continue;
+            };
+            for ability in &definition.abilities {
+                if ability.kind != AbilityKind::Static {
+                    continue;
+                }
+                for effect in &ability.effects {
+                    if let Effect::CreateTwiceThatManyTokens {
+                        creature_tokens_only,
+                    } = effect
+                        && (!creature_tokens_only || card_types.contains(&CardType::Creature))
+                    {
+                        multiplier = multiplier
+                            .checked_mul(2)
+                            .ok_or(EngineError::StaticEffectCannotResolve)?;
+                    }
+                }
+            }
+        }
+        Ok(multiplier)
     }
 
     /// A permanent spell is cast from its caster's hand (`false`), or from exile under a play

@@ -2852,7 +2852,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::SagaLoreCounters { .. }
         | Effect::SourceGainsAbility { .. }
         | Effect::SearchLibraryPutArtifactWithManaCost { .. }
-        | Effect::BoostSourcePerArtifactYouControl => {
+        | Effect::BoostSourcePerArtifactYouControl
+        | Effect::CreateTwiceThatManyTokens { .. }
+        | Effect::EntersTriggersTriggerAdditionalTime => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }

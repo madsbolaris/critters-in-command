@@ -1,0 +1,151 @@
+//! Pinned-source extraction of the entry statics and Seedborn Muse at the pinned XMage commit:
+//!
+//! - Anointed Procession ({3}{W}) and Parallel Lives ({3}{G}): `SimpleStaticAbility(new
+//!   CreateTwiceThatManyTokensEffect())`, a `CREATE_TOKEN` replacement doubling the tokens an
+//!   effect creates under the source's controller's control (`Effect::CreateTwiceThatManyTokens`).
+//!   Parallel Lives' oracle text doubles creature tokens only; the pinned XMage class reuses the
+//!   unfiltered effect. The definition follows the oracle (`creature_tokens_only: true`); the
+//!   noncreature-token case is the known divergence and is not live-verified.
+//! - Impact Tremors ({1}{R}): `EntersBattlefieldControlledTriggeredAbility(Zone.BATTLEFIELD,
+//!   new DamagePlayersEffect(Outcome.Damage, StaticValue.get(1), TargetController.OPPONENT),
+//!   StaticFilters.FILTER_PERMANENT_A_CREATURE, false)`: whenever a creature you control
+//!   enters, 1 damage to each opponent.
+//! - Panharmonicon ({4}): its card-local `PanharmoniconEffect` (`NUMBER_OF_TRIGGERS`
+//!   replacement: +1 trigger for the source controller's triggers of permanents caused by an
+//!   artifact or creature entering), `Effect::EntersTriggersTriggerAdditionalTime`.
+//! - Seedborn Muse ({3}{G}{G} 2/4 Spirit): `UntapAllDuringEachOtherPlayersUntapStepEffect(new
+//!   FilterControlledPermanent("permanents you control"))`: once per other player's untap
+//!   step, untap every permanent its controller controls that restriction effects allow
+//!   (`Effect::UntapDuringUntapStep` with no card-type filter, shared with Unwinding Clock).
+//!
+//! Each class is claimed only with its canonical name and its exact pinned source (SHA-256),
+//! so any change at the pinned commit fails closed. Sources of any other class are not claimed
+//! (`Ok(None)`).
+
+use std::collections::BTreeSet;
+
+use anyhow::{Result, bail};
+
+use crate::ir::{
+    Ability, AbilityKind, AffectedPlayer, CardDefinition, Cost, Effect, Trigger, TriggerEvent,
+    TriggerScope, TurnCondition,
+};
+use crate::xmage::verify_pinned_source;
+
+struct Pinned {
+    class: &'static str,
+    name: &'static str,
+    sha256: &'static str,
+    constructors: &'static [&'static str],
+}
+
+const PINNED: [Pinned; 5] = [
+    Pinned {
+        class: "AnointedProcession",
+        name: "Anointed Procession",
+        sha256: "f2ce172963130be035d08f834dbef4003e8c8df5c8471739ea0af5e7b1ffb3c6",
+        constructors: &["SimpleStaticAbility", "CreateTwiceThatManyTokensEffect"],
+    },
+    Pinned {
+        class: "ParallelLives",
+        name: "Parallel Lives",
+        sha256: "314e826fb153696dcb0b89fbfb63fecd18f333a07acdc745be25154bb22bab0c",
+        constructors: &["SimpleStaticAbility", "CreateTwiceThatManyTokensEffect"],
+    },
+    Pinned {
+        class: "ImpactTremors",
+        name: "Impact Tremors",
+        sha256: "b87b687e180bb27f13726a9341064fa8054e6bcc28c18c4479aa71406cf11cd5",
+        constructors: &[
+            "EntersBattlefieldControlledTriggeredAbility",
+            "DamagePlayersEffect",
+        ],
+    },
+    Pinned {
+        class: "Panharmonicon",
+        name: "Panharmonicon",
+        sha256: "8799600612b6c1def1d903d7e09d1a5e143cbab02d131b40a0ce1c2e3090dd39",
+        constructors: &["SimpleStaticAbility", "PanharmoniconEffect"],
+    },
+    Pinned {
+        class: "SeedbornMuse",
+        name: "Seedborn Muse",
+        sha256: "8fa6c0d83d980854579a72012d3897879a0c006cd65846241880c880b0cf035d",
+        constructors: &[
+            "MageInt",
+            "SimpleStaticAbility",
+            "UntapAllDuringEachOtherPlayersUntapStepEffect",
+            "FilterControlledPermanent",
+        ],
+    },
+];
+
+fn plain_static(effect: Effect) -> Ability {
+    Ability {
+        kind: AbilityKind::Static,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::None,
+        targets: vec![],
+        effects: vec![effect],
+    }
+}
+
+/// Extract one of the pinned classes, or `Ok(None)` for any other class.
+pub fn extract_statics(
+    source: &str,
+    canonical_name: &str,
+    expected_xmage_class: &str,
+    characteristics: &CardDefinition,
+) -> Result<Option<(CardDefinition, BTreeSet<String>)>> {
+    let Some(pinned) = PINNED
+        .iter()
+        .find(|pinned| pinned.class == expected_xmage_class)
+    else {
+        return Ok(None);
+    };
+    if canonical_name != pinned.name {
+        bail!("{} requires its canonical name", pinned.class);
+    }
+    verify_pinned_source(source, pinned.sha256)?;
+    let ability = match pinned.class {
+        "AnointedProcession" => plain_static(Effect::CreateTwiceThatManyTokens {
+            creature_tokens_only: false,
+        }),
+        "ParallelLives" => plain_static(Effect::CreateTwiceThatManyTokens {
+            creature_tokens_only: true,
+        }),
+        "ImpactTremors" => Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::CreatureEntersUnderYourControl,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::DealDamage {
+                player: AffectedPlayer::EachOpponent,
+                amount: 1,
+            }],
+        },
+        "Panharmonicon" => plain_static(Effect::EntersTriggersTriggerAdditionalTime),
+        "SeedbornMuse" => plain_static(Effect::UntapDuringUntapStep {
+            condition: TurnCondition::OtherPlayersTurn,
+            card_types: vec![],
+            controller: crate::ir::ControllerPredicate::You,
+        }),
+        _ => unreachable!("every pinned class is mapped"),
+    };
+    let mut card = characteristics.clone();
+    card.abilities = vec![ability];
+    Ok(Some((
+        card,
+        pinned
+            .constructors
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect(),
+    )))
+}

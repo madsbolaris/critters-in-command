@@ -243,6 +243,13 @@ pub enum TriggerEvent {
     SagaChapter {
         chapter: u8,
     },
+    /// "Whenever a creature you control enters" (XMage `EntersBattlefieldControlledTriggeredAbility(
+    /// Zone.BATTLEFIELD, effect, StaticFilters.FILTER_PERMANENT_A_CREATURE, false)`): triggers
+    /// once per creature that enters under the source's controller's control (including
+    /// creatures entering simultaneously with the source, CR 603.6a), whatever its power; the
+    /// entering permanent's card types are read right after it entered. Only valid in Impact
+    /// Tremors' shape (`is_impact_tremors_card`).
+    CreatureEntersUnderYourControl,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1254,6 +1261,27 @@ pub enum Effect {
     /// valid as the single static ability of XMage's `KarnConstructToken`
     /// (`TokenDefinition::karn_construct`).
     BoostSourcePerArtifactYouControl,
+    /// "If an effect would create one or more tokens under your control, it creates twice that
+    /// many of those tokens instead." (XMage `CreateTwiceThatManyTokensEffect`, a
+    /// `CREATE_TOKEN` replacement multiplying the event's tokens by 2 when the token's
+    /// controller is the source's controller.) While the source is on the battlefield with its
+    /// abilities, every token creation under its controller's control makes twice as many;
+    /// several such effects multiply (CR 616.1: each applies once, 2 x 2 = 4). With
+    /// `creature_tokens_only` only creature tokens are doubled (Parallel Lives' oracle text,
+    /// "one or more creature tokens"; XMage's pinned `ParallelLives` reuses the unfiltered
+    /// effect, a known divergence this definition does not copy). Only valid as the single
+    /// static ability of a token doubler (`is_token_doubler_card`).
+    CreateTwiceThatManyTokens {
+        creature_tokens_only: bool,
+    },
+    /// "If an artifact or creature entering causes a triggered ability of a permanent you
+    /// control to trigger, that ability triggers an additional time." (Panharmonicon's
+    /// card-local `PanharmoniconEffect`, a `NUMBER_OF_TRIGGERS` replacement: the trigger's
+    /// controller is the source's controller, the triggering event is an artifact or creature
+    /// entering the battlefield, and the trigger's source is a permanent on the battlefield.)
+    /// Each such effect adds one more instance. Only valid in Panharmonicon's shape
+    /// (`is_panharmonicon_card`).
+    EntersTriggersTriggerAdditionalTime,
 }
 
 /// The alternative cost of an `Effect::AlternativeCost`.
@@ -2074,6 +2102,7 @@ impl CardDefinition {
             validate_planeswalker_parts(self, ability)?;
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
+            validate_entry_statics_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
             validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -6058,6 +6087,93 @@ pub fn is_mystic_forge_card(card: &CardDefinition) -> bool {
                     )
                     && is_mystic_forge_activation(exile)
         )
+}
+
+/// Anointed Procession ({3}{W}) or Parallel Lives ({3}{G}): a nonlegendary enchantment with
+/// no subtypes whose only ability is the plain static `Effect::CreateTwiceThatManyTokens`
+/// (Parallel Lives doubles creature tokens only).
+pub fn is_token_doubler_card(card: &CardDefinition) -> bool {
+    let creature_tokens_only = match card.mana_cost.as_slice() {
+        [ManaSymbol::Generic(3), ManaSymbol::White] => false,
+        [ManaSymbol::Generic(3), ManaSymbol::Green] => true,
+        _ => return false,
+    };
+    card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [ability] if is_plain_static_ability(
+            ability,
+            &Effect::CreateTwiceThatManyTokens { creature_tokens_only }
+        ))
+}
+
+/// Panharmonicon: a nonlegendary {4} artifact whose only ability is the plain static
+/// `Effect::EntersTriggersTriggerAdditionalTime`.
+pub fn is_panharmonicon_card(card: &CardDefinition) -> bool {
+    is_plain_artifact(card, 4)
+        && matches!(card.abilities.as_slice(), [ability]
+            if is_plain_static_ability(ability, &Effect::EntersTriggersTriggerAdditionalTime))
+}
+
+/// Impact Tremors' "Whenever a creature you control enters, this enchantment deals 1 damage to
+/// each opponent.": an unconditional, controller-scoped, targetless, cost-free trigger on
+/// `CreatureEntersUnderYourControl` whose single effect is 1 damage to each opponent.
+pub fn is_impact_tremors_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::CreatureEntersUnderYourControl,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::DealDamage {
+                player: AffectedPlayer::EachOpponent,
+                amount: 1,
+            }]
+}
+
+/// Impact Tremors: a nonlegendary {1}{R} enchantment with no subtypes whose only ability is
+/// `is_impact_tremors_trigger`.
+pub fn is_impact_tremors_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Red]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(card.abilities.as_slice(), [ability] if is_impact_tremors_trigger(ability))
+}
+
+/// Whether the ability carries a part only a token doubler, Panharmonicon, or Impact Tremors
+/// may have.
+pub fn is_entry_statics_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::CreateTwiceThatManyTokens { .. } | Effect::EntersTriggersTriggerAdditionalTime
+        )
+    }) || ability
+        .trigger
+        .as_ref()
+        .is_some_and(|trigger| trigger.event == TriggerEvent::CreatureEntersUnderYourControl)
+}
+
+/// One of the token doublers, Panharmonicon, or Impact Tremors.
+pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
+    is_token_doubler_card(card) || is_panharmonicon_card(card) || is_impact_tremors_card(card)
+}
+
+fn validate_entry_statics_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_entry_statics_part(ability) && !is_entry_statics_card(card) {
+        return Err("token-doubling, additional-entry-trigger, and creature-enters damage parts require exactly a token doubler's, Panharmonicon's, or Impact Tremors' card shape".into());
+    }
+    Ok(())
 }
 
 /// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.

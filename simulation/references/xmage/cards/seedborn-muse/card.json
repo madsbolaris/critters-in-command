@@ -1,0 +1,12 @@
+{
+  "name": "Seedborn Muse",
+  "slug": "seedborn-muse",
+  "xmage_class": "SeedbornMuse",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8fa6c0d83d980854579a72012d3897879a0c006cd65846241880c880b0cf035d",
+  "generated_module": "seedborn_muse",
+  "adapter_class": "CicGeneratedSeedbornMuseTest"
+}

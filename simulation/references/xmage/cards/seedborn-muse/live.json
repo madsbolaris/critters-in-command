@@ -1,0 +1,41 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8fa6c0d83d980854579a72012d3897879a0c006cd65846241880c880b0cf035d",
+  "adapter_source_sha256": "1b58a286beadba9010342038bc1b01db31ddc058ce2e7a22e45622d4b1374004",
+  "prompt_sha256": "c0797daf7fe70cfb5e571e648bd3049908eb0eb9a31706a12a262cd92a14906d",
+  "scenarios": {
+    "all": {
+      "method": "untapsAllYourPermanentsOnOpponentsUntap",
+      "status": "passed",
+      "semantics": [
+        "during B's untap step, A's tapped creature and land both untap",
+        "checked in B's upkeep of turn 2"
+      ]
+    },
+    "tapped-source": {
+      "method": "tappedSeedbornStillUntaps",
+      "status": "passed",
+      "semantics": [
+        "Seedborn Muse itself tapped by attacking still grants the untap",
+        "Seedborn Muse untaps during B's untap step too"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsPermanentsStayTapped",
+      "status": "passed",
+      "semantics": [
+        "B's permanents tapped during B's turn 2 stay tapped through A's turn 3",
+        "Seedborn Muse only untaps permanents its controller controls"
+      ]
+    },
+    "hand": {
+      "method": "seedbornInHandDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "Seedborn Muse in A's hand (not cast) does nothing",
+        "A's tapped creature stays tapped in B's turn 2 upkeep"
+      ]
+    }
+  }
+}

@@ -28,6 +28,7 @@ mod random_spells;
 mod ring_carnosaur;
 mod spells;
 mod stash;
+mod statics;
 mod tokens;
 mod triggered;
 mod two_faced;
@@ -56,6 +57,7 @@ pub use random_spells::{RsCard, RsRole, RsScenario, RsStep, RsZone};
 pub use ring_carnosaur::{RcCard, RcRole, RcScenario, RcStep, RcZone};
 pub use spells::{SpellRole, SpellScenario, SpellStep};
 pub use stash::{StashScenario, StashStep};
+pub use statics::{EntCard, EntRole, EntScenario, EntStep, EntZone};
 pub use tokens::{CostedCard, CostedPick, CostedScenario, CostedStep};
 #[cfg(test)]
 pub(crate) use triggered::tests::mana_vault as test_mana_vault;
@@ -303,6 +305,11 @@ pub enum ScenarioAction {
     /// registered world.
     XCost {
         case: XcScenario,
+    },
+    /// Anointed Procession's and Parallel Lives' token doubling, Impact Tremors' creature-enters
+    /// damage, and Panharmonicon's additional entry triggers, in a registered world.
+    EntryStatics {
+        case: EntScenario,
     },
     Definition,
 }
@@ -613,6 +620,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(xcost) = xcost::generate(card) else {
         return scenarios;
     };
+    let Some(statics) = statics::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -637,6 +647,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(hanweir);
     scenarios.extend(etali_saga);
     scenarios.extend(xcost);
+    scenarios.extend(statics);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -695,6 +706,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // Farmer Cotton's, March of the Multitudes', and Chord of Calling's abilities belong to
         // `xcost`.
         if xcost::owns_ability(ability) || xcost::owns_card(card) {
+            continue;
+        }
+        // The token doublers', Impact Tremors', and Panharmonicon's abilities belong to
+        // `statics`.
+        if statics::owns_ability(ability) || statics::owns_card(card) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -1466,6 +1482,9 @@ pub fn execute(
     }
     if let ScenarioAction::XCost { case } = action {
         return xcost::execute(card, case);
+    }
+    if let ScenarioAction::EntryStatics { case } = action {
+        return statics::execute(card, case);
     }
     if let ScenarioAction::Spell { case } = action {
         return spells::execute(card, case);

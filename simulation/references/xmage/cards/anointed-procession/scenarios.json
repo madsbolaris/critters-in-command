@@ -1,0 +1,47 @@
+{
+  "card": "Anointed Procession",
+  "required_scenarios": [
+    {
+      "id": "one-doubler",
+      "method": "processionDoublesHalflingsAndFood",
+      "semantics": [
+        "A controls Anointed Procession on the battlefield",
+        "Farmer Cotton cast for X = 1 creates 2 Halfling tokens and 2 Food tokens for A",
+        "creature and noncreature tokens are both doubled"
+      ]
+    },
+    {
+      "id": "x-two",
+      "method": "processionDoublesXTwo",
+      "semantics": [
+        "Farmer Cotton cast for X = 2 creates 4 Halfling tokens and 4 Food tokens"
+      ]
+    },
+    {
+      "id": "two-doublers",
+      "method": "twoProcessionsQuadruple",
+      "semantics": [
+        "A controls two Anointed Processions",
+        "Farmer Cotton cast for X = 1 creates 4 Halfling tokens and 4 Food tokens (2 x 2)"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsProcessionDoesNotDouble",
+      "semantics": [
+        "B controls Anointed Procession",
+        "A's Farmer Cotton for X = 1 creates exactly 1 Halfling and 1 Food",
+        "B gets no tokens"
+      ]
+    },
+    {
+      "id": "hand",
+      "method": "processionInHandDoesNothing",
+      "semantics": [
+        "Anointed Procession in A's hand (not cast) does nothing",
+        "Farmer Cotton for X = 1 creates exactly 1 Halfling and 1 Food"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

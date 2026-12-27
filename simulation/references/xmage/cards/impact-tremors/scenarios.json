@@ -1,0 +1,55 @@
+{
+  "card": "Impact Tremors",
+  "required_scenarios": [
+    {
+      "id": "creature",
+      "method": "creatureEntersDealsOneToOpponent",
+      "semantics": [
+        "a creature entering under A's control triggers Impact Tremors",
+        "it deals 1 damage to each opponent (B: 19)",
+        "A takes no damage"
+      ]
+    },
+    {
+      "id": "opponent-creature",
+      "method": "opponentsCreatureDoesNotTrigger",
+      "semantics": [
+        "a creature entering under B's control does not trigger A's Impact Tremors",
+        "both players stay at 20"
+      ]
+    },
+    {
+      "id": "noncreature",
+      "method": "noncreatureDoesNotTrigger",
+      "semantics": [
+        "a noncreature artifact entering under A's control does not trigger",
+        "a land played by A does not trigger"
+      ]
+    },
+    {
+      "id": "tokens",
+      "method": "creatureTokensEachTrigger",
+      "semantics": [
+        "Farmer Cotton entering and each Halfling creature token entering each trigger once",
+        "Food tokens do not trigger",
+        "X = 2: 3 damage in total (B: 17)"
+      ]
+    },
+    {
+      "id": "two",
+      "method": "twoTremorsTriggerSeparately",
+      "semantics": [
+        "each Impact Tremors triggers separately",
+        "one creature entering with two Tremors deals 2 (B: 18)"
+      ]
+    },
+    {
+      "id": "hand",
+      "method": "tremorsInHandDoesNothing",
+      "semantics": [
+        "Impact Tremors in A's hand (not cast) does nothing (B: 20)"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

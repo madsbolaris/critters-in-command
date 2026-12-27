@@ -1,0 +1,50 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "f2ce172963130be035d08f834dbef4003e8c8df5c8471739ea0af5e7b1ffb3c6",
+  "adapter_source_sha256": "e02484de67c5375e155e3f1b511037b0da47dcf520ef71439c9ac20e8310b2cc",
+  "prompt_sha256": "fe48f14d1e4c0c437ca2d12ac4b815f8399696b4b60c4c6d421a92ff6cc0a146",
+  "scenarios": {
+    "one-doubler": {
+      "method": "processionDoublesHalflingsAndFood",
+      "status": "passed",
+      "semantics": [
+        "A controls Anointed Procession on the battlefield",
+        "Farmer Cotton cast for X = 1 creates 2 Halfling tokens and 2 Food tokens for A",
+        "creature and noncreature tokens are both doubled"
+      ]
+    },
+    "x-two": {
+      "method": "processionDoublesXTwo",
+      "status": "passed",
+      "semantics": [
+        "Farmer Cotton cast for X = 2 creates 4 Halfling tokens and 4 Food tokens"
+      ]
+    },
+    "two-doublers": {
+      "method": "twoProcessionsQuadruple",
+      "status": "passed",
+      "semantics": [
+        "A controls two Anointed Processions",
+        "Farmer Cotton cast for X = 1 creates 4 Halfling tokens and 4 Food tokens (2 x 2)"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsProcessionDoesNotDouble",
+      "status": "passed",
+      "semantics": [
+        "B controls Anointed Procession",
+        "A's Farmer Cotton for X = 1 creates exactly 1 Halfling and 1 Food",
+        "B gets no tokens"
+      ]
+    },
+    "hand": {
+      "method": "processionInHandDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "Anointed Procession in A's hand (not cast) does nothing",
+        "Farmer Cotton for X = 1 creates exactly 1 Halfling and 1 Food"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Impact Tremors",
+  "slug": "impact-tremors",
+  "xmage_class": "ImpactTremors",
+  "xmage_package": "mage.cards.i",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b87b687e180bb27f13726a9341064fa8054e6bcc28c18c4479aa71406cf11cd5",
+  "generated_module": "impact_tremors",
+  "adapter_class": "CicGeneratedImpactTremorsTest"
+}

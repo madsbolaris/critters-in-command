@@ -311,13 +311,27 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
                         }
                     },
                 );
-                for (types, description) in [
-                    (
-                        vec![CardType::Creature],
-                        "untap creatures instead of artifacts",
-                    ),
-                    (vec![], "untap all permanent types"),
-                ] {
+                // Seedborn Muse untaps every permanent type (no filter); Unwinding Clock only
+                // artifacts.
+                let unfiltered = matches!(
+                    effect,
+                    Effect::UntapDuringUntapStep { card_types, .. } if card_types.is_empty()
+                );
+                let edits = if unfiltered {
+                    [
+                        (vec![CardType::Artifact], "untap only artifacts"),
+                        (vec![CardType::Creature], "untap only creatures"),
+                    ]
+                } else {
+                    [
+                        (
+                            vec![CardType::Creature],
+                            "untap creatures instead of artifacts",
+                        ),
+                        (vec![], "untap all permanent types"),
+                    ]
+                };
+                for (types, description) in edits {
                     behavioral(&mut mutations, card, description, move |card| {
                         if let Effect::UntapDuringUntapStep { card_types, .. } =
                             &mut card.abilities[ability_index].effects[effect_index]
@@ -485,6 +499,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(etali_saga_mutations(card));
     mutations.extend(planeswalker_mutations(card));
     mutations.extend(xcost_mutations(card));
+    mutations.extend(entry_statics_mutations(card));
     mutations
 }
 
@@ -495,6 +510,85 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
 /// removed or replaced; Chord's searched card types, its spell becoming activated, and `{X}`
 /// dropped. Every one is behavioral: the scenarios cast, pay, resolve, activate, and fight in a
 /// real world. (March's token-spell mutations come from `token_spell_mutations`.)
+/// Behavioral mutations of the token doublers, Impact Tremors, and Panharmonicon
+/// (`ir::is_entry_statics_card`), each killed by the `statics` scenario family.
+pub fn entry_statics_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, TriggerEvent};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_entry_statics_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "remove the ability", |card| {
+        card.abilities.clear();
+    });
+    if crate::ir::is_token_doubler_card(card) {
+        behavioral(
+            &mut mutations,
+            card,
+            "flip which token types are doubled",
+            |card| {
+                if let Effect::CreateTwiceThatManyTokens {
+                    creature_tokens_only,
+                } = &mut card.abilities[0].effects[0]
+                {
+                    *creature_tokens_only = !*creature_tokens_only;
+                }
+            },
+        );
+        behavioral(
+            &mut mutations,
+            card,
+            "doubling as an activated ability",
+            |card| card.abilities[0].kind = AbilityKind::Activated,
+        );
+    }
+    if crate::ir::is_panharmonicon_card(card) {
+        behavioral(
+            &mut mutations,
+            card,
+            "additional triggers as an activated ability",
+            |card| card.abilities[0].kind = AbilityKind::Activated,
+        );
+    }
+    if crate::ir::is_impact_tremors_card(card) {
+        behavioral(&mut mutations, card, "2 damage", |card| {
+            card.abilities[0].effects[0] = Effect::DealDamage {
+                player: AffectedPlayer::EachOpponent,
+                amount: 2,
+            };
+        });
+        behavioral(&mut mutations, card, "damage its controller", |card| {
+            card.abilities[0].effects[0] = Effect::DealDamage {
+                player: AffectedPlayer::Controller,
+                amount: 1,
+            };
+        });
+        behavioral(&mut mutations, card, "opponents gain life", |card| {
+            card.abilities[0].effects[0] = Effect::ChangeLife {
+                player: AffectedPlayer::EachOpponent,
+                amount: 1,
+            };
+        });
+        for (event, description) in [
+            (
+                TriggerEvent::EntersBattlefield,
+                "trigger only on itself entering",
+            ),
+            (
+                TriggerEvent::ControlledCreatureEnters { minimum_power: 3 },
+                "trigger only on power 3 or greater",
+            ),
+        ] {
+            behavioral(&mut mutations, card, description, move |card| {
+                if let Some(trigger) = &mut card.abilities[0].trigger {
+                    trigger.event = event;
+                }
+            });
+        }
+    }
+    mutations
+}
+
 pub fn xcost_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     use crate::ir::{AffectedPlayer, Color, Keyword, TokenDefinition};
     type Edit = fn(&mut CardDefinition);

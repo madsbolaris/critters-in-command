@@ -1,0 +1,38 @@
+{
+  "card": "Seedborn Muse",
+  "required_scenarios": [
+    {
+      "id": "all",
+      "method": "untapsAllYourPermanentsOnOpponentsUntap",
+      "semantics": [
+        "during B's untap step, A's tapped creature and land both untap",
+        "checked in B's upkeep of turn 2"
+      ]
+    },
+    {
+      "id": "tapped-source",
+      "method": "tappedSeedbornStillUntaps",
+      "semantics": [
+        "Seedborn Muse itself tapped by attacking still grants the untap",
+        "Seedborn Muse untaps during B's untap step too"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsPermanentsStayTapped",
+      "semantics": [
+        "B's permanents tapped during B's turn 2 stay tapped through A's turn 3",
+        "Seedborn Muse only untaps permanents its controller controls"
+      ]
+    },
+    {
+      "id": "hand",
+      "method": "seedbornInHandDoesNothing",
+      "semantics": [
+        "Seedborn Muse in A's hand (not cast) does nothing",
+        "A's tapped creature stays tapped in B's turn 2 upkeep"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

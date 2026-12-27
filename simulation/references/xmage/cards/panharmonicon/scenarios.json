@@ -1,0 +1,54 @@
+{
+  "card": "Panharmonicon",
+  "required_scenarios": [
+    {
+      "id": "etb-twice",
+      "method": "cottonTriggersTwice",
+      "semantics": [
+        "A controls Panharmonicon",
+        "Farmer Cotton entering makes its own enters trigger trigger an additional time",
+        "X = 1: 2 Halfling tokens and 2 Food tokens"
+      ]
+    },
+    {
+      "id": "two",
+      "method": "twoPanharmoniconsThreeTimes",
+      "semantics": [
+        "each Panharmonicon adds one additional instance",
+        "X = 1 with two Panharmonicons: 3 Halflings and 3 Food"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsPanharmoniconDoesNothing",
+      "semantics": [
+        "B's Panharmonicon does not affect A's triggers",
+        "X = 1: exactly 1 Halfling and 1 Food"
+      ]
+    },
+    {
+      "id": "hand",
+      "method": "panharmoniconInHandDoesNothing",
+      "semantics": [
+        "Panharmonicon in A's hand (not cast) does nothing"
+      ]
+    },
+    {
+      "id": "other-permanent",
+      "method": "creatureEntersTremorsTriggersTwice",
+      "semantics": [
+        "a creature entering makes Impact Tremors (another permanent A controls) trigger twice",
+        "B: 18"
+      ]
+    },
+    {
+      "id": "tokens",
+      "method": "tokensEnteringTriggerTremorsTwice",
+      "semantics": [
+        "Farmer Cotton (2 triggers of Tremors) and each Halfling token (2 each) entering; Food tokens don't trigger Tremors",
+        "X = 1: Cotton's trigger twice makes 2 Halflings and 2 Food; 6 damage (B: 14)"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}
