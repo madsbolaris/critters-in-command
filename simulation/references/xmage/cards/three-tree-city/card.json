@@ -1,0 +1,12 @@
+{
+  "name": "Three Tree City",
+  "slug": "three-tree-city",
+  "xmage_class": "ThreeTreeCity",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "10a3dc2648aa0bcf39611245f5cd88270977141a7cc4d62ffdad90d2a7be32c5",
+  "generated_module": "three_tree_city",
+  "adapter_class": "CicGeneratedThreeTreeCityTest"
+}

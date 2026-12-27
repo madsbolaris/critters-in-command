@@ -175,6 +175,11 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     if crate::ir::is_mystic_forge_card(card) {
         return Some(Some(Shape::Forge));
     }
+    // Cavern of Souls' and Three Tree City's creature-type choice belongs to
+    // `conditional_mana`.
+    if crate::ir::is_conditional_mana_card(card) {
+        return Some(None);
+    }
     if card.abilities.iter().any(owns_ability) {
         return None;
     }

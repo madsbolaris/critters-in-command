@@ -1408,6 +1408,36 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 }
             ),
         ),
+        Effect::AddConditionalManaAnyColor {
+            amount,
+            condition,
+            spell_cant_be_countered,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddConditionalManaAnyColor {{ amount: {amount}, condition: {}, spell_cant_be_countered: {spell_cant_be_countered} }},",
+                match condition {
+                    crate::ir::SpellManaCondition::LegendarySpell =>
+                        "SpellManaCondition::LegendarySpell",
+                    crate::ir::SpellManaCondition::CreatureSpellOfChosenType =>
+                        "SpellManaCondition::CreatureSpellOfChosenType",
+                }
+            ),
+        ),
+        Effect::AddChosenColorManaPerCount { count } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::AddChosenColorManaPerCount {{ count: {} }},",
+                match count {
+                    crate::ir::ChosenColorManaCount::DevotionToChosenColor =>
+                        "ChosenColorManaCount::DevotionToChosenColor",
+                    crate::ir::ChosenColorManaCount::CreaturesYouControlOfChosenType =>
+                        "ChosenColorManaCount::CreaturesYouControlOfChosenType",
+                }
+            ),
+        ),
         Effect::GrantAbilityToControlledLands { ability } => {
             line(output, indent, "Effect::GrantAbilityToControlledLands {");
             line(output, indent + 1, "ability: Box::new(");

@@ -1,0 +1,67 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "497b437c479efbd3093369f0a2d67a9ab0be0445eebd628bc0786bfe8a2d8061",
+  "adapter_source_sha256": "fa28ca28a277d6af3fc9f6a79ba4aa16e1b28e5e7796c3eac592adf7f5258bdb",
+  "prompt_sha256": "6dcc95f762f51cee13c1b5234c7401d5967b61b3677e7d682e89ef6c7667a9fb",
+  "scenarios": {
+    "enters-choosing-type": {
+      "method": "cavernTapsForColorless",
+      "status": "passed",
+      "semantics": [
+        "as Cavern of Souls enters its controller chooses a creature type",
+        "{T}: Add {C} adds exactly one colorless mana"
+      ]
+    },
+    "casts-chosen-type": {
+      "method": "conditionalManaCastsChosenType",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one mana of any color: it pays a creature spell of the chosen type",
+        "the creature resolves"
+      ]
+    },
+    "pays-chosen-type-generic": {
+      "method": "conditionalManaPaysChosenTypeGeneric",
+      "status": "passed",
+      "semantics": [
+        "the conditional mana (any color) pays the generic part of a chosen-type creature spell"
+      ]
+    },
+    "cannot-cast-other-type": {
+      "method": "conditionalManaCannotCastOtherType",
+      "status": "passed",
+      "semantics": [
+        "a creature spell without the chosen type is not castable with the conditional mana"
+      ]
+    },
+    "cannot-cast-noncreature": {
+      "method": "conditionalManaCannotCastNoncreature",
+      "status": "passed",
+      "semantics": [
+        "a noncreature spell is not castable with the conditional mana"
+      ]
+    },
+    "chosen-type-spell-cant-be-countered": {
+      "method": "chosenTypeSpellCantBeCountered",
+      "status": "passed",
+      "semantics": [
+        "a creature spell cast with the conditional mana can't be countered"
+      ]
+    },
+    "colorless-paid-spell-is-countered": {
+      "method": "colorlessPaidSpellIsCountered",
+      "status": "passed",
+      "semantics": [
+        "a chosen-type spell paid with the {C} ability is countered normally"
+      ]
+    },
+    "cannot-pay-activation": {
+      "method": "conditionalManaCannotPayActivation",
+      "status": "passed",
+      "semantics": [
+        "the conditional mana can't pay an activated ability's mana cost"
+      ]
+    }
+  }
+}

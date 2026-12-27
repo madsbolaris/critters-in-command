@@ -1,0 +1,59 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3c1c2aad768dc754c4e9c023dd58c50b01d863db65b07d2d439058fde0ca1502",
+  "adapter_source_sha256": "42ac5688d8ebf2d6b3a2fb30b9d4ff0f736d1b4e673eff91a9f073845a1f4059",
+  "prompt_sha256": "44cc2264ce6efe8da84776417e8ce61ca75882e4a43e2b3ad962007da66b75c3",
+  "scenarios": {
+    "tap-for-colorless": {
+      "method": "colorlessAbilityAddsColorless",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {C} adds exactly one colorless mana"
+      ]
+    },
+    "devotion-to-green": {
+      "method": "devotionToGreen",
+      "status": "passed",
+      "semantics": [
+        "{2}, {T}: choose green: adds green mana equal to devotion to green (mana symbols in costs of permanents you control)",
+        "the {2} is paid"
+      ]
+    },
+    "devotion-to-red": {
+      "method": "devotionToRed",
+      "status": "passed",
+      "semantics": [
+        "choosing red adds red mana equal to devotion to red only"
+      ]
+    },
+    "devotion-zero-adds-nothing": {
+      "method": "devotionZeroAddsNothing",
+      "status": "passed",
+      "semantics": [
+        "choosing a color with devotion 0 adds no mana; Nykthos is tapped"
+      ]
+    },
+    "opponents-permanents-dont-count": {
+      "method": "opponentsPermanentsDontCount",
+      "status": "passed",
+      "semantics": [
+        "an opponent's permanents do not count toward your devotion"
+      ]
+    },
+    "hand-doesnt-count": {
+      "method": "cardsInHandDontCount",
+      "status": "passed",
+      "semantics": [
+        "cards in hand do not count toward devotion"
+      ]
+    },
+    "needs-two-mana": {
+      "method": "cannotActivateWithoutTwoMana",
+      "status": "passed",
+      "semantics": [
+        "the {2} cost: with only one other mana the ability is not playable"
+      ]
+    }
+  }
+}

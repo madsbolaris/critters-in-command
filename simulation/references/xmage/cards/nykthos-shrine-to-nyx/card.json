@@ -1,0 +1,12 @@
+{
+  "name": "Nykthos, Shrine to Nyx",
+  "slug": "nykthos-shrine-to-nyx",
+  "xmage_class": "NykthosShrineToNyx",
+  "xmage_package": "mage.cards.n",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "3c1c2aad768dc754c4e9c023dd58c50b01d863db65b07d2d439058fde0ca1502",
+  "generated_module": "nykthos_shrine_to_nyx",
+  "adapter_class": "CicGeneratedNykthosShrineToNyxTest"
+}

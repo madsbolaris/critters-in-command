@@ -1,0 +1,12 @@
+{
+  "name": "Cavern of Souls",
+  "slug": "cavern-of-souls",
+  "xmage_class": "CavernOfSouls",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "497b437c479efbd3093369f0a2d67a9ab0be0445eebd628bc0786bfe8a2d8061",
+  "generated_module": "cavern_of_souls",
+  "adapter_class": "CicGeneratedCavernOfSoulsTest"
+}

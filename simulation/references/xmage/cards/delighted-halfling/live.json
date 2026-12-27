@@ -1,0 +1,76 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6eef7511cd3c71aac4852c806b17b18b5a9a29f84763ef8b0adc1e9d4049943b",
+  "adapter_source_sha256": "0040f79d178635009574e657e3277c2f983ccba907f0779d191e5574b35f3c06",
+  "prompt_sha256": "53c090a26662780ca11b60ee613bbc380e9ab336849c3f4ac6d1748e3305c20e",
+  "scenarios": {
+    "tap-for-colorless": {
+      "method": "colorlessAbilityAddsColorless",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {C} adds exactly one colorless mana",
+        "it is a mana ability (no stack)"
+      ]
+    },
+    "casts-legendary-spell": {
+      "method": "conditionalManaCastsLegendarySpell",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one mana of any color: the chosen white pays a legendary spell's {W}",
+        "the legendary creature resolves"
+      ]
+    },
+    "pays-legendary-generic": {
+      "method": "conditionalManaPaysLegendaryGeneric",
+      "status": "passed",
+      "semantics": [
+        "the conditional mana (green) pays the generic part of a legendary spell",
+        "the legendary creature resolves"
+      ]
+    },
+    "cannot-cast-nonlegendary": {
+      "method": "conditionalManaCannotCastNonlegendary",
+      "status": "passed",
+      "semantics": [
+        "spend this mana only to cast a legendary spell: a nonlegendary creature is not castable with it"
+      ]
+    },
+    "legendary-spell-cant-be-countered": {
+      "method": "legendarySpellCantBeCountered",
+      "status": "passed",
+      "semantics": [
+        "a spell cast with the conditional mana can't be countered",
+        "Counterspell resolves and does nothing; the legendary creature enters"
+      ]
+    },
+    "colorless-paid-spell-is-countered": {
+      "method": "colorlessPaidSpellIsCountered",
+      "status": "passed",
+      "semantics": [
+        "a legendary spell paid with the {C} ability (not the conditional mana) is countered normally"
+      ]
+    },
+    "cannot-pay-activation": {
+      "method": "conditionalManaCannotPayActivation",
+      "status": "passed",
+      "semantics": [
+        "the conditional mana can't pay an activated ability's mana cost"
+      ]
+    },
+    "summoning-sick-cannot-tap": {
+      "method": "summoningSickHalflingCannotTap",
+      "status": "passed",
+      "semantics": [
+        "{T} abilities of a creature that entered this turn are not playable (summoning sickness)"
+      ]
+    },
+    "mana-empties": {
+      "method": "conditionalManaEmptiesBetweenSteps",
+      "status": "passed",
+      "semantics": [
+        "unused conditional mana empties at the end of the step: a legendary spell is not castable in the next main phase"
+      ]
+    }
+  }
+}

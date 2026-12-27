@@ -500,6 +500,137 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(planeswalker_mutations(card));
     mutations.extend(xcost_mutations(card));
     mutations.extend(entry_statics_mutations(card));
+    mutations.extend(conditional_mana_mutations(card));
+    mutations
+}
+
+/// Behavioral mutations of Delighted Halfling, Cavern of Souls, Nykthos, and Three Tree City
+/// (`ir::is_conditional_mana_card`), each killed by the `conditional_mana` scenario family:
+/// the conditional mana unrestricted, its condition swapped, the can't-be-countered rider
+/// dropped, two mana instead of one; the chosen-color count swapped or replaced by one mana
+/// of any color, the `{2}` cost changed; the as-enters creature-type choice removed.
+pub fn conditional_mana_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{ChosenColorManaCount, SpellManaCondition};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_conditional_mana_card(card) {
+        return mutations;
+    }
+    let Some(index) = card
+        .abilities
+        .iter()
+        .position(crate::ir::is_conditional_mana_part)
+    else {
+        return mutations;
+    };
+    let effect = card.abilities[index].effects[0].clone();
+    let mut edit = |description: &'static str, replacement: Effect| {
+        behavioral(&mut mutations, card, description, move |card| {
+            card.abilities[index].effects = vec![replacement.clone()];
+        });
+    };
+    match effect {
+        Effect::AddConditionalManaAnyColor {
+            amount,
+            condition,
+            spell_cant_be_countered,
+        } => {
+            edit(
+                "conditional mana is unrestricted",
+                Effect::AddManaAnyColor { amount },
+            );
+            edit(
+                "conditional mana condition swapped",
+                Effect::AddConditionalManaAnyColor {
+                    amount,
+                    condition: match condition {
+                        SpellManaCondition::LegendarySpell => {
+                            SpellManaCondition::CreatureSpellOfChosenType
+                        }
+                        SpellManaCondition::CreatureSpellOfChosenType => {
+                            SpellManaCondition::LegendarySpell
+                        }
+                    },
+                    spell_cant_be_countered,
+                },
+            );
+            edit(
+                "spells cast with it can be countered",
+                Effect::AddConditionalManaAnyColor {
+                    amount,
+                    condition,
+                    spell_cant_be_countered: !spell_cant_be_countered,
+                },
+            );
+            edit(
+                "two conditional mana",
+                Effect::AddConditionalManaAnyColor {
+                    amount: amount + 1,
+                    condition,
+                    spell_cant_be_countered,
+                },
+            );
+        }
+        Effect::AddChosenColorManaPerCount { count } => {
+            edit(
+                "chosen-color count swapped",
+                Effect::AddChosenColorManaPerCount {
+                    count: match count {
+                        ChosenColorManaCount::DevotionToChosenColor => {
+                            ChosenColorManaCount::CreaturesYouControlOfChosenType
+                        }
+                        ChosenColorManaCount::CreaturesYouControlOfChosenType => {
+                            ChosenColorManaCount::DevotionToChosenColor
+                        }
+                    },
+                },
+            );
+            edit(
+                "one mana of any color instead of the count",
+                Effect::AddManaAnyColor { amount: 1 },
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "the count ability costs {1}",
+                move |card| {
+                    card.abilities[index].cost = Cost::Composite(vec![
+                        Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                        Cost::TapSource,
+                    ]);
+                },
+            );
+            behavioral(
+                &mut mutations,
+                card,
+                "the count ability costs {3}",
+                move |card| {
+                    card.abilities[index].cost = Cost::Composite(vec![
+                        Cost::Mana(vec![ManaSymbol::Generic(3)]),
+                        Cost::TapSource,
+                    ]);
+                },
+            );
+        }
+        _ => {}
+    }
+    if card
+        .abilities
+        .first()
+        .is_some_and(|ability| ability.effects == [Effect::ChooseCreatureTypeAsEnters])
+    {
+        behavioral(&mut mutations, card, "no creature type is chosen", |card| {
+            card.abilities.remove(0);
+        });
+    }
+    behavioral(
+        &mut mutations,
+        card,
+        "the colorless ability is gone",
+        |card| {
+            card.abilities
+                .retain(|ability| !crate::ir::is_tap_for_colorless_ability(ability));
+        },
+    );
     mutations
 }
 

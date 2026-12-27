@@ -1,0 +1,64 @@
+{
+  "card": "Cavern of Souls",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "enters-choosing-type",
+      "method": "cavernTapsForColorless",
+      "semantics": [
+        "as Cavern of Souls enters its controller chooses a creature type",
+        "{T}: Add {C} adds exactly one colorless mana"
+      ]
+    },
+    {
+      "id": "casts-chosen-type",
+      "method": "conditionalManaCastsChosenType",
+      "semantics": [
+        "{T}: add one mana of any color: it pays a creature spell of the chosen type",
+        "the creature resolves"
+      ]
+    },
+    {
+      "id": "pays-chosen-type-generic",
+      "method": "conditionalManaPaysChosenTypeGeneric",
+      "semantics": [
+        "the conditional mana (any color) pays the generic part of a chosen-type creature spell"
+      ]
+    },
+    {
+      "id": "cannot-cast-other-type",
+      "method": "conditionalManaCannotCastOtherType",
+      "semantics": [
+        "a creature spell without the chosen type is not castable with the conditional mana"
+      ]
+    },
+    {
+      "id": "cannot-cast-noncreature",
+      "method": "conditionalManaCannotCastNoncreature",
+      "semantics": [
+        "a noncreature spell is not castable with the conditional mana"
+      ]
+    },
+    {
+      "id": "chosen-type-spell-cant-be-countered",
+      "method": "chosenTypeSpellCantBeCountered",
+      "semantics": [
+        "a creature spell cast with the conditional mana can't be countered"
+      ]
+    },
+    {
+      "id": "colorless-paid-spell-is-countered",
+      "method": "colorlessPaidSpellIsCountered",
+      "semantics": [
+        "a chosen-type spell paid with the {C} ability is countered normally"
+      ]
+    },
+    {
+      "id": "cannot-pay-activation",
+      "method": "conditionalManaCannotPayActivation",
+      "semantics": [
+        "the conditional mana can't pay an activated ability's mana cost"
+      ]
+    }
+  ]
+}

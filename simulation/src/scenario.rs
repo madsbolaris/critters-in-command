@@ -12,6 +12,7 @@ use crate::{
 
 mod activated;
 mod alt_cost_modal;
+mod conditional_mana;
 mod cube_rings;
 mod entered;
 mod etali_saga;
@@ -39,6 +40,7 @@ mod xcost;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use alt_cost_modal::{AcCard, AcRole, AcScenario, AcStep, AcZone};
+pub use conditional_mana::{CmCard, CmRole, CmScenario, CmStep, CmZone};
 pub use cube_rings::{CrRole, CrScenario, CrStep};
 pub use entered::{BeforeEntryResolution, EntersTriggerScenario, SourceEntry};
 pub use etali_saga::{EsCard, EsProbe, EsRole, EsScenario, EsStep, EsZone};
@@ -310,6 +312,11 @@ pub enum ScenarioAction {
     /// damage, and Panharmonicon's additional entry triggers, in a registered world.
     EntryStatics {
         case: EntScenario,
+    },
+    /// Delighted Halfling's and Cavern of Souls' conditional mana, Nykthos's devotion mana,
+    /// and Three Tree City's chosen-type mana, in a registered world.
+    ConditionalMana {
+        case: CmScenario,
     },
     Definition,
 }
@@ -623,6 +630,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(statics) = statics::generate(card) else {
         return scenarios;
     };
+    let Some(conditional_mana) = conditional_mana::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -648,6 +658,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(etali_saga);
     scenarios.extend(xcost);
     scenarios.extend(statics);
+    scenarios.extend(conditional_mana);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -711,6 +722,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         // The token doublers', Impact Tremors', and Panharmonicon's abilities belong to
         // `statics`.
         if statics::owns_ability(ability) || statics::owns_card(card) {
+            continue;
+        }
+        // Delighted Halfling's, Cavern of Souls', Nykthos's, and Three Tree City's abilities
+        // belong to `conditional_mana`.
+        if conditional_mana::owns_ability(ability) || conditional_mana::owns_card(card) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -1485,6 +1501,9 @@ pub fn execute(
     }
     if let ScenarioAction::EntryStatics { case } = action {
         return statics::execute(card, case);
+    }
+    if let ScenarioAction::ConditionalMana { case } = action {
+        return conditional_mana::execute(card, case);
     }
     if let ScenarioAction::Spell { case } = action {
         return spells::execute(card, case);

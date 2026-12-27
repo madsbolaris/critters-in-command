@@ -953,6 +953,7 @@ fn cast(
         x_value: None,
         reference: None,
         target_player: None,
+        cant_be_countered: false,
     });
     state.events.push(Event::SpellPutOnStack(card, controller));
     state.sync_zone_counts()?;

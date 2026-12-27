@@ -1,0 +1,73 @@
+{
+  "card": "Delighted Halfling",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "tap-for-colorless",
+      "method": "colorlessAbilityAddsColorless",
+      "semantics": [
+        "{T}: Add {C} adds exactly one colorless mana",
+        "it is a mana ability (no stack)"
+      ]
+    },
+    {
+      "id": "casts-legendary-spell",
+      "method": "conditionalManaCastsLegendarySpell",
+      "semantics": [
+        "{T}: add one mana of any color: the chosen white pays a legendary spell's {W}",
+        "the legendary creature resolves"
+      ]
+    },
+    {
+      "id": "pays-legendary-generic",
+      "method": "conditionalManaPaysLegendaryGeneric",
+      "semantics": [
+        "the conditional mana (green) pays the generic part of a legendary spell",
+        "the legendary creature resolves"
+      ]
+    },
+    {
+      "id": "cannot-cast-nonlegendary",
+      "method": "conditionalManaCannotCastNonlegendary",
+      "semantics": [
+        "spend this mana only to cast a legendary spell: a nonlegendary creature is not castable with it"
+      ]
+    },
+    {
+      "id": "legendary-spell-cant-be-countered",
+      "method": "legendarySpellCantBeCountered",
+      "semantics": [
+        "a spell cast with the conditional mana can't be countered",
+        "Counterspell resolves and does nothing; the legendary creature enters"
+      ]
+    },
+    {
+      "id": "colorless-paid-spell-is-countered",
+      "method": "colorlessPaidSpellIsCountered",
+      "semantics": [
+        "a legendary spell paid with the {C} ability (not the conditional mana) is countered normally"
+      ]
+    },
+    {
+      "id": "cannot-pay-activation",
+      "method": "conditionalManaCannotPayActivation",
+      "semantics": [
+        "the conditional mana can't pay an activated ability's mana cost"
+      ]
+    },
+    {
+      "id": "summoning-sick-cannot-tap",
+      "method": "summoningSickHalflingCannotTap",
+      "semantics": [
+        "{T} abilities of a creature that entered this turn are not playable (summoning sickness)"
+      ]
+    },
+    {
+      "id": "mana-empties",
+      "method": "conditionalManaEmptiesBetweenSteps",
+      "semantics": [
+        "unused conditional mana empties at the end of the step: a legendary spell is not castable in the next main phase"
+      ]
+    }
+  ]
+}

@@ -21,6 +21,11 @@ pub struct PlayerState {
     /// `Effect::AddRestrictedMana`). Activated abilities may spend it.
     #[serde(default)]
     pub restricted_mana: u8,
+    /// Conditional mana (`Effect::AddConditionalManaAnyColor`), one unit per mana in the order
+    /// it was produced: spent only on spells its condition allows (`plan_spell_payment`),
+    /// never on activation costs; it empties at the end of the turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditional_mana: Vec<ConditionalMana>,
     pub commander_colors: Vec<ColoredMana>,
     pub attempted_empty_draw: bool,
     pub life: i32,
@@ -33,11 +38,32 @@ impl Default for PlayerState {
             hand_cards: 0,
             mana: BTreeMap::new(),
             restricted_mana: 0,
+            conditional_mana: Vec::new(),
             commander_colors: Vec::new(),
             attempted_empty_draw: false,
             life: 40,
         }
     }
+}
+
+/// One conditional mana in a player's pool (XMage `ConditionalMana`): its color, what it may
+/// be spent on, and whether a spell it helped cast can't be countered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConditionalMana {
+    pub color: ColoredMana,
+    pub spend: ConditionalSpend,
+    pub spell_cant_be_countered: bool,
+}
+
+/// What a `ConditionalMana` may be spent on, fixed when it is produced.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConditionalSpend {
+    /// Only to cast a legendary spell (Delighted Halfling).
+    LegendarySpell,
+    /// Only to cast a creature spell of this creature type (an `ir::creature_type_key`), the
+    /// type the source had chosen when the mana was produced (Cavern of Souls' builder reads it
+    /// in `setMana`); `None` if it had none, which no spell satisfies.
+    CreatureSpellOfType(Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -249,6 +275,10 @@ pub struct StackObject {
     /// and validated as it was cast and rechecked on resolution. `None` for every other object.
     #[serde(default)]
     pub target_player: Option<PlayerId>,
+    /// This spell can't be countered because mana from a source saying so was spent to cast
+    /// it (Delighted Halfling, Cavern of Souls; `cant_be_countered`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cant_be_countered: bool,
 }
 
 /// What a triggered ability on the stack refers to (see `StackObject::reference`).
@@ -382,6 +412,12 @@ pub enum Event {
     TokenCreated(CardInstanceId, PlayerId),
     /// Restricted colorless mana was added to this player's pool (`AddRestrictedMana`).
     RestrictedManaAdded(PlayerId, u8),
+    /// Conditional mana of this color was added to this player's pool
+    /// (`AddConditionalManaAnyColor`).
+    ConditionalManaAdded(PlayerId, ColoredMana, u8),
+    /// This spell was cast with mana whose source says it can't be countered
+    /// (`AddConditionalManaAnyColor { spell_cant_be_countered: true }`).
+    SpellMadeUncounterable(CardInstanceId),
     /// This player gained control of the permanent (`GainControlOfSource`).
     ControlChanged(ObjectId, PlayerId),
     /// The permanent got +power/+toughness until end of turn (`BoostTarget`).
@@ -1079,6 +1115,7 @@ impl GameState {
                                 object: object.clone(),
                             })),
                             target_player: None,
+                            cant_be_countered: false,
                         },
                     ));
                 }
@@ -1162,6 +1199,7 @@ impl GameState {
                             x_value: None,
                             reference: None,
                             target_player: None,
+                            cant_be_countered: false,
                         },
                     ));
                 }
@@ -1257,6 +1295,7 @@ impl GameState {
                             x_value: None,
                             reference: Some(Box::new(StackReference::Activated(object.clone()))),
                             target_player: None,
+                            cant_be_countered: false,
                         },
                     ));
                 }
@@ -1471,6 +1510,7 @@ impl GameState {
                     x_value: None,
                     reference: None,
                     target_player: None,
+                    cant_be_countered: false,
                 });
                 self.events.push(Event::SpellPutOnStack(card, controller));
                 self.queue_spell_cast_triggers(card, controller)?;
@@ -1960,21 +2000,9 @@ impl GameState {
         if symbols.contains(&ManaSymbol::X) {
             return Err(EngineError::UnsupportedCost);
         }
-        let plan = plan_mana_payment(&self.players[controller].mana, &symbols)
-            .ok_or(EngineError::CannotPayMana)?;
+        let payment = self.plan_spell_payment(controller, card, &symbols)?;
         let mut next = self.clone();
-        let resources_before = next.players.clone();
-        let pool = &mut next.players[controller].mana;
-        for (color, amount) in plan {
-            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
-            *available = available
-                .checked_sub(amount)
-                .ok_or(EngineError::CannotPayMana)?;
-            if *available == 0 {
-                pool.remove(&color);
-            }
-        }
-        next.sync_player_resources(&resources_before)?;
+        let uncounterable = next.spend_spell_payment(controller, payment)?;
         match origin {
             CastOrigin::Hand => {}
             CastOrigin::Exile => next.events.push(Event::PlayedFromExile(card, controller)),
@@ -1986,6 +2014,9 @@ impl GameState {
                 .push(Event::CastFromAdventureExile(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller, None)?;
+        if uncounterable {
+            next.mark_spell_uncounterable(card)?;
+        }
         *self = next;
         Ok(())
     }
@@ -2039,7 +2070,7 @@ impl GameState {
             )
             .map_err(EngineError::Game)?;
         let mut next = self.clone();
-        next.pay_spell_cost(card, controller, &cost, convoke)?;
+        let uncounterable = next.pay_spell_cost(card, controller, &cost, convoke)?;
         match origin {
             CastOrigin::Hand => {}
             CastOrigin::Exile => next.events.push(Event::PlayedFromExile(card, controller)),
@@ -2051,6 +2082,9 @@ impl GameState {
                 .push(Event::CastFromAdventureExile(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller, Some(u16::from(x)))?;
+        if uncounterable {
+            next.mark_spell_uncounterable(card)?;
+        }
         *self = next;
         Ok(())
     }
@@ -2082,8 +2116,11 @@ impl GameState {
             )
             .map_err(EngineError::Game)?;
         let mut next = self.clone();
-        next.pay_spell_cost(spell, controller, &cost, convoke)?;
+        let uncounterable = next.pay_spell_cost(spell, controller, &cost, convoke)?;
         next.cast_spell_with_x(spell, controller, choice, x.map(u16::from))?;
+        if uncounterable {
+            next.mark_spell_uncounterable(spell)?;
+        }
         *self = next;
         Ok(())
     }
@@ -2102,7 +2139,7 @@ impl GameState {
         controller: PlayerId,
         cost: &game::CastingCost,
         convoke: &[ConvokeTap],
-    ) -> Result<(), EngineError> {
+    ) -> Result<bool, EngineError> {
         let mut symbols = cost.symbols.clone();
         if cost.additional_generic > 0 {
             symbols.push(ManaSymbol::Generic(
@@ -2183,20 +2220,8 @@ impl GameState {
                 tapped.push((creature, tap.creature));
             }
         }
-        let plan = plan_mana_payment(&self.players[controller].mana, &symbols)
-            .ok_or(EngineError::CannotPayMana)?;
-        let resources_before = self.players.clone();
-        let pool = &mut self.players[controller].mana;
-        for (color, amount) in plan {
-            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
-            *available = available
-                .checked_sub(amount)
-                .ok_or(EngineError::CannotPayMana)?;
-            if *available == 0 {
-                pool.remove(&color);
-            }
-        }
-        self.sync_player_resources(&resources_before)?;
+        let payment = self.plan_spell_payment(controller, card, &symbols)?;
+        let uncounterable = self.spend_spell_payment(controller, payment)?;
         for (creature, id) in tapped {
             self.game.tap(creature).map_err(EngineError::Game)?;
             if let Some(permanent) = self.permanents.get_mut(&id) {
@@ -2205,7 +2230,7 @@ impl GameState {
             self.events.push(Event::PermanentTapped(id));
             self.events.push(Event::ConvokeTapped(card, id));
         }
-        Ok(())
+        Ok(uncounterable)
     }
 
     fn put_permanent_spell_on_stack(
@@ -2234,6 +2259,7 @@ impl GameState {
             x_value,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.queue_spell_cast_triggers(card, controller)?;
@@ -2318,6 +2344,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         self.events.push(Event::SpellPutOnStack(spell, controller));
         self.queue_spell_cast_triggers(spell, controller)?;
@@ -2455,6 +2482,7 @@ impl GameState {
             x_value: x,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.queue_ward_triggers(next.stack.len() - 1)?;
@@ -2580,6 +2608,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: choice.opponent,
+            cant_be_countered: false,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         if let Some(opponent) = choice.opponent {
@@ -2727,6 +2756,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         next.events.push(Event::SpellPutOnStack(spell, controller));
         next.queue_spell_cast_triggers(spell, controller)?;
@@ -3602,6 +3632,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.queue_spell_cast_triggers(card, controller)
@@ -3890,6 +3921,7 @@ impl GameState {
                     x_value: None,
                     reference: Some(Box::new(StackReference::Died(died.clone()))),
                     target_player: None,
+                    cant_be_countered: false,
                 });
                 self.events.push(Event::AbilityPutOnStack(ability_index));
             }
@@ -5021,7 +5053,9 @@ impl GameState {
             let produced = self.events[events_before..].iter().any(|event| {
                 matches!(
                     event,
-                    Event::ManaAdded(_, _, amount) | Event::RestrictedManaAdded(_, amount)
+                    Event::ManaAdded(_, _, amount)
+                        | Event::RestrictedManaAdded(_, amount)
+                        | Event::ConditionalManaAdded(_, _, amount)
                         if *amount > 0
                 )
             });
@@ -5060,6 +5094,7 @@ impl GameState {
                 x_value: None,
                 reference: None,
                 target_player: None,
+                cant_be_countered: false,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
             self.queue_activation_triggers(self.stack.len() - 1)?;
@@ -5574,6 +5609,7 @@ impl GameState {
                 x_value: None,
                 reference: None,
                 target_player: None,
+                cant_be_countered: false,
             });
             self.events.push(Event::AbilityPutOnStack(ability_index));
         }
@@ -5620,6 +5656,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         self.events.push(Event::ModeChosen(source_id, choice.mode));
         self.queue_ward_triggers(self.stack.len() - 1)
@@ -5742,6 +5779,7 @@ impl GameState {
                         x_value: None,
                         reference: None,
                         target_player: None,
+                        cant_be_countered: false,
                     });
                     next.events.push(Event::AbilityPutOnStack(ability_index));
                 }
@@ -6144,6 +6182,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         next.events.push(Event::AbilityPutOnStack(ability_index));
         next.queue_activation_triggers(next.stack.len() - 1)?;
@@ -6409,14 +6448,15 @@ impl GameState {
     /// (`Effect::CantBeCounteredSource`; XMage `CantBeCounteredSourceEffect` stops any
     /// `COUNTER` event for that spell while it is on the stack).
     fn cant_be_countered(&self, object: &StackObject) -> bool {
-        object.spell_card.is_some_and(|spell| {
-            self.definitions.get(&spell).is_some_and(|definition| {
-                definition.abilities.iter().any(|ability| {
-                    ability.kind == AbilityKind::Static
-                        && ability.effects.contains(&Effect::CantBeCounteredSource)
+        object.cant_be_countered
+            || object.spell_card.is_some_and(|spell| {
+                self.definitions.get(&spell).is_some_and(|definition| {
+                    definition.abilities.iter().any(|ability| {
+                        ability.kind == AbilityKind::Static
+                            && ability.effects.contains(&Effect::CantBeCounteredSource)
+                    })
                 })
             })
-        })
     }
 
     /// Counter the top stack object. A spell that can't be countered stays on the stack
@@ -6789,6 +6829,7 @@ impl GameState {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         next.events.push(Event::AdventureCast(card, controller));
         next.events.push(Event::SpellPutOnStack(card, controller));
@@ -6904,6 +6945,10 @@ impl GameState {
             }
         }
         self.attacking.clear();
+        // Conditional mana empties with the pool (CR 500.4).
+        for player in &mut self.players {
+            player.conditional_mana.clear();
+        }
         self.turn += 1;
         self.active_player = if self.definitions.is_empty() {
             (self.active_player + 1) % self.players.len()
@@ -8049,6 +8094,7 @@ impl GameState {
             x_value: None,
             reference: Some(Box::new(StackReference::SourceCard(card))),
             target_player: None,
+            cant_be_countered: false,
         });
         next.events.push(Event::AbilityPutOnStack(ability_index));
         next.queue_activation_triggers(next.stack.len() - 1)?;
@@ -9356,6 +9402,53 @@ impl GameState {
                 }
                 Effect::AddRestrictedMana { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
+                }
+                Effect::AddConditionalManaAnyColor {
+                    amount,
+                    condition,
+                    spell_cant_be_countered,
+                } => {
+                    let color = mana_choice.ok_or(EngineError::MissingManaChoice)?;
+                    if color == ColoredMana::Colorless {
+                        return Err(EngineError::InvalidManaChoice);
+                    }
+                    let spend = match condition {
+                        crate::ir::SpellManaCondition::LegendarySpell => {
+                            ConditionalSpend::LegendarySpell
+                        }
+                        crate::ir::SpellManaCondition::CreatureSpellOfChosenType => {
+                            ConditionalSpend::CreatureSpellOfType(
+                                self.source_chosen_creature_type(source_id),
+                            )
+                        }
+                    };
+                    let unit = ConditionalMana {
+                        color,
+                        spend,
+                        spell_cant_be_countered: *spell_cant_be_countered,
+                    };
+                    let pool = &mut self.players[controller].conditional_mana;
+                    for _ in 0..*amount {
+                        pool.push(unit.clone());
+                    }
+                    self.events
+                        .push(Event::ConditionalManaAdded(controller, color, *amount));
+                }
+                Effect::AddChosenColorManaPerCount { count } => {
+                    let amount =
+                        self.chosen_color_mana_count(controller, source_id, *count, mana_choice)?;
+                    if amount > 0 {
+                        let color = mana_choice.ok_or(EngineError::MissingManaChoice)?;
+                        if color == ColoredMana::Colorless {
+                            return Err(EngineError::InvalidManaChoice);
+                        }
+                        let pool = self.players[controller].mana.entry(color).or_default();
+                        *pool = pool
+                            .checked_add(amount)
+                            .ok_or(EngineError::ArithmeticOverflow)?;
+                        self.events
+                            .push(Event::ManaAdded(controller, color, amount));
+                    }
                 }
                 // A modal ability resolves only its chosen mode (`push_modal_trigger`).
                 Effect::Modal { .. } => return Err(EngineError::MissingModeChoice),
@@ -10799,6 +10892,252 @@ impl GameState {
         }
         Ok(())
     }
+    /// The creature type (`ir::creature_type_key`) the registered card of battlefield object
+    /// `source_id` last chose as it entered (`chosen_creature_types`), if any.
+    fn source_chosen_creature_type(&self, source_id: ObjectId) -> Option<String> {
+        self.registered_permanents
+            .iter()
+            .find_map(|(card, id)| (*id == source_id).then_some(card))
+            .and_then(|card| self.chosen_creature_types.get(card))
+            .cloned()
+    }
+
+    /// The registered battlefield permanents `controller` controls, or `UnmodeledManaCount` if
+    /// they control an unregistered (legacy) permanent, whose characteristics are unknown.
+    fn controlled_registered_permanents(
+        &self,
+        controller: PlayerId,
+    ) -> Result<Vec<(CardInstanceId, ObjectId)>, EngineError> {
+        let registered: BTreeSet<ObjectId> = self.registered_permanents.values().copied().collect();
+        if self
+            .permanents
+            .iter()
+            .any(|(id, permanent)| permanent.controller == controller && !registered.contains(id))
+        {
+            return Err(EngineError::UnmodeledManaCount);
+        }
+        let mut controlled = Vec::new();
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card).map_err(EngineError::Game)? == game::Zone::Battlefield
+                && self
+                    .permanents
+                    .get(id)
+                    .is_some_and(|permanent| permanent.controller == controller)
+            {
+                controlled.push((*card, *id));
+            }
+        }
+        Ok(controlled)
+    }
+
+    /// `controller`'s devotion to `color` (CR 700.5, XMage `DevotionCount`): the mana symbols
+    /// of that color among the mana costs of permanents they control (the face that is up;
+    /// tokens have none). Phyrexian green counts as green; no hybrid symbol is representable.
+    fn devotion(&self, controller: PlayerId, color: ColoredMana) -> Result<u8, EngineError> {
+        let mut total: u8 = 0;
+        for (card, _) in self.controlled_registered_permanents(controller)? {
+            if self.token_definitions.contains_key(&card) {
+                continue;
+            }
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            for symbol in &definition.mana_cost {
+                let counts = match symbol {
+                    ManaSymbol::White => color == ColoredMana::White,
+                    ManaSymbol::Blue => color == ColoredMana::Blue,
+                    ManaSymbol::Black => color == ColoredMana::Black,
+                    ManaSymbol::Red => color == ColoredMana::Red,
+                    ManaSymbol::Green | ManaSymbol::PhyrexianGreen => color == ColoredMana::Green,
+                    _ => false,
+                };
+                if counts {
+                    total = total
+                        .checked_add(1)
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    /// The creatures `controller` controls whose current subtypes include `chosen` (an
+    /// `ir::creature_type_key`); `None` (no type chosen) counts none.
+    fn creatures_of_chosen_type(
+        &self,
+        controller: PlayerId,
+        chosen: Option<&str>,
+    ) -> Result<u8, EngineError> {
+        let Some(chosen) = chosen else {
+            return Ok(0);
+        };
+        let sources = self.registered_sources();
+        let mut total: u8 = 0;
+        for (_, id) in self.controlled_registered_permanents(controller)? {
+            let characteristics = self.characteristics_for(&sources, id)?;
+            if characteristics.card_types.contains(&CardType::Creature)
+                && characteristics
+                    .subtypes
+                    .iter()
+                    .any(|subtype| crate::ir::creature_type_key(subtype) == Some(chosen))
+            {
+                total = total
+                    .checked_add(1)
+                    .ok_or(EngineError::ArithmeticOverflow)?;
+            }
+        }
+        Ok(total)
+    }
+
+    /// The amount `Effect::AddChosenColorManaPerCount` adds for source `source_id`: the
+    /// controller's devotion to the chosen color, or the creatures they control of the
+    /// source's chosen creature type (counted as the ability resolves).
+    fn chosen_color_mana_count(
+        &self,
+        controller: PlayerId,
+        source_id: ObjectId,
+        count: crate::ir::ChosenColorManaCount,
+        mana_choice: Option<ColoredMana>,
+    ) -> Result<u8, EngineError> {
+        match count {
+            crate::ir::ChosenColorManaCount::DevotionToChosenColor => {
+                let color = mana_choice.ok_or(EngineError::MissingManaChoice)?;
+                self.devotion(controller, color)
+            }
+            crate::ir::ChosenColorManaCount::CreaturesYouControlOfChosenType => {
+                let chosen = self.source_chosen_creature_type(source_id);
+                self.creatures_of_chosen_type(controller, chosen.as_deref())
+            }
+        }
+    }
+
+    /// Plan paying a spell's mana `symbols` for `card` (CR 601.2g-h). Conditional mana the
+    /// spell may spend (`ConditionalSpend`: a legendary spell; a creature spell with the
+    /// chosen creature type in its printed subtypes) is the least flexible, so it is spent
+    /// first, in pool order: on colored symbols of its color, then on generic mana; the rest
+    /// is planned from the pool (`plan_mana_payment`). Restricted Powerstone mana is never
+    /// spent on spells. Returns the pool plan, the conditional units spent (pool indices,
+    /// ascending), and whether any of them makes the spell uncounterable.
+    fn plan_spell_payment(
+        &self,
+        controller: PlayerId,
+        card: CardInstanceId,
+        symbols: &[ManaSymbol],
+    ) -> Result<SpellPayment, EngineError> {
+        let player = self
+            .players
+            .get(controller)
+            .ok_or(EngineError::UnknownPlayer)?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        let qualifies = |spend: &ConditionalSpend| match spend {
+            ConditionalSpend::LegendarySpell => definition
+                .supertypes
+                .contains(&crate::ir::Supertype::Legendary),
+            ConditionalSpend::CreatureSpellOfType(Some(chosen)) => {
+                crate::ir::is_creature_card_of_type(definition, chosen)
+            }
+            ConditionalSpend::CreatureSpellOfType(None) => false,
+        };
+        let mut available: Vec<usize> = player
+            .conditional_mana
+            .iter()
+            .enumerate()
+            .filter(|(_, unit)| qualifies(&unit.spend))
+            .map(|(index, _)| index)
+            .collect();
+        let mut spent = Vec::new();
+        let mut rest = Vec::new();
+        let mut generic: u32 = 0;
+        for symbol in symbols {
+            match symbol {
+                ManaSymbol::Generic(amount) => {
+                    generic = generic
+                        .checked_add(u32::from(*amount))
+                        .ok_or(EngineError::ArithmeticOverflow)?;
+                }
+                colored => {
+                    let color = ColoredMana::try_from(*colored).ok();
+                    let unit = available.iter().position(|index| {
+                        Some(player.conditional_mana[*index].color) == color
+                            && color != Some(ColoredMana::Colorless)
+                    });
+                    match unit {
+                        Some(position) => spent.push(available.remove(position)),
+                        None => rest.push(*colored),
+                    }
+                }
+            }
+        }
+        while generic > 0 && !available.is_empty() {
+            spent.push(available.remove(0));
+            generic -= 1;
+        }
+        if generic > 0 {
+            rest.push(ManaSymbol::Generic(
+                u8::try_from(generic).map_err(|_| EngineError::ArithmeticOverflow)?,
+            ));
+        }
+        if rest.contains(&ManaSymbol::PhyrexianGreen) {
+            return Err(EngineError::UnsupportedPhyrexianMana);
+        }
+        let pool = plan_mana_payment(&player.mana, &rest).ok_or(EngineError::CannotPayMana)?;
+        spent.sort_unstable();
+        let cant_be_countered = spent
+            .iter()
+            .any(|index| player.conditional_mana[*index].spell_cant_be_countered);
+        Ok(SpellPayment {
+            pool,
+            conditional: spent,
+            cant_be_countered,
+        })
+    }
+
+    /// Spend a `plan_spell_payment` plan from `controller`'s pool (the shared game's pool
+    /// follows through `sync_player_resources`). Returns whether the spell can't be countered.
+    fn spend_spell_payment(
+        &mut self,
+        controller: PlayerId,
+        payment: SpellPayment,
+    ) -> Result<bool, EngineError> {
+        let resources_before = self.players.clone();
+        let player = &mut self.players[controller];
+        for index in payment.conditional.iter().rev() {
+            if *index >= player.conditional_mana.len() {
+                return Err(EngineError::CannotPayMana);
+            }
+            player.conditional_mana.remove(*index);
+        }
+        let pool = &mut player.mana;
+        for (color, amount) in payment.pool {
+            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
+            *available = available
+                .checked_sub(amount)
+                .ok_or(EngineError::CannotPayMana)?;
+            if *available == 0 {
+                pool.remove(&color);
+            }
+        }
+        self.sync_player_resources(&resources_before)?;
+        Ok(payment.cant_be_countered)
+    }
+
+    /// The spell `card` just put on the stack can't be countered (`SpellPayment`).
+    fn mark_spell_uncounterable(&mut self, card: CardInstanceId) -> Result<(), EngineError> {
+        let object = self
+            .stack
+            .iter_mut()
+            .rev()
+            .find(|object| object.spell_card == Some(card))
+            .ok_or(EngineError::EmptyStack)?;
+        object.cant_be_countered = true;
+        self.events.push(Event::SpellMadeUncounterable(card));
+        Ok(())
+    }
+
     fn validate_mana_choice(
         &self,
         controller: PlayerId,
@@ -10807,10 +11146,25 @@ impl GameState {
     ) -> Result<(), EngineError> {
         for effect in effects {
             match effect {
-                Effect::AddManaAnyColor { .. } => match mana_choice {
-                    None => return Err(EngineError::MissingManaChoice),
+                Effect::AddManaAnyColor { .. } | Effect::AddConditionalManaAnyColor { .. } => {
+                    match mana_choice {
+                        None => return Err(EngineError::MissingManaChoice),
+                        Some(ColoredMana::Colorless) => {
+                            return Err(EngineError::InvalidManaChoice);
+                        }
+                        Some(_) => {}
+                    }
+                }
+                // Nykthos always asks for the color (`NykthosDynamicManaEffect.produceMana`).
+                // Three Tree City asks only if it would add mana (it returns before choosing
+                // when no creature of the chosen type is controlled), so a missing choice is
+                // rejected as it resolves, only if the count is positive.
+                Effect::AddChosenColorManaPerCount { count } => match mana_choice {
                     Some(ColoredMana::Colorless) => return Err(EngineError::InvalidManaChoice),
                     Some(_) => {}
+                    None if *count
+                        == crate::ir::ChosenColorManaCount::CreaturesYouControlOfChosenType => {}
+                    None => return Err(EngineError::MissingManaChoice),
                 },
                 Effect::AddManaChoice { choices, .. } => {
                     let color = mana_choice.ok_or(EngineError::MissingManaChoice)?;
@@ -11018,6 +11372,13 @@ fn cost_mana_symbols(cost: &Cost) -> Vec<ManaSymbol> {
         Cost::Composite(costs) => costs.iter().flat_map(cost_mana_symbols).collect(),
         _ => Vec::new(),
     }
+}
+
+/// A spell's planned mana payment (`GameState::plan_spell_payment`).
+struct SpellPayment {
+    pool: Vec<(ColoredMana, u8)>,
+    conditional: Vec<usize>,
+    cant_be_countered: bool,
 }
 
 /// Deterministic mana payment shared by validation and payment: colored (and `{C}`) symbols
@@ -11311,6 +11672,9 @@ pub enum EngineError {
     /// mana ability this engine cannot enumerate) or no land can produce anything; fails
     /// closed.
     UnmodeledLandManaTypes,
+    /// A devotion or creatures-of-the-chosen-type count with an unregistered permanent on the
+    /// battlefield, whose characteristics are unknown.
+    UnmodeledManaCount,
     /// Command Beacon found two of the controller's commanders in the command zone (partner):
     /// XMage asks which to return, a choice this engine does not model; fails closed.
     AmbiguousCommander,
@@ -14175,6 +14539,7 @@ mod activated_resolution_tests {
             x_value: None,
             reference: None,
             target_player: None,
+            cant_be_countered: false,
         });
         assert_eq!(state.resolve_top(None), Err(EngineError::MissingTarget));
         state.stack[0].targets = vec![5];

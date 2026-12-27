@@ -11,6 +11,7 @@ pub mod scenario;
 pub mod verifier;
 pub mod xmage;
 pub mod xmage_alt_cost_modal;
+pub mod xmage_conditional_mana;
 pub mod xmage_cube_rings;
 pub mod xmage_etali;
 pub mod xmage_etb_tokens;

@@ -430,6 +430,7 @@ fn run(
                 x_value: None,
                 reference: None,
                 target_player: None,
+                cant_be_countered: false,
             });
             state.events.push(Event::SpellPutOnStack(source, 0));
             state.sync_zone_counts()?;

@@ -577,6 +577,26 @@ pub enum Effect {
         amount: u8,
         restriction: ManaRestriction,
     },
+    /// Add `amount` mana of one color (chosen as the mana ability resolves) that can be spent
+    /// only to cast a spell `condition` allows (XMage `ConditionalAnyColorManaAbility(new
+    /// TapSourceCost(), amount, <card-local ConditionalManaBuilder>, true)`). With
+    /// `spell_cant_be_countered`, a spell cast with any of this mana can't be countered (the
+    /// card's watcher + `ContinuousRuleModifyingEffect` stopping `COUNTER`). It sits in a
+    /// separate conditional part of the pool, empties with the pool, and never pays an
+    /// activation cost. Only valid in Delighted Halfling's and Cavern of Souls' shapes
+    /// (`is_conditional_mana_card`).
+    AddConditionalManaAnyColor {
+        amount: u8,
+        condition: SpellManaCondition,
+        spell_cant_be_countered: bool,
+    },
+    /// "Choose a color. Add an amount of mana of that color equal to `count`." (Nykthos's
+    /// `NykthosDynamicManaEffect`, Three Tree City's `ThreeTreeCityManaEffect`). The color is
+    /// the mana choice; a count of zero adds nothing. Only valid in Nykthos's and Three Tree
+    /// City's shapes (`is_conditional_mana_card`).
+    AddChosenColorManaPerCount {
+        count: ChosenColorManaCount,
+    },
     AddCountersToSource {
         counter: CounterType,
         amount: u8,
@@ -1101,7 +1121,8 @@ pub enum Effect {
     /// answer (`engine::GameState::queue_creature_type_choice`) is required as the permanent
     /// enters and must be one of XMage's creature types (`creature_type_key`); it is
     /// remembered for that object only (a new object after any zone change chooses again).
-    /// Only valid as Belbe's Portal's first ability (`is_belbes_portal_card`).
+    /// Only valid as Belbe's Portal's first ability (`is_belbes_portal_card`) and as Cavern of
+    /// Souls' and Three Tree City's first ability (`is_conditional_mana_card`).
     ChooseCreatureTypeAsEnters,
     /// "You may put a creature card of the chosen type from your hand onto the battlefield."
     /// (XMage `PutCardFromHandOntoBattlefieldEffect(FilterCreatureCard + ChosenSubtypePredicate)`):
@@ -1330,6 +1351,28 @@ pub enum ManaRestriction {
     /// Powerstone mana (XMage `PowerstoneTokenManaCondition`): can't be spent to cast a
     /// nonartifact spell. Activated abilities and artifact spells may spend it.
     NoNonartifactSpells,
+}
+
+/// What conditional mana (`Effect::AddConditionalManaAnyColor`) may be spent on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpellManaCondition {
+    /// Delighted Halfling's `DelightedHalflingManaCondition`: only to cast a spell that is
+    /// legendary (never an activated ability).
+    LegendarySpell,
+    /// Cavern of Souls' `CavernOfSoulsManaCondition`: only to cast a creature spell with the
+    /// creature type the source chose as it entered (read when the mana is produced).
+    CreatureSpellOfChosenType,
+}
+
+/// The amount `Effect::AddChosenColorManaPerCount` adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChosenColorManaCount {
+    /// Nykthos: your devotion to the chosen color (XMage `DevotionCount`: the mana symbols of
+    /// that color in the mana costs of permanents you control).
+    DevotionToChosenColor,
+    /// Three Tree City: the number of creatures you control of the creature type the source
+    /// chose as it entered (`ChosenSubtypePredicate.TRUE`).
+    CreaturesYouControlOfChosenType,
 }
 
 /// A token's copiable characteristics as XMage's `TokenImpl` subclass defines them (name,
@@ -2103,6 +2146,7 @@ impl CardDefinition {
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_entry_statics_parts(self, ability)?;
+            validate_conditional_mana_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
             validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -5919,6 +5963,8 @@ fn effect_adds_mana(effect: &Effect) -> bool {
         | Effect::AddManaCommanderIdentity { .. }
         | Effect::AddManaForEachControlledPermanent { .. }
         | Effect::AddRestrictedMana { .. }
+        | Effect::AddConditionalManaAnyColor { .. }
+        | Effect::AddChosenColorManaPerCount { .. }
         | Effect::AddManaToEnchantedPermanentController { .. }
         | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
         | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => true,
@@ -6169,6 +6215,148 @@ pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
     is_token_doubler_card(card) || is_panharmonicon_card(card) || is_impact_tremors_card(card)
 }
 
+/// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell
+/// can't be countered." (`ConditionalAnyColorManaAbility(new TapSourceCost(), 1, builder,
+/// true)`): an unconditional targetless `{T}` mana ability adding one conditional mana.
+pub fn is_conditional_any_color_mana_ability(
+    ability: &Ability,
+    condition: SpellManaCondition,
+) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::TapSource
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::AddConditionalManaAnyColor {
+                amount: 1,
+                condition,
+                spell_cant_be_countered: true,
+            }]
+}
+
+/// "{2}, {T}: Choose a color. Add an amount of mana of that color equal to <count>."
+/// (`ActivatedManaAbilityImpl(Zone.BATTLEFIELD, effect, new GenericManaCost(2))` then
+/// `TapSourceCost`).
+pub fn is_chosen_color_count_mana_ability(ability: &Ability, count: ChosenColorManaCount) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                Cost::TapSource,
+            ])
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::AddChosenColorManaPerCount { count }]
+}
+
+fn is_plain_land(card: &CardDefinition, legendary: bool) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes
+            == if legendary {
+                vec![Supertype::Legendary]
+            } else {
+                vec![]
+            }
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+}
+
+/// Delighted Halfling: a nonlegendary {G} 1/2 Halfling Citizen creature with exactly `{T}: Add
+/// {C}` and the legendary-spell conditional any-color mana ability.
+pub fn is_delighted_halfling_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Green]
+        && card.power == 1
+        && card.toughness == 2
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [colorless, conditional] if is_tap_for_colorless_ability(colorless)
+                && is_conditional_any_color_mana_ability(
+                    conditional,
+                    SpellManaCondition::LegendarySpell,
+                )
+        )
+}
+
+/// Cavern of Souls: a nonlegendary land with exactly the as-enters creature-type choice,
+/// `{T}: Add {C}`, and the chosen-type creature-spell conditional any-color mana ability.
+pub fn is_cavern_of_souls_card(card: &CardDefinition) -> bool {
+    is_plain_land(card, false)
+        && matches!(
+            card.abilities.as_slice(),
+            [choose, colorless, conditional]
+                if is_plain_static_ability(choose, &Effect::ChooseCreatureTypeAsEnters)
+                    && is_tap_for_colorless_ability(colorless)
+                    && is_conditional_any_color_mana_ability(
+                        conditional,
+                        SpellManaCondition::CreatureSpellOfChosenType,
+                    )
+        )
+}
+
+/// Nykthos, Shrine to Nyx: a legendary land with exactly `{T}: Add {C}` and `{2}, {T}:` mana
+/// of a chosen color equal to your devotion to it.
+pub fn is_nykthos_card(card: &CardDefinition) -> bool {
+    is_plain_land(card, true)
+        && matches!(
+            card.abilities.as_slice(),
+            [colorless, devotion] if is_tap_for_colorless_ability(colorless)
+                && is_chosen_color_count_mana_ability(
+                    devotion,
+                    ChosenColorManaCount::DevotionToChosenColor,
+                )
+        )
+}
+
+/// Three Tree City: a legendary land with exactly the as-enters creature-type choice, `{T}:
+/// Add {C}`, and `{2}, {T}:` mana of a chosen color equal to the number of creatures you
+/// control of the chosen type.
+pub fn is_three_tree_city_card(card: &CardDefinition) -> bool {
+    is_plain_land(card, true)
+        && matches!(
+            card.abilities.as_slice(),
+            [choose, colorless, count]
+                if is_plain_static_ability(choose, &Effect::ChooseCreatureTypeAsEnters)
+                    && is_tap_for_colorless_ability(colorless)
+                    && is_chosen_color_count_mana_ability(
+                        count,
+                        ChosenColorManaCount::CreaturesYouControlOfChosenType,
+                    )
+        )
+}
+
+/// One of Delighted Halfling, Cavern of Souls, Nykthos, or Three Tree City.
+pub fn is_conditional_mana_card(card: &CardDefinition) -> bool {
+    is_delighted_halfling_card(card)
+        || is_cavern_of_souls_card(card)
+        || is_nykthos_card(card)
+        || is_three_tree_city_card(card)
+}
+
+/// Whether the ability carries a part only `is_conditional_mana_card` shapes may have.
+pub fn is_conditional_mana_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::AddConditionalManaAnyColor { .. } | Effect::AddChosenColorManaPerCount { .. }
+        )
+    })
+}
+
+fn validate_conditional_mana_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_conditional_mana_part(ability) && !is_conditional_mana_card(card) {
+        return Err("conditional any-color mana and chosen-color-per-count mana require exactly Delighted Halfling's, Cavern of Souls', Nykthos's, or Three Tree City's card shape".into());
+    }
+    Ok(())
+}
+
 fn validate_entry_statics_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
     if is_entry_statics_part(ability) && !is_entry_statics_card(card) {
         return Err("token-doubling, additional-entry-trigger, and creature-enters damage parts require exactly a token doubler's, Panharmonicon's, or Impact Tremors' card shape".into());
@@ -6207,7 +6395,12 @@ pub fn is_portal_key_forge_family_part(ability: &Ability) -> bool {
 /// Validate the Belbe's Portal, Moonsilver Key, and Mystic Forge parts: each may appear only
 /// in its exact card shape.
 fn validate_portal_key_forge_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
-    if is_portal_key_forge_family_part(ability) && !is_portal_key_forge_card(card) {
+    // Cavern of Souls and Three Tree City also choose a creature type as they enter.
+    if is_portal_key_forge_family_part(ability)
+        && !is_portal_key_forge_card(card)
+        && !(is_conditional_mana_card(card)
+            && is_plain_static_ability(ability, &Effect::ChooseCreatureTypeAsEnters))
+    {
         return Err("chosen-creature-type, mana-artifact-or-basic-land search, look-at-top, cast-from-top, and exile-top effects require exactly Belbe's Portal's, Moonsilver Key's, or Mystic Forge's card shape".into());
     }
     Ok(())

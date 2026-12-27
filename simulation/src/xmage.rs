@@ -241,6 +241,13 @@ pub fn extract_card(
         &characteristics,
     )? {
         extraction
+    } else if let Some(extraction) = crate::xmage_conditional_mana::extract_conditional_mana(
+        source,
+        canonical_name,
+        expected_xmage_class,
+        &characteristics,
+    )? {
+        extraction
     } else if expected_xmage_class == "UnwindingClock" {
         if canonical_name != "Unwinding Clock" {
             bail!("UnwindingClock requires its canonical name");

@@ -1,0 +1,56 @@
+{
+  "card": "Nykthos, Shrine to Nyx",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "tap-for-colorless",
+      "method": "colorlessAbilityAddsColorless",
+      "semantics": [
+        "{T}: Add {C} adds exactly one colorless mana"
+      ]
+    },
+    {
+      "id": "devotion-to-green",
+      "method": "devotionToGreen",
+      "semantics": [
+        "{2}, {T}: choose green: adds green mana equal to devotion to green (mana symbols in costs of permanents you control)",
+        "the {2} is paid"
+      ]
+    },
+    {
+      "id": "devotion-to-red",
+      "method": "devotionToRed",
+      "semantics": [
+        "choosing red adds red mana equal to devotion to red only"
+      ]
+    },
+    {
+      "id": "devotion-zero-adds-nothing",
+      "method": "devotionZeroAddsNothing",
+      "semantics": [
+        "choosing a color with devotion 0 adds no mana; Nykthos is tapped"
+      ]
+    },
+    {
+      "id": "opponents-permanents-dont-count",
+      "method": "opponentsPermanentsDontCount",
+      "semantics": [
+        "an opponent's permanents do not count toward your devotion"
+      ]
+    },
+    {
+      "id": "hand-doesnt-count",
+      "method": "cardsInHandDontCount",
+      "semantics": [
+        "cards in hand do not count toward devotion"
+      ]
+    },
+    {
+      "id": "needs-two-mana",
+      "method": "cannotActivateWithoutTwoMana",
+      "semantics": [
+        "the {2} cost: with only one other mana the ability is not playable"
+      ]
+    }
+  ]
+}

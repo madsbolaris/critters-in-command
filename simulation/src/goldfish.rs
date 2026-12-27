@@ -2704,6 +2704,11 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         Effect::AddRestrictedMana { .. } => {
             bail!("{path}: only colorless Powerstone mana is supported")
         }
+        // Conditional (Delighted Halfling, Cavern of Souls) and chosen-color-per-count (Nykthos,
+        // Three Tree City) mana are not planned by the goldfish.
+        Effect::AddConditionalManaAnyColor { .. } | Effect::AddChosenColorManaPerCount { .. } => {
+            bail!("{path}: effect {effect:?} is unsupported")
+        }
         // Triggered or modal effects, validated with their triggers, never mana effects.
         Effect::PlayerDrawsCards { .. }
         | Effect::GainControlOfSource { .. }

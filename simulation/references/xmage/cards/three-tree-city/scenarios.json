@@ -1,0 +1,50 @@
+{
+  "card": "Three Tree City",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "tap-for-colorless",
+      "method": "cityTapsForColorless",
+      "semantics": [
+        "as Three Tree City enters its controller chooses a creature type",
+        "{T}: Add {C} adds exactly one colorless mana"
+      ]
+    },
+    {
+      "id": "counts-chosen-type",
+      "method": "countsCreaturesOfChosenType",
+      "semantics": [
+        "{2}, {T}: choose a color: adds that much mana equal to the creatures you control of the chosen type",
+        "creatures of other types do not count"
+      ]
+    },
+    {
+      "id": "opponents-creatures-dont-count",
+      "method": "opponentsCreaturesDontCount",
+      "semantics": [
+        "an opponent's creatures of the chosen type do not count"
+      ]
+    },
+    {
+      "id": "hand-doesnt-count",
+      "method": "creatureCardsInHandDontCount",
+      "semantics": [
+        "creature cards of the chosen type in hand do not count"
+      ]
+    },
+    {
+      "id": "none-adds-nothing",
+      "method": "noCreatureOfTypeAddsNothing",
+      "semantics": [
+        "with no creature of the chosen type it adds no mana (no color is chosen); the city is tapped"
+      ]
+    },
+    {
+      "id": "needs-two-mana",
+      "method": "cannotActivateWithoutTwoMana",
+      "semantics": [
+        "the {2} cost: with only one other mana the ability is not playable"
+      ]
+    }
+  ]
+}

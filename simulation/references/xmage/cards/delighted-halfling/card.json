@@ -1,0 +1,12 @@
+{
+  "name": "Delighted Halfling",
+  "slug": "delighted-halfling",
+  "xmage_class": "DelightedHalfling",
+  "xmage_package": "mage.cards.d",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6eef7511cd3c71aac4852c806b17b18b5a9a29f84763ef8b0adc1e9d4049943b",
+  "generated_module": "delighted_halfling",
+  "adapter_class": "CicGeneratedDelightedHalflingTest"
+}
