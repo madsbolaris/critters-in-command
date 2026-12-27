@@ -28,6 +28,7 @@ mod etali_saga;
 mod forge_ring;
 mod hand_model;
 mod metrics;
+mod metrics_report;
 mod mulligan_audit;
 mod opponent;
 pub(crate) mod oracle;
@@ -36,10 +37,15 @@ mod planeswalker;
 mod random_spells;
 mod versus;
 
+pub use metrics_report::{
+    MetricsReport, MetricsRun, VersusDeltas, metrics_report, render_markdown,
+};
 pub use mulligan_audit::{MulliganAuditConfig, mulligan_audit_compiled_deck};
 pub use oracle_search::{GapConfig, OracleConfig, gap_compiled_deck, oracle_compiled_deck};
 
-pub use metrics::{ManaUtilization, TurnUtilization};
+pub use metrics::{
+    DeckMetrics, ManaUtilization, MeanMedian, TurnDistribution, TurnPressure, TurnUtilization,
+};
 
 const GOLDFISH_PLAYER: PlayerId = PlayerId::new(0);
 const OPPONENTS: [PlayerId; 3] = [PlayerId::new(1), PlayerId::new(2), PlayerId::new(3)];
@@ -135,6 +141,9 @@ pub struct GoldfishBenchmark {
     pub result_sha256: String,
     /// Diagnostic per-turn instrumentation (`metrics`); not part of the result hash.
     pub mana_utilization: ManaUtilization,
+    /// Knockout, pressure, resource and resilience metrics (`metrics::deck_metrics`);
+    /// observation only, not part of the result hash.
+    pub deck_metrics: DeckMetrics,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -186,6 +195,8 @@ pub struct VersusBenchmark {
     pub result_sha256: String,
     /// Opponent-agent and combat event counts, plus the shared instrumentation.
     pub mana_utilization: ManaUtilization,
+    /// Knockout, pressure, resource and resilience metrics (`metrics::deck_metrics`).
+    pub deck_metrics: DeckMetrics,
 }
 
 pub fn benchmark_versus(
@@ -240,6 +251,7 @@ pub fn benchmark_versus(
         loss_turn_histogram,
         result_sha256: benchmark.result_sha256,
         mana_utilization: benchmark.mana_utilization,
+        deck_metrics: benchmark.deck_metrics,
     })
 }
 
@@ -300,6 +312,8 @@ fn run_benchmark(
     }
     durations.sort_unstable();
     let aggregation = aggregate_results(&results)?;
+    let deck_metrics =
+        metrics::deck_metrics(&game_metrics, aggregation.outcome_counts.empty_library);
     let benchmark = GoldfishBenchmark {
         games,
         max_turns,
@@ -314,6 +328,7 @@ fn run_benchmark(
         p95_own_turns: aggregation.p95_own_turns,
         result_sha256: format!("{:x}", hasher.finalize()),
         mana_utilization: metrics::aggregate(&game_metrics),
+        deck_metrics,
     };
     Ok((benchmark, results))
 }
@@ -1226,6 +1241,7 @@ fn simulate_mode(
         versus::setup(&mut simulation)?;
     }
     play_turns(&mut simulation, max_turns)?;
+    metrics::finish_game(&mut simulation)?;
     let result = simulation.result();
     Ok((result, simulation.metrics))
 }
@@ -6316,6 +6332,7 @@ fn bottom_after_mulligan(
 
 fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {
     for _ in 0..max_turns {
+        metrics::observe_knockouts(simulation);
         simulation.turns_played += 1;
         oracle::begin_turn(simulation.turns_played);
         simulation
@@ -6551,7 +6568,7 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
         turn.opponents_alive_end = living;
         turn.commander_on_battlefield = commander_on_battlefield;
     }
-    Ok(())
+    metrics::record_snapshot(simulation)
 }
 
 /// Oracle tiebreak: damage progress toward defeating every opponent (an opponent defeated
@@ -9151,6 +9168,7 @@ fn cast_commander_now(simulation: &mut Simulation) -> Result<()> {
         .cast_commander(simulation.commander, GOLDFISH_PLAYER)?;
     resolve_colorless_cast_triggers(simulation, simulation.commander)?;
     record_spell_cast(simulation, &cost.symbols, cost.additional_generic)?;
+    simulation.metrics.commander_casts += 1;
     if simulation.metrics.commander_first_cast_turn.is_none() {
         simulation.metrics.commander_first_cast_turn = Some(simulation.turns_played);
     }
@@ -12692,6 +12710,40 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].0 < pair[1].0)
         );
+    }
+
+    #[test]
+    fn deck_metrics_agree_with_the_hashed_results() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/reports/dumpster-dig.compile.json"
+        );
+        let deck: CompiledDeck = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let definitions = expand_deck(&deck).unwrap();
+        let commander = resolve_commander_index(&deck, "Bello, Bard of the Brambles").unwrap();
+        for versus_mode in [false, true] {
+            for seed in 1..=6 {
+                let (result, metrics) =
+                    simulate_mode(&definitions, commander, seed, 40, versus_mode).unwrap();
+                assert!(metrics.knockout_turns.windows(2).all(|w| w[0] <= w[1]));
+                assert!(metrics.knockout_turns.iter().all(|t| *t <= result.turns));
+                if result.outcome == GoldfishOutcome::OpponentsDefeated {
+                    assert_eq!(metrics.knockout_turns.len(), 3, "seed {seed}");
+                    assert_eq!(metrics.knockout_turns[2], result.turns, "seed {seed}");
+                }
+                assert_eq!(metrics.turns.len(), usize::from(result.turns));
+                assert!(metrics.turns.iter().all(|turn| turn.snapshot.is_some()));
+                let last = metrics.turns.last().unwrap().snapshot.unwrap();
+                assert_eq!(last.cards_drawn as usize, result.cards_drawn);
+                assert!(
+                    last.lethal_on_board || result.outcome != GoldfishOutcome::OpponentsDefeated
+                );
+                assert_eq!(
+                    metrics.commander_casts > 0,
+                    metrics.commander_first_cast_turn.is_some()
+                );
+            }
+        }
     }
 
     fn bello_simulation() -> Simulation {

@@ -7,7 +7,8 @@ use cic_sim::{
     engine::{ColoredMana, GameState, Permanent},
     goldfish::{
         GapConfig, MulliganAuditConfig, OracleConfig, benchmark_compiled_deck, benchmark_versus,
-        gap_compiled_deck, mulligan_audit_compiled_deck, oracle_compiled_deck,
+        gap_compiled_deck, metrics_report, mulligan_audit_compiled_deck, oracle_compiled_deck,
+        render_markdown,
     },
     importer::{audit_repository_cards, compile_deck, import_xmage_card},
     mutation::{baylen_mutations, bello_mutations, mana_permanent_mutations},
@@ -96,6 +97,23 @@ enum Command {
         games: usize,
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
+    },
+    /// Knockout, pressure, resource, interaction and resilience metrics: benchmark-goldfish and
+    /// benchmark-versus on the same seeds, side by side (JSON on stdout or --json, Markdown
+    /// with --markdown). Measured from games, not DeckCheck's scored Threat Index.
+    MetricsReport {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        /// Game counts to run (repeatable), seeds 1..N each.
+        #[arg(long, default_values_t = [2_000usize])]
+        games: Vec<usize>,
+        #[arg(long, default_value_t = 40)]
+        max_turns: u8,
+        #[arg(long)]
+        json: Option<PathBuf>,
+        #[arg(long)]
+        markdown: Option<PathBuf>,
     },
     /// Full-information oracle line search per seed (beam over deviations from the policy).
     OracleGoldfish {
@@ -315,6 +333,26 @@ fn run() -> Result<()> {
         } => {
             let report = benchmark_versus(&compiled_deck, &commander, games, max_turns)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::MetricsReport {
+            compiled_deck,
+            commander,
+            games,
+            max_turns,
+            json,
+            markdown,
+        } => {
+            let report = metrics_report(&compiled_deck, &commander, &games, max_turns)?;
+            let text = serde_json::to_string_pretty(&report)?;
+            match json {
+                Some(path) => fs::write(&path, text + "\n")
+                    .with_context(|| format!("write {}", path.display()))?,
+                None => println!("{text}"),
+            }
+            if let Some(path) = markdown {
+                fs::write(&path, render_markdown(&report))
+                    .with_context(|| format!("write {}", path.display()))?;
+            }
         }
         Command::OracleGoldfish {
             compiled_deck,
