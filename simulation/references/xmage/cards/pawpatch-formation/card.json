@@ -1,0 +1,12 @@
+{
+  "name": "Pawpatch Formation",
+  "slug": "pawpatch-formation",
+  "xmage_class": "PawpatchFormation",
+  "xmage_package": "mage.cards.p",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "617b8abe1de3ad06dbc478facb5557de28dc1434a26647c04699f66b934cdda7",
+  "generated_module": "pawpatch_formation",
+  "adapter_class": "CicGeneratedPawpatchFormationTest"
+}

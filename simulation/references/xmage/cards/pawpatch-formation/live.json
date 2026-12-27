@@ -1,0 +1,41 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "617b8abe1de3ad06dbc478facb5557de28dc1434a26647c04699f66b934cdda7",
+  "adapter_source_sha256": "83ddd72e1fff2228cb705ddab3d4b6d4239f0216b8ac62ef42253d11391866ec",
+  "prompt_sha256": "328be8209a9ccac19099707f00e8d4b51affe9aa6a2351fc1be1023bf84e8525",
+  "scenarios": {
+    "flier": {
+      "method": "destroysCreatureWithFlying",
+      "status": "passed",
+      "semantics": [
+        "mode 1 destroys B's Serra Angel (a creature with flying)",
+        "Serra Angel is in B's graveyard"
+      ]
+    },
+    "granted-flying": {
+      "method": "grantedFlyingMakesCreatureATarget",
+      "status": "passed",
+      "semantics": [
+        "after Jump gives B's Grizzly Bears flying, mode 1 can target and destroys it",
+        "Grizzly Bears is in B's graveyard"
+      ]
+    },
+    "enchantment": {
+      "method": "destroysEnchantment",
+      "status": "passed",
+      "semantics": [
+        "mode 2 destroys B's Glorious Anthem",
+        "Glorious Anthem is in B's graveyard"
+      ]
+    },
+    "food": {
+      "method": "drawsAndCreatesFood",
+      "status": "passed",
+      "semantics": [
+        "mode 3: A draws one card (hand +1 after the spell leaves it)",
+        "A creates one Food token"
+      ]
+    }
+  }
+}

@@ -290,6 +290,13 @@ pub struct ObjectFilter {
     /// `card_types` and no `basic` restriction; only valid in `boseiju_channel_target`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub land_alternative_nonbasic: bool,
+    /// The object must currently have this keyword (XMage `AbilityPredicate(<Keyword>Ability
+    /// .class)`, e.g. `StaticFilters.FILTER_CREATURE_FLYING`), read from a registered
+    /// battlefield permanent's characteristics under every continuous effect (granted keywords
+    /// included). Any other object, and every non-targeting use of the filter, fails closed.
+    /// Only valid in `creature_with_flying_target`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyword: Option<Keyword>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -2195,6 +2202,7 @@ impl CardDefinition {
             validate_conditional_mana_parts(self, ability)?;
             validate_cda_power_toughness_parts(self, ability)?;
             validate_cabaretti_charm_parts(self, ability)?;
+            validate_keyword_target_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
             validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -2206,8 +2214,9 @@ impl CardDefinition {
                 is_zoological_study_spell(ability) && is_zoological_study_card(self);
             let counter_spell =
                 is_counter_target_spell(ability) && is_counter_target_spell_card(self);
-            let cabaretti_charm_spell =
-                is_cabaretti_charm_spell(ability) && is_cabaretti_charm_card(self);
+            let modal_charm_spell = (is_cabaretti_charm_spell(ability)
+                && is_cabaretti_charm_card(self))
+                || (is_pawpatch_formation_spell(ability) && is_pawpatch_formation_card(self));
             if ability.effects.iter().any(|effect| {
                 matches!(
                     effect,
@@ -2233,7 +2242,7 @@ impl CardDefinition {
                 && !random_spell
                 && !jeskas_will_spell
                 && !zoological_study_spell
-                && !cabaretti_charm_spell
+                && !modal_charm_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -2276,7 +2285,7 @@ impl CardDefinition {
                 && !is_modal_damage_or_destroy_artifact_spell(ability)
                 && !untimely_malfunction_spell
                 && !jeskas_will_spell
-                && !cabaretti_charm_spell
+                && !modal_charm_spell
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -2565,6 +2574,7 @@ pub fn creature_permanent_target() -> TargetSpec {
             minimum_mana_value: None,
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
+            keyword: None,
         },
         minimum: 1,
         maximum: 1,
@@ -2630,6 +2640,7 @@ pub fn any_permanent_target() -> TargetSpec {
             minimum_mana_value: None,
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
+            keyword: None,
         },
         minimum: 1,
         maximum: 1,
@@ -3238,6 +3249,7 @@ pub fn any_card_filter() -> ObjectFilter {
         minimum_mana_value: None,
         maximum_mana_value: None,
         land_alternative_nonbasic: false,
+        keyword: None,
     }
 }
 
@@ -5076,6 +5088,7 @@ pub fn opponent_player_target() -> TargetSpec {
             minimum_mana_value: None,
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
+            keyword: None,
         },
         minimum: 1,
         maximum: 1,
@@ -6666,6 +6679,80 @@ fn validate_cabaretti_charm_parts(card: &CardDefinition, ability: &Ability) -> R
     Ok(())
 }
 
+/// XMage's `TargetPermanent(StaticFilters.FILTER_CREATURE_FLYING)`: exactly one creature with
+/// flying on the battlefield, any controller.
+pub fn creature_with_flying_target() -> TargetSpec {
+    let mut target = creature_permanent_target();
+    target.filter.keyword = Some(Keyword::Flying);
+    target
+}
+
+/// XMage's `TargetEnchantmentPermanent()`: exactly one enchantment on the battlefield, any
+/// controller.
+pub fn enchantment_permanent_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.card_types = vec![CardType::Enchantment];
+    target
+}
+
+/// Pawpatch Formation's spell ability: "Choose one — • Destroy target creature with flying.
+/// • Destroy target enchantment. • Draw a card. Create a Food token." (XMage's first mode on
+/// the spell ability, then two `addMode` modes in that order.)
+pub fn is_pawpatch_formation_spell(ability: &Ability) -> bool {
+    let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+        return false;
+    };
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            modes.as_slice(),
+            [flier, enchantment, food]
+                if flier.targets == [creature_with_flying_target()]
+                    && flier.effects == [Effect::DestroyTarget]
+                    && enchantment.targets == [enchantment_permanent_target()]
+                    && enchantment.effects == [Effect::DestroyTarget]
+                    && food.targets.is_empty()
+                    && food.effects
+                        == [
+                            Effect::DrawCards { amount: 1 },
+                            Effect::CreateToken {
+                                token: TokenDefinition::food(),
+                                amount: 1,
+                            },
+                        ]
+        )
+}
+
+/// Pawpatch Formation: a nonlegendary {1}{G} instant whose only ability is
+/// `is_pawpatch_formation_spell`.
+pub fn is_pawpatch_formation_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [spell] if is_pawpatch_formation_spell(spell))
+}
+
+fn validate_keyword_target_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    let keyword_target = ability
+        .targets
+        .iter()
+        .chain(ability.effects.iter().flat_map(|effect| match effect {
+            Effect::Modal { modes } => modes.iter().flat_map(|mode| mode.targets.iter()).collect(),
+            _ => Vec::new(),
+        }))
+        .any(|target| target.filter.keyword.is_some());
+    if keyword_target && !is_pawpatch_formation_card(card) {
+        return Err(
+            "keyword-predicate targets require exactly Pawpatch Formation's card shape".into(),
+        );
+    }
+    Ok(())
+}
+
 /// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.
 pub fn is_portal_key_forge_card(card: &CardDefinition) -> bool {
     is_belbes_portal_card(card) || is_moonsilver_key_card(card) || is_mystic_forge_card(card)
@@ -7648,6 +7735,7 @@ mod tests {
                 minimum_mana_value: None,
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
+                keyword: None,
             },
             minimum: 1,
             maximum: 1,

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 78,
-  "unsupported_cards": 22,
+  "supported_cards": 79,
+  "unsupported_cards": 21,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -2695,9 +2695,157 @@
     {
       "name": "Pawpatch Formation",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell target TargetPermanent(StaticFilters.FILTER_CREATURE_FLYING)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Pawpatch Formation",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Creature"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null,
+                            "keyword": "Flying"
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "DestroyTarget"
+                      ]
+                    },
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Enchantment"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "DestroyTarget"
+                      ]
+                    },
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "DrawCards": {
+                            "amount": 1
+                          }
+                        },
+                        {
+                          "CreateToken": {
+                            "token": {
+                              "name": "Food Token",
+                              "card_types": [
+                                "Artifact"
+                              ],
+                              "subtypes": [
+                                {
+                                  "Named": "Food"
+                                }
+                              ],
+                              "colors": [],
+                              "power": 0,
+                              "toughness": 0,
+                              "keywords": [],
+                              "abilities": [
+                                {
+                                  "kind": "Activated",
+                                  "trigger": null,
+                                  "activation_condition": null,
+                                  "cost": {
+                                    "Composite": [
+                                      {
+                                        "Mana": [
+                                          {
+                                            "Generic": 2
+                                          }
+                                        ]
+                                      },
+                                      "TapSource",
+                                      "SacrificeSource"
+                                    ]
+                                  },
+                                  "targets": [],
+                                  "effects": [
+                                    {
+                                      "ChangeLife": {
+                                        "player": "Controller",
+                                        "amount": 3
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            "amount": 1
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Plains",

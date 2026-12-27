@@ -1,0 +1,38 @@
+{
+  "card": "Pawpatch Formation",
+  "required_scenarios": [
+    {
+      "id": "flier",
+      "method": "destroysCreatureWithFlying",
+      "semantics": [
+        "mode 1 destroys B's Serra Angel (a creature with flying)",
+        "Serra Angel is in B's graveyard"
+      ]
+    },
+    {
+      "id": "granted-flying",
+      "method": "grantedFlyingMakesCreatureATarget",
+      "semantics": [
+        "after Jump gives B's Grizzly Bears flying, mode 1 can target and destroys it",
+        "Grizzly Bears is in B's graveyard"
+      ]
+    },
+    {
+      "id": "enchantment",
+      "method": "destroysEnchantment",
+      "semantics": [
+        "mode 2 destroys B's Glorious Anthem",
+        "Glorious Anthem is in B's graveyard"
+      ]
+    },
+    {
+      "id": "food",
+      "method": "drawsAndCreatesFood",
+      "semantics": [
+        "mode 3: A draws one card (hand +1 after the spell leaves it)",
+        "A creates one Food token"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

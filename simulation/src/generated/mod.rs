@@ -99,6 +99,7 @@ pub mod overgrown_tomb;
 pub mod panharmonicon;
 pub mod parallel_lives;
 pub mod path_to_exile;
+pub mod pawpatch_formation;
 pub mod plains;
 pub mod plateau;
 pub mod prismatic_vista;

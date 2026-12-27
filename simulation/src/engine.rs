@@ -4419,10 +4419,24 @@ impl GameState {
             {
                 return Err(EngineError::IllegalSelection);
             }
-            let matches = match registered {
-                Some(card) => self.card_matches_object_filter(card, controller, &spec.filter)?,
+            let matches = match (registered, spec.filter.keyword) {
+                // "Creature with flying": every other predicate on the card, then the keyword
+                // on its current characteristics (granted keywords included).
+                (Some(card), Some(keyword)) => {
+                    let mut filter = spec.filter.clone();
+                    filter.keyword = None;
+                    self.card_matches_object_filter(card, controller, &filter)?
+                        && has_keyword(
+                            &self.characteristics_for(&self.registered_sources(), id)?,
+                            keyword,
+                        )
+                }
+                (None, Some(_)) => false,
+                (Some(card), None) => {
+                    self.card_matches_object_filter(card, controller, &spec.filter)?
+                }
                 // Unregistered legacy permanents carry no supertypes: fail closed on `basic`.
-                None => {
+                (None, None) => {
                     spec.filter.basic.is_none()
                         && matches_object_filter(permanent, controller, &spec.filter)
                 }
@@ -10794,6 +10808,7 @@ impl GameState {
             minimum_mana_value: None,
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
+            keyword: None,
         };
         self.destroy_each(controller, &nonland)
     }
@@ -11680,6 +11695,11 @@ fn matches_object_filter_with_basic(
     filter: &ObjectFilter,
     basic: Option<bool>,
 ) -> bool {
+    // A keyword predicate needs current characteristics: only `validate_target` reads them
+    // (for a registered battlefield permanent); every other use fails closed.
+    if filter.keyword.is_some() {
+        return false;
+    }
     if filter.land_alternative_nonbasic {
         let Some(basic) = basic else {
             return false;
@@ -12959,6 +12979,7 @@ mod tests {
             minimum_mana_value: None,
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
+            keyword: None,
         }
     }
 
@@ -13797,6 +13818,7 @@ mod activated_resolution_tests {
                 minimum_mana_value: None,
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
+                keyword: None,
             },
             minimum: 1,
             maximum: 1,

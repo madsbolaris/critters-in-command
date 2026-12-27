@@ -33,6 +33,11 @@
 //!   TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURE)))`
 //!   and `addMode(new Mode(new CreateTokenEffect(new CitizenGreenWhiteToken(), 2)))`
 //!   (`ir::is_cabaretti_charm_spell`).
+//! - Pawpatch Formation ({1}{G} instant): the spell ability's `DestroyTargetEffect()` +
+//!   `TargetPermanent(StaticFilters.FILTER_CREATURE_FLYING)`, then `addMode(new Mode(new
+//!   DestroyTargetEffect()).addTarget(new TargetEnchantmentPermanent()))` and `addMode(new
+//!   Mode(new DrawCardSourceControllerEffect(1)).addEffect(new CreateTokenEffect(new
+//!   FoodToken())))` (`ir::is_pawpatch_formation_spell`).
 //!
 //! Each class is claimed only with its canonical name and its exact pinned source (SHA-256),
 //! so any change at the pinned commit fails closed. Sources of any other class are not claimed
@@ -55,7 +60,7 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 8] = [
+const PINNED: [Pinned; 9] = [
     Pinned {
         class: "AnointedProcession",
         name: "Anointed Procession",
@@ -136,6 +141,20 @@ const PINNED: [Pinned; 8] = [
             "CitizenGreenWhiteToken",
         ],
     },
+    Pinned {
+        class: "PawpatchFormation",
+        name: "Pawpatch Formation",
+        sha256: "617b8abe1de3ad06dbc478facb5557de28dc1434a26647c04699f66b934cdda7",
+        constructors: &[
+            "DestroyTargetEffect",
+            "TargetPermanent",
+            "Mode",
+            "TargetEnchantmentPermanent",
+            "DrawCardSourceControllerEffect",
+            "CreateTokenEffect",
+            "FoodToken",
+        ],
+    },
 ];
 
 fn plain_static(effect: Effect) -> Ability {
@@ -214,6 +233,41 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_cabaretti_charm_card(&card) {
             bail!("Cabaretti Charm's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "PawpatchFormation" {
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Spell,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::Modal {
+                modes: vec![
+                    AbilityMode {
+                        targets: vec![crate::ir::creature_with_flying_target()],
+                        effects: vec![Effect::DestroyTarget],
+                    },
+                    AbilityMode {
+                        targets: vec![crate::ir::enchantment_permanent_target()],
+                        effects: vec![Effect::DestroyTarget],
+                    },
+                    AbilityMode {
+                        targets: vec![],
+                        effects: vec![
+                            Effect::DrawCards { amount: 1 },
+                            Effect::CreateToken {
+                                token: TokenDefinition::food(),
+                                amount: 1,
+                            },
+                        ],
+                    },
+                ],
+            }],
+        }];
+        if !crate::ir::is_pawpatch_formation_card(&card) {
+            bail!("Pawpatch Formation's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

@@ -171,6 +171,8 @@ enum Shape {
     ExileRemoval,
     /// Cabaretti Charm (`ir::is_cabaretti_charm_spell`).
     CabarettiCharm,
+    /// Pawpatch Formation (`ir::is_pawpatch_formation_spell`).
+    PawpatchFormation,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -297,6 +299,8 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         Shape::ChaosWarp
     } else if crate::ir::is_cabaretti_charm_spell(ability) {
         Shape::CabarettiCharm
+    } else if crate::ir::is_pawpatch_formation_spell(ability) {
+        Shape::PawpatchFormation
     } else {
         return None;
     }))
@@ -1745,6 +1749,124 @@ fn charm_cases() -> Vec<Case> {
     ]
 }
 
+fn pawpatch_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        with_role(creature("Bird", 2, 1), SpellRole::Flying), // 0
+        creature("Bear", 2, 1),                               // 1
+        permanent("Charm", vec![CardType::Enchantment], 1),   // 2
+        permanent("Relic", vec![CardType::Artifact], 1),      // 3
+        with_role(creature("Own Bird", 2, 0), SpellRole::Flying), // 4
+        with_role(
+            permanent("Flying Relic", vec![CardType::Artifact], 1),
+            SpellRole::Flying,
+        ), // 5
+        permanent("Own Charm", vec![CardType::Enchantment], 0), // 6
+        {
+            let (mut card, role) = creature("Animated Charm", 2, 1);
+            card.card_types = vec![CardType::Enchantment, CardType::Creature];
+            (card, role)
+        }, // 7
+        with_role(creature("Warded", 2, 1), SpellRole::Hexproof), // 8
+    ]
+}
+
+/// Pawpatch Formation's cases: mode 1 destroys exactly a creature with flying (any
+/// controller; a flier that is not a creature, or a creature without flying, is illegal);
+/// mode 2 destroys exactly an enchantment (an enchantment creature too); mode 3 draws a card
+/// and creates a Food token; modes, target counts, and hexproof are checked on cast.
+fn pawpatch_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolve = |mode: usize, targets: Vec<usize>| {
+        scenario(pawpatch_world(), vec![cast(mode, targets), ResolveAll])
+    };
+    vec![
+        (
+            "destroys-flier",
+            resolve(0, vec![0]),
+            vec!["spell.modes", "effect.destroy", "target.flying"],
+        ),
+        (
+            "own-flier-legal",
+            resolve(0, vec![4]),
+            vec!["target.any-controller"],
+        ),
+        (
+            "nonflier-creature-illegal",
+            resolve(0, vec![1]),
+            vec!["target.flying"],
+        ),
+        (
+            "flying-noncreature-illegal",
+            resolve(0, vec![5]),
+            vec!["target.creature"],
+        ),
+        (
+            "flier-mode-enchantment-illegal",
+            resolve(0, vec![2]),
+            vec!["target.filter"],
+        ),
+        (
+            "flier-needs-target",
+            resolve(0, vec![]),
+            vec!["target.count"],
+        ),
+        (
+            "destroys-enchantment",
+            resolve(1, vec![2]),
+            vec!["effect.destroy", "target.enchantment"],
+        ),
+        (
+            "destroys-own-enchantment",
+            resolve(1, vec![6]),
+            vec!["target.any-controller"],
+        ),
+        (
+            "destroys-enchantment-creature",
+            resolve(1, vec![7]),
+            vec!["target.enchantment"],
+        ),
+        (
+            "enchantment-mode-artifact-illegal",
+            resolve(1, vec![3]),
+            vec!["target.filter"],
+        ),
+        (
+            "enchantment-mode-creature-illegal",
+            resolve(1, vec![1]),
+            vec!["target.filter"],
+        ),
+        (
+            "hexproof-illegal",
+            resolve(0, vec![8]),
+            vec!["target.hexproof"],
+        ),
+        (
+            "draws-and-makes-food",
+            resolve(2, vec![]),
+            vec!["effect.draw", "effect.food"],
+        ),
+        (
+            "food-mode-takes-no-target",
+            resolve(2, vec![2]),
+            vec!["target.count"],
+        ),
+        ("no-fourth-mode", resolve(3, vec![]), vec!["spell.modes"]),
+        (
+            "target-gone-fizzles",
+            scenario(
+                pawpatch_world(),
+                vec![cast(0, vec![0]), Exile(0), ResolveAll],
+            ),
+            vec!["target.recheck"],
+        ),
+        (
+            "on-stack-nothing-happens-yet",
+            scenario(pawpatch_world(), vec![cast(2, vec![])]),
+            vec!["spell.stack"],
+        ),
+    ]
+}
+
 fn grave(
     name: &str,
     card_types: Vec<CardType>,
@@ -2356,6 +2478,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::XTokenSpell => ("x-token-spell", x_token_spell_cases(card)),
         Shape::ExileRemoval => ("exile-removal", exile_removal_cases()),
         Shape::CabarettiCharm => ("cabaretti-charm", charm_cases()),
+        Shape::PawpatchFormation => ("pawpatch-formation", pawpatch_cases()),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
@@ -2834,6 +2957,56 @@ mod tests {
 
     fn commune() -> CardDefinition {
         crate::generated::commune_with_dinosaurs::definition().clone()
+    }
+
+    fn pawpatch() -> CardDefinition {
+        crate::generated::pawpatch_formation::definition().clone()
+    }
+
+    #[test]
+    fn pawpatch_formation_modes_resolve_as_printed() {
+        let card = pawpatch();
+        assert!(crate::ir::is_pawpatch_formation_card(&card));
+        let scenarios = generate_scenarios(&card);
+        for (id, gone) in [
+            ("destroys-flier", "Bird"),
+            ("own-flier-legal", "Own Bird"),
+            ("destroys-enchantment", "Charm"),
+            ("destroys-own-enchantment", "Own Charm"),
+            ("destroys-enchantment-creature", "Animated Charm"),
+        ] {
+            let (state, error, _) = play(&card, &scenarios, id);
+            assert_eq!(error, None, "{id}");
+            assert!(on_battlefield(&state, gone).is_empty(), "{id}");
+        }
+        for illegal in [
+            "nonflier-creature-illegal",
+            "flying-noncreature-illegal",
+            "flier-mode-enchantment-illegal",
+            "flier-needs-target",
+            "enchantment-mode-artifact-illegal",
+            "enchantment-mode-creature-illegal",
+            "hexproof-illegal",
+            "food-mode-takes-no-target",
+            "no-fourth-mode",
+        ] {
+            assert!(play(&card, &scenarios, illegal).1.is_some(), "{illegal}");
+        }
+        let (state, error, _) = play(&card, &scenarios, "draws-and-makes-food");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Food Token"), vec![0]);
+        for mutation in mana_permanent_mutations(&card) {
+            let suite = if mutation.requires_behavioral_kill {
+                &scenarios[1..]
+            } else {
+                &scenarios[..]
+            };
+            assert!(
+                !verify_scenarios(&mutation.card, suite).is_empty(),
+                "{} survived",
+                mutation.description
+            );
+        }
     }
 
     fn charm() -> CardDefinition {

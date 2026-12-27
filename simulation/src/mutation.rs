@@ -502,7 +502,88 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(entry_statics_mutations(card));
     mutations.extend(cda_power_toughness_mutations(card));
     mutations.extend(cabaretti_charm_mutations(card));
+    mutations.extend(pawpatch_formation_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
+    mutations
+}
+
+/// Behavioral mutations of Pawpatch Formation (`ir::is_pawpatch_formation_card`), each killed
+/// by the `spells` family's Pawpatch cases: the flier target losing its flying or creature
+/// predicate or becoming reach, the enchantment target widened or swapped, the draw or Food
+/// changed or dropped, and modes removed or reordered.
+pub fn pawpatch_formation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AbilityMode, Keyword, TokenDefinition};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_pawpatch_formation_card(card) {
+        return mutations;
+    }
+    fn modes(card: &mut CardDefinition) -> &mut Vec<AbilityMode> {
+        match &mut card.abilities[0].effects[0] {
+            Effect::Modal { modes } => modes,
+            _ => unreachable!("Pawpatch Formation is modal"),
+        }
+    }
+    behavioral(
+        &mut mutations,
+        card,
+        "any creature, flying or not",
+        |card| {
+            modes(card)[0].targets = vec![crate::ir::creature_permanent_target()];
+        },
+    );
+    behavioral(&mut mutations, card, "any permanent with flying", |card| {
+        let mut target = crate::ir::any_permanent_target();
+        target.filter.keyword = Some(Keyword::Flying);
+        modes(card)[0].targets = vec![target];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "creature with reach instead",
+        |card| {
+            modes(card)[0].targets[0].filter.keyword = Some(Keyword::Reach);
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "flier mode destroys nothing",
+        |card| {
+            modes(card)[0].effects.clear();
+        },
+    );
+    behavioral(&mut mutations, card, "artifact or enchantment", |card| {
+        modes(card)[1].targets = vec![crate::ir::artifact_or_enchantment_target()];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "artifact instead of enchantment",
+        |card| {
+            modes(card)[1].targets = vec![crate::ir::artifact_permanent_target()];
+        },
+    );
+    behavioral(&mut mutations, card, "draws two", |card| {
+        modes(card)[2].effects[0] = Effect::DrawCards { amount: 2 };
+    });
+    behavioral(&mut mutations, card, "no draw", |card| {
+        modes(card)[2].effects.remove(0);
+    });
+    behavioral(&mut mutations, card, "no Food", |card| {
+        modes(card)[2].effects.remove(1);
+    });
+    behavioral(&mut mutations, card, "Treasure instead of Food", |card| {
+        modes(card)[2].effects[1] = Effect::CreateToken {
+            token: TokenDefinition::treasure(),
+            amount: 1,
+        };
+    });
+    behavioral(&mut mutations, card, "food mode removed", |card| {
+        modes(card).pop();
+    });
+    behavioral(&mut mutations, card, "modes reordered", |card| {
+        modes(card).swap(0, 1);
+    });
     mutations
 }
 

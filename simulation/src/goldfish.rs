@@ -1598,6 +1598,21 @@ fn validate_runtime_capabilities(deck: &[CardDefinition]) -> Result<()> {
         if is_etali_or_saga_card(card) {
             continue;
         }
+        // Keyword-predicate targets ("creature with flying") have no goldfish policy.
+        if card.abilities.iter().any(|ability| {
+            ability
+                .targets
+                .iter()
+                .chain(ability.effects.iter().flat_map(|effect| match effect {
+                    Effect::Modal { modes } => {
+                        modes.iter().flat_map(|mode| mode.targets.iter()).collect()
+                    }
+                    _ => Vec::new(),
+                }))
+                .any(|target| target.filter.keyword.is_some())
+        }) {
+            bail!("{card_path}: keyword-predicate targets are unsupported");
+        }
         for (ability_index, ability) in card.abilities.iter().enumerate() {
             // Fanatic of Rhonas's eternalize is a graveyard activation (never available to a
             // battlefield permanent and never activated by the goldfish).
@@ -14241,6 +14256,7 @@ mod tests {
                 minimum_mana_value: None,
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
+                keyword: None,
             },
             minimum: 1,
             maximum: 1,

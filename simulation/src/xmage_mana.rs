@@ -2658,6 +2658,7 @@ fn card_filter(card_types: Vec<CardType>, owner: Option<ControllerPredicate>) ->
         minimum_mana_value: None,
         maximum_mana_value: None,
         land_alternative_nonbasic: false,
+        keyword: None,
     }
 }
 
