@@ -1,0 +1,12 @@
+{
+  "name": "Chord of Calling",
+  "slug": "chord-of-calling",
+  "xmage_class": "ChordOfCalling",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2e30086930ed830aeb8e459d1aa329c931f68ee151e9bbaf5c01965219f76f04",
+  "generated_module": "chord_of_calling",
+  "adapter_class": "CicGeneratedChordOfCallingTest"
+}

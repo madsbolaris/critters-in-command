@@ -156,6 +156,9 @@ pub struct PermanentCharacteristics {
     /// `ToxicAbility`): poison counters a player gets when dealt combat damage by it.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub toxic: u8,
+    /// Lifelink (CR 702.15b): damage it deals also makes its controller gain that much life.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lifelink: bool,
 }
 
 fn is_zero_u8(value: &u8) -> bool {
@@ -185,6 +188,7 @@ impl PermanentCharacteristics {
             Keyword::Menace => self.menace = true,
             Keyword::CantBeBlocked => self.cant_be_blocked = true,
             Keyword::Toxic(amount) => self.toxic = self.toxic.saturating_add(amount),
+            Keyword::Lifelink => self.lifelink = true,
         }
     }
 }
@@ -197,6 +201,15 @@ pub struct RuleModifiers {
     pub abilities_removed_from: BTreeSet<ObjectId>,
     pub prevent_counters: bool,
     pub replace_draw: bool,
+}
+
+/// One creature tapped for convoke as a spell is cast (CR 702.51a, XMage `ConvokeAbility`):
+/// it pays for one generic mana (`color: None`) or one mana of `color`, which must be one of
+/// its colors (`GameState::pay_spell_cost`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConvokeTap {
+    pub creature: ObjectId,
+    pub color: Option<Color>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -488,6 +501,10 @@ pub enum Event {
     CardExiledFromGraveyardAsCost(PlayerId, CardInstanceId),
     /// This token was created as a copy of this card (eternalize, Vaultborn Tyrant).
     TokenCopyCreated(CardInstanceId, CardInstanceId),
+    /// This creature was tapped for convoke while this spell was cast (CR 702.51a).
+    ConvokeTapped(CardInstanceId, ObjectId),
+    /// This player gained this much life from damage dealt by this lifelink source (CR 702.15b).
+    LifelinkLifeGained(ObjectId, PlayerId, u16),
 }
 
 /// The modes chosen as Jeska's Will is cast (`GameState::cast_jeskas_will`): `opponent` is
@@ -679,6 +696,12 @@ pub struct GameState {
     /// cast it" holds only while the card is still that object.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     cast_permanents: BTreeMap<CardInstanceId, game::ObjectId>,
+    /// The X announced for permanent spells cast with `{X}` in their cost
+    /// (`cast_permanent_paying_mana_with_x`), with the battlefield object each became: its
+    /// enters triggers that refer to X use this value while the card is still that object, and
+    /// 0 otherwise (CR 107.3m; XMage `GetXValue` reads the source's cost tag).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cast_x_values: BTreeMap<CardInstanceId, (game::ObjectId, u16)>,
     /// Players with protection from everything until their next turn begins (The One Ring,
     /// `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -719,6 +742,7 @@ impl GameState {
             adventure_exile: BTreeMap::new(),
             milled_creature_choice: None,
             cast_permanents: BTreeMap::new(),
+            cast_x_values: BTreeMap::new(),
             protected_players: BTreeSet::new(),
         }
     }
@@ -1635,12 +1659,25 @@ impl GameState {
                 self.add_lore_counter(card)?;
             }
             if !abilities_removed && let Some(definition) = self.definitions.get(&card).cloned() {
+                let queued_from = self.stack.len();
                 self.queue_source_triggers(
                     &definition,
                     TriggerEvent::EntersBattlefield,
                     controller,
                     entered_id,
                 )?;
+                // An enters trigger referring to X uses the X its spell was cast with, while
+                // the card is still the object that spell became; 0 otherwise (CR 107.3m).
+                let object_id = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                let x = match self.cast_x_values.get(&card) {
+                    Some((cast_object, x)) if *cast_object == object_id => *x,
+                    _ => 0,
+                };
+                for object in &mut self.stack[queued_from..] {
+                    if object.effects.iter().any(crate::ir::is_x_spell_effect) {
+                        object.x_value = Some(x);
+                    }
+                }
                 // Vaultborn Tyrant's "whenever this ... enters": the source itself, whatever
                 // its power.
                 for minimum_power in this_or_another_enters_thresholds(&definition) {
@@ -1786,7 +1823,7 @@ impl GameState {
                 .events
                 .push(Event::CastFromAdventureExile(card, controller)),
         }
-        self.put_permanent_spell_on_stack(card, controller)
+        self.put_permanent_spell_on_stack(card, controller, None)
     }
 
     /// Cast a registered nontarget creature spell from its owner's hand, paying its whole mana
@@ -1863,8 +1900,226 @@ impl GameState {
                 .events
                 .push(Event::CastFromAdventureExile(card, controller)),
         }
-        next.put_permanent_spell_on_stack(card, controller)?;
+        next.put_permanent_spell_on_stack(card, controller, None)?;
         *self = next;
+        Ok(())
+    }
+
+    /// Cast a registered permanent spell with `{X}` in its mana cost from its owner's hand (or
+    /// another `permanent_cast_origin`), announcing `x` (CR 601.2b) and paying the whole cost
+    /// (every `{X}` as `{x}` generic, after reductions, plus any commander tax; CR 601.2f-h)
+    /// from `controller`'s pool, less what `convoke` taps pay (`pay_spell_cost`). X is kept
+    /// on the stack object and, once the spell resolves, for the permanent's enters triggers
+    /// that refer to X (`cast_x_values`). A card without `{X}` is `UnexpectedXChoice`; lands,
+    /// instants, sorceries, and Auras are not cast this way. Choosing X (and the convoke taps)
+    /// is the caller's policy, never an engine rule. Failure leaves the state unchanged.
+    pub fn cast_permanent_paying_mana_with_x(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        x: u8,
+        convoke: &[ConvokeTap],
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        self.require_no_split_second()?;
+        self.require_cast_permitted(controller)?;
+        let definition = self
+            .definitions
+            .get(&card)
+            .ok_or(EngineError::MissingDefinition)?;
+        if definition
+            .card_types
+            .iter()
+            .any(|kind| matches!(kind, CardType::Land | CardType::Instant | CardType::Sorcery))
+        {
+            return Err(EngineError::NotSpell);
+        }
+        if definition.subtypes.contains(&crate::ir::Subtype::Aura) {
+            return Err(EngineError::MissingTarget);
+        }
+        if !definition.mana_cost.contains(&ManaSymbol::X) {
+            return Err(EngineError::UnexpectedXChoice);
+        }
+        let origin = self.permanent_cast_origin(card, controller)?;
+        let cost = self
+            .game
+            .casting_cost_with_x(
+                card,
+                game::PlayerId::new(controller as u32),
+                &self.definitions,
+                &game::CostReductionChoice::Maximum,
+                Some(x),
+            )
+            .map_err(EngineError::Game)?;
+        let mut next = self.clone();
+        next.pay_spell_cost(card, controller, &cost, convoke)?;
+        match origin {
+            CastOrigin::Hand => {}
+            CastOrigin::Exile => next.events.push(Event::PlayedFromExile(card, controller)),
+            CastOrigin::LibraryTop => next
+                .events
+                .push(Event::CastFromLibraryTop(card, controller)),
+            CastOrigin::AdventureExile => next
+                .events
+                .push(Event::CastFromAdventureExile(card, controller)),
+        }
+        next.put_permanent_spell_on_stack(card, controller, Some(u16::from(x)))?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Cast a registered instant or sorcery like `cast_spell_with_x` (mode, targets, and X
+    /// announced on cast), but paying its whole cost (every `{X}` as `{x}` generic, after
+    /// reductions; CR 601.2f-h) from `controller`'s pool, less what `convoke` taps pay
+    /// (`pay_spell_cost`). Choosing X and the convoke taps is the caller's policy. Failure
+    /// leaves the state unchanged.
+    pub fn cast_spell_paying_mana(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+        x: Option<u8>,
+        convoke: &[ConvokeTap],
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        let cost = self
+            .game
+            .casting_cost_with_x(
+                spell,
+                game::PlayerId::new(controller as u32),
+                &self.definitions,
+                &game::CostReductionChoice::Maximum,
+                x,
+            )
+            .map_err(EngineError::Game)?;
+        let mut next = self.clone();
+        next.pay_spell_cost(spell, controller, &cost, convoke)?;
+        next.cast_spell_with_x(spell, controller, choice, x.map(u16::from))?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Pay a spell's mana cost `cost` (`casting_cost_with_x`, X already announced) for `card`
+    /// (CR 601.2g-h): convoke first (CR 702.51a, XMage `ConvokeAbility`; only for a card with
+    /// `Effect::Convoke`): each tapped creature pays for one generic mana (`color: None`) or one
+    /// colored symbol of one of its colors (`object_colors`); the selection must be distinct
+    /// untapped creatures `controller` controls (summoning sickness doesn't matter), each
+    /// paying for a symbol still unpaid (`IllegalSelection` otherwise). A creature with a
+    /// "becomes tapped" trigger fails closed (not modeled). The rest is paid from the pool
+    /// (`plan_mana_payment`, `CannotPayMana`). The creatures are tapped in the shared game.
+    fn pay_spell_cost(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        cost: &game::CastingCost,
+        convoke: &[ConvokeTap],
+    ) -> Result<(), EngineError> {
+        let mut symbols = cost.symbols.clone();
+        if cost.additional_generic > 0 {
+            symbols.push(ManaSymbol::Generic(
+                u8::try_from(cost.additional_generic)
+                    .map_err(|_| EngineError::ArithmeticOverflow)?,
+            ));
+        }
+        symbols.retain(|symbol| *symbol != ManaSymbol::Generic(0));
+        if symbols.contains(&ManaSymbol::X) {
+            return Err(EngineError::UnsupportedCost);
+        }
+        let mut tapped = Vec::new();
+        if !convoke.is_empty() {
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            if !crate::ir::has_convoke(definition) {
+                return Err(EngineError::UnsupportedCost);
+            }
+            let mut seen = BTreeSet::new();
+            let sources = self.registered_sources();
+            for tap in convoke {
+                if !seen.insert(tap.creature) {
+                    return Err(EngineError::DuplicateSelection);
+                }
+                let creature = self
+                    .registered_card_on_battlefield(tap.creature)
+                    .ok_or(EngineError::IllegalSelection)?;
+                let permanent = self
+                    .permanents
+                    .get(&tap.creature)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                let characteristics = self.characteristics_for(&sources, tap.creature)?;
+                if permanent.controller != controller
+                    || permanent.tapped
+                    || !characteristics.card_types.contains(&CardType::Creature)
+                {
+                    return Err(EngineError::IllegalSelection);
+                }
+                if self.definitions.get(&creature).is_some_and(|definition| {
+                    definition.abilities.iter().any(|ability| {
+                        ability
+                            .trigger
+                            .as_ref()
+                            .is_some_and(|trigger| trigger.event == TriggerEvent::PermanentTapped)
+                    })
+                }) {
+                    return Err(EngineError::UnsupportedCost);
+                }
+                match tap.color {
+                    Some(color) => {
+                        if !self.object_colors(tap.creature).contains(&color) {
+                            return Err(EngineError::IllegalSelection);
+                        }
+                        let symbol = color_symbol(color);
+                        let index = symbols
+                            .iter()
+                            .position(|paid| *paid == symbol)
+                            .ok_or(EngineError::IllegalSelection)?;
+                        symbols.remove(index);
+                    }
+                    None => {
+                        let index = symbols
+                            .iter()
+                            .position(
+                                |paid| matches!(paid, ManaSymbol::Generic(amount) if *amount > 0),
+                            )
+                            .ok_or(EngineError::IllegalSelection)?;
+                        if let ManaSymbol::Generic(amount) = &mut symbols[index] {
+                            *amount -= 1;
+                            if *amount == 0 {
+                                symbols.remove(index);
+                            }
+                        }
+                    }
+                }
+                tapped.push((creature, tap.creature));
+            }
+        }
+        let plan = plan_mana_payment(&self.players[controller].mana, &symbols)
+            .ok_or(EngineError::CannotPayMana)?;
+        let resources_before = self.players.clone();
+        let pool = &mut self.players[controller].mana;
+        for (color, amount) in plan {
+            let available = pool.get_mut(&color).ok_or(EngineError::CannotPayMana)?;
+            *available = available
+                .checked_sub(amount)
+                .ok_or(EngineError::CannotPayMana)?;
+            if *available == 0 {
+                pool.remove(&color);
+            }
+        }
+        self.sync_player_resources(&resources_before)?;
+        for (creature, id) in tapped {
+            self.game.tap(creature).map_err(EngineError::Game)?;
+            if let Some(permanent) = self.permanents.get_mut(&id) {
+                permanent.tapped = true;
+            }
+            self.events.push(Event::PermanentTapped(id));
+            self.events.push(Event::ConvokeTapped(card, id));
+        }
         Ok(())
     }
 
@@ -1872,6 +2127,7 @@ impl GameState {
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
+        x_value: Option<u16>,
     ) -> Result<(), EngineError> {
         self.require_cast_permitted(controller)?;
         self.game
@@ -1890,12 +2146,15 @@ impl GameState {
             target_specs: Vec::new(),
             intervening_if: None,
             source_colors: Vec::new(),
-            x_value: None,
+            x_value,
             reference: None,
             target_player: None,
         });
         self.events.push(Event::SpellPutOnStack(card, controller));
         self.queue_spell_cast_triggers(card, controller)?;
+        if let Some(x) = x_value {
+            self.events.push(Event::XAnnounced(card, x));
+        }
         self.sync_zone_counts()
     }
 
@@ -6252,6 +6511,9 @@ impl GameState {
                     {
                         let entered = next.game.card(spell).map_err(EngineError::Game)?.object_id;
                         next.cast_permanents.insert(spell, entered);
+                        if let Some(x) = object.x_value {
+                            next.cast_x_values.insert(spell, (entered, x));
+                        }
                     }
                 } else {
                     next.resolve_aura_spell(spell, &object, entry_choice)?;
@@ -6608,6 +6870,7 @@ impl GameState {
             menace: false,
             cant_be_blocked: false,
             toxic: 0,
+            lifelink: false,
         };
         // Displaced Dinosaurs' entry animation on this object (already in `card_view`'s types
         // and power/toughness): a later-timestamped Bello animation overrides its base
@@ -6976,6 +7239,9 @@ impl GameState {
             u16::try_from(characteristics.power).map_err(|_| EngineError::ArithmeticOverflow)?;
         let mut next = self.clone();
         next.damage_player_in_combat(attacker, defender, amount, characteristics.toxic)?;
+        if characteristics.lifelink {
+            next.gain_life_from_lifelink(attacker, controller, amount)?;
+        }
         let object = next.game.object(card).map_err(EngineError::Game)?;
         if !object.abilities_removed {
             let definition = next
@@ -7050,6 +7316,9 @@ impl GameState {
         let mut next = self.clone();
         next.damage_planeswalker(walker_card, amount)?;
         next.events.push(Event::PlaneswalkerDamaged(walker, amount));
+        if characteristics.lifelink {
+            next.gain_life_from_lifelink(attacker, controller, amount)?;
+        }
         next.planeswalker_state_based_actions()?;
         next.queue_dies_triggers()?;
         *self = next;
@@ -7092,6 +7361,22 @@ impl GameState {
             self.events
                 .push(Event::PoisonCountersAdded(attacker, defender, toxic));
         }
+        Ok(())
+    }
+
+    /// Lifelink (CR 702.15b): `amount` damage dealt by `source` (controlled by `controller`)
+    /// also makes that player gain that much life.
+    fn gain_life_from_lifelink(
+        &mut self,
+        source: ObjectId,
+        controller: PlayerId,
+        amount: u16,
+    ) -> Result<(), EngineError> {
+        let resources_before = self.players.clone();
+        self.players[controller].life += i32::from(amount);
+        self.sync_player_resources(&resources_before)?;
+        self.events
+            .push(Event::LifelinkLifeGained(source, controller, amount));
         Ok(())
     }
 
@@ -7160,14 +7445,22 @@ impl GameState {
                 .object(blocker_card)
                 .map_err(EngineError::Game)?
                 .marked_damage;
-            blocker_state.push((blocker_card, *id, blocker.toughness, marked, blocker.power));
+            blocker_state.push((
+                blocker_card,
+                *id,
+                blocker.toughness,
+                marked,
+                blocker.power,
+                blocker.lifelink,
+            ));
         }
         drop(sources);
         let mut power = u16::try_from(characteristics.power.max(0))
             .map_err(|_| EngineError::ArithmeticOverflow)?;
         let mut next = self.clone();
         let mut assignments = Vec::new();
-        for (index, (blocker_card, id, toughness, marked, _)) in blocker_state.iter().enumerate() {
+        for (index, (blocker_card, id, toughness, marked, _, _)) in blocker_state.iter().enumerate()
+        {
             let lethal = u16::try_from((i64::from(*toughness) - i64::from(*marked)).max(0))
                 .map_err(|_| EngineError::ArithmeticOverflow)?;
             let last = index + 1 == blocker_state.len();
@@ -7184,12 +7477,15 @@ impl GameState {
                 assignments.push((*id, assigned));
             }
         }
+        let attacker_dealt_to_blockers: u16 =
+            assignments.iter().map(|(_, assigned)| *assigned).sum();
         for (id, assigned) in assignments {
             next.events
                 .push(Event::CombatDamageDealtToCreature(attacker, id, assigned));
         }
         // The blockers deal their damage to the attacker simultaneously.
-        for (_, id, _, _, blocker_power) in &blocker_state {
+        let mut blocker_lifelink = Vec::new();
+        for (_, id, _, _, blocker_power, lifelink) in &blocker_state {
             let dealt = u16::try_from((*blocker_power).max(0))
                 .map_err(|_| EngineError::ArithmeticOverflow)?;
             if dealt > 0 {
@@ -7198,11 +7494,26 @@ impl GameState {
                     .map_err(EngineError::Game)?;
                 next.events
                     .push(Event::CombatDamageDealtToCreature(*id, attacker, dealt));
+                if *lifelink {
+                    blocker_lifelink.push((*id, dealt));
+                }
             }
         }
         let to_player = if characteristics.trample { power } else { 0 };
         if to_player > 0 {
             next.damage_player_in_combat(attacker, defender, to_player, characteristics.toxic)?;
+        }
+        // Lifelink (CR 702.15b): each source's controller gains life equal to all the combat
+        // damage it dealt in this step, at the same time as the damage, before state-based
+        // actions.
+        let attacker_total = attacker_dealt_to_blockers
+            .checked_add(to_player)
+            .ok_or(EngineError::ArithmeticOverflow)?;
+        if characteristics.lifelink && attacker_total > 0 {
+            next.gain_life_from_lifelink(attacker, controller, attacker_total)?;
+        }
+        for (id, dealt) in blocker_lifelink {
+            next.gain_life_from_lifelink(id, defender, dealt)?;
         }
         next.creature_toughness_and_damage_sba()?;
         next.queue_dies_triggers()?;
@@ -7912,6 +8223,20 @@ impl GameState {
                 }
                 Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { card_types } => {
                     let choice = x_search.take().ok_or(EngineError::MissingSearchChoice)?;
+                    self.resolve_library_or_graveyard_search(
+                        controller,
+                        x,
+                        card_types,
+                        &choice,
+                        entry_choice,
+                    )?;
+                }
+                Effect::SearchLibraryPutWithManaValueAtMostX { card_types } => {
+                    // The library is always searched (and then shuffled); the graveyard never.
+                    let choice = x_search.take().ok_or(EngineError::MissingSearchChoice)?;
+                    if !choice.search_library || choice.graveyard_card.is_some() {
+                        return Err(EngineError::IllegalSelection);
+                    }
                     self.resolve_library_or_graveyard_search(
                         controller,
                         x,
@@ -9339,7 +9664,9 @@ impl GameState {
                     }
                 }
                 // Static on the stack (`split_second_on_stack`); never a one-shot effect.
-                Effect::SplitSecond => return Err(EngineError::StaticEffectCannotResolve),
+                Effect::SplitSecond | Effect::Convoke => {
+                    return Err(EngineError::StaticEffectCannotResolve);
+                }
                 // Resolved with the controller's `LookPickChoice` by `resolve_look_and_pick`.
                 Effect::LookAtTopCardsPickToHandRestToBottom { .. }
                 | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. } => {
@@ -9354,6 +9681,7 @@ impl GameState {
                 // Resolved with the spell's announced X by `resolve_x_spell`; reaching them
                 // anywhere else (no X) fails closed.
                 Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+                | Effect::SearchLibraryPutWithManaValueAtMostX { .. }
                 | Effect::IfXAtLeast { .. }
                 | Effect::BoostControlledCreaturesByXUntilEndOfTurn
                 | Effect::DamageEachCreatureX { .. }
@@ -10447,8 +10775,20 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
         Keyword::Hexproof => characteristics.hexproof,
         Keyword::Menace => characteristics.menace,
+        Keyword::Lifelink => characteristics.lifelink,
         Keyword::CantBeBlocked => characteristics.cant_be_blocked,
         Keyword::Toxic(amount) => amount > 0 && characteristics.toxic == amount,
+    }
+}
+
+/// The colored mana symbol of `color`.
+fn color_symbol(color: Color) -> ManaSymbol {
+    match color {
+        Color::White => ManaSymbol::White,
+        Color::Blue => ManaSymbol::Blue,
+        Color::Black => ManaSymbol::Black,
+        Color::Red => ManaSymbol::Red,
+        Color::Green => ManaSymbol::Green,
     }
 }
 

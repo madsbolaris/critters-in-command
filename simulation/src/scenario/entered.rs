@@ -336,12 +336,13 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let mut scenarios = Vec::new();
     for (ability_index, ability) in card.abilities.iter().enumerate() {
         // Garruk's Uprising's ferocious ETB draw belongs to the `uprising` family; plain and
-        // modal ETB draws to the `etb_draw` family.
+        // modal ETB draws to the `etb_draw` family; Farmer Cotton's X-token trigger to `xcost`.
         if !is_enters_family(ability)
             || super::uprising::is_uprising_family(ability)
             || super::etb_draw::is_etb_draw_family(ability)
             || super::ring_carnosaur::owns_ability(ability)
             || super::etali_saga::owns_ability(ability)
+            || super::xcost::owns_ability(ability)
         {
             continue;
         }

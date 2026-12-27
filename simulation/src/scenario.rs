@@ -34,6 +34,7 @@ mod two_faced;
 mod upkeep_draw;
 mod uprising;
 mod vehicle_historic;
+mod xcost;
 
 pub use activated::{ActivatedEffectScenario, CardChoice, ManaFunding, WorldCard, WorldZone};
 pub use alt_cost_modal::{AcCard, AcRole, AcScenario, AcStep, AcZone};
@@ -63,6 +64,7 @@ pub use two_faced::{TfCard, TfRole, TfScenario, TfStep, TfZone};
 pub use upkeep_draw::{UdCard, UdProbe, UdRole, UdScenario, UdStep, UdZone};
 pub use uprising::{UprisingCard, UprisingProbe, UprisingRole, UprisingScenario, UprisingStep};
 pub use vehicle_historic::{VhRole, VhScenario, VhStep};
+pub use xcost::{XcCard, XcRole, XcScenario, XcStep, XcZone};
 
 #[derive(Clone, Debug)]
 pub struct Scenario {
@@ -295,6 +297,12 @@ pub enum ScenarioAction {
     /// world.
     Costed {
         case: CostedScenario,
+    },
+    /// Farmer Cotton's X-cost cast and X-token ETB trigger (and Food), and March of the
+    /// Multitudes' and Chord of Calling's convoke casts, lifelink tokens, and X search, in a
+    /// registered world.
+    XCost {
+        case: XcScenario,
     },
     Definition,
 }
@@ -602,6 +610,9 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     let Some(etali_saga) = etali_saga::generate(card) else {
         return scenarios;
     };
+    let Some(xcost) = xcost::generate(card) else {
+        return scenarios;
+    };
     scenarios.extend(activated);
     scenarios.extend(triggered);
     scenarios.extend(entered);
@@ -625,6 +636,7 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
     scenarios.extend(ring_carnosaur);
     scenarios.extend(hanweir);
     scenarios.extend(etali_saga);
+    scenarios.extend(xcost);
     scenarios.extend(generate_entry_scenarios(card));
     scenarios.extend(generate_library_search_scenarios(card));
     scenarios.extend(generate_land_play_scenarios(card));
@@ -678,6 +690,11 @@ pub fn generate_scenarios(card: &CardDefinition) -> Vec<Scenario> {
         }
         // Etali's and Urza's Saga's parts belong to `etali_saga`.
         if etali_saga::owns_ability(ability) {
+            continue;
+        }
+        // Farmer Cotton's, March of the Multitudes', and Chord of Calling's abilities belong to
+        // `xcost`.
+        if xcost::owns_ability(ability) || xcost::owns_card(card) {
             continue;
         }
         if ability.effects.iter().any(|effect| {
@@ -1446,6 +1463,9 @@ pub fn execute(
     }
     if let ScenarioAction::EtbDraw { case } = action {
         return etb_draw::execute(card, case);
+    }
+    if let ScenarioAction::XCost { case } = action {
+        return xcost::execute(card, case);
     }
     if let ScenarioAction::Spell { case } = action {
         return spells::execute(card, case);

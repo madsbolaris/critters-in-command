@@ -12,6 +12,9 @@
 //!   and get +X/+X until end of turn, where X is the number of creatures you control." (two
 //!   effects on one `EntersBattlefieldTriggeredAbility`; `CreaturesYouControlHint` only
 //!   annotates the client UI).
+//! - Farmer Cotton ({X}{G}{W}): "When Farmer Cotton enters, create X 1/1 white Halfling
+//!   creature tokens and X Food tokens." X is the value announced when it was cast (XMage
+//!   `GetXValue` reads the source's cost tag; 0 when it was not cast, CR 107.3m).
 //!
 //! Every statement of the primary constructor and every class member before it must match the
 //! pinned text token for token, the semantic imports must be present, and the card must
@@ -132,7 +135,38 @@ const CRATERHOOF_BEHEMOTH: Shape = Shape {
     ],
 };
 
-const SHAPES: &[Shape] = &[HARE_APPARENT, CRATERHOOF_BEHEMOTH];
+const FARMER_COTTON: Shape = Shape {
+    class: "FarmerCotton",
+    name: "Farmer Cotton",
+    members: "",
+    statements: &[
+        r#"super(ownerId, setInfo, new CardType[]{CardType.CREATURE}, "{X}{G}{W}")"#,
+        "this.supertype.add(SuperType.LEGENDARY)",
+        "this.subtype.add(SubType.HALFLING)",
+        "this.subtype.add(SubType.PEASANT)",
+        "this.power = new MageInt(1)",
+        "this.toughness = new MageInt(1)",
+        r#"this.addAbility(new EntersBattlefieldTriggeredAbility(new CreateTokenEffect(new HalflingToken(),
+                GetXValue.instance).withAdditionalTokens(new FoodToken())))"#,
+    ],
+    imports: &[
+        "mage.abilities.common.EntersBattlefieldTriggeredAbility",
+        "mage.abilities.dynamicvalue.common.GetXValue",
+        "mage.abilities.effects.common.CreateTokenEffect",
+        "mage.constants.SuperType",
+        "mage.game.permanent.token.FoodToken",
+        "mage.game.permanent.token.HalflingToken",
+    ],
+    constructors: &[
+        "MageInt",
+        "EntersBattlefieldTriggeredAbility",
+        "CreateTokenEffect",
+        "HalflingToken",
+        "FoodToken",
+    ],
+};
+
+const SHAPES: &[Shape] = &[HARE_APPARENT, CRATERHOOF_BEHEMOTH, FARMER_COTTON];
 
 fn same_tokens(left: &str, right: &str) -> Result<bool> {
     Ok(java_tokens(left)? == java_tokens(right)?)
@@ -179,6 +213,16 @@ fn abilities(shape: &Shape) -> Result<Vec<Ability>> {
                 Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn,
             ]),
         ],
+        // `withAdditionalTokens`: one `CreateTokenEffect` puts X of each token onto the
+        // battlefield, the Halflings first (`Token.putOntoBattlefield` with the token list).
+        "FarmerCotton" => vec![plain_etb_trigger(vec![
+            Effect::CreateTokensByX {
+                token: xmage_token("HalflingToken")?,
+            },
+            Effect::CreateTokensByX {
+                token: xmage_token("FoodToken")?,
+            },
+        ])],
         other => bail!("unmapped ETB family class {other}"),
     })
 }

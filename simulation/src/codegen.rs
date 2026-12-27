@@ -1180,6 +1180,15 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             write_vec(output, indent + 1, "card_types", card_types, card_type);
             line(output, indent, "},");
         }
+        Effect::SearchLibraryPutWithManaValueAtMostX { card_types } => {
+            line(
+                output,
+                indent,
+                "Effect::SearchLibraryPutWithManaValueAtMostX {",
+            );
+            write_vec(output, indent + 1, "card_types", card_types, card_type);
+            line(output, indent, "},");
+        }
         Effect::IfXAtLeast { threshold, effects } => {
             line(output, indent, "Effect::IfXAtLeast {");
             line(output, indent + 1, &format!("threshold: {threshold},"));
@@ -1223,6 +1232,7 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             ),
         ),
         Effect::SplitSecond => line(output, indent, "Effect::SplitSecond,"),
+        Effect::Convoke => line(output, indent, "Effect::Convoke,"),
         Effect::UntapAllControlledCreatures => {
             line(output, indent, "Effect::UntapAllControlledCreatures,")
         }
@@ -1639,6 +1649,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
         Keyword::Hexproof => "Keyword::Hexproof".into(),
         Keyword::Menace => "Keyword::Menace".into(),
+        Keyword::Lifelink => "Keyword::Lifelink".into(),
         Keyword::CantBeBlocked => "Keyword::CantBeBlocked".into(),
         Keyword::Toxic(amount) => format!("Keyword::Toxic({amount})"),
     }

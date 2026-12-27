@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 59,
-  "unsupported_cards": 41,
+  "supported_cards": 62,
+  "unsupported_cards": 38,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -679,9 +679,52 @@
     {
       "name": "Chord of Calling",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Chord of Calling",
+        "mana_cost": [
+          "X",
+          "Green",
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "Convoke"
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPutWithManaValueAtMostX": {
+                  "card_types": [
+                    "Creature"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "City of Brass",
@@ -746,7 +789,7 @@
       "name": "Clever Concealment",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
+      "detail": "unmapped spell effect PhaseOutTargetEffect()",
       "definition": null
     },
     {
@@ -952,9 +995,116 @@
     {
       "name": "Farmer Cotton",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HalflingToken(),\n                GetXValue.instance).withAdditionalTokens(new FoodToken())",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Farmer Cotton",
+        "mana_cost": [
+          "X",
+          "Green",
+          "White"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "HALFLING"
+          },
+          {
+            "Named": "PEASANT"
+          }
+        ],
+        "power": 1,
+        "toughness": 1,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Halfling Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Halfling"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  }
+                }
+              },
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Food Token",
+                    "card_types": [
+                      "Artifact"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Food"
+                      }
+                    ],
+                    "colors": [],
+                    "power": 0,
+                    "toughness": 0,
+                    "keywords": [],
+                    "abilities": [
+                      {
+                        "kind": "Activated",
+                        "trigger": null,
+                        "activation_condition": null,
+                        "cost": {
+                          "Composite": [
+                            {
+                              "Mana": [
+                                {
+                                  "Generic": 2
+                                }
+                              ]
+                            },
+                            "TapSource",
+                            "SacrificeSource"
+                          ]
+                        },
+                        "targets": [],
+                        "effects": [
+                          {
+                            "ChangeLife": {
+                              "player": "Controller",
+                              "amount": 3
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Finale of Devastation",
@@ -1081,7 +1231,7 @@
       "name": "For the Common Good",
       "quantity": 1,
       "status": "unsupported",
-      "detail": "unmapped mana cost {X}{X}{G}: only one leading {X} is mapped",
+      "detail": "unmapped spell effect ForTheCommonGoodEffect()",
       "definition": null
     },
     {
@@ -1827,9 +1977,68 @@
     {
       "name": "March of the Multitudes",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell statement: this.addAbility(new ConvokeAbility())",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "March of the Multitudes",
+        "mana_cost": [
+          "X",
+          "Green",
+          "White",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "Convoke"
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensByX": {
+                  "token": {
+                    "name": "Soldier Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Soldier"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": [
+                      "Lifelink"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Misty Rainforest",

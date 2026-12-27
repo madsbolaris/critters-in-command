@@ -26,6 +26,11 @@
 //! with both card-local effect classes verified token-for-token against the pinned commit and
 //! the imports their semantics depend on required.
 //!
+//! Convoke spells (`addAbility(new ConvokeAbility())`, `Effect::Convoke` before the spell
+//! ability), only on the X-token shape (March of the Multitudes) and Chord of Calling's
+//! `addEffect(new SearchLibraryWithLessCMCPutInPlayEffect(StaticFilters.FILTER_CARD_CREATURE))`
+//! (`ir::is_chord_of_calling_spell`, a convoke instant).
+//!
 //! Utility spells:
 //!
 //! - Heroic Intervention (instant): a local `Effect effect = new GainAbilityAllEffect(
@@ -101,6 +106,8 @@ pub fn extract_spell(
     let add_split_second = Regex::new(
         r"^(?:this\s*\.\s*)?addAbility\s*\(\s*new\s+SplitSecondAbility\s*\(\s*\)\s*\)$",
     )?;
+    let add_convoke =
+        Regex::new(r"^(?:this\s*\.\s*)?addAbility\s*\(\s*new\s+ConvokeAbility\s*\(\s*\)\s*\)$")?;
     let local_declaration = Regex::new(r"(?s)^Effect\s+([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
     let local_assignment = Regex::new(r"(?s)^([A-Za-z][A-Za-z0-9_]*)\s*=\s*(new\s+.*)$")?;
     let local_text = Regex::new(r#"^([A-Za-z][A-Za-z0-9_]*)\s*\.\s*setText\s*\(\s*"[^"]*"\s*\)$"#)?;
@@ -116,6 +123,7 @@ pub fn extract_spell(
     let mut pending_mode: Option<(String, PendingMode)> = None;
     let mut superclass_calls = 0;
     let mut split_second = false;
+    let mut convoke = false;
     let mut local_effect = LocalEffect::default();
     for statement in split_statements(&body)? {
         let statement = statement.trim();
@@ -130,6 +138,15 @@ pub fn extract_spell(
             require_imports(source, &["mage.abilities.keyword.SplitSecondAbility"])?;
             split_second = true;
             mapped.insert("SplitSecondAbility".to_owned());
+            continue;
+        }
+        if add_convoke.is_match(statement) {
+            if convoke {
+                bail!("convoke is mapped once: {statement}");
+            }
+            require_imports(source, &["mage.abilities.keyword.ConvokeAbility"])?;
+            convoke = true;
+            mapped.insert("ConvokeAbility".to_owned());
             continue;
         }
         if let Some(captures) = local_declaration.captures(statement) {
@@ -266,6 +283,26 @@ pub fn extract_spell(
             },
         );
     }
+    if convoke {
+        // Like split second, the static ability precedes the spell ability.
+        abilities.insert(
+            0,
+            Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::Convoke],
+            },
+        );
+        if split_second
+            || !(crate::ir::is_x_token_spell(&ability)
+                || crate::ir::is_chord_of_calling_spell(&ability))
+        {
+            bail!("convoke is only mapped on the X-token and X creature-search spell shapes");
+        }
+    }
     if split_second && !crate::ir::is_krosan_grip_spell(&ability) {
         bail!("split second is only mapped on Krosan Grip's spell shape");
     }
@@ -288,6 +325,10 @@ pub fn extract_spell(
     } else if crate::ir::is_x_spell(&ability) {
         if characteristics.card_types != [CardType::Sorcery] {
             bail!("X-spell shapes are only mapped on sorceries");
+        }
+    } else if crate::ir::is_chord_of_calling_spell(&ability) {
+        if characteristics.card_types != [CardType::Instant] || !convoke {
+            bail!("the X creature-search spell shape is only mapped on a convoke instant");
         }
     } else if crate::ir::is_token_spell(&ability) || crate::ir::is_x_token_spell(&ability) {
         if !matches!(
@@ -486,6 +527,22 @@ fn parse_spell_effect(
                 ],
             )?;
             Effect::TargetControllerMaySearchBasicLandOntoBattlefieldTapped
+        }
+        // Chord of Calling: "Search your library for a creature card with mana value X or
+        // less, put it onto the battlefield, then shuffle."
+        "SearchLibraryWithLessCMCPutInPlayEffect"
+            if arguments.trim() == "StaticFilters.FILTER_CARD_CREATURE" =>
+        {
+            require_imports(
+                source,
+                &[
+                    "mage.abilities.effects.common.search.SearchLibraryWithLessCMCPutInPlayEffect",
+                    "mage.filter.StaticFilters",
+                ],
+            )?;
+            Effect::SearchLibraryPutWithManaValueAtMostX {
+                card_types: vec![CardType::Creature],
+            }
         }
         "DamageTargetEffect" => {
             let amount = Regex::new(r"^\s*(\d+)\s*$")?

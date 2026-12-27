@@ -1,0 +1,50 @@
+{
+  "card": "March of the Multitudes",
+  "required_scenarios": [
+    {
+      "id": "x0-nothing",
+      "method": "xZeroCreatesNothing",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{W}{W}",
+        "no tokens are created"
+      ]
+    },
+    {
+      "id": "x3-soldiers",
+      "method": "xThreeCreatesThreeSoldiers",
+      "semantics": [
+        "create X Soldier tokens",
+        "the token is a 1/1 white Soldier creature with lifelink"
+      ]
+    },
+    {
+      "id": "convoke",
+      "method": "convokeWithCreatures",
+      "semantics": [
+        "convoke: each creature tapped pays {1} or one mana of its color"
+      ]
+    },
+    {
+      "id": "convoke-color",
+      "method": "convokeGreenCannotPayWhite",
+      "semantics": [
+        "a creature can only pay a colored symbol of its own color"
+      ]
+    },
+    {
+      "id": "lifelink-attack",
+      "method": "soldierLifelinkUnblocked",
+      "semantics": [
+        "lifelink: combat damage dealt by the token gains its controller that much life"
+      ]
+    },
+    {
+      "id": "lifelink-blocked",
+      "method": "soldierLifelinkBlocked",
+      "semantics": [
+        "lifelink applies to combat damage dealt to a blocking creature"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

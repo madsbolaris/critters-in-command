@@ -1,0 +1,57 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "90683a6db397b461a0057fb12980a0855e1986f2784af590a5e40edec2cfe9da",
+  "adapter_source_sha256": "23de09cee2c1133d2ba35fc18465fb747849a8a0eaffe1f4147f37b31995a792",
+  "prompt_sha256": "16f160bc4f6aa6753511151fdf92b900c577c1e68dc459644031f71a2f7b0c49",
+  "scenarios": {
+    "x0-nothing": {
+      "method": "xZeroCreatesNothing",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{W}",
+        "the enters trigger creates no tokens"
+      ]
+    },
+    "x2-two-each": {
+      "method": "xTwoCreatesTwoHalflingsAndTwoFood",
+      "status": "passed",
+      "semantics": [
+        "the enters trigger creates X Halfling tokens and X Food tokens",
+        "the Halfling is a 1/1 white Halfling creature",
+        "the Food is a noncreature Food artifact"
+      ]
+    },
+    "x3-caster-only": {
+      "method": "xThreeTokensGoToTheCasterOnly",
+      "status": "passed",
+      "semantics": [
+        "X = 3 costs {3}{G}{W}",
+        "the caster creates and controls the tokens"
+      ]
+    },
+    "source-left": {
+      "method": "sourceLeftKeepsX",
+      "status": "passed",
+      "semantics": [
+        "the enters trigger uses the stack",
+        "the trigger keeps the cast X after the source left the battlefield"
+      ]
+    },
+    "food-life": {
+      "method": "foodGainsThreeLife",
+      "status": "passed",
+      "semantics": [
+        "Food: {2}, {T}, Sacrifice this artifact: You gain 3 life",
+        "the Food is sacrificed as a cost"
+      ]
+    },
+    "food-two": {
+      "method": "twoFoodsGainSixLife",
+      "status": "passed",
+      "semantics": [
+        "each Food is a separate ability with its own costs"
+      ]
+    }
+  }
+}

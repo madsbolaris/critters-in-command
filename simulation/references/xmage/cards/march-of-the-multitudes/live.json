@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "c59fa4c2b4184cf9069b817b2eb87fb5851d8cf5e31863e3cba0238282231d45",
+  "adapter_source_sha256": "96095ce8f3f51e18bb0d6b6da613595dffacac72538b95fd749c471c2b834e8e",
+  "prompt_sha256": "8f457e152f2b32c4179ba994eb3f1318921c948453476eacde33565937c63d38",
+  "scenarios": {
+    "x0-nothing": {
+      "method": "xZeroCreatesNothing",
+      "status": "passed",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{W}{W}",
+        "no tokens are created"
+      ]
+    },
+    "x3-soldiers": {
+      "method": "xThreeCreatesThreeSoldiers",
+      "status": "passed",
+      "semantics": [
+        "create X Soldier tokens",
+        "the token is a 1/1 white Soldier creature with lifelink"
+      ]
+    },
+    "convoke": {
+      "method": "convokeWithCreatures",
+      "status": "passed",
+      "semantics": [
+        "convoke: each creature tapped pays {1} or one mana of its color"
+      ]
+    },
+    "convoke-color": {
+      "method": "convokeGreenCannotPayWhite",
+      "status": "passed",
+      "semantics": [
+        "a creature can only pay a colored symbol of its own color"
+      ]
+    },
+    "lifelink-attack": {
+      "method": "soldierLifelinkUnblocked",
+      "status": "passed",
+      "semantics": [
+        "lifelink: combat damage dealt by the token gains its controller that much life"
+      ]
+    },
+    "lifelink-blocked": {
+      "method": "soldierLifelinkBlocked",
+      "status": "passed",
+      "semantics": [
+        "lifelink applies to combat damage dealt to a blocking creature"
+      ]
+    }
+  }
+}

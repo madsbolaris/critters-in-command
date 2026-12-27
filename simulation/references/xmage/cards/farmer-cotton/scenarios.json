@@ -1,0 +1,54 @@
+{
+  "card": "Farmer Cotton",
+  "required_scenarios": [
+    {
+      "id": "x0-nothing",
+      "method": "xZeroCreatesNothing",
+      "semantics": [
+        "X = 0 is announced on cast and costs only {G}{W}",
+        "the enters trigger creates no tokens"
+      ]
+    },
+    {
+      "id": "x2-two-each",
+      "method": "xTwoCreatesTwoHalflingsAndTwoFood",
+      "semantics": [
+        "the enters trigger creates X Halfling tokens and X Food tokens",
+        "the Halfling is a 1/1 white Halfling creature",
+        "the Food is a noncreature Food artifact"
+      ]
+    },
+    {
+      "id": "x3-caster-only",
+      "method": "xThreeTokensGoToTheCasterOnly",
+      "semantics": [
+        "X = 3 costs {3}{G}{W}",
+        "the caster creates and controls the tokens"
+      ]
+    },
+    {
+      "id": "source-left",
+      "method": "sourceLeftKeepsX",
+      "semantics": [
+        "the enters trigger uses the stack",
+        "the trigger keeps the cast X after the source left the battlefield"
+      ]
+    },
+    {
+      "id": "food-life",
+      "method": "foodGainsThreeLife",
+      "semantics": [
+        "Food: {2}, {T}, Sacrifice this artifact: You gain 3 life",
+        "the Food is sacrificed as a cost"
+      ]
+    },
+    {
+      "id": "food-two",
+      "method": "twoFoodsGainSixLife",
+      "semantics": [
+        "each Food is a separate ability with its own costs"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -1154,12 +1154,16 @@ fn extract_mana_cost(source: &str) -> Result<Vec<ManaSymbol>> {
     // the card is an X spell at all is checked by `CardDefinition::validate`.
     let without_x = raw.replace("{X}", "");
     let mut symbols = parse_mana_symbols(&without_x)?;
+    // One or more leading `{X}` (`{X}{X}{G}`: each `{X}` is paid as X, CR 107.3a and
+    // `game::GameState::casting_cost_with_x`).
     let x_count = raw.matches("{X}").count();
     if x_count > 0 {
-        if !raw.starts_with("{X}") || x_count != 1 {
-            bail!("unmapped mana cost {raw}: only one leading {{X}} is mapped");
+        if !raw.starts_with(&"{X}".repeat(x_count)) {
+            bail!("unmapped mana cost {raw}: only leading {{X}} symbols are mapped");
         }
-        symbols.insert(0, ManaSymbol::X);
+        for _ in 0..x_count {
+            symbols.insert(0, ManaSymbol::X);
+        }
     }
     Ok(symbols)
 }

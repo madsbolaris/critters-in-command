@@ -484,6 +484,170 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(hanweir_mutations(card));
     mutations.extend(etali_saga_mutations(card));
     mutations.extend(planeswalker_mutations(card));
+    mutations.extend(xcost_mutations(card));
+    mutations
+}
+
+/// Mutations for the X-cost and convoke shapes (the `xcost` scenarios): Farmer Cotton's tokens
+/// (either removed, a fixed count instead of X, the order swapped, the Halfling's power, color,
+/// and subtype) and its Food's ability (life amount and receiver, mana, tap, and sacrifice);
+/// convoke removed from March of the Multitudes and Chord of Calling; the Soldier's lifelink
+/// removed or replaced; Chord's searched card types, its spell becoming activated, and `{X}`
+/// dropped. Every one is behavioral: the scenarios cast, pay, resolve, activate, and fight in a
+/// real world. (March's token-spell mutations come from `token_spell_mutations`.)
+pub fn xcost_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, Color, Keyword, TokenDefinition};
+    type Edit = fn(&mut CardDefinition);
+    fn token(card: &mut CardDefinition, effect: usize) -> &mut TokenDefinition {
+        match &mut card.abilities[0].effects[effect] {
+            Effect::CreateTokensByX { token } => token,
+            _ => unreachable!("mutation source creates X tokens"),
+        }
+    }
+    fn food(card: &mut CardDefinition) -> &mut crate::ir::Ability {
+        &mut token(card, 1).abilities[0]
+    }
+    fn food_costs(card: &mut CardDefinition) -> &mut Vec<Cost> {
+        match &mut food(card).cost {
+            Cost::Composite(costs) => costs,
+            _ => unreachable!("Food has a composite cost"),
+        }
+    }
+    let mut edits: Vec<(&'static str, Edit)> = Vec::new();
+    if crate::ir::is_x_cost_etb_tokens_card(card)
+        && matches!(
+            card.abilities[0].effects.as_slice(),
+            [_, Effect::CreateTokensByX { token }] if *token == TokenDefinition::food()
+        )
+    {
+        edits.extend([
+            (
+                "no Halflings",
+                (|card| {
+                    card.abilities[0].effects.remove(0);
+                }) as Edit,
+            ),
+            ("no Food", |card| {
+                card.abilities[0].effects.remove(1);
+            }),
+            ("one Halfling regardless of X", |card| {
+                let created = token(card, 0).clone();
+                card.abilities[0].effects[0] = Effect::CreateToken {
+                    token: created,
+                    amount: 1,
+                };
+            }),
+            ("one Food regardless of X", |card| {
+                let created = token(card, 1).clone();
+                card.abilities[0].effects[1] = Effect::CreateToken {
+                    token: created,
+                    amount: 1,
+                };
+            }),
+            ("Food before Halflings", |card| {
+                card.abilities[0].effects.swap(0, 1)
+            }),
+            ("Halfling power", |card| token(card, 0).power += 1),
+            ("Halfling toughness", |card| token(card, 0).toughness += 1),
+            ("Halfling color", |card| {
+                token(card, 0).colors = vec![Color::Green];
+            }),
+            ("Halfling subtype", |card| {
+                token(card, 0).subtypes = vec![crate::ir::Subtype::Named("Peasant".into())];
+            }),
+            ("Food gains 2 life", |card| {
+                food(card).effects = vec![Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    amount: 2,
+                }];
+            }),
+            ("Food gains opponents life", |card| {
+                food(card).effects = vec![Effect::ChangeLife {
+                    player: AffectedPlayer::EachOpponent,
+                    amount: 3,
+                }];
+            }),
+            ("Food costs {1}", |card| {
+                food_costs(card)[0] = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+            }),
+            ("Food costs {3}", |card| {
+                food_costs(card)[0] = Cost::Mana(vec![ManaSymbol::Generic(3)]);
+            }),
+            ("Food without tap", |card| {
+                food_costs(card).remove(1);
+            }),
+            ("Food without sacrifice", |card| {
+                food_costs(card).remove(2);
+            }),
+            ("Food ability is a mana ability", |card| {
+                food(card).kind = AbilityKind::Mana;
+            }),
+        ]);
+    }
+    if crate::ir::is_convoke_x_spell_card(card) {
+        edits.extend([
+            (
+                "convoke removed",
+                (|card| {
+                    card.abilities.remove(0);
+                }) as Edit,
+            ),
+            ("{X} removed from the cost", |card| {
+                card.mana_cost.retain(|symbol| *symbol != ManaSymbol::X);
+            }),
+            ("spell ability becomes activated", |card| {
+                card.abilities[1].kind = AbilityKind::Activated;
+                card.abilities[1].cost = Cost::TapSource;
+            }),
+        ]);
+        if crate::ir::is_chord_of_calling_spell(&card.abilities[1]) {
+            edits.extend([
+                (
+                    "searches for artifacts",
+                    (|card| {
+                        card.abilities[1].effects =
+                            vec![Effect::SearchLibraryPutWithManaValueAtMostX {
+                                card_types: vec![CardType::Artifact],
+                            }];
+                    }) as Edit,
+                ),
+                ("searches for creatures or artifacts", |card| {
+                    card.abilities[1].effects =
+                        vec![Effect::SearchLibraryPutWithManaValueAtMostX {
+                            card_types: vec![CardType::Creature, CardType::Artifact],
+                        }];
+                }),
+                ("also searches the graveyard", |card| {
+                    card.abilities[1].effects =
+                        vec![Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX {
+                            card_types: vec![CardType::Creature],
+                        }];
+                }),
+            ]);
+        } else {
+            fn soldier(card: &mut CardDefinition) -> &mut TokenDefinition {
+                match &mut card.abilities[1].effects[0] {
+                    Effect::CreateTokensByX { token } => token,
+                    _ => unreachable!("mutation source creates X tokens"),
+                }
+            }
+            edits.extend([
+                (
+                    "token loses lifelink",
+                    (|card| {
+                        soldier(card).keywords.clear();
+                    }) as Edit,
+                ),
+                ("token has vigilance instead of lifelink", |card| {
+                    soldier(card).keywords = vec![Keyword::Vigilance];
+                }),
+            ]);
+        }
+    }
+    let mut mutations = Vec::new();
+    for (description, edit) in edits {
+        behavioral(&mut mutations, card, description, edit);
+    }
     mutations
 }
 

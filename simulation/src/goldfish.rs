@@ -2782,12 +2782,14 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ShuffleTargetIntoOwnersLibrary
         | Effect::OwnerRevealsTopPermanentOntoBattlefield
         | Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+        | Effect::SearchLibraryPutWithManaValueAtMostX { .. }
         | Effect::IfXAtLeast { .. }
         | Effect::BoostControlledCreaturesByXUntilEndOfTurn
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::DamageEachCreatureX { .. }
         | Effect::GrantKeywordToControlledPermanentsUntilEndOfTurn { .. }
         | Effect::SplitSecond
+        | Effect::Convoke
         | Effect::LookAtTopCardsPickToHandRestToBottom { .. }
         | Effect::UntapAllControlledCreatures
         | Effect::AdditionalCombatAndMainPhase
@@ -9863,6 +9865,10 @@ impl DynamicCharacteristics {
             // does not track (its opponents are never eliminated by poison): ignoring it
             // under-uses the keyword and never takes an illegal action.
             Keyword::Toxic(_) => {}
+            // Lifelink exists only on `TokenDefinition::soldier_lifelink`, created only by the
+            // X-token spell effect (`Effect::CreateTokensByX`), which the goldfish preflight
+            // rejects (`validate_runtime_effect`): unreachable here.
+            Keyword::Lifelink => {}
         }
     }
 }

@@ -169,6 +169,10 @@ enum Shape {
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
 /// modes, or a removal-spell effect.
 pub(super) fn is_spell_family(ability: &Ability) -> bool {
+    // Farmer Cotton's X-token ETB trigger and Chord of Calling's search belong to `xcost`.
+    if super::xcost::owns_ability(ability) {
+        return false;
+    }
     if crate::ir::is_aura_attach_land_spell(ability)
         || crate::ir::is_aura_attach_forest_spell(ability)
         || crate::ir::is_boseiju_channel_ability(ability)
@@ -195,6 +199,10 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
 /// The card's removal shape, `Some(None)` if it has no family ability, or `None` if a family
 /// ability has an unsupported shape or the card is not exactly a single-ability instant.
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
+    // Convoke spells (March of the Multitudes) belong to `xcost` as whole cards.
+    if super::xcost::owns_card(card) {
+        return Some(None);
+    }
     let family: Vec<_> = card
         .abilities
         .iter()

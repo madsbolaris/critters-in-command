@@ -692,6 +692,15 @@ pub enum Effect {
     SearchLibraryOrGraveyardPutWithManaValueAtMostX {
         card_types: Vec<CardType>,
     },
+    /// "Search your library for a <card_types> card with mana value X or less, put it onto the
+    /// battlefield, then shuffle." (XMage `SearchLibraryWithLessCMCPutInPlayEffect(filter)`):
+    /// on resolution the controller searches their library (finding nothing is legal), puts
+    /// the chosen card (mana value counting `{X}` as 0) onto the battlefield under their
+    /// control through the shared entry path, then shuffles. Only valid as the single effect of
+    /// Chord of Calling's spell (`is_chord_of_calling_spell`).
+    SearchLibraryPutWithManaValueAtMostX {
+        card_types: Vec<CardType>,
+    },
     /// "If X is `threshold` or more, <effects>": performs `effects` in order only if the
     /// resolving spell's announced X is at least `threshold`. Only valid inside the X-spell
     /// shapes (`is_x_spell`).
@@ -736,6 +745,12 @@ pub enum Effect {
     /// land), mana abilities, and triggered abilities are unaffected. Only valid as the single
     /// effect of Krosan Grip's static ability (`is_split_second_ability`).
     SplitSecond,
+    /// Convoke (CR 702.51, XMage `ConvokeAbility`): the static ability of a spell, letting its
+    /// controller tap untapped creatures they control while paying its cost, each paying for
+    /// {1} or one mana of that creature's color (`engine::GameState::pay_spell_cost`). Only
+    /// valid as the single effect of a convoke static ability (`is_convoke_ability`) on an
+    /// instant or sorcery (`CardDefinition::validate`).
+    Convoke,
     /// "Look at the top `count` cards of your library. You may reveal a card matching
     /// `filter` from among them and put it into your hand. Put the rest on the bottom of your
     /// library in any order." (XMage `LookLibraryAndPickControllerEffect(count, 1, filter,
@@ -1500,6 +1515,35 @@ impl TokenDefinition {
         Self::plain_creature("Warrior Token", "Warrior", vec![Color::White], 1)
     }
 
+    /// XMage's `HalflingToken`: "Halfling Token", a 1/1 white Halfling creature token.
+    pub fn halfling() -> Self {
+        Self::plain_creature("Halfling Token", "Halfling", vec![Color::White], 1)
+    }
+
+    /// XMage's `FoodToken`: "Food Token", a colorless Food artifact token with `FoodAbility` =
+    /// "{2}, {T}, Sacrifice this artifact: You gain 3 life." (`food_ability`).
+    pub fn food() -> Self {
+        Self {
+            name: "Food Token".into(),
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![Subtype::Named("Food".into())],
+            colors: vec![],
+            power: 0,
+            toughness: 0,
+            keywords: vec![],
+            abilities: vec![food_ability()],
+        }
+    }
+
+    /// XMage's `SoldierLifelinkToken`: "Soldier Token", a 1/1 white Soldier creature token with
+    /// lifelink.
+    pub fn soldier_lifelink() -> Self {
+        Self {
+            keywords: vec![Keyword::Lifelink],
+            ..Self::plain_creature("Soldier Token", "Soldier", vec![Color::White], 1)
+        }
+    }
+
     /// XMage's `CitizenGreenWhiteToken`: "Citizen Token", a 1/1 green and white Citizen
     /// creature token (`color.setGreen(true)` then `color.setWhite(true)`).
     pub fn citizen_green_white() -> Self {
@@ -1536,6 +1580,7 @@ impl TokenDefinition {
         if *self == Self::treasure()
             || *self == Self::karn_construct()
             || *self == Self::forest_dryad()
+            || *self == Self::food()
         {
             return Ok(());
         }
@@ -1678,6 +1723,11 @@ pub enum Keyword {
     /// Printed only (Slither Blade, Triton Shorestalker, Mist-Cloaked Herald); lost with its
     /// abilities like every keyword.
     CantBeBlocked,
+    /// Lifelink (CR 702.15, XMage `LifelinkAbility`): damage dealt by this source also causes
+    /// its controller to gain that much life. Only valid as a keyword of XMage's
+    /// `SoldierLifelinkToken` (`TokenDefinition::soldier_lifelink`), whose only damage is
+    /// combat damage.
+    Lifelink,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1776,17 +1826,52 @@ impl CardDefinition {
         {
             return Err("X-spell shapes are only valid as the single ability of a sorcery whose mana cost has exactly one {X}".into());
         }
+        // Convoke (`is_convoke_ability`) is only valid as the first ability of an instant or
+        // sorcery whose other ability is one of the convoke spell shapes below.
+        let convoke_parts = self
+            .abilities
+            .iter()
+            .filter(|ability| ability.effects.contains(&Effect::Convoke))
+            .count();
+        let convoke = convoke_parts > 0;
+        if convoke
+            && !(convoke_parts == 1
+                && self.abilities.len() == 2
+                && is_convoke_ability(&self.abilities[0])
+                && matches!(
+                    self.card_types.as_slice(),
+                    [CardType::Instant] | [CardType::Sorcery]
+                )
+                && (is_x_token_spell(&self.abilities[1])
+                    || is_chord_of_calling_spell(&self.abilities[1])))
+        {
+            return Err("convoke is only valid as the first ability of an instant or sorcery whose spell ability is the X-token or the X creature-search shape".into());
+        }
+        let spell_abilities = self.abilities.len() - usize::from(convoke);
         if x_token_spell
             && (!matches!(
                 self.card_types.as_slice(),
                 [CardType::Instant] | [CardType::Sorcery]
-            ) || self.abilities.len() != 1
+            ) || spell_abilities != 1
                 || x_symbols != 1)
         {
-            return Err("the X-token spell shape is only valid as the single ability of an instant or sorcery whose mana cost has exactly one {X}".into());
+            return Err("the X-token spell shape is only valid as the single ability (after convoke) of an instant or sorcery whose mana cost has exactly one {X}".into());
         }
-        if x_symbols > 0 && !x_spell && !x_token_spell {
-            return Err("{X} mana costs require exactly Finale of Devastation's, Subterranean Tremors', or the X-token spell shape".into());
+        let chord = self.abilities.iter().any(is_chord_of_calling_spell);
+        if chord && (!convoke || x_symbols != 1) {
+            return Err("the X creature-search spell shape is only valid after convoke on an instant or sorcery whose mana cost has exactly one {X}".into());
+        }
+        let x_etb_tokens = self.abilities.iter().any(is_etb_x_tokens_trigger);
+        if x_etb_tokens
+            && (x_symbols != 1
+                || self.card_types.iter().any(|kind| {
+                    matches!(kind, CardType::Instant | CardType::Sorcery | CardType::Land)
+                }))
+        {
+            return Err("the X-token ETB trigger shape is only valid on a permanent card whose mana cost has exactly one {X}".into());
+        }
+        if x_symbols > 0 && !x_spell && !x_token_spell && !x_etb_tokens && !chord {
+            return Err("{X} mana costs require exactly Finale of Devastation's, Subterranean Tremors', the X-token spell, or the X-token ETB trigger shape".into());
         }
         let token_spell = self.abilities.iter().any(is_token_spell);
         if token_spell
@@ -1801,7 +1886,10 @@ impl CardDefinition {
             let mentions_x = cost_mentions_x(&ability.cost)
                 || ability.effects.iter().any(|effect| {
                     effect_mentions_x(effect)
-                        && !((is_x_spell(ability) || is_x_token_spell(ability))
+                        && !((is_x_spell(ability)
+                            || is_x_token_spell(ability)
+                            || is_etb_x_tokens_trigger(ability)
+                            || is_chord_of_calling_spell(ability))
                             && is_x_spell_effect(effect))
                 });
             if mentions_x {
@@ -2513,6 +2601,72 @@ pub fn is_split_second_ability(ability: &Ability) -> bool {
         && ability.effects == [Effect::SplitSecond]
 }
 
+/// Chord of Calling's "Search your library for a creature card with mana value X or less, put
+/// it onto the battlefield, then shuffle.": a targetless plain spell whose single effect is
+/// `SearchLibraryPutWithManaValueAtMostX` of creature cards.
+pub fn is_chord_of_calling_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && ability.effects
+            == [Effect::SearchLibraryPutWithManaValueAtMostX {
+                card_types: vec![CardType::Creature],
+            }]
+}
+
+/// Farmer Cotton's whole-card shape: a permanent card whose mana cost has exactly one `{X}` and
+/// whose only ability is the X-token ETB trigger (`is_etb_x_tokens_trigger`).
+pub fn is_x_cost_etb_tokens_card(card: &CardDefinition) -> bool {
+    !card
+        .card_types
+        .iter()
+        .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery | CardType::Land))
+        && card
+            .mana_cost
+            .iter()
+            .filter(|symbol| **symbol == ManaSymbol::X)
+            .count()
+            == 1
+        && matches!(card.abilities.as_slice(), [ability] if is_etb_x_tokens_trigger(ability))
+}
+
+/// March of the Multitudes' and Chord of Calling's whole-card shape: an instant or sorcery
+/// whose mana cost has exactly one `{X}`, with convoke then the X-token spell
+/// (`is_x_token_spell`) or Chord of Calling's spell (`is_chord_of_calling_spell`, instants
+/// only).
+pub fn is_convoke_x_spell_card(card: &CardDefinition) -> bool {
+    card.mana_cost
+        .iter()
+        .filter(|symbol| **symbol == ManaSymbol::X)
+        .count()
+        == 1
+        && match card.abilities.as_slice() {
+            [convoke, spell] if is_convoke_ability(convoke) => {
+                (is_x_token_spell(spell)
+                    && matches!(
+                        card.card_types.as_slice(),
+                        [CardType::Instant] | [CardType::Sorcery]
+                    ))
+                    || (is_chord_of_calling_spell(spell) && card.card_types == [CardType::Instant])
+            }
+            _ => false,
+        }
+}
+
+/// The convoke static ability (`Effect::Convoke`).
+pub fn is_convoke_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Static
+        && ability.cost == Cost::None
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.effects == [Effect::Convoke]
+}
+
+/// The card has convoke: one of its abilities is the convoke static ability.
+pub fn has_convoke(card: &CardDefinition) -> bool {
+    card.abilities.iter().any(is_convoke_ability)
+}
+
 /// Krosan Grip: an instant with exactly the split second static ability then its
 /// `is_krosan_grip_spell` spell ability (the order of its XMage constructor).
 pub fn is_krosan_grip_card(card: &CardDefinition) -> bool {
@@ -2606,6 +2760,7 @@ pub fn is_x_spell_effect(effect: &Effect) -> bool {
     matches!(
         effect,
         Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+            | Effect::SearchLibraryPutWithManaValueAtMostX { .. }
             | Effect::IfXAtLeast { .. }
             | Effect::BoostControlledCreaturesByXUntilEndOfTurn
             | Effect::DamageEachCreatureX { .. }
@@ -2780,6 +2935,23 @@ pub fn is_controlled_creatures_overrun_trigger(ability: &Ability) -> bool {
     })
 }
 
+/// Farmer Cotton's "When this enters, create X <token> and X <token>." (XMage
+/// `EntersBattlefieldTriggeredAbility(new CreateTokenEffect(new <Token>(),
+/// GetXValue.instance).withAdditionalTokens(...))`): a plain ETB trigger whose effects are one
+/// or more `CreateTokensByX`, each of a plain ability-less creature token or exactly the Food
+/// token. X is the value announced when the permanent was cast (CR 107.3m: 0 if it was not
+/// cast). Only valid on a permanent card whose mana cost has exactly one `{X}`.
+pub fn is_etb_x_tokens_trigger(ability: &Ability) -> bool {
+    is_plain_etb_trigger_with(ability, |effects| {
+        !effects.is_empty()
+            && effects.iter().all(|effect| {
+                matches!(effect, Effect::CreateTokensByX { token }
+                    if (is_plain_creature_token(token) && token.abilities.is_empty())
+                        || *token == TokenDefinition::food())
+            })
+    })
+}
+
 /// An ability using an effect that only the ETB token/overrun trigger shapes may contain at
 /// top level.
 fn mentions_etb_count_effect(ability: &Ability) -> bool {
@@ -2940,6 +3112,27 @@ pub fn treasure_mana_ability() -> Ability {
         cost: Cost::Composite(vec![Cost::TapSource, Cost::SacrificeSource]),
         targets: vec![],
         effects: vec![Effect::AddManaAnyColor { amount: 1 }],
+    }
+}
+
+/// XMage's `FoodAbility`: "{2}, {T}, Sacrifice this artifact: You gain 3 life."
+/// (`ActivatedAbilityImpl` with `GainLifeEffect(3)`, `GenericManaCost(2)`, then `TapSourceCost`
+/// and `SacrificeSourceCost`): an activated ability that uses the stack.
+pub fn food_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Activated,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::Generic(2)]),
+            Cost::TapSource,
+            Cost::SacrificeSource,
+        ]),
+        targets: vec![],
+        effects: vec![Effect::ChangeLife {
+            player: AffectedPlayer::Controller,
+            amount: 3,
+        }],
     }
 }
 

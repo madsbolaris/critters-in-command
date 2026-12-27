@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2e30086930ed830aeb8e459d1aa329c931f68ee151e9bbaf5c01965219f76f04",
+  "adapter_source_sha256": "9f1d504517d35460f0ed18db13c876c7020f3968bf4498f42a7f295c13fbfb4b",
+  "prompt_sha256": "1920b5aa9b4066e8da6a610f0437857919fc059071bbd10e2b31ff133eade104",
+  "scenarios": {
+    "x2-bear": {
+      "method": "xTwoFindsTwoDrop",
+      "status": "passed",
+      "semantics": [
+        "X is announced on cast and {X}{G}{G}{G} is paid",
+        "search your library for a creature card with mana value X or less and put it onto the battlefield"
+      ]
+    },
+    "x2-not-three": {
+      "method": "xTwoCannotFindThreeDrop",
+      "status": "passed",
+      "semantics": [
+        "a creature card with mana value greater than X can't be found"
+      ]
+    },
+    "noncreature": {
+      "method": "noncreatureNotFound",
+      "status": "passed",
+      "semantics": [
+        "only creature cards can be found"
+      ]
+    },
+    "convoke-all": {
+      "method": "convokeWithCreaturesOnly",
+      "status": "passed",
+      "semantics": [
+        "convoke: each creature tapped pays {1} or one mana of its color",
+        "summoning sickness doesn't matter for convoke"
+      ]
+    },
+    "convoke-color": {
+      "method": "convokeWhiteCannotPayGreen",
+      "status": "passed",
+      "semantics": [
+        "a creature can only pay a colored symbol of its own color"
+      ]
+    },
+    "instant": {
+      "method": "castOnOpponentTurn",
+      "status": "passed",
+      "semantics": [
+        "Chord of Calling is an instant"
+      ]
+    }
+  }
+}
