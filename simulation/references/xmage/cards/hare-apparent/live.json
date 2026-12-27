@@ -1,0 +1,55 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9b72d8f6d252007635b68bb501a921d32dd84f362088cb08ca88c26a7615be11",
+  "adapter_source_sha256": "e6dbf8740f84787177772c359cce95b476b8e808aa15e93c269134c2c1bdc15d",
+  "prompt_sha256": "132f85eec58faf03d88fbab05d3784fb33871ec4d262e6dd3fe820df86acabdd",
+  "scenarios": {
+    "alone-none": {
+      "method": "aloneCreatesNoRabbits",
+      "status": "passed",
+      "semantics": [
+        "when this creature enters, the trigger counts other creatures you control named Hare Apparent",
+        "with no other Hare Apparent it creates no tokens"
+      ]
+    },
+    "one-other-one": {
+      "method": "oneOtherCreatesOneRabbit",
+      "status": "passed",
+      "semantics": [
+        "one other Hare Apparent creates one token",
+        "the token is a 1/1 white Rabbit creature"
+      ]
+    },
+    "three-others-three": {
+      "method": "threeOthersCreateThreeRabbits",
+      "status": "passed",
+      "semantics": [
+        "three other Hare Apparents create three tokens"
+      ]
+    },
+    "others-not-counted": {
+      "method": "opponentsAndOtherCreaturesNotCounted",
+      "status": "passed",
+      "semantics": [
+        "Hare Apparents an opponent controls are not counted",
+        "creatures with other names are not counted"
+      ]
+    },
+    "sequence": {
+      "method": "castThreeInSequence",
+      "status": "passed",
+      "semantics": [
+        "each entering Hare Apparent counts the others already on the battlefield",
+        "Rabbit tokens are not named Hare Apparent and are not counted"
+      ]
+    },
+    "no-retrigger": {
+      "method": "noTriggerWhileAlreadyOnBattlefield",
+      "status": "passed",
+      "semantics": [
+        "the trigger only fires when this creature enters"
+      ]
+    }
+  }
+}

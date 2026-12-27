@@ -13,6 +13,7 @@ pub mod xmage;
 pub mod xmage_alt_cost_modal;
 pub mod xmage_cube_rings;
 pub mod xmage_etali;
+pub mod xmage_etb_tokens;
 pub mod xmage_faces;
 pub mod xmage_flail_fanatic_vaultborn;
 pub mod xmage_halo_fountain;

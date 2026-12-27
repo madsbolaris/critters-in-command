@@ -1,0 +1,59 @@
+{
+  "card": "Craterhoof Behemoth",
+  "required_scenarios": [
+    {
+      "id": "pump-and-trample",
+      "method": "castPumpsAndGrantsTrample",
+      "semantics": [
+        "when this creature enters, creatures you control get +X/+X until end of turn where X is the number of creatures you control",
+        "creatures you control gain trample until end of turn",
+        "Craterhoof itself is pumped"
+      ]
+    },
+    {
+      "id": "opponent-unaffected",
+      "method": "opponentCreaturesUnaffected",
+      "semantics": [
+        "creatures an opponent controls are neither pumped nor counted"
+      ]
+    },
+    {
+      "id": "haste-attack",
+      "method": "hasteAttacksTheTurnItEnters",
+      "semantics": [
+        "Craterhoof has haste and attacks the turn it enters"
+      ]
+    },
+    {
+      "id": "trample-over-blocker",
+      "method": "trampleAssignsExcessDamage",
+      "semantics": [
+        "the granted trample assigns excess combat damage to the player"
+      ]
+    },
+    {
+      "id": "ends-at-cleanup",
+      "method": "effectsEndAtCleanup",
+      "semantics": [
+        "the boost and trample end at cleanup"
+      ]
+    },
+    {
+      "id": "counted-on-resolution",
+      "method": "countedOnResolution",
+      "semantics": [
+        "X is counted when the trigger resolves",
+        "a creature that left before resolution is not counted"
+      ]
+    },
+    {
+      "id": "affected-set-locked",
+      "method": "laterCreatureNotAffected",
+      "semantics": [
+        "the affected creatures are fixed when the trigger resolves",
+        "a creature that enters after resolution is neither pumped nor given trample"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

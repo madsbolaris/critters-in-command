@@ -1,0 +1,52 @@
+{
+  "card": "Hare Apparent",
+  "required_scenarios": [
+    {
+      "id": "alone-none",
+      "method": "aloneCreatesNoRabbits",
+      "semantics": [
+        "when this creature enters, the trigger counts other creatures you control named Hare Apparent",
+        "with no other Hare Apparent it creates no tokens"
+      ]
+    },
+    {
+      "id": "one-other-one",
+      "method": "oneOtherCreatesOneRabbit",
+      "semantics": [
+        "one other Hare Apparent creates one token",
+        "the token is a 1/1 white Rabbit creature"
+      ]
+    },
+    {
+      "id": "three-others-three",
+      "method": "threeOthersCreateThreeRabbits",
+      "semantics": [
+        "three other Hare Apparents create three tokens"
+      ]
+    },
+    {
+      "id": "others-not-counted",
+      "method": "opponentsAndOtherCreaturesNotCounted",
+      "semantics": [
+        "Hare Apparents an opponent controls are not counted",
+        "creatures with other names are not counted"
+      ]
+    },
+    {
+      "id": "sequence",
+      "method": "castThreeInSequence",
+      "semantics": [
+        "each entering Hare Apparent counts the others already on the battlefield",
+        "Rabbit tokens are not named Hare Apparent and are not counted"
+      ]
+    },
+    {
+      "id": "no-retrigger",
+      "method": "noTriggerWhileAlreadyOnBattlefield",
+      "semantics": [
+        "the trigger only fires when this creature enters"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

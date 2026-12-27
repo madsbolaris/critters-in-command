@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "636d069933e59a6c4783fd18f11b7a9cc98193cfbd9364e1d5dc8919dc5d0817",
+  "adapter_source_sha256": "53312fe309ac2af9030e3da185ad331ad37b8ae0955eb31920bb72fdf840412b",
+  "prompt_sha256": "c97b17daa3d6fa1dffa1371e1a9a5afe73902038699ecfb4fa4eabc00a551077",
+  "scenarios": {
+    "pump-and-trample": {
+      "method": "castPumpsAndGrantsTrample",
+      "status": "passed",
+      "semantics": [
+        "when this creature enters, creatures you control get +X/+X until end of turn where X is the number of creatures you control",
+        "creatures you control gain trample until end of turn",
+        "Craterhoof itself is pumped"
+      ]
+    },
+    "opponent-unaffected": {
+      "method": "opponentCreaturesUnaffected",
+      "status": "passed",
+      "semantics": [
+        "creatures an opponent controls are neither pumped nor counted"
+      ]
+    },
+    "haste-attack": {
+      "method": "hasteAttacksTheTurnItEnters",
+      "status": "passed",
+      "semantics": [
+        "Craterhoof has haste and attacks the turn it enters"
+      ]
+    },
+    "trample-over-blocker": {
+      "method": "trampleAssignsExcessDamage",
+      "status": "passed",
+      "semantics": [
+        "the granted trample assigns excess combat damage to the player"
+      ]
+    },
+    "ends-at-cleanup": {
+      "method": "effectsEndAtCleanup",
+      "status": "passed",
+      "semantics": [
+        "the boost and trample end at cleanup"
+      ]
+    },
+    "counted-on-resolution": {
+      "method": "countedOnResolution",
+      "status": "passed",
+      "semantics": [
+        "X is counted when the trigger resolves",
+        "a creature that left before resolution is not counted"
+      ]
+    },
+    "affected-set-locked": {
+      "method": "laterCreatureNotAffected",
+      "status": "passed",
+      "semantics": [
+        "the affected creatures are fixed when the trigger resolves",
+        "a creature that enters after resolution is neither pumped nor given trample"
+      ]
+    }
+  }
+}

@@ -1017,6 +1017,21 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             line(output, indent + 1, &format!("amount: {amount},"));
             line(output, indent, "},");
         }
+        Effect::CreateTokensPerOtherControlledCreatureNamed { token, name } => {
+            line(
+                output,
+                indent,
+                "Effect::CreateTokensPerOtherControlledCreatureNamed {",
+            );
+            write_token(output, token, indent + 1)?;
+            line(output, indent + 1, &format!("name: {name:?}.into(),"));
+            line(output, indent, "},");
+        }
+        Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn => line(
+            output,
+            indent,
+            "Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn,",
+        ),
         Effect::WinGame => line(output, indent, "Effect::WinGame,"),
         Effect::DestroyTarget => line(output, indent, "Effect::DestroyTarget,"),
         Effect::ShuffleTargetIntoOwnersLibrary => {

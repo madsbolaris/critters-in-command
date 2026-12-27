@@ -1,0 +1,12 @@
+{
+  "name": "Hare Apparent",
+  "slug": "hare-apparent",
+  "xmage_class": "HareApparent",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9b72d8f6d252007635b68bb501a921d32dd84f362088cb08ca88c26a7615be11",
+  "generated_module": "hare_apparent",
+  "adapter_class": "CicGeneratedHareApparentTest"
+}

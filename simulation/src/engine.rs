@@ -9281,6 +9281,47 @@ impl GameState {
                 Effect::CreateToken { token, amount } => {
                     self.create_tokens(token, u16::from(*amount), controller)?;
                 }
+                Effect::CreateTokensPerOtherControlledCreatureNamed { token, name } => {
+                    // Counted once on resolution; the source permanent (if it is still on
+                    // the battlefield as the same object) is excluded (`AnotherPredicate`).
+                    let mut count: u16 = 0;
+                    for (card, id) in self.controlled_creatures(controller)? {
+                        if id == source_id {
+                            continue;
+                        }
+                        let named = self
+                            .definitions
+                            .get(&card)
+                            .is_some_and(|definition| definition.name == *name);
+                        if named {
+                            count += 1;
+                        }
+                    }
+                    self.create_tokens(token, count, controller)?;
+                }
+                Effect::GainKeywordControlledCreaturesUntilEndOfTurn { keyword } => {
+                    // The affected set is fixed now (CR 611.2c).
+                    for (card, id) in self.controlled_creatures(controller)? {
+                        self.game
+                            .grant_keyword_until_end_of_turn(card, *keyword)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::KeywordGranted(id, *keyword, Duration::EndOfTurn));
+                    }
+                }
+                Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn => {
+                    // X and the affected set are both fixed now (CR 608.2h, 611.2c).
+                    let creatures = self.controlled_creatures(controller)?;
+                    let amount = i32::try_from(creatures.len())
+                        .map_err(|_| EngineError::StaticEffectCannotResolve)?;
+                    for (card, id) in creatures {
+                        self.game
+                            .boost_until_end_of_turn(card, amount, amount)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::PermanentBoosted(id, amount, amount));
+                    }
+                }
                 // Resolved with an explicit pay/decline choice by `resolve_do_if_cost_paid`;
                 // reaching it here (e.g. as a mana-ability effect) fails closed.
                 Effect::DoIfCostPaid { .. } => {
@@ -9315,7 +9356,6 @@ impl GameState {
                 Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
                 | Effect::IfXAtLeast { .. }
                 | Effect::BoostControlledCreaturesByXUntilEndOfTurn
-                | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
                 | Effect::DamageEachCreatureX { .. }
                 | Effect::CreateTokensByX { .. } => {
                     return Err(EngineError::MissingXChoice);

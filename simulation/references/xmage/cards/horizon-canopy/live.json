@@ -1,0 +1,120 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6ae66257f54cc9d77230a73425f92dcf869cdecc8dc72e67df634bd54250c343",
+  "adapter_source_sha256": "06478936e4a9b0bf812792afcf740850dabcc01f2c0b0f1736450fb0fe0adcc8",
+  "prompt_sha256": "c209fed4d7a4bfa6630455a74563e0f4913e9b33200253a8336d3f44bf6e490d",
+  "scenarios": {
+    "green": {
+      "method": "payLifeProducesExactlyOneGreen",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one green mana"
+      ]
+    },
+    "white": {
+      "method": "payLifeProducesExactlyOneWhite",
+      "status": "passed",
+      "semantics": [
+        "tap source",
+        "pay one life as cost",
+        "one white mana"
+      ]
+    },
+    "tapped": {
+      "method": "alreadyTappedSourceCannotPayCosts",
+      "status": "passed",
+      "semantics": [
+        "failed tap cost",
+        "no life payment on failure",
+        "no mana on failure"
+      ]
+    },
+    "non-mana-tap": {
+      "method": "nonManaTapDoesNotLoseLife",
+      "status": "passed",
+      "semantics": [
+        "life is an activation cost not a tap trigger",
+        "no damage",
+        "no mana"
+      ]
+    },
+    "exact-life": {
+      "method": "canPayExactlyRemainingLife",
+      "status": "passed",
+      "semantics": [
+        "one life can pay one life cost",
+        "life becomes zero",
+        "one mana"
+      ]
+    },
+    "zero-life": {
+      "method": "zeroLifeCannotPayActivationCost",
+      "status": "passed",
+      "semantics": [
+        "cannot pay life not available",
+        "source remains untapped",
+        "no additional mana after failed activation"
+      ]
+    },
+    "control": {
+      "method": "opponentCannotActivateYourCanopy",
+      "status": "passed",
+      "semantics": [
+        "controller restriction",
+        "no opponent life payment",
+        "no opponent draw"
+      ]
+    },
+    "needle": {
+      "method": "pithingNeedleStopsOnlyTheDrawAbility",
+      "status": "passed",
+      "semantics": [
+        "named prohibition excludes both mana abilities",
+        "sacrifice draw ability prohibited",
+        "one allowed mana"
+      ]
+    },
+    "sacrifice-draw": {
+      "method": "sacrificeDrawPaysManaTapAndSacrifice",
+      "status": "passed",
+      "semantics": [
+        "pay generic one",
+        "tap source",
+        "sacrifice source as cost",
+        "draw exactly one card",
+        "no life paid"
+      ]
+    },
+    "draw-needs-mana": {
+      "method": "sacrificeDrawRequiresGenericMana",
+      "status": "passed",
+      "semantics": [
+        "no mana available",
+        "draw ability unplayable",
+        "source stays on battlefield"
+      ]
+    },
+    "draw-needs-untapped": {
+      "method": "sacrificeDrawRequiresUntappedSource",
+      "status": "passed",
+      "semantics": [
+        "tap cost required",
+        "tapped source cannot draw",
+        "source stays on battlefield"
+      ]
+    },
+    "draw-uses-stack": {
+      "method": "sacrificeDrawCanBeCounteredAfterCostsPaid",
+      "status": "passed",
+      "semantics": [
+        "draw ability uses the stack",
+        "Stifle counters it",
+        "costs not refunded",
+        "no card drawn"
+      ]
+    }
+  }
+}

@@ -117,6 +117,10 @@ struct Family {
     modal: Option<usize>,
     steal: Option<usize>,
     restricted: Option<usize>,
+    /// Hare Apparent's per-named-creature token trigger.
+    named_tokens: Option<usize>,
+    /// Craterhoof Behemoth's keyword-and-boost trigger.
+    overrun: Option<usize>,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -134,6 +138,8 @@ fn is_etb_draw_family_shape(ability: &Ability) -> bool {
                 | Effect::PlayerDrawsCards { .. }
                 | Effect::GainControlOfSource { .. }
                 | Effect::AddRestrictedMana { .. }
+                | Effect::CreateTokensPerOtherControlledCreatureNamed { .. }
+                | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
         ) || (matches!(effect, Effect::DrawCards { .. })
             && ability.trigger.as_ref().is_some_and(|trigger| {
                 trigger.event == TriggerEvent::EntersBattlefield && trigger.condition.is_none()
@@ -174,6 +180,10 @@ fn family(card: &CardDefinition) -> Option<Family> {
             &mut family.steal
         } else if crate::ir::is_restricted_mana_ability(ability) {
             &mut family.restricted
+        } else if crate::ir::is_etb_named_count_token_trigger(ability) {
+            &mut family.named_tokens
+        } else if crate::ir::is_controlled_creatures_overrun_trigger(ability) {
+            &mut family.overrun
         } else {
             return None;
         };
@@ -636,6 +646,210 @@ fn restricted_cases() -> Vec<Case> {
     ]
 }
 
+/// Hare Apparent's "create a Rabbit for each other creature you control named <name>":
+/// copies of the card under test are the named creatures (player 0's); the world adds a named
+/// opponent creature, a named noncreature, and an unnamed creature, none of which count.
+fn named_token_cases(name: &str) -> Vec<Case> {
+    use EtbDrawStep::*;
+    use WorldZone::Battlefield;
+    let named_opponent = || creature(name, 2, 1, Battlefield);
+    let named_artifact = || {
+        (
+            world_card(name, vec![CardType::Artifact], 0, Battlefield),
+            EtbRole::Plain,
+        )
+    };
+    let unnamed = || creature("Grizzly", 2, 0, Battlefield);
+    let world = || vec![named_opponent(), named_artifact(), unnamed()];
+    let last = |sources: &[bool]| sources.len() - 1;
+    let enter = |sources: &[bool], cast: bool, extra: Vec<EtbDrawStep>| {
+        let index = last(sources);
+        let mut steps = vec![if cast {
+            CastSource(index)
+        } else {
+            PutSource(index)
+        }];
+        steps.extend(extra);
+        with(scenario(sources, world()), steps)
+    };
+    vec![
+        (
+            "alone-creates-none",
+            enter(&[false], true, vec![ResolveAll]),
+            vec!["trigger.enters", "effect.count-other"],
+        ),
+        (
+            "one-other-creates-one",
+            enter(&[true, false], true, vec![ResolveAll]),
+            vec![
+                "trigger.enters",
+                "effect.create-token",
+                "effect.count-other",
+            ],
+        ),
+        (
+            "three-others-create-three",
+            enter(&[true, true, true, false], true, vec![ResolveAll]),
+            vec!["effect.create-token", "effect.count-other"],
+        ),
+        (
+            "put-also-triggers",
+            enter(&[true, true, false], false, vec![ResolveAll]),
+            vec!["trigger.enters", "effect.create-token"],
+        ),
+        (
+            "trigger-uses-stack",
+            enter(&[true, false], true, vec![]),
+            vec!["trigger.enters", "ability.stack"],
+        ),
+        (
+            "counted-on-resolution-other-left",
+            enter(
+                &[true, true, false],
+                false,
+                vec![Exile(EtbRef::Source(0)), ResolveAll],
+            ),
+            vec!["ability.stack", "effect.count-on-resolution"],
+        ),
+        (
+            "source-left-still-counts-others",
+            enter(
+                &[true, true, false],
+                false,
+                vec![Exile(EtbRef::Source(2)), ResolveAll],
+            ),
+            vec!["ability.stack", "effect.count-other"],
+        ),
+        (
+            "two-enter-together-each-counts-the-other",
+            with(
+                scenario(&[false, false], world()),
+                vec![PutSource(0), PutSource(1), ResolveAll],
+            ),
+            vec!["effect.count-on-resolution", "effect.count-other"],
+        ),
+        (
+            "rabbits-are-not-counted",
+            with(
+                scenario(&[true, false, false], world()),
+                vec![PutSource(1), ResolveAll, PutSource(2), ResolveAll],
+            ),
+            vec!["effect.count-name", "effect.create-token"],
+        ),
+        (
+            "on-battlefield-no-trigger-at-steps",
+            with(
+                scenario(&[true, true], world()),
+                vec![BeginSteps, ResolveAll],
+            ),
+            vec!["trigger.enters"],
+        ),
+    ]
+}
+
+/// Craterhoof Behemoth's "creatures you control gain <keyword> and get +X/+X until end of
+/// turn, where X is the number of creatures you control": player 0 controls a 2/2 and a 3/3
+/// (plus an artifact, which is not counted); the opponent controls a 4/4.
+fn overrun_cases() -> Vec<Case> {
+    use EtbDrawStep::*;
+    use WorldZone::Battlefield;
+    let world = || {
+        vec![
+            creature("Two", 2, 0, Battlefield),
+            creature("Three", 3, 0, Battlefield),
+            creature("Their Four", 4, 1, Battlefield),
+            (
+                world_card("Relic", vec![CardType::Artifact], 0, Battlefield),
+                EtbRole::Plain,
+            ),
+        ]
+    };
+    let probed = |sources: &[bool], steps: Vec<EtbDrawStep>, probe: EtbRef| {
+        let mut case = with(scenario(sources, world()), steps);
+        case.probe = Some(probe);
+        case
+    };
+    vec![
+        (
+            "cast-pumps-and-grants",
+            probed(&[false], vec![CastSource(0), ResolveAll], EtbRef::World(0)),
+            vec!["trigger.enters", "effect.boost-count", "effect.keyword"],
+        ),
+        (
+            "source-itself-pumped",
+            probed(&[false], vec![CastSource(0), ResolveAll], EtbRef::Source(0)),
+            vec!["effect.boost-count", "effect.keyword"],
+        ),
+        (
+            "put-also-triggers",
+            probed(&[false], vec![PutSource(0), ResolveAll], EtbRef::World(1)),
+            vec!["trigger.enters", "effect.boost-count"],
+        ),
+        (
+            "opponent-creature-unaffected",
+            probed(&[false], vec![CastSource(0), ResolveAll], EtbRef::World(2)),
+            vec!["effect.controller"],
+        ),
+        (
+            "trigger-uses-stack",
+            probed(&[false], vec![CastSource(0)], EtbRef::World(0)),
+            vec!["ability.stack"],
+        ),
+        (
+            "counted-on-resolution",
+            probed(
+                &[false],
+                vec![PutSource(0), Exile(EtbRef::World(1)), ResolveAll],
+                EtbRef::World(0),
+            ),
+            vec!["ability.stack", "effect.count-on-resolution"],
+        ),
+        (
+            "source-left-still-resolves",
+            probed(
+                &[false],
+                vec![PutSource(0), Exile(EtbRef::Source(0)), ResolveAll],
+                EtbRef::World(0),
+            ),
+            vec!["ability.stack", "effect.boost-count"],
+        ),
+        (
+            "two-copies-stack",
+            probed(
+                &[false, false],
+                vec![PutSource(0), PutSource(1), ResolveAll],
+                EtbRef::World(0),
+            ),
+            vec!["effect.boost-count", "effect.count-on-resolution"],
+        ),
+        (
+            // The second copy enters after the first trigger resolved (its own trigger is
+            // still on the stack): the first trigger's affected set was fixed (CR 611.2c).
+            "affected-set-locked",
+            probed(
+                &[false, false],
+                vec![PutSource(0), ResolveAll, PutSource(1)],
+                EtbRef::Source(1),
+            ),
+            vec!["effect.affected-locked", "duration.end-of-turn"],
+        ),
+        (
+            "ends-at-cleanup",
+            probed(
+                &[false],
+                vec![CastSource(0), ResolveAll, EndTurn],
+                EtbRef::World(0),
+            ),
+            vec!["duration.end-of-turn"],
+        ),
+        (
+            "on-battlefield-no-trigger-at-steps",
+            probed(&[true], vec![BeginSteps, ResolveAll], EtbRef::World(0)),
+            vec!["trigger.enters"],
+        ),
+    ]
+}
+
 /// Scenarios for the family, `Some(vec![])` if the card has none of its abilities, or `None`
 /// if it has an unsupported shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
@@ -652,6 +866,16 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     }
     if let Some(index) = family.restricted {
         groups.push((index, "restricted-mana", restricted_cases()));
+    }
+    if let Some(index) = family.named_tokens {
+        let name = match card.abilities[index].effects.as_slice() {
+            [Effect::CreateTokensPerOtherControlledCreatureNamed { name, .. }] => name.clone(),
+            _ => return None,
+        };
+        groups.push((index, "named-tokens", named_token_cases(&name)));
+    }
+    if let Some(index) = family.overrun {
+        groups.push((index, "overrun", overrun_cases()));
     }
     let mut scenarios = Vec::new();
     for (ability_index, name, cases) in groups {

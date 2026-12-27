@@ -630,6 +630,24 @@ pub enum Effect {
     CreateTokensByX {
         token: TokenDefinition,
     },
+    /// "Create a number of <token> equal to the number of other creatures you control named
+    /// <name>" (XMage `CreateTokenEffect(new <Token>(), new PermanentsOnBattlefieldCount(filter))`
+    /// with `FilterControlledCreaturePermanent` + `AnotherPredicate` + `NamePredicate(name)`):
+    /// counted once on resolution among the battlefield creatures the ability's controller
+    /// controls, excluding the source permanent itself; the controller creates that many
+    /// tokens (none for zero). Only valid as the single effect of an ETB trigger
+    /// (`is_etb_named_count_token_trigger`).
+    CreateTokensPerOtherControlledCreatureNamed {
+        token: TokenDefinition,
+        name: String,
+    },
+    /// "Creatures you control get +X/+X until end of turn, where X is the number of creatures
+    /// you control" (XMage `BoostControlledEffect(CreaturesYouControlCount.PLURAL, ..PLURAL,
+    /// Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURES, false)`): on resolution
+    /// X is counted and the affected creatures are fixed (`init` with `affectedObjectsSet`,
+    /// CR 608.2h / 611.2c). Only valid in the Craterhoof trigger
+    /// (`is_controlled_creatures_overrun_trigger`).
+    BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn,
     /// "You win the game" (XMage `WinGameSourceControllerEffect`, `Player.won`): every other
     /// player loses (CR 104.2b, 800.4); nothing happens if the controller has already lost.
     /// Only valid in Halo Fountain's third ability (`is_halo_fountain_card`).
@@ -688,7 +706,8 @@ pub enum Effect {
     /// "Creatures you control gain <keyword> until end of turn" (XMage
     /// `GainAbilityControlledEffect(keyword, Duration.EndOfTurn, new FilterCreaturePermanent())`):
     /// the affected creatures are fixed on resolution (CR 611.2c). Only valid inside Finale of
-    /// Devastation's `IfXAtLeast`.
+    /// Devastation's `IfXAtLeast`, the X-token spell shape (`is_x_token_spell`), and the
+    /// Craterhoof trigger (`is_controlled_creatures_overrun_trigger`).
     GainKeywordControlledCreaturesUntilEndOfTurn {
         keyword: Keyword,
     },
@@ -1967,6 +1986,7 @@ impl CardDefinition {
             validate_zoological_study_parts(self, ability)?;
             validate_portal_key_forge_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
+            validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
             let alt_cost_modal_spell =
                 is_alt_cost_modal_spell(ability) && is_alt_cost_modal_card(self);
@@ -2587,7 +2607,6 @@ pub fn is_x_spell_effect(effect: &Effect) -> bool {
         Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
             | Effect::IfXAtLeast { .. }
             | Effect::BoostControlledCreaturesByXUntilEndOfTurn
-            | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
             | Effect::DamageEachCreatureX { .. }
             | Effect::CreateTokensByX { .. }
     )
@@ -2711,6 +2730,77 @@ pub fn is_x_token_spell(ability: &Ability) -> bool {
             ] => is_plain_creature_token(token),
             _ => false,
         }
+}
+
+/// An unconditional, controller-scoped, cost-free, targetless "when this enters" trigger whose
+/// effects are exactly `effects`.
+fn is_plain_etb_trigger_with(ability: &Ability, effects: impl FnOnce(&[Effect]) -> bool) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && effects(&ability.effects)
+}
+
+/// Hare Apparent's "When this creature enters, create a number of <token> equal to the number
+/// of other creatures you control named <name>.": a plain ETB trigger whose single effect is
+/// `CreateTokensPerOtherControlledCreatureNamed` of a valid ability-less creature token and a
+/// nonempty name.
+pub fn is_etb_named_count_token_trigger(ability: &Ability) -> bool {
+    is_plain_etb_trigger_with(ability, |effects| {
+        matches!(
+            effects,
+            [Effect::CreateTokensPerOtherControlledCreatureNamed { token, name }]
+                if is_plain_creature_token(token)
+                    && token.abilities.is_empty()
+                    && !name.trim().is_empty()
+        )
+    })
+}
+
+/// Craterhoof Behemoth's "When this enters, creatures you control gain <keyword> and get
+/// +X/+X until end of turn, where X is the number of creatures you control.": a plain ETB
+/// trigger whose effects are exactly the keyword grant then the per-creature boost.
+pub fn is_controlled_creatures_overrun_trigger(ability: &Ability) -> bool {
+    is_plain_etb_trigger_with(ability, |effects| {
+        matches!(
+            effects,
+            [
+                Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. },
+                Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn,
+            ]
+        )
+    })
+}
+
+/// An ability using an effect that only the ETB token/overrun trigger shapes may contain at
+/// top level.
+fn mentions_etb_count_effect(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::CreateTokensPerOtherControlledCreatureNamed { .. }
+                | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
+                | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
+        )
+    })
+}
+
+fn validate_etb_count_parts(ability: &Ability) -> Result<(), String> {
+    if mentions_etb_count_effect(ability)
+        && !is_etb_named_count_token_trigger(ability)
+        && !is_controlled_creatures_overrun_trigger(ability)
+        && !is_x_token_spell(ability)
+    {
+        return Err("per-named-creature tokens, per-creature boosts, and controlled-creature keyword grants require exactly Hare Apparent's or Craterhoof Behemoth's ETB trigger shape (or the X-token spell's indestructible grant)".into());
+    }
+    Ok(())
 }
 
 /// The cost mentions `{X}` anywhere (it never may: X is only announced for spells).

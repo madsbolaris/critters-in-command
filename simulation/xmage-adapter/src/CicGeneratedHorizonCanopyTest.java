@@ -29,15 +29,17 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         addCard(Zone.BATTLEFIELD, playerA, "Upwelling");
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN);
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
         execute();
 
-        assertPool(playerA, 0, 0, 0, 0, 1, 0);
         assertLife(playerA, 19);
         assertLife(playerB, 20);
+        assertPool(playerA, 0, 0, 0, 0, 1, 0);
         assertTappedCount(CANOPY, true, 1);
+        assertPermanentCount(playerA, CANOPY, 1);
     }
 
     @Test
@@ -46,15 +48,17 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         addCard(Zone.BATTLEFIELD, playerA, "Upwelling");
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE);
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
         execute();
 
-        assertPool(playerA, 1, 0, 0, 0, 0, 0);
         assertLife(playerA, 19);
         assertLife(playerB, 20);
+        assertPool(playerA, 1, 0, 0, 0, 0, 0);
         assertTappedCount(CANOPY, true, 1);
+        assertPermanentCount(playerA, CANOPY, 1);
     }
 
     @Test
@@ -64,8 +68,9 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN);
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
-        checkPlayableAbility("tapped no green", 1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN, false);
-        checkPlayableAbility("tapped no white", 1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE, false);
+        checkPlayableAbility("green unplayable when tapped", 1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN, false);
+        checkPlayableAbility("white unplayable when tapped", 1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE, false);
+        checkLife("life after one activation", 1, PhaseStep.PRECOMBAT_MAIN, playerA, 19);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
@@ -79,7 +84,6 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
     @Test
     public void nonManaTapDoesNotLoseLife() {
         addCard(Zone.BATTLEFIELD, playerA, CANOPY);
-        addCard(Zone.BATTLEFIELD, playerA, "Upwelling");
         addCard(Zone.BATTLEFIELD, playerB, "Island");
         addCard(Zone.HAND, playerB, "Twiddle");
 
@@ -109,10 +113,10 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN);
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
         checkLife("life zero", 1, PhaseStep.PRECOMBAT_MAIN, playerA, 0);
-        checkPlayerInGame("still in game", 1, PhaseStep.END_COMBAT, playerA, playerA, true);
+        checkPlayerInGame("A still in game", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, playerA, true);
 
         setStrictChooseMode(true);
-        setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
+        setStopAt(1, PhaseStep.END_TURN);
         execute();
 
         assertLife(playerA, 0);
@@ -139,8 +143,8 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         waitStackResolved(1, PhaseStep.BEGIN_COMBAT, playerB);
 
         checkPermanentTapped("canopy untapped", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, CANOPY, false, 1);
-        checkPlayableAbility("zero life no green", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, GREEN, false);
-        checkPlayableAbility("zero life no white", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, WHITE, false);
+        checkPlayableAbility("green unplayable at zero life", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, GREEN, false);
+        checkPlayableAbility("white unplayable at zero life", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, WHITE, false);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.END_TURN);
@@ -155,11 +159,11 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
     @Test
     public void opponentCannotActivateYourCanopy() {
         addCard(Zone.BATTLEFIELD, playerA, CANOPY);
-        addCard(Zone.BATTLEFIELD, playerA, "Upwelling");
+        addCard(Zone.BATTLEFIELD, playerB, "Mountain");
 
-        checkPlayableAbility("B no green", 1, PhaseStep.PRECOMBAT_MAIN, playerB, GREEN, false);
-        checkPlayableAbility("B no white", 1, PhaseStep.PRECOMBAT_MAIN, playerB, WHITE, false);
-        checkPlayableAbility("B no draw", 1, PhaseStep.PRECOMBAT_MAIN, playerB, DRAW, false);
+        checkPlayableAbility("B cannot green", 1, PhaseStep.PRECOMBAT_MAIN, playerB, GREEN, false);
+        checkPlayableAbility("B cannot white", 1, PhaseStep.PRECOMBAT_MAIN, playerB, WHITE, false);
+        checkPlayableAbility("B cannot draw", 1, PhaseStep.PRECOMBAT_MAIN, playerB, DRAW, false);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
@@ -167,8 +171,10 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
 
         assertPermanentCount(playerA, CANOPY, 1);
         assertTappedCount(CANOPY, false, 1);
+        assertTappedCount("Mountain", false, 1);
         assertLife(playerA, 20);
         assertLife(playerB, 20);
+        assertHandCount(playerA, 0);
         assertHandCount(playerB, 0);
         assertPool(playerA, 0, 0, 0, 0, 0, 0);
         assertPool(playerB, 0, 0, 0, 0, 0, 0);
@@ -185,26 +191,28 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         addCard(Zone.HAND, playerB, "Twiddle");
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{T}: Add {U}");
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
         castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Pithing Needle");
         setChoice(playerA, CANOPY);
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
-
-        checkPermanentCount("needle in play", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "Pithing Needle", 1);
+        checkPermanentCount("needle resolved", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "Pithing Needle", 1);
         checkPermanentTapped("canopy untapped after needle", 1, PhaseStep.PRECOMBAT_MAIN, playerA, CANOPY, false, 1);
-        checkPlayableAbility("needle draw blocked untapped", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
-        checkPlayableAbility("needle green allowed", 1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN, true);
-        checkPlayableAbility("needle white allowed", 1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE, true);
+        checkPermanentTapped("mountain untapped after needle", 1, PhaseStep.PRECOMBAT_MAIN, playerA, "Mountain", false, 1);
+        checkPlayableAbility("draw prohibited", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
+        checkPlayableAbility("green allowed", 1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN, true);
+        checkPlayableAbility("white allowed", 1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE, true);
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN);
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
 
         castSpell(1, PhaseStep.BEGIN_COMBAT, playerB, "Twiddle", CANOPY);
         setChoice(playerB, true);
         waitStackResolved(1, PhaseStep.BEGIN_COMBAT, playerB);
 
+        checkPermanentTapped("canopy untapped by twiddle", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, CANOPY, false, 1);
+        checkPlayableAbility("draw still prohibited", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, DRAW, false);
         activateAbility(1, PhaseStep.POSTCOMBAT_MAIN, playerA, WHITE);
         waitStackResolved(1, PhaseStep.POSTCOMBAT_MAIN, playerA);
-        checkPermanentTapped("mountain available", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, "Mountain", false, 1);
-        checkPlayableAbility("needle draw blocked", 1, PhaseStep.POSTCOMBAT_MAIN, playerA, DRAW, false);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.END_TURN);
@@ -212,23 +220,21 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
 
         assertPermanentCount(playerA, "Pithing Needle", 1);
         assertPermanentCount(playerA, CANOPY, 1);
-        assertGraveyardCount(playerA, CANOPY, 0);
-        assertHandCount(playerA, 0);
-        assertPool(playerA, 1, 0, 0, 0, 1, 0);
-        assertLife(playerA, 18);
-        assertTappedCount("Mountain", false, 1);
         assertGraveyardCount(playerB, "Twiddle", 1);
+        assertLife(playerA, 18);
+        assertPool(playerA, 1, 0, 0, 0, 1, 0);
+        assertTappedCount("Mountain", false, 1);
+        assertHandCount(playerA, 0);
     }
 
     @Test
     public void sacrificeDrawPaysManaTapAndSacrifice() {
-        addCard(Zone.BATTLEFIELD, playerA, CANOPY);
-        addCard(Zone.BATTLEFIELD, playerA, "Mountain");
         removeAllCardsFromLibrary(playerA);
         addCard(Zone.LIBRARY, playerA, "Swamp", 3);
         skipInitShuffling();
+        addCard(Zone.BATTLEFIELD, playerA, CANOPY);
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain");
 
-        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{T}: Add {R}");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW);
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
 
@@ -243,14 +249,18 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         assertHandCount(playerA, "Swamp", 1);
         assertLibraryCount(playerA, 2);
         assertLife(playerA, 20);
-        assertPool(playerA, 0, 0, 0, 0, 0, 0);
     }
 
     @Test
     public void sacrificeDrawRequiresGenericMana() {
         addCard(Zone.BATTLEFIELD, playerA, CANOPY);
+        // Players can't pay life to activate abilities: Canopy's own mana abilities
+        // cannot supply the {1}, so playerA has no mana source available at all.
+        addCard(Zone.BATTLEFIELD, playerB, "Angel of Jubilation");
 
-        checkPlayableAbility("no mana no draw", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
+        checkPlayableAbility("no green mana available", 1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN, false);
+        checkPlayableAbility("no white mana available", 1, PhaseStep.PRECOMBAT_MAIN, playerA, WHITE, false);
+        checkPlayableAbility("draw needs mana", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
@@ -261,6 +271,7 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
         assertTappedCount(CANOPY, false, 1);
         assertHandCount(playerA, 0);
         assertLife(playerA, 20);
+        assertPool(playerA, 0, 0, 0, 0, 0, 0);
     }
 
     @Test
@@ -271,7 +282,7 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, GREEN);
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
-        checkPlayableAbility("tapped no draw", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
+        checkPlayableAbility("draw needs untapped canopy", 1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW, false);
 
         setStrictChooseMode(true);
         setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
@@ -288,17 +299,17 @@ public class CicGeneratedHorizonCanopyTest extends CardTestPlayerBase {
 
     @Test
     public void sacrificeDrawCanBeCounteredAfterCostsPaid() {
+        removeAllCardsFromLibrary(playerA);
+        addCard(Zone.LIBRARY, playerA, "Swamp", 3);
+        skipInitShuffling();
         addCard(Zone.BATTLEFIELD, playerA, CANOPY);
         addCard(Zone.BATTLEFIELD, playerA, "Mountain");
         addCard(Zone.BATTLEFIELD, playerA, "Island");
         addCard(Zone.HAND, playerA, "Stifle");
-        removeAllCardsFromLibrary(playerA);
-        addCard(Zone.LIBRARY, playerA, "Swamp", 3);
-        skipInitShuffling();
 
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{T}: Add {R}");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, DRAW);
-        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Stifle", DRAW, DRAW);
+        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Stifle", "stack ability ({1}, {T}, Sacrifice");
         waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA);
 
         setStrictChooseMode(true);

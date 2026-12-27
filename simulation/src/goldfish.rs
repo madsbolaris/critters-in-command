@@ -2774,6 +2774,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::DealDamageToTarget { .. }
         | Effect::CreateToken { .. }
         | Effect::CreateTokensByX { .. }
+        | Effect::CreateTokensPerOtherControlledCreatureNamed { .. }
+        | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
         | Effect::WinGame
         | Effect::DestroyTarget
         | Effect::CreateTokenForTargetController { .. }
