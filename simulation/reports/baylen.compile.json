@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 75,
-  "unsupported_cards": 25,
+  "supported_cards": 77,
+  "unsupported_cards": 23,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -682,9 +682,57 @@
     {
       "name": "Burrowguard Mentor",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Burrowguard Mentor",
+        "mana_cost": [
+          "Green",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          {
+            "Named": "SOLDIER"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Trample"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SetBasePowerToughnessSourcePerCount": {
+                  "count": "CreaturesYouControl"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cabaretti Charm",
@@ -2719,9 +2767,45 @@
     {
       "name": "Regal Bunnicorn",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Regal Bunnicorn",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          {
+            "Named": "UNICORN"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "SetBasePowerToughnessSourcePerCount": {
+                  "count": "NonlandPermanentsYouControl"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Sacred Foundry",

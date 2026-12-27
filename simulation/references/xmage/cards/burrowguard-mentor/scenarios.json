@@ -1,0 +1,65 @@
+{
+  "card": "Burrowguard Mentor",
+  "required_scenarios": [
+    {
+      "id": "alone",
+      "method": "aloneIsOneOne",
+      "semantics": [
+        "Burrowguard Mentor alone on A's battlefield is 1/1",
+        "it counts itself"
+      ]
+    },
+    {
+      "id": "creatures",
+      "method": "countsCreaturesYouControl",
+      "semantics": [
+        "with two Grizzly Bears A controls it is 3/3"
+      ]
+    },
+    {
+      "id": "noncreatures",
+      "method": "artifactsAndLandsDoNotCount",
+      "semantics": [
+        "Sol Ring and two Forests A controls do not count: 1/1"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsCreaturesDoNotCount",
+      "semantics": [
+        "two Grizzly Bears B controls do not count: 1/1"
+      ]
+    },
+    {
+      "id": "enters",
+      "method": "growsWhenCreatureEnters",
+      "semantics": [
+        "after A casts Grizzly Bears it is 2/2",
+        "the count is continuous"
+      ]
+    },
+    {
+      "id": "pump",
+      "method": "pumpAppliesOnTop",
+      "semantics": [
+        "with one Grizzly Bears and Giant Growth on it, it is 5/5",
+        "the +3/+3 applies on top of the defined 2/2"
+      ]
+    },
+    {
+      "id": "cast",
+      "method": "castMentorSurvives",
+      "semantics": [
+        "cast from hand with one Grizzly Bears out it enters as 2/2 and stays on the battlefield"
+      ]
+    },
+    {
+      "id": "trample",
+      "method": "hasTrample",
+      "semantics": [
+        "Burrowguard Mentor has trample"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

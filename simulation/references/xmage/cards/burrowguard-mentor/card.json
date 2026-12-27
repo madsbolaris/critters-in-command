@@ -1,0 +1,12 @@
+{
+  "name": "Burrowguard Mentor",
+  "slug": "burrowguard-mentor",
+  "xmage_class": "BurrowguardMentor",
+  "xmage_package": "mage.cards.b",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e1a556b4b3ba3937b435498f64f67bb9981712e25ad95b292232382c8d317326",
+  "generated_module": "burrowguard_mentor",
+  "adapter_class": "CicGeneratedBurrowguardMentorTest"
+}

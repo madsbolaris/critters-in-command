@@ -1,0 +1,68 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "e1a556b4b3ba3937b435498f64f67bb9981712e25ad95b292232382c8d317326",
+  "adapter_source_sha256": "d4e7d893c20cc72ea96304237df33c08427c90ec0a9195c6bf5ac03711110799",
+  "prompt_sha256": "c9cfbcf2fbc663cf368c9bbb14eb4a44b7617813000cc7b1dbe927d0d64da783",
+  "scenarios": {
+    "alone": {
+      "method": "aloneIsOneOne",
+      "status": "passed",
+      "semantics": [
+        "Burrowguard Mentor alone on A's battlefield is 1/1",
+        "it counts itself"
+      ]
+    },
+    "creatures": {
+      "method": "countsCreaturesYouControl",
+      "status": "passed",
+      "semantics": [
+        "with two Grizzly Bears A controls it is 3/3"
+      ]
+    },
+    "noncreatures": {
+      "method": "artifactsAndLandsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "Sol Ring and two Forests A controls do not count: 1/1"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsCreaturesDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "two Grizzly Bears B controls do not count: 1/1"
+      ]
+    },
+    "enters": {
+      "method": "growsWhenCreatureEnters",
+      "status": "passed",
+      "semantics": [
+        "after A casts Grizzly Bears it is 2/2",
+        "the count is continuous"
+      ]
+    },
+    "pump": {
+      "method": "pumpAppliesOnTop",
+      "status": "passed",
+      "semantics": [
+        "with one Grizzly Bears and Giant Growth on it, it is 5/5",
+        "the +3/+3 applies on top of the defined 2/2"
+      ]
+    },
+    "cast": {
+      "method": "castMentorSurvives",
+      "status": "passed",
+      "semantics": [
+        "cast from hand with one Grizzly Bears out it enters as 2/2 and stays on the battlefield"
+      ]
+    },
+    "trample": {
+      "method": "hasTrample",
+      "status": "passed",
+      "semantics": [
+        "Burrowguard Mentor has trample"
+      ]
+    }
+  }
+}

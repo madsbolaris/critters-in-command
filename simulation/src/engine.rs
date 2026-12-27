@@ -7012,6 +7012,74 @@ impl GameState {
         sources: &[(ObjectId, &CardDefinition)],
         permanent_id: ObjectId,
     ) -> Result<PermanentCharacteristics, EngineError> {
+        self.characteristics_with_cda(sources, permanent_id, true)
+    }
+
+    /// The base power/toughness a characteristic-defining ability of `permanent_id` sets
+    /// (layer 7a, `Effect::SetBasePowerToughnessSourcePerCount`), if it has one with its
+    /// abilities: the count of permanents its controller controls that are creatures
+    /// (Burrowguard Mentor) or not lands (Regal Bunnicorn) under every type-changing effect.
+    /// The counted permanents' card types never depend on power/toughness, so they are read
+    /// without applying characteristic-defining abilities (no recursion).
+    fn cda_power_toughness(
+        &self,
+        sources: &[(ObjectId, &CardDefinition)],
+        permanent_id: ObjectId,
+        controller: PlayerId,
+    ) -> Result<Option<i32>, EngineError> {
+        if self.modifiers.source_abilities_removed
+            || self
+                .modifiers
+                .abilities_removed_from
+                .contains(&permanent_id)
+            || self.registered_source_lost_abilities(permanent_id)
+        {
+            return Ok(None);
+        }
+        let Some(count) = sources
+            .iter()
+            .filter(|(source_id, _)| *source_id == permanent_id)
+            .flat_map(|(_, card)| card.abilities.iter())
+            .filter(|ability| ability.kind == AbilityKind::Static)
+            .flat_map(|ability| ability.effects.iter())
+            .find_map(|effect| match effect {
+                Effect::SetBasePowerToughnessSourcePerCount { count } => Some(*count),
+                _ => None,
+            })
+        else {
+            return Ok(None);
+        };
+        let mut total = 0usize;
+        for (id, other) in &self.permanents {
+            if other.controller != controller {
+                continue;
+            }
+            let types = self
+                .characteristics_with_cda(sources, *id, false)?
+                .card_types;
+            let counted = match count {
+                crate::ir::PowerToughnessCount::CreaturesYouControl => {
+                    types.contains(&CardType::Creature)
+                }
+                crate::ir::PowerToughnessCount::NonlandPermanentsYouControl => {
+                    !types.contains(&CardType::Land)
+                }
+            };
+            if counted {
+                total += 1;
+            }
+        }
+        i32::try_from(total)
+            .map(Some)
+            .map_err(|_| EngineError::ArithmeticOverflow)
+    }
+
+    fn characteristics_with_cda(
+        &self,
+        sources: &[(ObjectId, &CardDefinition)],
+        permanent_id: ObjectId,
+        apply_cda: bool,
+    ) -> Result<PermanentCharacteristics, EngineError> {
         let permanent = self
             .permanents
             .get(&permanent_id)
@@ -7036,6 +7104,14 @@ impl GameState {
             toxic: 0,
             lifelink: false,
         };
+        // Layer 7a: a characteristic-defining power/toughness ability sets the base first.
+        if apply_cda
+            && let Some(value) =
+                self.cda_power_toughness(sources, permanent_id, permanent.controller)?
+        {
+            result.power = value;
+            result.toughness = value;
+        }
         // Displaced Dinosaurs' entry animation on this object (already in `card_view`'s types
         // and power/toughness): a later-timestamped Bello animation overrides its base
         // power/toughness (layer 7b), an earlier one doesn't.
@@ -9316,6 +9392,7 @@ impl GameState {
                 // Static; never resolves from the stack.
                 Effect::SagaLoreCounters { .. }
                 | Effect::BoostSourcePerArtifactYouControl
+                | Effect::SetBasePowerToughnessSourcePerCount { .. }
                 | Effect::CreateTwiceThatManyTokens { .. }
                 | Effect::EntersTriggersTriggerAdditionalTime
                 | Effect::BoostColorlessCreaturesYouControl { .. }

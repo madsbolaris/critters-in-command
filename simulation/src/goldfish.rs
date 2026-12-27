@@ -2860,7 +2860,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::SearchLibraryPutArtifactWithManaCost { .. }
         | Effect::BoostSourcePerArtifactYouControl
         | Effect::CreateTwiceThatManyTokens { .. }
-        | Effect::EntersTriggersTriggerAdditionalTime => {
+        | Effect::EntersTriggersTriggerAdditionalTime
+        | Effect::SetBasePowerToughnessSourcePerCount { .. } => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }

@@ -500,6 +500,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(planeswalker_mutations(card));
     mutations.extend(xcost_mutations(card));
     mutations.extend(entry_statics_mutations(card));
+    mutations.extend(cda_power_toughness_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
 }
@@ -641,6 +642,90 @@ pub fn conditional_mana_mutations(card: &CardDefinition) -> Vec<SemanticMutation
 /// removed or replaced; Chord's searched card types, its spell becoming activated, and `{X}`
 /// dropped. Every one is behavioral: the scenarios cast, pay, resolve, activate, and fight in a
 /// real world. (March's token-spell mutations come from `token_spell_mutations`.)
+/// Behavioral mutations of Burrowguard Mentor and Regal Bunnicorn
+/// (`ir::is_cda_power_toughness_card`), each killed by the `cda` scenario family: the
+/// characteristic-defining ability removed, its count swapped, made non-static, a fixed base,
+/// and (Mentor) its trample dropped.
+pub fn cda_power_toughness_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::PowerToughnessCount;
+    let mut mutations = Vec::new();
+    if !crate::ir::is_cda_power_toughness_card(card) {
+        return mutations;
+    }
+    fn cda_index(card: &CardDefinition) -> usize {
+        card.abilities
+            .iter()
+            .position(crate::ir::is_cda_power_toughness_part)
+            .expect("CDA ability")
+    }
+    behavioral(
+        &mut mutations,
+        card,
+        "remove the defining ability",
+        |card| {
+            let index = cda_index(card);
+            card.abilities.remove(index);
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "swap the counted permanents",
+        |card| {
+            let index = cda_index(card);
+            if let Effect::SetBasePowerToughnessSourcePerCount { count } =
+                &mut card.abilities[index].effects[0]
+            {
+                *count = match count {
+                    PowerToughnessCount::CreaturesYouControl => {
+                        PowerToughnessCount::NonlandPermanentsYouControl
+                    }
+                    PowerToughnessCount::NonlandPermanentsYouControl => {
+                        PowerToughnessCount::CreaturesYouControl
+                    }
+                };
+            }
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "defining ability made activated",
+        |card| {
+            let index = cda_index(card);
+            card.abilities[index].kind = AbilityKind::Activated;
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "printed 1/1 instead of the count",
+        |card| {
+            let index = cda_index(card);
+            card.abilities.remove(index);
+            card.power = 1;
+            card.toughness = 1;
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "printed 2/2 instead of the count",
+        |card| {
+            let index = cda_index(card);
+            card.abilities.remove(index);
+            card.power = 2;
+            card.toughness = 2;
+        },
+    );
+    if crate::ir::is_burrowguard_mentor_card(card) {
+        behavioral(&mut mutations, card, "no trample", |card| {
+            card.abilities.remove(0);
+        });
+    }
+    mutations
+}
+
 /// Behavioral mutations of the token doublers, Impact Tremors, and Panharmonicon
 /// (`ir::is_entry_statics_card`), each killed by the `statics` scenario family.
 pub fn entry_statics_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {

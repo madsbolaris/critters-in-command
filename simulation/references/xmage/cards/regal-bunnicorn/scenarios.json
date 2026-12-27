@@ -1,0 +1,59 @@
+{
+  "card": "Regal Bunnicorn",
+  "required_scenarios": [
+    {
+      "id": "alone",
+      "method": "aloneIsOneOne",
+      "semantics": [
+        "Regal Bunnicorn alone on A's battlefield is 1/1",
+        "it counts itself"
+      ]
+    },
+    {
+      "id": "nonland",
+      "method": "countsNonlandPermanents",
+      "semantics": [
+        "with Grizzly Bears and Sol Ring A controls it is 3/3",
+        "creatures and noncreature artifacts both count"
+      ]
+    },
+    {
+      "id": "lands",
+      "method": "landsDoNotCount",
+      "semantics": [
+        "three Forests A controls do not count: 1/1"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsPermanentsDoNotCount",
+      "semantics": [
+        "Grizzly Bears and Sol Ring B controls do not count: 1/1"
+      ]
+    },
+    {
+      "id": "enters",
+      "method": "growsWhenPermanentEnters",
+      "semantics": [
+        "after A casts Sol Ring it is 2/2",
+        "the count is continuous"
+      ]
+    },
+    {
+      "id": "pump",
+      "method": "pumpAppliesOnTop",
+      "semantics": [
+        "with Sol Ring and Giant Growth on it, it is 5/5",
+        "the +3/+3 applies on top of the defined 2/2"
+      ]
+    },
+    {
+      "id": "cast",
+      "method": "castBunnicornSurvives",
+      "semantics": [
+        "cast from hand with Sol Ring out it enters as 2/2 and stays on the battlefield"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

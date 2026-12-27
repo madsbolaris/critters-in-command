@@ -1292,6 +1292,16 @@ pub enum Effect {
     /// valid as the single static ability of XMage's `KarnConstructToken`
     /// (`TokenDefinition::karn_construct`).
     BoostSourcePerArtifactYouControl,
+    /// "This creature's power and toughness are each equal to the number of <count>." (XMage
+    /// `SimpleStaticAbility(Zone.ALL, new SetBasePowerToughnessSourceEffect(<count>))`, a
+    /// characteristic-defining ability, layer 7a, CR 604.3, 613.4a): while the source is on
+    /// the battlefield with its abilities, its base power and toughness are both the count,
+    /// read continuously from the current battlefield (setting effects, boosts, and counters
+    /// apply on top). Only valid in Burrowguard Mentor's and Regal Bunnicorn's shapes
+    /// (`is_cda_power_toughness_card`).
+    SetBasePowerToughnessSourcePerCount {
+        count: PowerToughnessCount,
+    },
     /// "If an effect would create one or more tokens under your control, it creates twice that
     /// many of those tokens instead." (XMage `CreateTwiceThatManyTokensEffect`, a
     /// `CREATE_TOKEN` replacement multiplying the event's tokens by 2 when the token's
@@ -1372,6 +1382,18 @@ pub enum SpellManaCondition {
     /// Cavern of Souls' `CavernOfSoulsManaCondition`: only to cast a creature spell with the
     /// creature type the source chose as it entered (read when the mana is produced).
     CreatureSpellOfChosenType,
+}
+
+/// The count `Effect::SetBasePowerToughnessSourcePerCount` reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PowerToughnessCount {
+    /// Burrowguard Mentor: XMage `CreaturesYouControlCount.PLURAL`, the creatures the
+    /// source's controller controls (itself included).
+    CreaturesYouControl,
+    /// Regal Bunnicorn: XMage `PermanentsOnBattlefieldCount(filter)` with the card-local
+    /// `FilterControlledPermanent` restricted by `Predicates.not(CardType.LAND.getPredicate())`:
+    /// the nonland permanents the source's controller controls (itself included).
+    NonlandPermanentsYouControl,
 }
 
 /// The amount `Effect::AddChosenColorManaPerCount` adds.
@@ -2157,6 +2179,7 @@ impl CardDefinition {
             validate_portal_key_forge_parts(self, ability)?;
             validate_entry_statics_parts(self, ability)?;
             validate_conditional_mana_parts(self, ability)?;
+            validate_cda_power_toughness_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
             validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -6480,6 +6503,77 @@ fn validate_conditional_mana_parts(card: &CardDefinition, ability: &Ability) -> 
 fn validate_entry_statics_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
     if is_entry_statics_part(ability) && !is_entry_statics_card(card) {
         return Err("token-doubling, additional-entry-trigger, and creature-enters damage parts require exactly a token doubler's, Panharmonicon's, or Impact Tremors' card shape".into());
+    }
+    Ok(())
+}
+
+/// Burrowguard Mentor: a nonlegendary {G}{W} 0/0 Rabbit Soldier creature whose abilities are
+/// exactly, in XMage's constructor order, trample and "Burrowguard Mentor's power and
+/// toughness are each equal to the number of creatures you control."
+pub fn is_burrowguard_mentor_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Named("SOLDIER".into())]
+        && card.mana_cost == [ManaSymbol::Green, ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [trample, cda]
+                if is_plain_static_ability(
+                    trample,
+                    &Effect::StaticSourceKeyword {
+                        keyword: Keyword::Trample,
+                    },
+                ) && is_plain_static_ability(
+                    cda,
+                    &Effect::SetBasePowerToughnessSourcePerCount {
+                        count: PowerToughnessCount::CreaturesYouControl,
+                    },
+                )
+        )
+}
+
+/// Regal Bunnicorn: a nonlegendary {1}{W} 0/0 Rabbit Unicorn creature whose only ability is
+/// "Regal Bunnicorn's power and toughness are each equal to the number of nonland permanents
+/// you control."
+pub fn is_regal_bunnicorn_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Named("UNICORN".into())]
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && matches!(
+            card.abilities.as_slice(),
+            [cda] if is_plain_static_ability(
+                cda,
+                &Effect::SetBasePowerToughnessSourcePerCount {
+                    count: PowerToughnessCount::NonlandPermanentsYouControl,
+                },
+            )
+        )
+}
+
+/// Burrowguard Mentor or Regal Bunnicorn.
+pub fn is_cda_power_toughness_card(card: &CardDefinition) -> bool {
+    is_burrowguard_mentor_card(card) || is_regal_bunnicorn_card(card)
+}
+
+/// Whether the ability carries a characteristic-defining power/toughness effect.
+pub fn is_cda_power_toughness_part(ability: &Ability) -> bool {
+    ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::SetBasePowerToughnessSourcePerCount { .. }))
+}
+
+fn validate_cda_power_toughness_parts(
+    card: &CardDefinition,
+    ability: &Ability,
+) -> Result<(), String> {
+    if is_cda_power_toughness_part(ability) && !is_cda_power_toughness_card(card) {
+        return Err("characteristic-defining power/toughness requires exactly Burrowguard Mentor's or Regal Bunnicorn's card shape".into());
     }
     Ok(())
 }

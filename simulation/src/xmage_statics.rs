@@ -17,6 +17,14 @@
 //!   FilterControlledPermanent("permanents you control"))`: once per other player's untap
 //!   step, untap every permanent its controller controls that restriction effects allow
 //!   (`Effect::UntapDuringUntapStep` with no card-type filter, shared with Unwinding Clock).
+//! - Burrowguard Mentor ({G}{W} 0/0 Rabbit Soldier): `TrampleAbility.getInstance()` and
+//!   `SimpleStaticAbility(Zone.ALL, new SetBasePowerToughnessSourceEffect(
+//!   CreaturesYouControlCount.PLURAL))` (`Effect::SetBasePowerToughnessSourcePerCount`,
+//!   `PowerToughnessCount::CreaturesYouControl`).
+//! - Regal Bunnicorn ({1}{W} 0/0 Rabbit Unicorn): `SimpleStaticAbility(Zone.ALL, new
+//!   SetBasePowerToughnessSourceEffect(new PermanentsOnBattlefieldCount(filter)))`, `filter`
+//!   the card-local `FilterControlledPermanent` restricted by
+//!   `Predicates.not(CardType.LAND.getPredicate())` (`PowerToughnessCount::NonlandPermanentsYouControl`).
 //!
 //! Each class is claimed only with its canonical name and its exact pinned source (SHA-256),
 //! so any change at the pinned commit fails closed. Sources of any other class are not claimed
@@ -27,8 +35,8 @@ use std::collections::BTreeSet;
 use anyhow::{Result, bail};
 
 use crate::ir::{
-    Ability, AbilityKind, AffectedPlayer, CardDefinition, Cost, Effect, Trigger, TriggerEvent,
-    TriggerScope, TurnCondition,
+    Ability, AbilityKind, AffectedPlayer, CardDefinition, Cost, Effect, Keyword,
+    PowerToughnessCount, Trigger, TriggerEvent, TriggerScope, TurnCondition,
 };
 use crate::xmage::verify_pinned_source;
 
@@ -39,7 +47,7 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 5] = [
+const PINNED: [Pinned; 7] = [
     Pinned {
         class: "AnointedProcession",
         name: "Anointed Procession",
@@ -78,6 +86,31 @@ const PINNED: [Pinned; 5] = [
             "FilterControlledPermanent",
         ],
     },
+    Pinned {
+        class: "BurrowguardMentor",
+        name: "Burrowguard Mentor",
+        sha256: "e1a556b4b3ba3937b435498f64f67bb9981712e25ad95b292232382c8d317326",
+        constructors: &[
+            "MageInt",
+            "TrampleAbility",
+            "SimpleStaticAbility",
+            "SetBasePowerToughnessSourceEffect",
+            "CreaturesYouControlCount",
+            "CreaturesYouControlHint",
+        ],
+    },
+    Pinned {
+        class: "RegalBunnicorn",
+        name: "Regal Bunnicorn",
+        sha256: "14c194adcdcd7ff5db57d93dfe8489a3bacdeb254d8b22fd079ae051cf836836",
+        constructors: &[
+            "MageInt",
+            "FilterControlledPermanent",
+            "PermanentsOnBattlefieldCount",
+            "SimpleStaticAbility",
+            "SetBasePowerToughnessSourceEffect",
+        ],
+    },
 ];
 
 fn plain_static(effect: Effect) -> Ability {
@@ -108,6 +141,21 @@ pub fn extract_statics(
         bail!("{} requires its canonical name", pinned.class);
     }
     verify_pinned_source(source, pinned.sha256)?;
+    let cda = |count| plain_static(Effect::SetBasePowerToughnessSourcePerCount { count });
+    let mut card = characteristics.clone();
+    if pinned.class == "BurrowguardMentor" {
+        card.abilities = vec![
+            plain_static(Effect::StaticSourceKeyword {
+                keyword: Keyword::Trample,
+            }),
+            cda(PowerToughnessCount::CreaturesYouControl),
+        ];
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "RegalBunnicorn" {
+        card.abilities = vec![cda(PowerToughnessCount::NonlandPermanentsYouControl)];
+        return Ok(Some((card, constructors(pinned))));
+    }
     let ability = match pinned.class {
         "AnointedProcession" => plain_static(Effect::CreateTwiceThatManyTokens {
             creature_tokens_only: false,
@@ -138,14 +186,14 @@ pub fn extract_statics(
         }),
         _ => unreachable!("every pinned class is mapped"),
     };
-    let mut card = characteristics.clone();
     card.abilities = vec![ability];
-    Ok(Some((
-        card,
-        pinned
-            .constructors
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect(),
-    )))
+    Ok(Some((card, constructors(pinned))))
+}
+
+fn constructors(pinned: &Pinned) -> BTreeSet<String> {
+    pinned
+        .constructors
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect()
 }

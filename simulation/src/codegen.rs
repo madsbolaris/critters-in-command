@@ -960,6 +960,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::BoostSourcePerArtifactYouControl => {
             line(output, indent, "Effect::BoostSourcePerArtifactYouControl,")
         }
+        Effect::SetBasePowerToughnessSourcePerCount { count } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::SetBasePowerToughnessSourcePerCount {{ count: PowerToughnessCount::{count:?} }},"
+            ),
+        ),
         Effect::MeldSourceWith { partner, melded } => line(
             output,
             indent,

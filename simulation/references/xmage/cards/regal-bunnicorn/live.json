@@ -1,0 +1,62 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "14c194adcdcd7ff5db57d93dfe8489a3bacdeb254d8b22fd079ae051cf836836",
+  "adapter_source_sha256": "d9b504bd9bca80db75e4c816e39eaef6d5f53bb0da559c1c1d99279abd6640d2",
+  "prompt_sha256": "9527e0d4e200d0d75da1657e11140223fe6a2e0edeb660b1cd0b6c26d4000391",
+  "scenarios": {
+    "alone": {
+      "method": "aloneIsOneOne",
+      "status": "passed",
+      "semantics": [
+        "Regal Bunnicorn alone on A's battlefield is 1/1",
+        "it counts itself"
+      ]
+    },
+    "nonland": {
+      "method": "countsNonlandPermanents",
+      "status": "passed",
+      "semantics": [
+        "with Grizzly Bears and Sol Ring A controls it is 3/3",
+        "creatures and noncreature artifacts both count"
+      ]
+    },
+    "lands": {
+      "method": "landsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "three Forests A controls do not count: 1/1"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsPermanentsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "Grizzly Bears and Sol Ring B controls do not count: 1/1"
+      ]
+    },
+    "enters": {
+      "method": "growsWhenPermanentEnters",
+      "status": "passed",
+      "semantics": [
+        "after A casts Sol Ring it is 2/2",
+        "the count is continuous"
+      ]
+    },
+    "pump": {
+      "method": "pumpAppliesOnTop",
+      "status": "passed",
+      "semantics": [
+        "with Sol Ring and Giant Growth on it, it is 5/5",
+        "the +3/+3 applies on top of the defined 2/2"
+      ]
+    },
+    "cast": {
+      "method": "castBunnicornSurvives",
+      "status": "passed",
+      "semantics": [
+        "cast from hand with Sol Ring out it enters as 2/2 and stays on the battlefield"
+      ]
+    }
+  }
+}
