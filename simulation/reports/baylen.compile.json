@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 80,
-  "unsupported_cards": 20,
+  "supported_cards": 81,
+  "unsupported_cards": 19,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -2073,9 +2073,67 @@
     {
       "name": "Head of the Homestead",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "invalid digit found in string",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Head of the Homestead",
+        "mana_cost": [
+          {
+            "Generic": 3
+          },
+          "HybridGreenWhite",
+          "HybridGreenWhite"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          {
+            "Named": "CITIZEN"
+          }
+        ],
+        "power": 3,
+        "toughness": 2,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateToken": {
+                  "token": {
+                    "name": "Rabbit Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Rabbit"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  },
+                  "amount": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Heroic Intervention",

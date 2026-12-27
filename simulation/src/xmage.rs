@@ -1220,6 +1220,7 @@ pub(crate) fn parse_mana_symbols(raw: &str) -> Result<Vec<ManaSymbol>> {
             "R" => Ok(ManaSymbol::Red),
             "G" => Ok(ManaSymbol::Green),
             "C" => Ok(ManaSymbol::Colorless),
+            "G/W" => Ok(ManaSymbol::HybridGreenWhite),
             value => value
                 .parse::<u8>()
                 .map(ManaSymbol::Generic)

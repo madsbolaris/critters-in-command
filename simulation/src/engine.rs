@@ -87,9 +87,10 @@ impl TryFrom<ManaSymbol> for ColoredMana {
             ManaSymbol::Red => Ok(Self::Red),
             ManaSymbol::Green => Ok(Self::Green),
             ManaSymbol::Colorless => Ok(Self::Colorless),
-            ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => {
-                Err(EngineError::InvalidManaChoice)
-            }
+            ManaSymbol::Generic(_)
+            | ManaSymbol::X
+            | ManaSymbol::PhyrexianGreen
+            | ManaSymbol::HybridGreenWhite => Err(EngineError::InvalidManaChoice),
         }
     }
 }
@@ -11180,7 +11181,7 @@ impl GameState {
 
     /// `controller`'s devotion to `color` (CR 700.5, XMage `DevotionCount`): the mana symbols
     /// of that color among the mana costs of permanents they control (the face that is up;
-    /// tokens have none). Phyrexian green counts as green; no hybrid symbol is representable.
+    /// tokens have none). Phyrexian green counts as green; hybrid {G/W} counts as both.
     fn devotion(&self, controller: PlayerId, color: ColoredMana) -> Result<u8, EngineError> {
         let mut total: u8 = 0;
         for (card, _) in self.controlled_registered_permanents(controller)? {
@@ -11198,6 +11199,10 @@ impl GameState {
                     ManaSymbol::Black => color == ColoredMana::Black,
                     ManaSymbol::Red => color == ColoredMana::Red,
                     ManaSymbol::Green | ManaSymbol::PhyrexianGreen => color == ColoredMana::Green,
+                    // A hybrid symbol counts toward devotion to each of its colors (CR 700.5).
+                    ManaSymbol::HybridGreenWhite => {
+                        matches!(color, ColoredMana::Green | ColoredMana::White)
+                    }
                     _ => false,
                 };
                 if counts {
@@ -11310,8 +11315,12 @@ impl GameState {
                 colored => {
                     let color = ColoredMana::try_from(*colored).ok();
                     let unit = available.iter().position(|index| {
-                        Some(player.conditional_mana[*index].color) == color
-                            && color != Some(ColoredMana::Colorless)
+                        let unit_color = player.conditional_mana[*index].color;
+                        if *colored == ManaSymbol::HybridGreenWhite {
+                            // Hybrid {G/W} takes a conditional green or white unit.
+                            return matches!(unit_color, ColoredMana::Green | ColoredMana::White);
+                        }
+                        Some(unit_color) == color && color != Some(ColoredMana::Colorless)
                     });
                     match unit {
                         Some(position) => spent.push(available.remove(position)),
@@ -11548,6 +11557,15 @@ fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
             ManaSymbol::Green => Color::Green,
             // Etali's {G/P} is only ever in an activation cost, never a card's mana cost.
             ManaSymbol::PhyrexianGreen => Color::Green,
+            // Hybrid {G/W}: the card is both green and white (CR 202.2d).
+            ManaSymbol::HybridGreenWhite => {
+                for color in [Color::Green, Color::White] {
+                    if !colors.contains(&color) {
+                        colors.push(color);
+                    }
+                }
+                continue;
+            }
             ManaSymbol::Colorless | ManaSymbol::Generic(_) | ManaSymbol::X => continue,
         };
         if !colors.contains(&color) {
@@ -11631,8 +11649,11 @@ struct SpellPayment {
 
 /// Deterministic mana payment shared by validation and payment: colored (and `{C}`) symbols
 /// are paid with exactly that mana first, then generic symbols with whatever remains in the
-/// fixed order White, Blue, Black, Red, Green, Colorless. Returns the amount spent per
-/// color (in that order, zero amounts omitted), or `None` if the pool cannot pay.
+/// fixed order White, Blue, Black, Red, Green, Colorless. Hybrid `{G/W}` symbols (CR
+/// 107.4e) are paid after the single-color symbols and before generic ones, each with
+/// whichever of green or white has more left (green on a tie): generic mana can be paid with
+/// either, so this finds a payment whenever one exists. Returns the amount spent per color
+/// (in that order, zero amounts omitted), or `None` if the pool cannot pay.
 fn plan_mana_payment(
     pool: &BTreeMap<ColoredMana, u8>,
     symbols: &[ManaSymbol],
@@ -11648,9 +11669,11 @@ fn plan_mana_payment(
     let mut remaining = pool.clone();
     let mut spent: BTreeMap<ColoredMana, u8> = BTreeMap::new();
     let mut generic: u32 = 0;
+    let mut hybrid: u32 = 0;
     for symbol in symbols {
         match symbol {
             ManaSymbol::Generic(amount) => generic = generic.checked_add(u32::from(*amount))?,
+            ManaSymbol::HybridGreenWhite => hybrid = hybrid.checked_add(1)?,
             colored => {
                 let color = ColoredMana::try_from(*colored).ok()?;
                 let available = remaining.get_mut(&color)?;
@@ -11659,6 +11682,19 @@ fn plan_mana_payment(
                 *paid = paid.checked_add(1)?;
             }
         }
+    }
+    for _ in 0..hybrid {
+        let green = remaining.get(&ColoredMana::Green).copied().unwrap_or(0);
+        let white = remaining.get(&ColoredMana::White).copied().unwrap_or(0);
+        let color = if green >= white {
+            ColoredMana::Green
+        } else {
+            ColoredMana::White
+        };
+        let available = remaining.get_mut(&color)?;
+        *available = available.checked_sub(1)?;
+        let paid = spent.entry(color).or_default();
+        *paid = paid.checked_add(1)?;
     }
     for color in ORDER {
         if generic == 0 {
@@ -13183,6 +13219,76 @@ mod tests {
             plan_mana_payment(&BTreeMap::new(), &[ManaSymbol::Generic(1)]),
             None
         );
+    }
+
+    #[test]
+    fn hybrid_green_white_is_paid_with_green_or_white_before_generic() {
+        let hybrid = ManaSymbol::HybridGreenWhite;
+        let cost = [ManaSymbol::Generic(3), hybrid, hybrid];
+        // Head of the Homestead with five Plains, five Forests, or a G/W split.
+        let plains = [(ColoredMana::White, 5)].into_iter().collect();
+        assert_eq!(
+            plan_mana_payment(&plains, &cost),
+            Some(vec![(ColoredMana::White, 5)])
+        );
+        let forests = [(ColoredMana::Green, 5)].into_iter().collect();
+        assert_eq!(
+            plan_mana_payment(&forests, &cost),
+            Some(vec![(ColoredMana::Green, 5)])
+        );
+        let split = [
+            (ColoredMana::Blue, 3),
+            (ColoredMana::Green, 1),
+            (ColoredMana::White, 1),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            plan_mana_payment(&split, &cost),
+            Some(vec![
+                (ColoredMana::White, 1),
+                (ColoredMana::Blue, 3),
+                (ColoredMana::Green, 1)
+            ])
+        );
+        // Each hybrid needs green or white: one Plains and four Islands cannot pay it.
+        let short = [(ColoredMana::Blue, 4), (ColoredMana::White, 1)]
+            .into_iter()
+            .collect();
+        assert_eq!(plan_mana_payment(&short, &cost), None);
+        // Hybrid is paid before generic, so generic never strands it.
+        let pool = [(ColoredMana::Green, 1), (ColoredMana::Red, 1)]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            plan_mana_payment(&pool, &[ManaSymbol::Generic(1), hybrid]),
+            Some(vec![(ColoredMana::Red, 1), (ColoredMana::Green, 1)])
+        );
+        assert_eq!(
+            ColoredMana::try_from(hybrid),
+            Err(EngineError::InvalidManaChoice)
+        );
+    }
+
+    #[test]
+    fn hybrid_card_is_green_and_white_with_mana_value_one_per_symbol() {
+        let card = CardDefinition {
+            name: "Hybrid Bear".into(),
+            mana_cost: vec![
+                ManaSymbol::Generic(3),
+                ManaSymbol::HybridGreenWhite,
+                ManaSymbol::HybridGreenWhite,
+            ],
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 3,
+            toughness: 2,
+            abilities: vec![],
+            other_face: None,
+        };
+        assert_eq!(definition_colors(&card), vec![Color::White, Color::Green]);
+        assert_eq!(definition_mana_value(&card), Ok(5));
     }
 
     #[test]

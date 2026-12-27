@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 949,
-  "supported_cards": 187,
-  "unsupported_cards": 757,
+  "supported_cards": 188,
+  "unsupported_cards": 756,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -340,7 +340,7 @@
     "CreateTokenControllerTargetEffect": 4,
     "CreateTokenCopySourceEffect": 2,
     "CreateTokenCopyTargetEffect": 14,
-    "CreateTokenEffect": 116,
+    "CreateTokenEffect": 115,
     "CreateTokenTargetEffect": 3,
     "CreateTwiceThatManyTokensEffect": 2,
     "CreatedTokenWatcher": 1,
@@ -506,7 +506,7 @@
     "EntersBattlefieldTappedAbility": 14,
     "EntersBattlefieldTappedUnlessAbility": 33,
     "EntersBattlefieldThisOrAnotherTriggeredAbility": 3,
-    "EntersBattlefieldTriggeredAbility": 104,
+    "EntersBattlefieldTriggeredAbility": 103,
     "EntersBattlefieldUntappedTriggeredAbility": 1,
     "EntersBattlefieldWithCountersAbility": 3,
     "EntersBattlefieldWithXCountersEffect": 8,
@@ -733,7 +733,6 @@
     "HazelOfTheRootbloomEffect": 1,
     "HazelsBrewmaster": 1,
     "HazelsBrewmasterAbilityEffect": 1,
-    "HeadOfTheHomestead": 1,
     "HeapedHarvest": 1,
     "HeartfireHero": 1,
     "HearthbornBattler": 1,
@@ -1112,7 +1111,7 @@
     "QuandrixCommand": 1,
     "QuinaQuGourmet": 1,
     "QuinaQuGourmetEffect": 1,
-    "RabbitToken": 5,
+    "RabbitToken": 4,
     "RaccoonToken": 2,
     "RagavanNimblePilferer": 1,
     "RagavanNimblePilfererEffect": 1,
@@ -2280,7 +2279,7 @@
       "status": "unsupported",
       "xmage_class": "BagEndBanquet",
       "source": "Mage.Sets/src/mage/cards/b/BagEndBanquet.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken(), 3)",
+      "detail": "malformed this.addAbility constructor expression",
       "constructors": [
         "BagEndBanquet",
         "CreateTokenEffect",
@@ -2366,7 +2365,7 @@
       "status": "unsupported",
       "xmage_class": "BastionOfRemembrance",
       "source": "Mage.Sets/src/mage/cards/b/BastionOfRemembrance.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HumanSoldierToken())",
+      "detail": "unmapped XMage token class HumanSoldierToken",
       "constructors": [
         "BastionOfRemembrance",
         "CreateTokenEffect",
@@ -2586,7 +2585,7 @@
       "status": "unsupported",
       "xmage_class": "BioengineeredFuture",
       "source": "Mage.Sets/src/mage/cards/b/BioengineeredFuture.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new LanderToken())",
+      "detail": "unmapped XMage token class LanderToken",
       "constructors": [
         "BioengineeredFuture",
         "BioengineeredFutureEffect",
@@ -2602,7 +2601,7 @@
       "status": "unsupported",
       "xmage_class": "BiogenicOoze",
       "source": "Mage.Sets/src/mage/cards/b/BiogenicOoze.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new BiogenicOozeToken())",
+      "detail": "unmapped XMage token class BiogenicOozeToken",
       "constructors": [
         "AddCountersAllEffect",
         "BeginningOfEndStepTriggeredAbility",
@@ -2727,7 +2726,7 @@
       "status": "unsupported",
       "xmage_class": "BlacksmithsTalent",
       "source": "Mage.Sets/src/mage/cards/b/BlacksmithsTalent.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new SwordToken())",
+      "detail": "unmapped XMage token class SwordToken",
       "constructors": [
         "AttachTargetToTargetEffect",
         "BeginningOfCombatTriggeredAbility",
@@ -3234,7 +3233,7 @@
       "status": "unsupported",
       "xmage_class": "BristlebudFarmer",
       "source": "Mage.Sets/src/mage/cards/b/BristlebudFarmer.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken(), 2)",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "AttacksTriggeredAbility",
         "BristlebudFarmer",
@@ -5529,7 +5528,7 @@
       "status": "unsupported",
       "xmage_class": "ExperimentalConfectioner",
       "source": "Mage.Sets/src/mage/cards/e/ExperimentalConfectioner.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -6715,7 +6714,7 @@
       "status": "unsupported",
       "xmage_class": "GretaSweettoothScourge",
       "source": "Mage.Sets/src/mage/cards/g/GretaSweettoothScourge.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ActivateAsSorceryActivatedAbility(\n                new AddCountersTargetEffect(CounterType.P1P1.createInstance(1)),\n                new ManaCostsImpl<>(\"{G}\")\n        )",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "AddCountersTargetEffect",
@@ -7131,10 +7130,10 @@
     },
     {
       "name": "Head of the Homestead",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "HeadOfTheHomestead",
       "source": "Mage.Sets/src/mage/cards/h/HeadOfTheHomestead.java",
-      "detail": "invalid digit found in string",
+      "detail": null,
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -7450,7 +7449,7 @@
       "status": "unsupported",
       "xmage_class": "HornOfGondor",
       "source": "Mage.Sets/src/mage/cards/h/HornOfGondor.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new HumanSoldierToken())",
+      "detail": "unmapped XMage token class HumanSoldierToken",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -8115,7 +8114,7 @@
       "status": "unsupported",
       "xmage_class": "KitchenFinks",
       "source": "Mage.Sets/src/mage/cards/k/KitchenFinks.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new GainLifeEffect(2)",
       "constructors": [
         "EntersBattlefieldTriggeredAbility",
         "GainLifeEffect",
@@ -8528,7 +8527,7 @@
       "status": "unsupported",
       "xmage_class": "MabelHeirToCragflame",
       "source": "Mage.Sets/src/mage/cards/m/MabelHeirToCragflame.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new CragflameToken())",
+      "detail": "unmapped XMage token class CragflameToken",
       "constructors": [
         "BoostControlledEffect",
         "CragflameToken",
@@ -9756,7 +9755,7 @@
       "status": "unsupported",
       "xmage_class": "NightOfTheSweetsRevenge",
       "source": "Mage.Sets/src/mage/cards/n/NightOfTheSweetsRevenge.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "unmapped GainAbilityControlledEffect ability new GreenManaAbility() (only TrampleAbility and HasteAbility are mapped)",
       "constructors": [
         "ActivateAsSorceryActivatedAbility",
         "BoostControlledEffect",
@@ -9860,7 +9859,7 @@
       "status": "unsupported",
       "xmage_class": "NukaColaVendingMachine",
       "source": "Mage.Sets/src/mage/cards/n/NukaColaVendingMachine.java",
-      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "CreateTokenEffect",
         "FilterPermanent",
@@ -10760,7 +10759,7 @@
       "status": "unsupported",
       "xmage_class": "ProsperousInnkeeper",
       "source": "Mage.Sets/src/mage/cards/p/ProsperousInnkeeper.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new TreasureToken())",
+      "detail": "unmapped XMage token class TreasureToken",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldControlledTriggeredAbility",
@@ -10791,7 +10790,7 @@
       "status": "unsupported",
       "xmage_class": "ProvisionsMerchant",
       "source": "Mage.Sets/src/mage/cards/p/ProvisionsMerchant.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "AttacksTriggeredAbility",
         "BoostAllEffect",
@@ -10992,7 +10991,7 @@
       "status": "unsupported",
       "xmage_class": "RakishCrew",
       "source": "Mage.Sets/src/mage/cards/r/RakishCrew.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new MercenaryToken())",
+      "detail": "unmapped XMage token class MercenaryToken",
       "constructors": [
         "CreateTokenEffect",
         "DiesCreatureTriggeredAbility",
@@ -11321,7 +11320,7 @@
       "status": "unsupported",
       "xmage_class": "ResoluteReinforcements",
       "source": "Mage.Sets/src/mage/cards/r/ResoluteReinforcements.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new SoldierToken())",
+      "detail": "unmapped XMage token class SoldierToken",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -13267,7 +13266,7 @@
       "status": "unsupported",
       "xmage_class": "SunderingGrowth",
       "source": "Mage.Sets/src/mage/cards/s/SunderingGrowth.java",
-      "detail": "invalid digit found in string",
+      "detail": "unmapped spell effect PopulateEffect(\"then\")",
       "constructors": [
         "DestroyTargetEffect",
         "PopulateEffect",
@@ -14436,7 +14435,7 @@
       "status": "unsupported",
       "xmage_class": "TrailOfCrumbs",
       "source": "Mage.Sets/src/mage/cards/t/TrailOfCrumbs.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "CreateTokenEffect",
         "DoIfCostPaid",
@@ -14768,7 +14767,7 @@
       "status": "unsupported",
       "xmage_class": "UnluckyCabbageMerchant",
       "source": "Mage.Sets/src/mage/cards/u/UnluckyCabbageMerchant.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new FoodToken())",
+      "detail": "token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",
@@ -15284,7 +15283,7 @@
       "status": "unsupported",
       "xmage_class": "WakandanShieldGuard",
       "source": "Mage.Sets/src/mage/cards/w/WakandanShieldGuard.java",
-      "detail": "unmapped EntersBattlefieldTriggeredAbility effect new CreateTokenEffect(new SoldierToken())",
+      "detail": "unmapped XMage token class SoldierToken",
       "constructors": [
         "CreateTokenEffect",
         "EntersBattlefieldTriggeredAbility",

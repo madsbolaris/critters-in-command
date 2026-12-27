@@ -1635,6 +1635,7 @@ fn mana_symbol(value: ManaSymbol) -> String {
         ManaSymbol::Generic(amount) => format!("ManaSymbol::Generic({amount})"),
         ManaSymbol::X => "ManaSymbol::X".into(),
         ManaSymbol::PhyrexianGreen => "ManaSymbol::PhyrexianGreen".into(),
+        ManaSymbol::HybridGreenWhite => "ManaSymbol::HybridGreenWhite".into(),
     }
 }
 

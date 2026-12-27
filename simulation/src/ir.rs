@@ -72,6 +72,11 @@ pub enum ManaSymbol {
     /// (`EngineError::UnsupportedPhyrexianMana`). Only valid in Etali, Primal Conqueror's
     /// transform cost (`is_etali_transform_ability`).
     PhyrexianGreen,
+    /// Hybrid green-white `{G/W}` (CR 107.4e): payable with {G} or {W}. Mana value 1; the
+    /// card is both green and white (CR 202.2d) and it counts toward devotion to each (CR
+    /// 700.5). Only valid in a card's printed mana cost (validated): never in an activation,
+    /// optional, or additional cost, nor as mana an effect adds.
+    HybridGreenWhite,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2019,6 +2024,9 @@ impl CardDefinition {
             if mentions_x {
                 return Err("{X} and X-dependent effects are only valid inside Finale of Devastation's, Subterranean Tremors', or the X-token spell shape".into());
             }
+            if ability_mentions_hybrid(ability) {
+                return Err("hybrid {G/W} mana is only valid in a card's printed mana cost".into());
+            }
         }
         for ability in &self.abilities {
             // Every EntryReplacement, including AlwaysTapped, lives only inside SelfEntry, so
@@ -2334,11 +2342,14 @@ impl CardDefinition {
                 Effect::CreateToken { token, .. } => Some(token),
                 _ => None,
             }) {
+                let etb_tokens =
+                    is_etb_creature_tokens_trigger(ability) && is_etb_tokens_creature_card(self);
                 if !is_costed_token_activation(ability)
                     && !is_token_spell(ability)
                     && !is_halo_fountain_card(self)
+                    && !etb_tokens
                 {
-                    return Err("token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token".into());
+                    return Err("token creation requires an untargeted unconditional activated ability costing {mana}, {T}, and one additional cost whose single effect creates one token (or a creature's plain ETB trigger creating creature tokens)".into());
                 }
                 token.validate()?;
             }
@@ -3184,6 +3195,13 @@ fn effect_mentions_x(effect: &Effect) -> bool {
 
 fn ability_mentions_x(ability: &Ability) -> bool {
     cost_mentions_x(&ability.cost) || ability.effects.iter().any(effect_mentions_x)
+}
+
+/// The ability mentions hybrid `{G/W}` anywhere — in any (nested) cost, mode, mana it adds, or
+/// token ability. It never may: hybrid is only modeled in a card's printed mana cost. Scanning
+/// the whole definition keeps this fail-closed for every cost and effect shape.
+fn ability_mentions_hybrid(ability: &Ability) -> bool {
+    format!("{ability:?}").contains("HybridGreenWhite")
 }
 
 /// A Powerstone-style mana ability: unconditional, `{T}`, targetless, whose single effect adds
@@ -6815,6 +6833,40 @@ pub fn is_crop_rotation_card(card: &CardDefinition) -> bool {
         && card.toughness == 0
         && card.other_face.is_none()
         && matches!(card.abilities.as_slice(), [spell] if is_crop_rotation_spell(spell))
+}
+
+/// "When this creature enters, create N <creature token>s." (XMage
+/// `EntersBattlefieldTriggeredAbility(new CreateTokenEffect(new <Token>(), N))`, Head of the
+/// Homestead): an unconditional, controller-scoped, cost-free, targetless ETB trigger whose
+/// single effect creates N >= 1 of one creature token with no abilities (its controller
+/// creates them, untapped, CR 111.2).
+pub fn is_etb_creature_tokens_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets.is_empty()
+        && matches!(
+            ability.effects.as_slice(),
+            [Effect::CreateToken { token, amount }]
+                if *amount >= 1
+                    && token.card_types == [CardType::Creature]
+                    && token.abilities.is_empty()
+                    && token.keywords.is_empty()
+        )
+}
+
+/// A creature (no other card type, no other face) whose only ability is
+/// `is_etb_creature_tokens_trigger`.
+pub fn is_etb_tokens_creature_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [ability] if is_etb_creature_tokens_trigger(ability))
 }
 
 /// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.

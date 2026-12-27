@@ -1387,7 +1387,10 @@ fn colored_mana(symbol: ManaSymbol) -> Option<ColoredMana> {
         ManaSymbol::Red => Some(ColoredMana::Red),
         ManaSymbol::Green => Some(ColoredMana::Green),
         ManaSymbol::Colorless => Some(ColoredMana::Colorless),
-        ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => None,
+        ManaSymbol::Generic(_)
+        | ManaSymbol::X
+        | ManaSymbol::PhyrexianGreen
+        | ManaSymbol::HybridGreenWhite => None,
     }
 }
 

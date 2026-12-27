@@ -1,0 +1,46 @@
+{
+  "card": "Head of the Homestead",
+  "required_scenarios": [
+    {
+      "id": "cast-with-white-creates-two-rabbits",
+      "method": "castWithWhiteCreatesTwoRabbits",
+      "semantics": [
+        "Head of the Homestead ({3}{G/W}{G/W}) is cast with five Plains: both hybrid symbols paid with {W}",
+        "its ETB trigger creates two 1/1 white Rabbit creature tokens",
+        "Head of the Homestead is a 3/2 on the battlefield"
+      ]
+    },
+    {
+      "id": "cast-with-green",
+      "method": "castWithGreenPaysHybrid",
+      "semantics": [
+        "Head of the Homestead is cast with five Forests: both hybrid symbols paid with {G}",
+        "two Rabbit tokens are created"
+      ]
+    },
+    {
+      "id": "cast-with-green-and-white",
+      "method": "castWithGreenAndWhite",
+      "semantics": [
+        "Head of the Homestead is cast with three Islands, one Forest, and one Plains: one hybrid paid with {G}, the other with {W}",
+        "two Rabbit tokens are created"
+      ]
+    },
+    {
+      "id": "hybrid-needs-green-or-white",
+      "method": "cannotCastWithOneGreenOrWhiteSource",
+      "semantics": [
+        "with four Islands and one Plains (only one green-or-white source) Head of the Homestead is not castable: each {G/W} needs green or white mana"
+      ]
+    },
+    {
+      "id": "head-is-green-and-white",
+      "method": "headIsGreenAndWhite",
+      "semantics": [
+        "Head of the Homestead is both green and white (hybrid cost)",
+        "the Rabbit tokens are white, not green"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

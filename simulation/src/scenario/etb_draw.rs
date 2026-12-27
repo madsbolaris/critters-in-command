@@ -121,6 +121,8 @@ struct Family {
     named_tokens: Option<usize>,
     /// Craterhoof Behemoth's keyword-and-boost trigger.
     overrun: Option<usize>,
+    /// Head of the Homestead's "when this enters, create N <creature token>s".
+    tokens: Option<usize>,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -140,7 +142,10 @@ fn is_etb_draw_family_shape(ability: &Ability) -> bool {
                 | Effect::AddRestrictedMana { .. }
                 | Effect::CreateTokensPerOtherControlledCreatureNamed { .. }
                 | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
-        ) || (matches!(effect, Effect::DrawCards { .. })
+        ) || (matches!(
+            effect,
+            Effect::DrawCards { .. } | Effect::CreateToken { .. }
+        ) && ability.kind == AbilityKind::Triggered
             && ability.trigger.as_ref().is_some_and(|trigger| {
                 trigger.event == TriggerEvent::EntersBattlefield && trigger.condition.is_none()
             }))
@@ -184,6 +189,8 @@ fn family(card: &CardDefinition) -> Option<Family> {
             &mut family.named_tokens
         } else if crate::ir::is_controlled_creatures_overrun_trigger(ability) {
             &mut family.overrun
+        } else if crate::ir::is_etb_creature_tokens_trigger(ability) {
+            &mut family.tokens
         } else {
             return None;
         };
@@ -646,6 +653,58 @@ fn restricted_cases() -> Vec<Case> {
     ]
 }
 
+/// Head of the Homestead's "when this enters, create N <creature token>s": cast or put onto
+/// the battlefield, the trigger uses the stack and its controller creates the tokens on
+/// resolution (even if the source has left); each copy triggers once; a copy already on the
+/// battlefield does not trigger again at later steps; an opponent's creature entering does not
+/// trigger it.
+fn etb_token_cases() -> Vec<Case> {
+    use EtbDrawStep::*;
+    use WorldZone::Battlefield;
+    let hand = || scenario(&[false], vec![creature("Grizzly", 2, 1, Battlefield)]);
+    vec![
+        (
+            "cast-creates-tokens",
+            with(hand(), vec![CastSource(0), ResolveAll]),
+            vec!["trigger.enters", "effect.create-token"],
+        ),
+        (
+            "put-creates-tokens",
+            with(hand(), vec![PutSource(0), ResolveAll]),
+            vec!["trigger.enters", "effect.create-token"],
+        ),
+        (
+            "trigger-uses-stack",
+            with(hand(), vec![PutSource(0)]),
+            vec!["trigger.enters", "ability.stack"],
+        ),
+        (
+            "two-copies-create-twice",
+            with(
+                scenario(&[false, false], vec![]),
+                vec![PutSource(0), PutSource(1), ResolveAll],
+            ),
+            vec!["trigger.enters", "effect.create-token"],
+        ),
+        (
+            "source-left-still-creates",
+            with(
+                hand(),
+                vec![PutSource(0), Exile(EtbRef::Source(0)), ResolveAll],
+            ),
+            vec!["ability.stack", "effect.create-token"],
+        ),
+        (
+            "on-battlefield-no-tokens-at-steps",
+            with(
+                scenario(&[true], vec![]),
+                vec![BeginSteps, ResolveAll, EndTurn],
+            ),
+            vec!["trigger.enters"],
+        ),
+    ]
+}
+
 /// Hare Apparent's "create a Rabbit for each other creature you control named <name>":
 /// copies of the card under test are the named creatures (player 0's); the world adds a named
 /// opponent creature, a named noncreature, and an unnamed creature, none of which count.
@@ -876,6 +935,9 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     }
     if let Some(index) = family.overrun {
         groups.push((index, "overrun", overrun_cases()));
+    }
+    if let Some(index) = family.tokens {
+        groups.push((index, "etb-tokens", etb_token_cases()));
     }
     let mut scenarios = Vec::new();
     for (ability_index, name, cases) in groups {

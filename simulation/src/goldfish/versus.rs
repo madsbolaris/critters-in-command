@@ -598,6 +598,19 @@ type Payment = Vec<(usize, usize)>;
 /// that can make them, generic paid by what is left), preferring sources without life or
 /// sacrifice costs, never paying the life total to 0 or below. `None` if unpayable.
 fn plan_payment(sources: &[ManaSource], cost: &[ManaSymbol], life: i32) -> Option<Payment> {
+    // Hybrid {G/W}: the first single-color reading (green first) that is payable.
+    if let Some(index) = cost
+        .iter()
+        .position(|symbol| *symbol == ManaSymbol::HybridGreenWhite)
+    {
+        return [ManaSymbol::Green, ManaSymbol::White]
+            .into_iter()
+            .find_map(|color| {
+                let mut reading = cost.to_vec();
+                reading[index] = color;
+                plan_payment(sources, &reading, life)
+            });
+    }
     let mut specific: Vec<Mana> = Vec::new();
     let mut generic = 0u32;
     for symbol in cost {

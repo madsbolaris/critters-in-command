@@ -504,7 +504,63 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(cabaretti_charm_mutations(card));
     mutations.extend(pawpatch_formation_mutations(card));
     mutations.extend(crop_rotation_mutations(card));
+    mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
+    mutations
+}
+
+/// Mutations of a creature whose only ability is a plain ETB creature-token trigger
+/// (`ir::is_etb_tokens_creature_card`, Head of the Homestead), each behavioral one killed by
+/// the `etb_draw` family's `etb-tokens` cases: the token count, its power, toughness, color,
+/// or subtype changed, the trigger moved to dying, or the effect dropped. A hybrid `{G/W}`
+/// read as a single color is structural (mana costs are exercised by the payment tests and
+/// the live suite).
+pub fn etb_creature_tokens_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_etb_tokens_creature_card(card) {
+        return mutations;
+    }
+    fn token(card: &mut CardDefinition) -> (&mut crate::ir::TokenDefinition, &mut u8) {
+        match &mut card.abilities[0].effects[0] {
+            Effect::CreateToken { token, amount } => (token, amount),
+            _ => unreachable!("validated ETB token trigger"),
+        }
+    }
+    behavioral(&mut mutations, card, "one more token", |card| {
+        *token(card).1 += 1
+    });
+    behavioral(&mut mutations, card, "one fewer token", |card| {
+        *token(card).1 -= 1
+    });
+    behavioral(&mut mutations, card, "token power changed", |card| {
+        token(card).0.power += 1;
+    });
+    behavioral(&mut mutations, card, "token toughness changed", |card| {
+        token(card).0.toughness += 1;
+    });
+    behavioral(&mut mutations, card, "token color changed", |card| {
+        token(card).0.colors = vec![crate::ir::Color::Green];
+    });
+    behavioral(&mut mutations, card, "token subtype dropped", |card| {
+        token(card).0.subtypes.clear();
+    });
+    behavioral(&mut mutations, card, "triggers on dying instead", |card| {
+        if let Some(trigger) = &mut card.abilities[0].trigger {
+            trigger.event = crate::ir::TriggerEvent::Dies;
+        }
+    });
+    behavioral(&mut mutations, card, "no tokens", |card| {
+        card.abilities[0].effects.clear();
+    });
+    if card.mana_cost.contains(&ManaSymbol::HybridGreenWhite) {
+        structural(&mut mutations, card, "hybrid read as green", |card| {
+            for symbol in &mut card.mana_cost {
+                if *symbol == ManaSymbol::HybridGreenWhite {
+                    *symbol = ManaSymbol::Green;
+                }
+            }
+        });
+    }
     mutations
 }
 

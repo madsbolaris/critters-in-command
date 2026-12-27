@@ -1,0 +1,49 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "376838261a480590f40d2bae5e88bad6f545cea1c2a5f23eaf5a43573654033e",
+  "adapter_source_sha256": "5bf6e1617b4fb2deafef8a36649fbef4b077cf27db0df901da4e75ab05135481",
+  "prompt_sha256": "c74952fb281d4aa6d6314ffb746a1947a4903695867f2227f1b3ae12c6353ed6",
+  "scenarios": {
+    "cast-with-white-creates-two-rabbits": {
+      "method": "castWithWhiteCreatesTwoRabbits",
+      "status": "passed",
+      "semantics": [
+        "Head of the Homestead ({3}{G/W}{G/W}) is cast with five Plains: both hybrid symbols paid with {W}",
+        "its ETB trigger creates two 1/1 white Rabbit creature tokens",
+        "Head of the Homestead is a 3/2 on the battlefield"
+      ]
+    },
+    "cast-with-green": {
+      "method": "castWithGreenPaysHybrid",
+      "status": "passed",
+      "semantics": [
+        "Head of the Homestead is cast with five Forests: both hybrid symbols paid with {G}",
+        "two Rabbit tokens are created"
+      ]
+    },
+    "cast-with-green-and-white": {
+      "method": "castWithGreenAndWhite",
+      "status": "passed",
+      "semantics": [
+        "Head of the Homestead is cast with three Islands, one Forest, and one Plains: one hybrid paid with {G}, the other with {W}",
+        "two Rabbit tokens are created"
+      ]
+    },
+    "hybrid-needs-green-or-white": {
+      "method": "cannotCastWithOneGreenOrWhiteSource",
+      "status": "passed",
+      "semantics": [
+        "with four Islands and one Plains (only one green-or-white source) Head of the Homestead is not castable: each {G/W} needs green or white mana"
+      ]
+    },
+    "head-is-green-and-white": {
+      "method": "headIsGreenAndWhite",
+      "status": "passed",
+      "semantics": [
+        "Head of the Homestead is both green and white (hybrid cost)",
+        "the Rabbit tokens are white, not green"
+      ]
+    }
+  }
+}

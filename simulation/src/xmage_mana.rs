@@ -1110,6 +1110,40 @@ fn parse_added_enters_trigger(
     if !Regex::new(r"^\)$")?.is_match(rest) {
         bail!("unmapped {ETB_TRIGGER} modifier (no modifiers are mapped for this effect): {rest}");
     }
+    // Head of the Homestead: `new CreateTokenEffect(new RabbitToken(), 2)` — N >= 1 tokens of
+    // a mapped, argument-free token class (`xmage_token`), untapped and not attacking (the
+    // one- and two-argument overloads only).
+    if let Some(captures) = Regex::new(
+        r"^new\s+CreateTokenEffect\s*\(\s*new\s+([A-Za-z]+Token)\s*\(\s*\)\s*(?:,\s*(\d+)\s*)?\)$",
+    )?
+    .captures(effect)
+    {
+        let amount: u8 = match captures.get(2) {
+            Some(amount) => amount.as_str().parse().with_context(|| {
+                format!("unmapped {ETB_TRIGGER} token amount {}", amount.as_str())
+            })?,
+            None => 1,
+        };
+        if amount == 0 {
+            bail!("unmapped {ETB_TRIGGER} effect creating zero tokens");
+        }
+        let class = &captures[1];
+        let token = xmage_token(class)?;
+        return Ok((
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: trigger(None),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::CreateToken { token, amount }],
+            },
+            [ETB_TRIGGER, "CreateTokenEffect", class]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        ));
+    }
     if !Regex::new(r"^new\s+GhaltaStampedeTyrantEffect\s*\(\s*\)$")?.is_match(effect) {
         bail!("unmapped {ETB_TRIGGER} effect {effect}");
     }

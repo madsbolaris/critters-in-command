@@ -7719,6 +7719,18 @@ fn plan_mana_sources_excluding(
     excluded: Option<CardInstanceId>,
     restricted: bool,
 ) -> Result<Option<Vec<(CardInstanceId, Ability)>>> {
+    // Hybrid {G/W}: plan the first single-color reading the sources can pay (green first);
+    // `pay_cost` then pays the hybrid symbols from whatever green or white the plan made.
+    if cost.contains(&ManaSymbol::HybridGreenWhite) {
+        for reading in hybrid_readings(cost) {
+            if let Some(plan) =
+                plan_mana_sources_excluding(simulation, &reading, tax, excluded, restricted)?
+            {
+                return Ok(Some(plan));
+            }
+        }
+        return Ok(None);
+    }
     let mut pool = spendable_pool(simulation.state.player(GOLDFISH_PLAYER)?, restricted)?;
     if mana_pool_can_pay(&pool, cost, tax)? {
         return Ok(Some(Vec::new()));
@@ -8359,6 +8371,7 @@ fn definition_has_color(definition: &CardDefinition) -> bool {
                 | ManaSymbol::Red
                 | ManaSymbol::Green
                 | ManaSymbol::PhyrexianGreen
+                | ManaSymbol::HybridGreenWhite
         )
     })
 }
@@ -8382,6 +8395,15 @@ fn permanent_colors(simulation: &Simulation, card: CardInstanceId) -> Vec<crate:
             ManaSymbol::Black => Color::Black,
             ManaSymbol::Red => Color::Red,
             ManaSymbol::Green | ManaSymbol::PhyrexianGreen => Color::Green,
+            // Hybrid {G/W}: both green and white (CR 202.2d).
+            ManaSymbol::HybridGreenWhite => {
+                for color in [Color::Green, Color::White] {
+                    if !colors.contains(&color) {
+                        colors.push(color);
+                    }
+                }
+                continue;
+            }
             ManaSymbol::Colorless | ManaSymbol::Generic(_) | ManaSymbol::X => continue,
         };
         if !colors.contains(&color) {
@@ -9420,6 +9442,12 @@ fn color_demand(simulation: &Simulation) -> Result<[u32; 5]> {
     }
     for card in cards {
         for symbol in &simulation.definitions[&card].mana_cost {
+            if *symbol == ManaSymbol::HybridGreenWhite {
+                // Either color pays it: demand counts toward both.
+                counts[color_index(Color::Green)] += 1;
+                counts[color_index(Color::White)] += 1;
+                continue;
+            }
             let color = match symbol {
                 ManaSymbol::Green | ManaSymbol::PhyrexianGreen => Color::Green,
                 ManaSymbol::Red => Color::Red,
@@ -9749,6 +9777,7 @@ fn mana_pool_can_pay(
 ) -> Result<bool> {
     let mut available = pool.clone();
     let mut generic = commander_tax;
+    let mut hybrid = 0u32;
     for symbol in cost {
         match symbol {
             ManaSymbol::Generic(amount) => {
@@ -9756,6 +9785,7 @@ fn mana_pool_can_pay(
                     .checked_add(u32::from(*amount))
                     .context("mana cost overflow")?;
             }
+            ManaSymbol::HybridGreenWhite => hybrid += 1,
             _ => {
                 let mana = game_mana(*symbol).context("colored mana symbol was not recognized")?;
                 let Some(amount) = available.get_mut(&mana) else {
@@ -9767,6 +9797,12 @@ fn mana_pool_can_pay(
                 *amount -= 1;
             }
         }
+    }
+    for _ in 0..hybrid {
+        let Some(mana) = hybrid_payment_color(&available) else {
+            return Ok(false);
+        };
+        *available.get_mut(&mana).context("hybrid mana vanished")? -= 1;
     }
     let total = available.values().try_fold(0u32, |total, amount| {
         total.checked_add(*amount).context("mana pool overflow")
@@ -9793,11 +9829,13 @@ fn pay_cost(
         0
     };
     let mut restricted_spent = 0u32;
+    let mut hybrid = 0u32;
     for symbol in cost {
         match symbol {
             ManaSymbol::Generic(amount) => {
                 generic += u32::from(*amount);
             }
+            ManaSymbol::HybridGreenWhite => hybrid += 1,
             ManaSymbol::Colorless
                 if restricted_left > 0
                     && state
@@ -9816,6 +9854,11 @@ fn pay_cost(
                 state.player_mut(GOLDFISH_PLAYER)?.spend_mana(mana, 1)?;
             }
         }
+    }
+    for _ in 0..hybrid {
+        let mana = hybrid_payment_color(&state.player(GOLDFISH_PLAYER)?.mana_pool)
+            .context("hybrid mana could not be paid")?;
+        state.player_mut(GOLDFISH_PLAYER)?.spend_mana(mana, 1)?;
     }
     let from_restricted = restricted_left.min(generic);
     generic -= from_restricted;
@@ -9853,6 +9896,45 @@ fn pay_cost(
     Ok(())
 }
 
+/// The color a hybrid `{G/W}` symbol is paid with from `pool` after the single-color symbols
+/// (the engine's `plan_mana_payment` rule): whichever of green or white has more left, green
+/// on a tie; `None` if neither is left. Generic mana takes any color, so this never makes a
+/// payable cost unpayable.
+fn hybrid_payment_color(pool: &BTreeMap<Mana, u32>) -> Option<Mana> {
+    let green = pool.get(&Mana::Green).copied().unwrap_or_default();
+    let white = pool.get(&Mana::White).copied().unwrap_or_default();
+    match (green, white) {
+        (0, 0) => None,
+        (green, white) if green >= white => Some(Mana::Green),
+        _ => Some(Mana::White),
+    }
+}
+
+/// Every single-color reading of a cost with hybrid `{G/W}` symbols (each read as {G} or
+/// {W}), green first; a cost without hybrid symbols is its only reading.
+fn hybrid_readings(cost: &[ManaSymbol]) -> Vec<Vec<ManaSymbol>> {
+    let mut readings = vec![Vec::new()];
+    for symbol in cost {
+        if *symbol == ManaSymbol::HybridGreenWhite {
+            readings = readings
+                .into_iter()
+                .flat_map(|reading: Vec<ManaSymbol>| {
+                    [ManaSymbol::Green, ManaSymbol::White].map(|color| {
+                        let mut reading = reading.clone();
+                        reading.push(color);
+                        reading
+                    })
+                })
+                .collect();
+        } else {
+            for reading in &mut readings {
+                reading.push(*symbol);
+            }
+        }
+    }
+    readings
+}
+
 fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
     match symbol {
         ManaSymbol::White => Some(Mana::White),
@@ -9861,7 +9943,10 @@ fn game_mana(symbol: ManaSymbol) -> Option<Mana> {
         ManaSymbol::Red => Some(Mana::Red),
         ManaSymbol::Green => Some(Mana::Green),
         ManaSymbol::Colorless => Some(Mana::Colorless),
-        ManaSymbol::Generic(_) | ManaSymbol::X | ManaSymbol::PhyrexianGreen => None,
+        ManaSymbol::Generic(_)
+        | ManaSymbol::X
+        | ManaSymbol::PhyrexianGreen
+        | ManaSymbol::HybridGreenWhite => None,
     }
 }
 
@@ -16900,6 +16985,68 @@ mod tests {
             );
         }
         assert!(simulation.state.cards_in(Zone::Battlefield).is_empty());
+    }
+
+    #[test]
+    fn hybrid_green_white_cost_plans_and_pays_with_either_color() {
+        let hybrid = ManaSymbol::HybridGreenWhite;
+        let cost = [ManaSymbol::Generic(3), hybrid, hybrid];
+        assert_eq!(
+            hybrid_readings(&[hybrid, ManaSymbol::Red]),
+            vec![
+                vec![ManaSymbol::Green, ManaSymbol::Red],
+                vec![ManaSymbol::White, ManaSymbol::Red]
+            ]
+        );
+        let island = || basic_land("Island", Subtype::Named("Island".into()), ManaSymbol::Blue);
+        // One Plains and four Islands: only one green-or-white source, unplannable.
+        let mut short = uprising_game(8);
+        register_zone(
+            &mut short,
+            basic_land("Plains", Subtype::Named("Plains".into()), ManaSymbol::White),
+            GOLDFISH_PLAYER,
+            Zone::Battlefield,
+        );
+        for _ in 0..4 {
+            register_zone(&mut short, island(), GOLDFISH_PLAYER, Zone::Battlefield);
+        }
+        assert!(plan_mana_sources(&short, &cost, 0).unwrap().is_none());
+        // One Forest, one Plains, three Islands: one hybrid each way.
+        let mut split = uprising_game(8);
+        for land in [
+            basic_land("Plains", Subtype::Named("Plains".into()), ManaSymbol::White),
+            basic_land("Forest", Subtype::Forest, ManaSymbol::Green),
+            island(),
+            island(),
+            island(),
+        ] {
+            register_zone(&mut split, land, GOLDFISH_PLAYER, Zone::Battlefield);
+        }
+        let plan = plan_mana_sources(&split, &cost, 0)
+            .unwrap()
+            .expect("G/W split pays both hybrids");
+        assert_eq!(plan.len(), 5);
+        // Pool payment: the hybrids take the green and the white, generic the blue.
+        let player = split.state.player_mut(GOLDFISH_PLAYER).unwrap();
+        player.add_mana(Mana::Green, 1).unwrap();
+        player.add_mana(Mana::White, 1).unwrap();
+        player.add_mana(Mana::Blue, 3).unwrap();
+        assert!(can_pay(&split.state, &cost, 0, false).unwrap());
+        assert!(!can_pay(&split.state, &cost, 1, false).unwrap());
+        pay_cost(&mut split.state, &cost, 0, false).unwrap();
+        assert!(
+            split
+                .state
+                .player(GOLDFISH_PLAYER)
+                .unwrap()
+                .mana_pool
+                .values()
+                .all(|amount| *amount == 0)
+        );
+        let mut blue = BTreeMap::new();
+        blue.insert(Mana::Blue, 4);
+        blue.insert(Mana::White, 1);
+        assert!(!mana_pool_can_pay(&blue, &cost, 0).unwrap());
     }
 
     #[test]

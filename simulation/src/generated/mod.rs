@@ -69,6 +69,7 @@ pub mod halo_fountain;
 pub mod hammer_of_purphoros;
 pub mod hanweir_battlements;
 pub mod hare_apparent;
+pub mod head_of_the_homestead;
 pub mod heroic_intervention;
 pub mod hop_to_it;
 pub mod horizon_canopy;

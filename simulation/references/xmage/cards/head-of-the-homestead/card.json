@@ -1,0 +1,12 @@
+{
+  "name": "Head of the Homestead",
+  "slug": "head-of-the-homestead",
+  "xmage_class": "HeadOfTheHomestead",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "376838261a480590f40d2bae5e88bad6f545cea1c2a5f23eaf5a43573654033e",
+  "generated_module": "head_of_the_homestead",
+  "adapter_class": "CicGeneratedHeadOfTheHomesteadTest"
+}
