@@ -1,0 +1,60 @@
+{
+  "card": "Cabaretti Charm",
+  "required_scenarios": [
+    {
+      "id": "damage-count",
+      "method": "damageEqualsCreaturesYouControl",
+      "semantics": [
+        "mode 1 with A controlling Grizzly Bears and two Llanowar Elves deals 3 damage to B's Hill Giant (3/3)",
+        "Hill Giant dies"
+      ]
+    },
+    {
+      "id": "damage-small",
+      "method": "damageWithOneCreatureLeavesSurvivor",
+      "semantics": [
+        "with only Grizzly Bears A controls, mode 1 deals 1 damage to B's Hill Giant",
+        "Hill Giant survives with 1 damage"
+      ]
+    },
+    {
+      "id": "damage-opponent-creatures",
+      "method": "opponentsCreaturesDoNotCount",
+      "semantics": [
+        "B's two extra Grizzly Bears do not add damage: A's one creature deals 1 to B's Hill Giant, which survives"
+      ]
+    },
+    {
+      "id": "damage-planeswalker",
+      "method": "damagesPlaneswalker",
+      "semantics": [
+        "mode 1 targets B's Jace Beleren (loyalty 3) with A controlling three creatures",
+        "Jace Beleren goes to the graveyard"
+      ]
+    },
+    {
+      "id": "overrun",
+      "method": "creaturesGetBoostAndTrample",
+      "semantics": [
+        "mode 2: A's Grizzly Bears is 3/3 with trample",
+        "B's Grizzly Bears stays 2/2 without trample"
+      ]
+    },
+    {
+      "id": "overrun-ends",
+      "method": "boostEndsAtEndOfTurn",
+      "semantics": [
+        "after turn 1 ends, A's Grizzly Bears is 2/2 without trample on turn 2"
+      ]
+    },
+    {
+      "id": "tokens",
+      "method": "createsTwoCitizens",
+      "semantics": [
+        "mode 3 creates two Citizen tokens under A's control",
+        "each is a 1/1"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

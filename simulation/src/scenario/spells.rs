@@ -169,6 +169,8 @@ enum Shape {
     XTokenSpell,
     /// Swords to Plowshares or Path to Exile (`ir::is_exile_removal_card`).
     ExileRemoval,
+    /// Cabaretti Charm (`ir::is_cabaretti_charm_spell`).
+    CabarettiCharm,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -293,6 +295,8 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         Shape::Abrade
     } else if crate::ir::is_chaos_warp_spell(ability) {
         Shape::ChaosWarp
+    } else if crate::ir::is_cabaretti_charm_spell(ability) {
+        Shape::CabarettiCharm
     } else {
         return None;
     }))
@@ -1592,6 +1596,155 @@ fn vitalize_cases() -> Vec<Case> {
     cases
 }
 
+fn charm_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        creature("Own Bear", 2, 0),                               // 0
+        creature("Own Cub", 2, 0),                                // 1
+        with_role(creature("Soldier", 1, 0), SpellRole::Token),   // 2
+        creature("Three", 3, 1),                                  // 3
+        creature("Four", 4, 1),                                   // 4
+        permanent("Relic", vec![CardType::Artifact], 1),          // 5
+        with_role(creature("Warded", 3, 1), SpellRole::Hexproof), // 6
+        with_role(
+            creature("Green Ward", 3, 1),
+            SpellRole::ProtectionFrom(Color::Green),
+        ), // 7
+        permanent("Own Land", vec![CardType::Land], 0),           // 8
+        creature("Opp Bear", 2, 1),                               // 9
+        permanent("Walker", vec![CardType::Planeswalker], 1),     // 10
+    ]
+}
+
+/// Cabaretti Charm's cases: the damage mode deals damage equal to the creatures its controller
+/// controls on resolution (tokens included; opponents' creatures, lands, and creatures given
+/// away before resolution excluded) to a creature target; the overrun mode gives exactly the
+/// controller's creatures +1/+1 and trample until end of turn; the token mode creates two
+/// green and white Citizens; targets are checked for type, hexproof, and protection from the
+/// spell's colors; illegal modes and missing targets fail.
+fn charm_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let resolve = |mode: usize, targets: Vec<usize>| {
+        scenario(charm_world(), vec![cast(mode, targets), ResolveAll])
+    };
+    vec![
+        (
+            "damage-equals-your-creatures-kills-three",
+            resolve(0, vec![3]),
+            vec![
+                "spell.modes",
+                "effect.damage",
+                "effect.damage-count",
+                "sba.damage",
+            ],
+        ),
+        (
+            "damage-four-toughness-survives",
+            probed(resolve(0, vec![4]), 4),
+            vec!["effect.damage-count"],
+        ),
+        (
+            "damage-counted-on-resolution",
+            scenario(
+                charm_world(),
+                vec![cast(0, vec![3]), GainControl(0, 1), ResolveAll],
+            ),
+            vec!["effect.damage-count", "effect.on-resolution"],
+        ),
+        (
+            "damage-counts-gained-creature",
+            scenario(
+                charm_world(),
+                vec![cast(0, vec![4]), GainControl(9, 0), ResolveAll],
+            ),
+            vec!["effect.damage-count", "effect.on-resolution"],
+        ),
+        (
+            "damage-own-creature",
+            resolve(0, vec![1]),
+            vec!["target.any-controller"],
+        ),
+        (
+            "damage-planeswalker-legal",
+            scenario(charm_world(), vec![cast(0, vec![10])]),
+            vec!["target.filter"],
+        ),
+        (
+            "damage-artifact-illegal",
+            resolve(0, vec![5]),
+            vec!["target.filter"],
+        ),
+        (
+            "damage-land-illegal",
+            resolve(0, vec![8]),
+            vec!["target.filter"],
+        ),
+        (
+            "damage-hexproof-illegal",
+            resolve(0, vec![6]),
+            vec!["target.hexproof"],
+        ),
+        (
+            "damage-protection-from-green-illegal",
+            resolve(0, vec![7]),
+            vec!["target.protection"],
+        ),
+        (
+            "damage-needs-target",
+            resolve(0, vec![]),
+            vec!["target.count"],
+        ),
+        (
+            "damage-target-gone-fizzles",
+            scenario(charm_world(), vec![cast(0, vec![3]), Exile(3), ResolveAll]),
+            vec!["target.recheck"],
+        ),
+        (
+            "overrun-boosts-your-creature",
+            probed(resolve(1, vec![]), 0),
+            vec!["effect.boost", "effect.trample"],
+        ),
+        (
+            "overrun-boosts-your-token",
+            probed(resolve(1, vec![]), 2),
+            vec!["effect.boost", "filter.controlled-creature"],
+        ),
+        (
+            "overrun-opponents-creature-unchanged",
+            probed(resolve(1, vec![]), 9),
+            vec!["effect.controller"],
+        ),
+        (
+            "overrun-ends-at-end-of-turn",
+            probed(
+                scenario(charm_world(), vec![cast(1, vec![]), ResolveAll, EndTurn]),
+                0,
+            ),
+            vec!["effect.duration"],
+        ),
+        (
+            "overrun-takes-no-target",
+            resolve(1, vec![3]),
+            vec!["target.count"],
+        ),
+        (
+            "tokens-two-citizens",
+            resolve(2, vec![]),
+            vec!["effect.tokens"],
+        ),
+        (
+            "tokens-take-no-target",
+            resolve(2, vec![3]),
+            vec!["target.count"],
+        ),
+        ("no-fourth-mode", resolve(3, vec![]), vec!["spell.modes"]),
+        (
+            "on-stack-nothing-happens-yet",
+            scenario(charm_world(), vec![cast(0, vec![3])]),
+            vec!["spell.stack"],
+        ),
+    ]
+}
+
 fn grave(
     name: &str,
     card_types: Vec<CardType>,
@@ -2202,6 +2355,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::TokenSpell => ("token-spell", token_spell_cases()),
         Shape::XTokenSpell => ("x-token-spell", x_token_spell_cases(card)),
         Shape::ExileRemoval => ("exile-removal", exile_removal_cases()),
+        Shape::CabarettiCharm => ("cabaretti-charm", charm_cases()),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
@@ -2680,6 +2834,84 @@ mod tests {
 
     fn commune() -> CardDefinition {
         crate::generated::commune_with_dinosaurs::definition().clone()
+    }
+
+    fn charm() -> CardDefinition {
+        crate::generated::cabaretti_charm::definition().clone()
+    }
+
+    #[test]
+    fn cabaretti_charm_modes_resolve_as_printed() {
+        let card = charm();
+        assert!(crate::ir::is_cabaretti_charm_card(&card));
+        let scenarios = generate_scenarios(&card);
+        // Three creatures (two cards and a token) deal 3: Three dies, Four survives.
+        let (state, error, _) = play(
+            &card,
+            &scenarios,
+            "damage-equals-your-creatures-kills-three",
+        );
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Three").is_empty());
+        let (_, error, probed) = play(&card, &scenarios, "damage-four-toughness-survives");
+        assert_eq!(error, None);
+        assert_eq!(probed.map(|value| value.toughness), Some(4));
+        // Giving away a creature before resolution leaves 2 damage: Three survives.
+        let (state, error, _) = play(&card, &scenarios, "damage-counted-on-resolution");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Three"), vec![1]);
+        for illegal in [
+            "damage-artifact-illegal",
+            "damage-land-illegal",
+            "damage-hexproof-illegal",
+            "damage-protection-from-green-illegal",
+            "damage-needs-target",
+            "overrun-takes-no-target",
+            "tokens-take-no-target",
+            "no-fourth-mode",
+        ] {
+            assert!(play(&card, &scenarios, illegal).1.is_some(), "{illegal}");
+        }
+        let (_, error, probed) = play(&card, &scenarios, "overrun-boosts-your-creature");
+        assert_eq!(error, None);
+        let probed = probed.expect("probed");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.trample),
+            (3, 3, true)
+        );
+        let (_, _, probed) = play(&card, &scenarios, "overrun-boosts-your-token");
+        let probed = probed.expect("probed");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.trample),
+            (2, 2, true)
+        );
+        let (_, _, probed) = play(&card, &scenarios, "overrun-opponents-creature-unchanged");
+        let probed = probed.expect("probed");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.trample),
+            (2, 2, false)
+        );
+        let (_, _, probed) = play(&card, &scenarios, "overrun-ends-at-end-of-turn");
+        let probed = probed.expect("probed");
+        assert_eq!(
+            (probed.power, probed.toughness, probed.trample),
+            (2, 2, false)
+        );
+        let (state, error, _) = play(&card, &scenarios, "tokens-two-citizens");
+        assert_eq!(error, None);
+        assert_eq!(on_battlefield(&state, "Citizen Token"), vec![0, 0]);
+        for mutation in mana_permanent_mutations(&card) {
+            let suite = if mutation.requires_behavioral_kill {
+                &scenarios[1..]
+            } else {
+                &scenarios[..]
+            };
+            assert!(
+                !verify_scenarios(&mutation.card, suite).is_empty(),
+                "{} survived",
+                mutation.description
+            );
+        }
     }
 
     fn case_of<'a>(scenarios: &'a [Scenario], suffix: &str) -> &'a SpellScenario {

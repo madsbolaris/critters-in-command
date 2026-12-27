@@ -26,6 +26,14 @@
 //!   the card-local `FilterControlledPermanent` restricted by
 //!   `Predicates.not(CardType.LAND.getPredicate())` (`PowerToughnessCount::NonlandPermanentsYouControl`).
 //!
+//! - Cabaretti Charm ({R}{G}{W} instant): the spell ability's `DamageTargetEffect(
+//!   CreaturesYouControlCount.PLURAL)` + `TargetCreatureOrPlaneswalker()`, then `addMode(new
+//!   Mode(new BoostControlledEffect(1, 1, Duration.EndOfTurn,
+//!   StaticFilters.FILTER_PERMANENT_CREATURES)).addEffect(new GainAbilityControlledEffect(
+//!   TrampleAbility.getInstance(), Duration.EndOfTurn, StaticFilters.FILTER_CONTROLLED_CREATURE)))`
+//!   and `addMode(new Mode(new CreateTokenEffect(new CitizenGreenWhiteToken(), 2)))`
+//!   (`ir::is_cabaretti_charm_spell`).
+//!
 //! Each class is claimed only with its canonical name and its exact pinned source (SHA-256),
 //! so any change at the pinned commit fails closed. Sources of any other class are not claimed
 //! (`Ok(None)`).
@@ -35,8 +43,8 @@ use std::collections::BTreeSet;
 use anyhow::{Result, bail};
 
 use crate::ir::{
-    Ability, AbilityKind, AffectedPlayer, CardDefinition, Cost, Effect, Keyword,
-    PowerToughnessCount, Trigger, TriggerEvent, TriggerScope, TurnCondition,
+    Ability, AbilityKind, AbilityMode, AffectedPlayer, CardDefinition, Cost, Effect, Keyword,
+    PowerToughnessCount, TokenDefinition, Trigger, TriggerEvent, TriggerScope, TurnCondition,
 };
 use crate::xmage::verify_pinned_source;
 
@@ -47,7 +55,7 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 7] = [
+const PINNED: [Pinned; 8] = [
     Pinned {
         class: "AnointedProcession",
         name: "Anointed Procession",
@@ -111,6 +119,23 @@ const PINNED: [Pinned; 7] = [
             "SetBasePowerToughnessSourceEffect",
         ],
     },
+    Pinned {
+        class: "CabarettiCharm",
+        name: "Cabaretti Charm",
+        sha256: "9c33695d7da02fdbd88287a8a352c5bbf14badc1cb31d48b503bbe20f9535a4e",
+        constructors: &[
+            "DamageTargetEffect",
+            "CreaturesYouControlCount",
+            "TargetCreatureOrPlaneswalker",
+            "CreaturesYouControlHint",
+            "Mode",
+            "BoostControlledEffect",
+            "GainAbilityControlledEffect",
+            "TrampleAbility",
+            "CreateTokenEffect",
+            "CitizenGreenWhiteToken",
+        ],
+    },
 ];
 
 fn plain_static(effect: Effect) -> Ability {
@@ -150,6 +175,46 @@ pub fn extract_statics(
             }),
             cda(PowerToughnessCount::CreaturesYouControl),
         ];
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "CabarettiCharm" {
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Spell,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::Modal {
+                modes: vec![
+                    AbilityMode {
+                        targets: vec![crate::ir::creature_or_planeswalker_target()],
+                        effects: vec![Effect::DealDamageToTargetPerControlledCreature],
+                    },
+                    AbilityMode {
+                        targets: vec![],
+                        effects: vec![
+                            Effect::BoostControlledCreaturesUntilEndOfTurn {
+                                power: 1,
+                                toughness: 1,
+                            },
+                            Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                                keyword: Keyword::Trample,
+                            },
+                        ],
+                    },
+                    AbilityMode {
+                        targets: vec![],
+                        effects: vec![Effect::CreateToken {
+                            token: TokenDefinition::citizen_green_white(),
+                            amount: 2,
+                        }],
+                    },
+                ],
+            }],
+        }];
+        if !crate::ir::is_cabaretti_charm_card(&card) {
+            bail!("Cabaretti Charm's characteristics differ from its pinned shape");
+        }
         return Ok(Some((card, constructors(pinned))));
     }
     if pinned.class == "RegalBunnicorn" {

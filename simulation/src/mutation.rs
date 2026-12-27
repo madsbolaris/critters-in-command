@@ -501,7 +501,109 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(xcost_mutations(card));
     mutations.extend(entry_statics_mutations(card));
     mutations.extend(cda_power_toughness_mutations(card));
+    mutations.extend(cabaretti_charm_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
+    mutations
+}
+
+/// Behavioral mutations of Cabaretti Charm (`ir::is_cabaretti_charm_card`), each killed by
+/// the `spells` family's Cabaretti cases: the damage fixed or counted from the wrong set, the
+/// target widened or narrowed, the boost and trample changed or dropped, the token count or
+/// token changed, and a mode removed or reordered.
+pub fn cabaretti_charm_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AbilityMode, Keyword, TokenDefinition};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_cabaretti_charm_card(card) {
+        return mutations;
+    }
+    fn modes(card: &mut CardDefinition) -> &mut Vec<AbilityMode> {
+        match &mut card.abilities[0].effects[0] {
+            Effect::Modal { modes } => modes,
+            _ => unreachable!("Cabaretti Charm is modal"),
+        }
+    }
+    behavioral(&mut mutations, card, "damage is a fixed 2", |card| {
+        modes(card)[0].effects = vec![Effect::DealDamageToTarget { amount: 2 }];
+    });
+    behavioral(&mut mutations, card, "damage is a fixed 3", |card| {
+        modes(card)[0].effects = vec![Effect::DealDamageToTarget { amount: 3 }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "damage mode destroys instead",
+        |card| {
+            modes(card)[0].effects = vec![Effect::DestroyTarget];
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "damage targets any permanent",
+        |card| {
+            modes(card)[0].targets = vec![crate::ir::any_permanent_target()];
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "damage targets creatures only",
+        |card| {
+            modes(card)[0].targets = vec![crate::ir::creature_permanent_target()];
+        },
+    );
+    behavioral(&mut mutations, card, "boost is +2/+2", |card| {
+        modes(card)[1].effects[0] = Effect::BoostControlledCreaturesUntilEndOfTurn {
+            power: 2,
+            toughness: 2,
+        };
+    });
+    behavioral(&mut mutations, card, "boost is +1/+0", |card| {
+        modes(card)[1].effects[0] = Effect::BoostControlledCreaturesUntilEndOfTurn {
+            power: 1,
+            toughness: 0,
+        };
+    });
+    behavioral(&mut mutations, card, "no boost", |card| {
+        modes(card)[1].effects.remove(0);
+    });
+    behavioral(&mut mutations, card, "no trample", |card| {
+        modes(card)[1].effects.remove(1);
+    });
+    behavioral(&mut mutations, card, "haste instead of trample", |card| {
+        modes(card)[1].effects[1] = Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+            keyword: Keyword::Haste,
+        };
+    });
+    behavioral(&mut mutations, card, "one Citizen", |card| {
+        modes(card)[2].effects = vec![Effect::CreateToken {
+            token: TokenDefinition::citizen_green_white(),
+            amount: 1,
+        }];
+    });
+    behavioral(&mut mutations, card, "three Citizens", |card| {
+        modes(card)[2].effects = vec![Effect::CreateToken {
+            token: TokenDefinition::citizen_green_white(),
+            amount: 3,
+        }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "Soldiers instead of Citizens",
+        |card| {
+            modes(card)[2].effects = vec![Effect::CreateToken {
+                token: TokenDefinition::soldier_lifelink(),
+                amount: 2,
+            }];
+        },
+    );
+    behavioral(&mut mutations, card, "token mode removed", |card| {
+        modes(card).pop();
+    });
+    behavioral(&mut mutations, card, "modes reordered", |card| {
+        modes(card).swap(1, 2);
+    });
     mutations
 }
 

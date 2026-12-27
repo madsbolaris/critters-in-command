@@ -8918,6 +8918,71 @@ impl GameState {
         Ok(())
     }
 
+    /// Deal `amount` damage from a resolving spell or ability to its single registered
+    /// target (`DealDamageToTarget`): a noncreature planeswalker loses that many loyalty
+    /// counters; a creature has the damage marked and its lethal-damage state-based action
+    /// is checked; anything else fails closed.
+    fn deal_damage_to_target(
+        &mut self,
+        targets: &[ObjectId],
+        amount: u16,
+    ) -> Result<(), EngineError> {
+        let (card, id) = self.registered_target(targets)?;
+        let characteristics = self.characteristics_for(&self.registered_sources(), id)?;
+        // Damage to a noncreature planeswalker removes that many loyalty counters
+        // (CR 120.3c), then the planeswalker state-based action applies (CR
+        // 704.5i).
+        if characteristics.card_types.contains(&CardType::Planeswalker)
+            && !characteristics
+                .card_types
+                .iter()
+                .any(|kind| matches!(kind, CardType::Creature | CardType::Battle))
+        {
+            if amount > 0 {
+                self.damage_planeswalker(card, amount)?;
+                self.events.push(Event::PlaneswalkerDamaged(id, amount));
+                self.planeswalker_state_based_actions()?;
+            }
+            return Ok(());
+        }
+        // Defense counters, and a planeswalker that is also a creature, are not
+        // modeled, so damage to them fails closed instead of being approximated.
+        if !characteristics.card_types.contains(&CardType::Creature)
+            || characteristics
+                .card_types
+                .iter()
+                .any(|kind| matches!(kind, CardType::Planeswalker | CardType::Battle))
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        if amount > 0 {
+            self.game
+                .mark_damage(card, u32::from(amount))
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::DamageDealt(id, amount));
+        }
+        // State-based actions for the damaged creature (CR 704.5f, 704.5g).
+        let damage = self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .marked_damage;
+        let toughness = characteristics.toughness;
+        let lethal = toughness > 0
+            && i64::from(damage) >= i64::from(toughness)
+            && !characteristics.indestructible;
+        if toughness <= 0 || lethal {
+            self.game
+                .destroy_permanents(&[card])
+                .map_err(EngineError::Game)?;
+            if lethal {
+                self.events.push(Event::PermanentDestroyed(id));
+            }
+            self.sync_zone_counts()?;
+        }
+        Ok(())
+    }
+
     // Seven parameters: targets and each resolution choice are independent.
     #[allow(clippy::too_many_arguments)]
     fn apply_effects_inner(
@@ -9750,59 +9815,22 @@ impl GameState {
                         .push(Event::KeywordGranted(id, *keyword, *duration));
                 }
                 Effect::DealDamageToTarget { amount } => {
-                    let (card, id) = self.registered_target(targets)?;
-                    let characteristics =
-                        self.characteristics_for(&self.registered_sources(), id)?;
-                    // Damage to a noncreature planeswalker removes that many loyalty counters
-                    // (CR 120.3c), then the planeswalker state-based action applies (CR
-                    // 704.5i).
-                    if characteristics.card_types.contains(&CardType::Planeswalker)
-                        && !characteristics
-                            .card_types
-                            .iter()
-                            .any(|kind| matches!(kind, CardType::Creature | CardType::Battle))
-                    {
-                        if *amount > 0 {
-                            self.damage_planeswalker(card, *amount)?;
-                            self.events.push(Event::PlaneswalkerDamaged(id, *amount));
-                            self.planeswalker_state_based_actions()?;
-                        }
-                        continue;
-                    }
-                    // Defense counters, and a planeswalker that is also a creature, are not
-                    // modeled, so damage to them fails closed instead of being approximated.
-                    if !characteristics.card_types.contains(&CardType::Creature)
-                        || characteristics
-                            .card_types
-                            .iter()
-                            .any(|kind| matches!(kind, CardType::Planeswalker | CardType::Battle))
-                    {
-                        return Err(EngineError::UnsupportedTarget);
-                    }
-                    if *amount > 0 {
+                    self.deal_damage_to_target(targets, *amount)?;
+                }
+                Effect::DealDamageToTargetPerControlledCreature => {
+                    // The count is read now, on resolution (CR 608.2h).
+                    let amount = u16::try_from(self.controlled_creatures(controller)?.len())
+                        .map_err(|_| EngineError::ArithmeticOverflow)?;
+                    self.deal_damage_to_target(targets, amount)?;
+                }
+                Effect::BoostControlledCreaturesUntilEndOfTurn { power, toughness } => {
+                    // The affected set is fixed now (CR 611.2c).
+                    for (card, id) in self.controlled_creatures(controller)? {
                         self.game
-                            .mark_damage(card, u32::from(*amount))
+                            .boost_until_end_of_turn(card, *power, *toughness)
                             .map_err(EngineError::Game)?;
-                        self.events.push(Event::DamageDealt(id, *amount));
-                    }
-                    // State-based actions for the damaged creature (CR 704.5f, 704.5g).
-                    let damage = self
-                        .game
-                        .object(card)
-                        .map_err(EngineError::Game)?
-                        .marked_damage;
-                    let toughness = characteristics.toughness;
-                    let lethal = toughness > 0
-                        && i64::from(damage) >= i64::from(toughness)
-                        && !characteristics.indestructible;
-                    if toughness <= 0 || lethal {
-                        self.game
-                            .destroy_permanents(&[card])
-                            .map_err(EngineError::Game)?;
-                        if lethal {
-                            self.events.push(Event::PermanentDestroyed(id));
-                        }
-                        self.sync_zone_counts()?;
+                        self.events
+                            .push(Event::PermanentBoosted(id, *power, *toughness));
                     }
                 }
                 Effect::ReturnFromGraveyardToHandTarget => {

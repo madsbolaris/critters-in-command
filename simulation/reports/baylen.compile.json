@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 77,
-  "unsupported_cards": 23,
+  "supported_cards": 78,
+  "unsupported_cards": 22,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -737,9 +737,113 @@
     {
       "name": "Cabaretti Charm",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped DamageTargetEffect arguments: CreaturesYouControlCount.PLURAL",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Cabaretti Charm",
+        "mana_cost": [
+          "Red",
+          "Green",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [
+                        {
+                          "zones": [
+                            "Battlefield"
+                          ],
+                          "filter": {
+                            "controller": null,
+                            "owner": null,
+                            "card_types": [
+                              "Creature",
+                              "Planeswalker"
+                            ],
+                            "subtypes": [],
+                            "excluded_card_types": [],
+                            "excluded_subtypes": [],
+                            "token": null,
+                            "basic": null,
+                            "minimum_mana_value": null,
+                            "maximum_mana_value": null
+                          },
+                          "minimum": 1,
+                          "maximum": 1
+                        }
+                      ],
+                      "effects": [
+                        "DealDamageToTargetPerControlledCreature"
+                      ]
+                    },
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "BoostControlledCreaturesUntilEndOfTurn": {
+                            "power": 1,
+                            "toughness": 1
+                          }
+                        },
+                        {
+                          "GainKeywordControlledCreaturesUntilEndOfTurn": {
+                            "keyword": "Trample"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "CreateToken": {
+                            "token": {
+                              "name": "Citizen Token",
+                              "card_types": [
+                                "Creature"
+                              ],
+                              "subtypes": [
+                                {
+                                  "Named": "Citizen"
+                                }
+                              ],
+                              "colors": [
+                                "Green",
+                                "White"
+                              ],
+                              "power": 1,
+                              "toughness": 1,
+                              "keywords": []
+                            },
+                            "amount": 2
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Caretaker's Talent",

@@ -739,6 +739,20 @@ pub enum Effect {
     /// Duration.EndOfTurn)`): the affected creatures are fixed on resolution (CR 611.2c), X is
     /// the resolving spell's. Only valid inside Finale of Devastation's `IfXAtLeast`.
     BoostControlledCreaturesByXUntilEndOfTurn,
+    /// "Creatures you control get +`power`/+`toughness` until end of turn" (XMage
+    /// `BoostControlledEffect(power, toughness, Duration.EndOfTurn,
+    /// StaticFilters.FILTER_PERMANENT_CREATURES)`): the affected creatures are fixed on
+    /// resolution (CR 611.2c). Only valid in Cabaretti Charm's second mode
+    /// (`is_cabaretti_charm_spell`).
+    BoostControlledCreaturesUntilEndOfTurn {
+        power: i32,
+        toughness: i32,
+    },
+    /// "<source> deals damage equal to the number of creatures you control to target creature
+    /// or planeswalker" (XMage `DamageTargetEffect(CreaturesYouControlCount.PLURAL)`): the count
+    /// is read on resolution (CR 608.2h), then dealt like `DealDamageToTarget`. Only valid in
+    /// Cabaretti Charm's first mode (`is_cabaretti_charm_spell`).
+    DealDamageToTargetPerControlledCreature,
     /// "Creatures you control gain <keyword> until end of turn" (XMage
     /// `GainAbilityControlledEffect(keyword, Duration.EndOfTurn, new FilterCreaturePermanent())`):
     /// the affected creatures are fixed on resolution (CR 611.2c). Only valid inside Finale of
@@ -2180,6 +2194,7 @@ impl CardDefinition {
             validate_entry_statics_parts(self, ability)?;
             validate_conditional_mana_parts(self, ability)?;
             validate_cda_power_toughness_parts(self, ability)?;
+            validate_cabaretti_charm_parts(self, ability)?;
             validate_halo_fountain_parts(self, ability)?;
             validate_etb_count_parts(ability)?;
             validate_flail_fanatic_vaultborn_parts(self, ability)?;
@@ -2191,6 +2206,8 @@ impl CardDefinition {
                 is_zoological_study_spell(ability) && is_zoological_study_card(self);
             let counter_spell =
                 is_counter_target_spell(ability) && is_counter_target_spell_card(self);
+            let cabaretti_charm_spell =
+                is_cabaretti_charm_spell(ability) && is_cabaretti_charm_card(self);
             if ability.effects.iter().any(|effect| {
                 matches!(
                     effect,
@@ -2216,6 +2233,7 @@ impl CardDefinition {
                 && !random_spell
                 && !jeskas_will_spell
                 && !zoological_study_spell
+                && !cabaretti_charm_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
                 && !is_aura_attach_forest_spell(ability)
@@ -2258,6 +2276,7 @@ impl CardDefinition {
                 && !is_modal_damage_or_destroy_artifact_spell(ability)
                 && !untimely_malfunction_spell
                 && !jeskas_will_spell
+                && !cabaretti_charm_spell
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -6574,6 +6593,75 @@ fn validate_cda_power_toughness_parts(
 ) -> Result<(), String> {
     if is_cda_power_toughness_part(ability) && !is_cda_power_toughness_card(card) {
         return Err("characteristic-defining power/toughness requires exactly Burrowguard Mentor's or Regal Bunnicorn's card shape".into());
+    }
+    Ok(())
+}
+
+/// Cabaretti Charm's spell ability: "Choose one — • Cabaretti Charm deals damage equal to the
+/// number of creatures you control to target creature or planeswalker. • Creatures you
+/// control get +1/+1 and gain trample until end of turn. • Create two 1/1 green and white
+/// Citizen creature tokens." (XMage's first mode on the spell ability, then two `addMode`
+/// modes in that order.)
+pub fn is_cabaretti_charm_spell(ability: &Ability) -> bool {
+    let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+        return false;
+    };
+    is_plain_spell_ability(ability)
+        && ability.targets.is_empty()
+        && matches!(
+            modes.as_slice(),
+            [damage, overrun, tokens]
+                if damage.targets == [creature_or_planeswalker_target()]
+                    && damage.effects == [Effect::DealDamageToTargetPerControlledCreature]
+                    && overrun.targets.is_empty()
+                    && overrun.effects
+                        == [
+                            Effect::BoostControlledCreaturesUntilEndOfTurn {
+                                power: 1,
+                                toughness: 1,
+                            },
+                            Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                                keyword: Keyword::Trample,
+                            },
+                        ]
+                    && tokens.targets.is_empty()
+                    && tokens.effects
+                        == [Effect::CreateToken {
+                            token: TokenDefinition::citizen_green_white(),
+                            amount: 2,
+                        }]
+        )
+}
+
+/// Cabaretti Charm: a nonlegendary {R}{G}{W} instant whose only ability is
+/// `is_cabaretti_charm_spell`.
+pub fn is_cabaretti_charm_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Red, ManaSymbol::Green, ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [spell] if is_cabaretti_charm_spell(spell))
+}
+
+/// Whether the ability carries an effect only Cabaretti Charm may have.
+pub fn is_cabaretti_charm_part(ability: &Ability) -> bool {
+    fn part(effect: &Effect) -> bool {
+        match effect {
+            Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
+            | Effect::DealDamageToTargetPerControlledCreature => true,
+            Effect::Modal { modes } => modes.iter().any(|mode| mode.effects.iter().any(part)),
+            _ => false,
+        }
+    }
+    ability.effects.iter().any(part)
+}
+
+fn validate_cabaretti_charm_parts(card: &CardDefinition, ability: &Ability) -> Result<(), String> {
+    if is_cabaretti_charm_part(ability) && !is_cabaretti_charm_card(card) {
+        return Err("per-creature target damage and fixed controlled-creature boosts require exactly Cabaretti Charm's card shape".into());
     }
     Ok(())
 }

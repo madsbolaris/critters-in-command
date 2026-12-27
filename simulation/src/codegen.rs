@@ -1228,6 +1228,18 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             "Effect::BoostControlledCreaturesByXUntilEndOfTurn,",
         ),
+        Effect::BoostControlledCreaturesUntilEndOfTurn { power, toughness } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostControlledCreaturesUntilEndOfTurn {{ power: {power}, toughness: {toughness} }},"
+            ),
+        ),
+        Effect::DealDamageToTargetPerControlledCreature => line(
+            output,
+            indent,
+            "Effect::DealDamageToTargetPerControlledCreature,",
+        ),
         Effect::GainKeywordControlledCreaturesUntilEndOfTurn { keyword } => line(
             output,
             indent,

@@ -2861,7 +2861,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::BoostSourcePerArtifactYouControl
         | Effect::CreateTwiceThatManyTokens { .. }
         | Effect::EntersTriggersTriggerAdditionalTime
-        | Effect::SetBasePowerToughnessSourcePerCount { .. } => {
+        | Effect::SetBasePowerToughnessSourcePerCount { .. }
+        | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
+        | Effect::DealDamageToTargetPerControlledCreature => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
     }

@@ -1,0 +1,63 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "9c33695d7da02fdbd88287a8a352c5bbf14badc1cb31d48b503bbe20f9535a4e",
+  "adapter_source_sha256": "56089d19c19512dc731c6b9d8fa12a13577aaed6a4910c9589f8c011cfe8337f",
+  "prompt_sha256": "653b83cff0114e2856b51d1f97736815056ebc8c41173862c8e6966503cbd1a4",
+  "scenarios": {
+    "damage-count": {
+      "method": "damageEqualsCreaturesYouControl",
+      "status": "passed",
+      "semantics": [
+        "mode 1 with A controlling Grizzly Bears and two Llanowar Elves deals 3 damage to B's Hill Giant (3/3)",
+        "Hill Giant dies"
+      ]
+    },
+    "damage-small": {
+      "method": "damageWithOneCreatureLeavesSurvivor",
+      "status": "passed",
+      "semantics": [
+        "with only Grizzly Bears A controls, mode 1 deals 1 damage to B's Hill Giant",
+        "Hill Giant survives with 1 damage"
+      ]
+    },
+    "damage-opponent-creatures": {
+      "method": "opponentsCreaturesDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "B's two extra Grizzly Bears do not add damage: A's one creature deals 1 to B's Hill Giant, which survives"
+      ]
+    },
+    "damage-planeswalker": {
+      "method": "damagesPlaneswalker",
+      "status": "passed",
+      "semantics": [
+        "mode 1 targets B's Jace Beleren (loyalty 3) with A controlling three creatures",
+        "Jace Beleren goes to the graveyard"
+      ]
+    },
+    "overrun": {
+      "method": "creaturesGetBoostAndTrample",
+      "status": "passed",
+      "semantics": [
+        "mode 2: A's Grizzly Bears is 3/3 with trample",
+        "B's Grizzly Bears stays 2/2 without trample"
+      ]
+    },
+    "overrun-ends": {
+      "method": "boostEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "after turn 1 ends, A's Grizzly Bears is 2/2 without trample on turn 2"
+      ]
+    },
+    "tokens": {
+      "method": "createsTwoCitizens",
+      "status": "passed",
+      "semantics": [
+        "mode 3 creates two Citizen tokens under A's control",
+        "each is a 1/1"
+      ]
+    }
+  }
+}
