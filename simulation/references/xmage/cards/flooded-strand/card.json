@@ -1,0 +1,12 @@
+{
+  "name": "Flooded Strand",
+  "slug": "flooded-strand",
+  "xmage_class": "FloodedStrand",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestCommanderDuelBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "43c7e8e23621978279daef2a7d10a6697753a4bd309192baf3a8a652f1c1475e",
+  "generated_module": "flooded_strand",
+  "adapter_class": "CicGeneratedFloodedStrandTest"
+}

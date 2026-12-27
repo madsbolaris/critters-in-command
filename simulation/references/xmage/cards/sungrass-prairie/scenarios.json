@@ -1,0 +1,67 @@
+{
+  "card": "Sungrass Prairie",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "generic-paid",
+      "method": "colorlessPaysTheGenericCost",
+      "semantics": [
+        "{1}, {T}: add {G}{W}: one activation adds exactly one green and one white",
+        "the {1} is paid by colorless mana",
+        "no life is paid"
+      ]
+    },
+    {
+      "id": "colored-paid",
+      "method": "coloredManaPaysTheGenericCost",
+      "semantics": [
+        "any type of mana pays the generic {1}",
+        "the red mana is spent"
+      ]
+    },
+    {
+      "id": "forest-funds",
+      "method": "forestFundsPrairie",
+      "semantics": [
+        "the green from a Forest pays the {1}",
+        "exactly one green remains with one white"
+      ]
+    },
+    {
+      "id": "no-mana",
+      "method": "cannotActivateWithoutMana",
+      "semantics": [
+        "with no other mana source the ability is not playable"
+      ]
+    },
+    {
+      "id": "tapped",
+      "method": "tappedPrairieCannotActivate",
+      "semantics": [
+        "the {T} cost: a tapped Prairie cannot activate"
+      ]
+    },
+    {
+      "id": "once",
+      "method": "prairieTapsOncePerTurn",
+      "semantics": [
+        "after one activation the ability is no longer playable"
+      ]
+    },
+    {
+      "id": "cast-spell",
+      "method": "prairieManaCastsGreenWhiteSpell",
+      "semantics": [
+        "the {G}{W} pays a {G}{W} creature spell",
+        "mana ability does not use the stack"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsPrairieNotPlayable",
+      "semantics": [
+        "only the controller can activate it"
+      ]
+    }
+  ]
+}

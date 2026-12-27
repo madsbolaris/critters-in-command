@@ -139,12 +139,15 @@ enum Shape {
     CommandBeacon,
     Horizon,
     Canopy,
+    Pool,
+    Prairie,
     Monument,
 }
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn owns_ability(ability: &Ability) -> bool {
     crate::ir::is_lands_family_part(ability)
+        || crate::ir::is_sungrass_prairie_mana_ability(ability)
         || crate::ir::is_horizon_put_land_ability(ability)
         || crate::ir::is_horizon_draw_ability(ability)
 }
@@ -163,6 +166,12 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_horizon_canopy_card(card) {
         return Some(Some(Shape::Canopy));
+    }
+    if crate::ir::is_reflecting_pool_card(card) {
+        return Some(Some(Shape::Pool));
+    }
+    if crate::ir::is_sungrass_prairie_card(card) {
+        return Some(Some(Shape::Prairie));
     }
     if crate::ir::is_forsaken_monument_card(card) {
         return Some(Some(Shape::Monument));
@@ -966,6 +975,177 @@ fn horizon_cases() -> Vec<Case> {
     cases
 }
 
+/// Reflecting Pool: Horizon of Progress's mana-type cases (its ability 0 is the same effect),
+/// without the life-payment cases, plus cases showing that no life is paid.
+fn pool_cases() -> Vec<Case> {
+    use LdRole::*;
+    use LdStep::*;
+    use LdZone::*;
+    let pool = || card(UnderTest, 0, Battlefield);
+    let mut cases: Vec<Case> = horizon_cases()
+        .into_iter()
+        .filter(|(id, _, _)| {
+            !id.starts_with("put-")
+                && !id.starts_with("draw")
+                && !matches!(
+                    *id,
+                    "cannot-pay-life-at-zero"
+                        | "pays-last-life-point"
+                        | "mana-ability-pays-one-life-and-skips-stack"
+                )
+        })
+        .map(|(id, case, nodes)| {
+            let nodes = nodes
+                .into_iter()
+                .filter(|node| *node != "cost.pay-life")
+                .collect();
+            (id, case, nodes)
+        })
+        .collect();
+    cases.extend([
+        (
+            "mana-ability-pays-no-life-and-skips-stack",
+            scenario(
+                vec![pool(), card(Forest, 0, Battlefield)],
+                vec![activate(0, 0)],
+            ),
+            vec!["ability.mana", "cost.no-life"],
+        ),
+        (
+            "works-at-zero-life",
+            scenario(
+                vec![pool(), card(Forest, 0, Battlefield)],
+                vec![SetLife { player: 0, life: 0 }, activate(0, 0)],
+            ),
+            vec!["cost.no-life"],
+        ),
+        (
+            "taps-once-per-turn",
+            scenario(
+                vec![pool(), card(Forest, 0, Battlefield)],
+                vec![activate(0, 0), activate(0, 0)],
+            ),
+            vec!["cost.tap"],
+        ),
+    ]);
+    cases
+}
+
+/// Sungrass Prairie: `{1}, {T}: Add {G}{W}.` (a mana ability: no stack; the {1} is paid from
+/// the pool as it is activated, by any type of mana).
+fn prairie_cases() -> Vec<Case> {
+    use LdRole::*;
+    use LdStep::*;
+    use LdZone::*;
+    let prairie = || card(UnderTest, 0, Battlefield);
+    vec![
+        (
+            "pays-one-colorless-adds-green-and-white",
+            scenario(
+                vec![prairie()],
+                vec![mana(ColoredMana::Colorless, 1), activate(0, 0)],
+            ),
+            vec!["ability.mana", "cost.mana", "cost.tap", "effect.mana-color"],
+        ),
+        (
+            "pays-with-colored-mana",
+            scenario(
+                vec![prairie()],
+                vec![mana(ColoredMana::Red, 1), activate(0, 0)],
+            ),
+            vec!["cost.mana", "effect.mana-amount"],
+        ),
+        (
+            "green-pays-and-is-replaced",
+            scenario(
+                vec![prairie()],
+                vec![mana(ColoredMana::Green, 1), activate(0, 0)],
+            ),
+            vec!["cost.mana", "effect.mana-color"],
+        ),
+        (
+            "forest-funds-prairie",
+            scenario(
+                vec![prairie(), card(Forest, 0, Battlefield)],
+                vec![activate(1, 0), activate(0, 0)],
+            ),
+            vec!["cost.mana", "cost.tap"],
+        ),
+        (
+            "cannot-activate-without-mana",
+            scenario(vec![prairie()], vec![activate(0, 0)]),
+            vec!["cost.mana"],
+        ),
+        (
+            "two-mana-keeps-one",
+            scenario(
+                vec![prairie()],
+                vec![mana(ColoredMana::Colorless, 2), activate(0, 0)],
+            ),
+            vec!["cost.mana", "effect.mana-amount"],
+        ),
+        (
+            "tapped-prairie-cannot-make-mana",
+            scenario(
+                vec![tapped(prairie())],
+                vec![mana(ColoredMana::Colorless, 1), activate(0, 0)],
+            ),
+            vec!["cost.tap"],
+        ),
+        (
+            "taps-once-per-turn",
+            scenario(
+                vec![prairie()],
+                vec![
+                    mana(ColoredMana::Colorless, 2),
+                    activate(0, 0),
+                    activate(0, 0),
+                ],
+            ),
+            vec!["cost.tap"],
+        ),
+        (
+            "opponent-cannot-use-prairie",
+            scenario(
+                vec![prairie()],
+                vec![
+                    AddMana {
+                        player: 1,
+                        color: ColoredMana::Colorless,
+                        amount: 1,
+                    },
+                    activate_as(0, 0, 1),
+                ],
+            ),
+            vec!["cost.controller"],
+        ),
+        (
+            "abilities-removed-prairie-cannot-make-mana",
+            scenario(
+                vec![prairie()],
+                vec![
+                    mana(ColoredMana::Colorless, 1),
+                    RemoveAbilities(0),
+                    activate(0, 0),
+                ],
+            ),
+            vec!["effect.ability-removal"],
+        ),
+        (
+            "no-life-paid",
+            scenario(
+                vec![prairie()],
+                vec![
+                    SetLife { player: 0, life: 1 },
+                    mana(ColoredMana::Colorless, 1),
+                    activate(0, 0),
+                ],
+            ),
+            vec!["cost.no-life"],
+        ),
+    ]
+}
+
 /// `{1}, {T}, Sacrifice this: Draw a card.` as ability 2 of the card under test (Horizon of
 /// Progress and Horizon Canopy share it).
 fn draw_cases() -> Vec<Case> {
@@ -1406,6 +1586,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::CommandBeacon => ("command-beacon", beacon_cases()),
         Shape::Horizon => ("horizon-of-progress", horizon_cases()),
         Shape::Canopy => ("horizon-canopy", draw_cases()),
+        Shape::Pool => ("reflecting-pool", pool_cases()),
+        Shape::Prairie => ("sungrass-prairie", prairie_cases()),
         Shape::Monument => ("forsaken-monument", monument_cases()),
     };
     Some(

@@ -933,7 +933,8 @@ pub enum Effect {
     /// colors); the controller chooses one of them (a single type is automatic). With no
     /// producible type XMage adds nothing; that case, and a land whose mana ability's types
     /// cannot be determined exactly, fail closed. Only valid as the single effect of the mana
-    /// ability of Horizon of Progress (`is_horizon_of_progress_card`).
+    /// ability of Horizon of Progress (`is_horizon_of_progress_card`) or Reflecting Pool
+    /// (`is_reflecting_pool_card`).
     AddManaOfAnyTypeYourOtherLandsCouldProduce,
     /// "Colorless creatures you control get +`power`/+`toughness`" (XMage
     /// `BoostControlledEffect(power, toughness, Duration.WhileOnBattlefield, colorless creature
@@ -3949,6 +3950,68 @@ pub fn is_horizon_canopy_card(card: &CardDefinition) -> bool {
         )
 }
 
+/// Reflecting Pool: a supertype-less, subtype-less land whose only ability is `{T}: Add one
+/// mana of any type that a land you control could produce.` (XMage
+/// `AnyColorLandsProduceManaAbility(TargetController.YOU, false)` with no added cost: Horizon of
+/// Progress's mana ability without the life payment).
+pub fn is_reflecting_pool_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [mana] if mana.kind == AbilityKind::Mana
+                && mana.trigger.is_none()
+                && mana.activation_condition.is_none()
+                && mana.cost == Cost::TapSource
+                && mana.targets.is_empty()
+                && mana.effects == [Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce]
+        )
+}
+
+/// Sungrass Prairie's only ability: `{1}, {T}: Add {G}{W}.` (XMage `SimpleManaAbility` with
+/// `Mana(1, 0, 0, 0, 1, 0, 0, 0)` and a `{1}` cost, then an added `TapSourceCost`): one mana
+/// ability whose mana cost is paid from the pool as it is activated.
+pub fn is_sungrass_prairie_mana_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Mana
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                Cost::TapSource,
+            ])
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                },
+                Effect::AddMana {
+                    mana: ManaSymbol::White,
+                    amount: 1,
+                },
+            ]
+}
+
+/// Sungrass Prairie: a supertype-less, subtype-less land whose only ability is
+/// `is_sungrass_prairie_mana_ability`.
+pub fn is_sungrass_prairie_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [mana] if is_sungrass_prairie_mana_ability(mana))
+}
+
 /// Forsaken Monument's anthem: `Colorless creatures you control get +2/+2.`
 pub fn is_forsaken_monument_anthem(ability: &Ability) -> bool {
     is_plain_static_ability(
@@ -4040,9 +4103,10 @@ fn validate_lands_family_parts(card: &CardDefinition, ability: &Ability) -> Resu
     if is_lands_family_part(ability)
         && !is_command_beacon_card(card)
         && !is_horizon_of_progress_card(card)
+        && !is_reflecting_pool_card(card)
         && !is_forsaken_monument_card(card)
     {
-        return Err("command-zone-to-hand, any-type-your-lands-could-produce mana, colorless-creature anthems, and colorless mana or spell triggers require exactly Command Beacon's, Horizon of Progress's, or Forsaken Monument's card shape".into());
+        return Err("command-zone-to-hand, any-type-your-lands-could-produce mana, colorless-creature anthems, and colorless mana or spell triggers require exactly Command Beacon's, Horizon of Progress's, Reflecting Pool's, or Forsaken Monument's card shape".into());
     }
     Ok(())
 }

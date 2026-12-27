@@ -1,0 +1,137 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "bbe5fd87352cd353de91ee8b6925020c218529ddcd8ad9ef7bbea0f76d49fa60",
+  "adapter_source_sha256": "3ed3b195b3b93e0a43db893cf40d6d6220c888eea4b6ab4ea4bd2b25671a520b",
+  "prompt_sha256": "13a2aea3b450dfdd1d103cd50f8ec1e19aff0be1f0665dd9dcf3c44c112e2e2c",
+  "scenarios": {
+    "three-opponents": {
+      "method": "ThreeActiveOpponentsEnterUntapped",
+      "status": "passed",
+      "semantics": [
+        "actual four-player game",
+        "played land enters untapped",
+        "replacement not a trigger"
+      ]
+    },
+    "two-opponents": {
+      "method": "ExactlyTwoActiveOpponentsEnterUntapped",
+      "status": "passed",
+      "semantics": [
+        "one player concedes before entry",
+        "exact threshold two",
+        "untapped"
+      ]
+    },
+    "one-opponent": {
+      "method": "OneActiveOpponentEntersTapped",
+      "status": "passed",
+      "semantics": [
+        "two players concede before entry",
+        "eliminated opponents excluded immediately",
+        "tapped"
+      ]
+    },
+    "same-phase-elimination": {
+      "method": "SamePhaseEliminationIsObservedAtEntry",
+      "status": "passed",
+      "semantics": [
+        "two opponents leave during same main phase before land play",
+        "no cached turn-start opponent count",
+        "tapped"
+      ]
+    },
+    "red": {
+      "method": "UntappedSeatingProducesExactlyOneRedImmediately",
+      "status": "passed",
+      "semantics": [
+        "played land can tap on entry turn",
+        "separate red ability",
+        "one red and zero other mana"
+      ]
+    },
+    "white": {
+      "method": "UntappedSeatingProducesExactlyOneWhiteImmediately",
+      "status": "passed",
+      "semantics": [
+        "separate white ability",
+        "one white and zero other mana"
+      ]
+    },
+    "tapped-no-mana": {
+      "method": "TappedEntryCannotActivateEitherManaAbility",
+      "status": "passed",
+      "semantics": [
+        "one opponent entry tapped",
+        "both tap costs unpayable",
+        "zero mana"
+      ]
+    },
+    "other-controller": {
+      "method": "PlayerCEntryUsesPlayerCOpponents",
+      "status": "passed",
+      "semantics": [
+        "player C plays land on own turn",
+        "count excludes controller",
+        "two active opponents permits untapped entry"
+      ]
+    },
+    "other-controller-one": {
+      "method": "PlayerCWithOneOpponentEntersTapped",
+      "status": "passed",
+      "semantics": [
+        "arbitrary controller",
+        "two eliminated opponents excluded",
+        "tapped entry on C turn"
+      ]
+    },
+    "reentry": {
+      "method": "FlickerReevaluatesAfterOpponentElimination",
+      "status": "passed",
+      "semantics": [
+        "initial untapped entry with three opponents",
+        "later two opponents concede",
+        "Ghostly Flicker returns land tapped",
+        "no stale tapped or opponent state"
+      ]
+    },
+    "search-entry": {
+      "method": "CropRotationAppliesOwnEntryReplacement",
+      "status": "passed",
+      "semantics": [
+        "library to battlefield not land play",
+        "one active opponent",
+        "Seating own replacement makes it tapped",
+        "land-play allowance not consumed by search"
+      ]
+    },
+    "needle": {
+      "method": "PithingNeedleDoesNotProhibitSeatingMana",
+      "status": "passed",
+      "semantics": [
+        "real Pithing Needle names Spectator Seating",
+        "mana abilities exempt",
+        "red mana produced"
+      ]
+    },
+    "forced-tapped": {
+      "method": "RootMazeStillForcesTappedWithThreeOpponents",
+      "status": "passed",
+      "semantics": [
+        "Seating does not actively untap",
+        "another entry replacement can force tapped",
+        "three opponents do not override Root Maze"
+      ]
+    },
+    "borrowed-controller": {
+      "method": "BorrowedSeatingReentryCountsControllerNotOwner",
+      "status": "passed",
+      "semantics": [
+        "Confiscate transfers control",
+        "Ghostly Flicker returns under its caster control",
+        "ownership remains original",
+        "replacement evaluates entering controller"
+      ]
+    }
+  }
+}

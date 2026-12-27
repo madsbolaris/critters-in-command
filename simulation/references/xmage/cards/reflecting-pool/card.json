@@ -1,0 +1,12 @@
+{
+  "name": "Reflecting Pool",
+  "slug": "reflecting-pool",
+  "xmage_class": "ReflectingPool",
+  "xmage_package": "mage.cards.r",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "283c7d2ad0b429eef5db2dc1f17e4d9f2930e491aa4e9e5e834d1b8dab68b75e",
+  "generated_module": "reflecting_pool",
+  "adapter_class": "CicGeneratedReflectingPoolTest"
+}

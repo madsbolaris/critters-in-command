@@ -427,6 +427,12 @@ fn extract_fetchland(source: &str, name: &str, class: &str) -> Result<Option<Ext
             "ad7b75c9e75559f73faa1cc900cf37d2c8469abdb53952ca03d462e19973c98b",
             vec![named("Swamp"), Subtype::Mountain],
         ),
+        "FloodedStrand" => (
+            "Flooded Strand",
+            include_str!("../references/xmage/cards/flooded-strand/source.java"),
+            "43c7e8e23621978279daef2a7d10a6697753a4bd309192baf3a8a652f1c1475e",
+            vec![named("Plains"), named("Island")],
+        ),
         "MistyRainforest" => (
             "Misty Rainforest",
             include_str!("../references/xmage/cards/misty-rainforest/source.java"),
@@ -604,6 +610,54 @@ fn extract_self_entry(
                 },
                 Effect::AddMana {
                     mana: ManaSymbol::Green,
+                    amount: 1,
+                },
+            ],
+        ),
+        // Battlebond's other bond lands share Spire Garden's exact shape (same condition
+        // singleton, same mana-ability helpers), differing only in their two colors.
+        "BountifulPromenade" => (
+            "Bountiful Promenade",
+            include_str!("../references/xmage/cards/bountiful-promenade/source.java"),
+            "cad43964791ebe3aa278fca280ed37b848a00ebf47af05adbb8a7e4280ea1ce7",
+            EntryReplacement::TappedUnless {
+                condition: Condition::ActiveOpponentsAtLeast(2),
+            },
+            vec![
+                "EntersBattlefieldTappedUnlessAbility",
+                "GreenManaAbility",
+                "WhiteManaAbility",
+            ],
+            vec![
+                Effect::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                },
+                Effect::AddMana {
+                    mana: ManaSymbol::White,
+                    amount: 1,
+                },
+            ],
+        ),
+        "SpectatorSeating" => (
+            "Spectator Seating",
+            include_str!("../references/xmage/cards/spectator-seating/source.java"),
+            "bbe5fd87352cd353de91ee8b6925020c218529ddcd8ad9ef7bbea0f76d49fa60",
+            EntryReplacement::TappedUnless {
+                condition: Condition::ActiveOpponentsAtLeast(2),
+            },
+            vec![
+                "EntersBattlefieldTappedUnlessAbility",
+                "RedManaAbility",
+                "WhiteManaAbility",
+            ],
+            vec![
+                Effect::AddMana {
+                    mana: ManaSymbol::Red,
+                    amount: 1,
+                },
+                Effect::AddMana {
+                    mana: ManaSymbol::White,
                     amount: 1,
                 },
             ],

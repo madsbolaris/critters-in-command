@@ -1,0 +1,12 @@
+{
+  "name": "Sungrass Prairie",
+  "slug": "sungrass-prairie",
+  "xmage_class": "SungrassPrairie",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "298a0577e2e1866b5e87c9a86d74f2981e0fdb72d2080f2b1f48fe0e026d0bae",
+  "generated_module": "sungrass_prairie",
+  "adapter_class": "CicGeneratedSungrassPrairieTest"
+}

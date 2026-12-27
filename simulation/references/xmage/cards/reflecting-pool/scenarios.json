@@ -1,0 +1,64 @@
+{
+  "card": "Reflecting Pool",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "single-type",
+      "method": "singleLandTypeIsAutomatic",
+      "semantics": [
+        "{T}: add one mana of the only type another land you control could produce",
+        "the mana ability pays no life and taps only Reflecting Pool"
+      ]
+    },
+    {
+      "id": "colorless-choice",
+      "method": "colorlessIsOfferedWhenALandProducesIt",
+      "semantics": [
+        "colorless is a type a land could produce",
+        "with two possible types the controller chooses which to add"
+      ]
+    },
+    {
+      "id": "any-color-land",
+      "method": "anyColorLandOffersAnyColor",
+      "semantics": [
+        "a land that adds any color lets Reflecting Pool add that color without tapping it"
+      ]
+    },
+    {
+      "id": "tapped-land",
+      "method": "tappedLandStillCounts",
+      "semantics": [
+        "a tapped land you control still counts: its types are offered"
+      ]
+    },
+    {
+      "id": "opponents-lands",
+      "method": "opponentsLandsDoNotCount",
+      "semantics": [
+        "only lands you control count, never an opponent's lands"
+      ]
+    },
+    {
+      "id": "nonland-source",
+      "method": "nonlandManaSourceDoesNotCount",
+      "semantics": [
+        "only lands count: a mana artifact's colors are not offered"
+      ]
+    },
+    {
+      "id": "yavimaya",
+      "method": "yavimayaMakesEveryLandAForest",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes it a Forest that taps for {G}, so green could be produced"
+      ]
+    },
+    {
+      "id": "taps-once",
+      "method": "tappedPoolCannotActivateAgain",
+      "semantics": [
+        "the {T} cost: after one activation the mana ability is no longer playable this turn"
+      ]
+    }
+  ]
+}

@@ -13,6 +13,11 @@
 //! - Horizon of Progress (`ir::is_horizon_of_progress_card`): `AnyColorLandsProduceManaAbility(
 //!   TargetController.YOU, false)` with an added `PayLifeCost(1)`, `{3},{T}: may put a land
 //!   card from hand onto the battlefield tapped`, and `{1},{T}, sacrifice: draw a card`.
+//! - Reflecting Pool (`ir::is_reflecting_pool_card`): the same `AnyColorLandsProduceManaAbility(
+//!   TargetController.YOU, false)` as its only ability, with no added cost.
+//! - Sungrass Prairie (`ir::is_sungrass_prairie_card`): `SimpleManaAbility(Zone.BATTLEFIELD,
+//!   new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>("{1}"))` plus an added
+//!   `TapSourceCost`: `{1}, {T}: Add {G}{W}.`, one mana ability producing both.
 //! - Forsaken Monument (`ir::is_forsaken_monument_card`): its two colorless filters, the
 //!   +2/+2 colorless-creature anthem, the card-local triggered mana ability
 //!   (`FORSAKEN_MONUMENT_TRIGGER`), and the colorless-spell life gain.
@@ -137,6 +142,24 @@ const HORIZON_IMPORTS: &[&str] = &[
     "mage.filter.StaticFilters",
 ];
 
+const POOL_IMPORTS: &[&str] = &[
+    "mage.abilities.mana.AnyColorLandsProduceManaAbility",
+    "mage.constants.TargetController",
+];
+
+const PRAIRIE_IMPORTS: &[&str] = &[
+    "mage.Mana",
+    "mage.abilities.Ability",
+    "mage.abilities.costs.common.TapSourceCost",
+    "mage.abilities.costs.mana.ManaCostsImpl",
+    "mage.abilities.mana.SimpleManaAbility",
+    "mage.constants.Zone",
+];
+
+/// Sungrass Prairie's marker: XMage `Mana(white, blue, black, red, green, generic, any,
+/// colorless)`, so `Mana(1, 0, 0, 0, 1, 0, 0, 0)` is {W}{G}, for a `{1}` activation cost.
+const PRAIRIE_MARKER: &str = r#"new SimpleManaAbility(Zone.BATTLEFIELD, new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>("{1}"))"#;
+
 const MONUMENT_IMPORTS: &[&str] = &[
     "mage.abilities.common.SimpleStaticAbility",
     "mage.abilities.common.SpellCastControllerTriggeredAbility",
@@ -173,6 +196,18 @@ const HORIZON_STATEMENTS: &[&str] = &[
     "this.addAbility($V)",
 ];
 
+const POOL_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.LAND}, "")"#,
+    "this.addAbility(new AnyColorLandsProduceManaAbility(TargetController.YOU, false))",
+];
+
+const PRAIRIE_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.LAND}, "")"#,
+    r#"Ability $V = new SimpleManaAbility(Zone.BATTLEFIELD, new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>("{1}"))"#,
+    "$V.addCost(new TapSourceCost())",
+    "this.addAbility($V)",
+];
+
 const MONUMENT_STATEMENTS: &[&str] = &[
     r#"super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{5}")"#,
     "this.supertype.add(SuperType.LEGENDARY)",
@@ -185,6 +220,8 @@ const MONUMENT_STATEMENTS: &[&str] = &[
 enum Shape {
     Beacon,
     Horizon,
+    Pool,
+    Prairie,
     Monument,
 }
 
@@ -225,6 +262,7 @@ pub fn extract_lands_family(
         (COMMAND_BEACON_EFFECT_NAME, Shape::Beacon),
         ("AnyColorLandsProduceManaAbility", Shape::Horizon),
         (FORSAKEN_MONUMENT_TRIGGER_NAME, Shape::Monument),
+        (PRAIRIE_MARKER, Shape::Prairie),
     ];
     let claimed: Vec<Shape> = markers
         .iter()
@@ -233,6 +271,9 @@ pub fn extract_lands_family(
         .collect();
     let shape = match claimed.as_slice() {
         [] => return Ok(None),
+        // Reflecting Pool is the same mana ability with no added cost; Horizon of Progress
+        // adds its life payment. Each is then matched against its exact template.
+        [Shape::Horizon] if !body.contains("PayLifeCost") => Shape::Pool,
         [shape] => *shape,
         _ => bail!(
             "unmapped combination of Command Beacon's, Horizon of Progress's, and Forsaken Monument's statements"
@@ -241,6 +282,8 @@ pub fn extract_lands_family(
     let templates = match shape {
         Shape::Beacon => BEACON_STATEMENTS,
         Shape::Horizon => HORIZON_STATEMENTS,
+        Shape::Pool => POOL_STATEMENTS,
+        Shape::Prairie => PRAIRIE_STATEMENTS,
         Shape::Monument => MONUMENT_STATEMENTS,
     };
     let statements = split_statements(&body)?;
@@ -272,6 +315,8 @@ pub fn extract_lands_family(
     let (imports, classes) = match shape {
         Shape::Beacon => (BEACON_IMPORTS, 2),
         Shape::Horizon => (HORIZON_IMPORTS, 1),
+        Shape::Pool => (POOL_IMPORTS, 1),
+        Shape::Prairie => (PRAIRIE_IMPORTS, 1),
         Shape::Monument => (MONUMENT_IMPORTS, 2),
     };
     for import in imports {
@@ -374,6 +419,54 @@ pub fn extract_lands_family(
                 bail!("unmapped Horizon of Progress card shape");
             }
         }
+        Shape::Pool => {
+            if !members.is_empty() {
+                bail!("unmapped Reflecting Pool class members before its constructor");
+            }
+            card.abilities = vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce],
+            )];
+            mapped.insert("AnyColorLandsProduceManaAbility".to_owned());
+            if !crate::ir::is_reflecting_pool_card(&card) {
+                bail!("unmapped Reflecting Pool card shape");
+            }
+        }
+        Shape::Prairie => {
+            if !members.is_empty() {
+                bail!("unmapped Sungrass Prairie class members before its constructor");
+            }
+            card.abilities = vec![ability(
+                AbilityKind::Mana,
+                Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                    Cost::TapSource,
+                ]),
+                vec![
+                    Effect::AddMana {
+                        mana: ManaSymbol::Green,
+                        amount: 1,
+                    },
+                    Effect::AddMana {
+                        mana: ManaSymbol::White,
+                        amount: 1,
+                    },
+                ],
+            )];
+            mapped.extend(
+                [
+                    "SimpleManaAbility",
+                    "Mana",
+                    "ManaCostsImpl",
+                    "TapSourceCost",
+                ]
+                .map(str::to_owned),
+            );
+            if !crate::ir::is_sungrass_prairie_card(&card) {
+                bail!("unmapped Sungrass Prairie card shape");
+            }
+        }
         Shape::Monument => {
             if members != java_tokens(MONUMENT_MEMBERS)? {
                 bail!(
@@ -438,6 +531,85 @@ mod tests {
     const BEACON: &str = include_str!("../references/xmage/cards/command-beacon/source.java");
     const HORIZON: &str = include_str!("../references/xmage/cards/horizon-of-progress/source.java");
     const MONUMENT: &str = include_str!("../references/xmage/cards/forsaken-monument/source.java");
+    const POOL: &str = include_str!("../references/xmage/cards/reflecting-pool/source.java");
+
+    const PRAIRIE: &str = include_str!("../references/xmage/cards/sungrass-prairie/source.java");
+
+    fn prairie(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Sungrass Prairie", "SungrassPrairie")
+    }
+
+    #[test]
+    fn sungrass_prairie_extracts_exactly_and_near_misses_fail_closed() {
+        let card = prairie(PRAIRIE).unwrap().card;
+        assert!(crate::ir::is_sungrass_prairie_card(&card));
+        assert_eq!(card, *crate::generated::sungrass_prairie::definition());
+        for (from, to) in [
+            (
+                "new Mana(1, 0, 0, 0, 1, 0, 0, 0)",
+                "new Mana(0, 0, 0, 1, 1, 0, 0, 0)",
+            ),
+            (
+                "new Mana(1, 0, 0, 0, 1, 0, 0, 0)",
+                "new Mana(1, 0, 0, 0, 2, 0, 0, 0)",
+            ),
+            (
+                r#"new ManaCostsImpl<>("{1}")"#,
+                r#"new ManaCostsImpl<>("{2}")"#,
+            ),
+            ("ability.addCost(new TapSourceCost());", ""),
+            (
+                "ability.addCost(new TapSourceCost());",
+                "ability.addCost(new TapSourceCost());\n        ability.addCost(new PayLifeCost(1));",
+            ),
+            (
+                "this.addAbility(ability);",
+                "this.addAbility(ability);\n        this.addAbility(new GreenManaAbility());",
+            ),
+            ("import mage.Mana;", ""),
+            (
+                "public final class SungrassPrairie extends CardImpl {",
+                "public final class SungrassPrairie extends CardImpl {\n    private int extra = 0;",
+            ),
+        ] {
+            let edited = edited(PRAIRIE, from, to);
+            assert!(prairie(&edited).is_err(), "accepted:\n{edited}");
+        }
+    }
+
+    fn pool(source: &str) -> Result<crate::xmage::Extraction> {
+        crate::xmage::extract_card(source, "Reflecting Pool", "ReflectingPool")
+    }
+
+    #[test]
+    fn reflecting_pool_extracts_exactly_and_near_misses_fail_closed() {
+        let card = pool(POOL).unwrap().card;
+        assert!(crate::ir::is_reflecting_pool_card(&card));
+        assert!(!crate::ir::is_horizon_of_progress_card(&card));
+        assert_eq!(card, *crate::generated::reflecting_pool::definition());
+        for (from, to) in [
+            ("TargetController.YOU, false", "TargetController.YOU, true"),
+            (
+                "TargetController.YOU, false",
+                "TargetController.OPPONENT, false",
+            ),
+            (
+                "this.addAbility(new AnyColorLandsProduceManaAbility(TargetController.YOU, false));",
+                "this.addAbility(new AnyColorLandsProduceManaAbility(TargetController.YOU, false));\n        this.addAbility(new ColorlessManaAbility());",
+            ),
+            ("import mage.constants.TargetController;", ""),
+            (
+                "public final class ReflectingPool extends CardImpl {",
+                "public final class ReflectingPool extends CardImpl {\n    private int extra = 0;",
+            ),
+        ] {
+            let edited = edited(POOL, from, to);
+            assert!(pool(&edited).is_err(), "accepted:\n{edited}");
+        }
+        // Horizon of Progress without its life payment is not Reflecting Pool.
+        let lifeless = edited(HORIZON, "ability.addCost(new PayLifeCost(1));", "");
+        assert!(horizon(&lifeless).is_err());
+    }
 
     fn beacon(source: &str) -> Result<crate::xmage::Extraction> {
         crate::xmage::extract_card(source, "Command Beacon", "CommandBeacon")

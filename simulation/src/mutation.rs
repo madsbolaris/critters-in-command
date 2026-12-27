@@ -2283,6 +2283,92 @@ pub fn lands_family_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
         edits
     } else if crate::ir::is_horizon_canopy_card(card) {
         draw_edits()
+    } else if crate::ir::is_sungrass_prairie_card(card) {
+        vec![
+            ("the mana ability costs {2}", |card| {
+                card.abilities[0].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(2)]),
+                    Cost::TapSource,
+                ]);
+            }),
+            ("the mana ability costs nothing but {T}", |card| {
+                card.abilities[0].cost = Cost::TapSource;
+            }),
+            ("the mana ability costs {G}", |card| {
+                card.abilities[0].cost =
+                    Cost::Composite(vec![Cost::Mana(vec![ManaSymbol::Green]), Cost::TapSource]);
+            }),
+            ("the mana ability doesn't tap", |card| {
+                card.abilities[0].cost = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+            }),
+            ("the mana ability also pays one life", |card| {
+                card.abilities[0].cost = Cost::Composite(vec![
+                    Cost::Mana(vec![ManaSymbol::Generic(1)]),
+                    Cost::TapSource,
+                    Cost::PayLife(1),
+                ]);
+            }),
+            ("the mana is only green", |card| {
+                card.abilities[0].effects.pop();
+            }),
+            ("the mana is only white", |card| {
+                card.abilities[0].effects.remove(0);
+            }),
+            ("the mana is green and red", |card| {
+                card.abilities[0].effects[1] = E::AddMana {
+                    mana: ManaSymbol::Red,
+                    amount: 1,
+                };
+            }),
+            ("the mana is two green", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 2,
+                }];
+            }),
+            ("the mana ability uses the stack", |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+            }),
+            ("the mana ability is gone", |card| {
+                card.abilities.clear();
+            }),
+        ]
+    } else if crate::ir::is_reflecting_pool_card(card) {
+        vec![
+            ("the mana ability pays one life", |card| {
+                card.abilities[0].cost = Cost::Composite(vec![Cost::TapSource, Cost::PayLife(1)]);
+            }),
+            ("the mana ability doesn't tap", |card| {
+                card.abilities[0].cost = Cost::None;
+            }),
+            ("the mana is any color", |card| {
+                card.abilities[0].effects = vec![E::AddManaAnyColor { amount: 1 }];
+            }),
+            ("the mana is only colorless", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }];
+            }),
+            ("the mana is only green", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("the mana ability is gone", |card| {
+                card.abilities.clear();
+            }),
+            ("the mana ability uses the stack", |card| {
+                card.abilities[0].kind = AbilityKind::Activated;
+            }),
+            ("the mana ability adds two", |card| {
+                card.abilities[0].effects = vec![
+                    E::AddManaOfAnyTypeYourOtherLandsCouldProduce,
+                    E::AddManaOfAnyTypeYourOtherLandsCouldProduce,
+                ];
+            }),
+        ]
     } else if crate::ir::is_forsaken_monument_card(card) {
         vec![
             ("the anthem is +1/+1", |card| {

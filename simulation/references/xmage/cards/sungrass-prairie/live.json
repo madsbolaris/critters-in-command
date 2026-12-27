@@ -1,0 +1,70 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "298a0577e2e1866b5e87c9a86d74f2981e0fdb72d2080f2b1f48fe0e026d0bae",
+  "adapter_source_sha256": "aae6258831e0fd666e99f46520eab8d39a54eec6c21546883468e801604a15fc",
+  "prompt_sha256": "54a513297a93a1572f2dbac565352b79003efabb614122ad5c82dc229a8ea95c",
+  "scenarios": {
+    "generic-paid": {
+      "method": "colorlessPaysTheGenericCost",
+      "status": "passed",
+      "semantics": [
+        "{1}, {T}: add {G}{W}: one activation adds exactly one green and one white",
+        "the {1} is paid by colorless mana",
+        "no life is paid"
+      ]
+    },
+    "colored-paid": {
+      "method": "coloredManaPaysTheGenericCost",
+      "status": "passed",
+      "semantics": [
+        "any type of mana pays the generic {1}",
+        "the red mana is spent"
+      ]
+    },
+    "forest-funds": {
+      "method": "forestFundsPrairie",
+      "status": "passed",
+      "semantics": [
+        "the green from a Forest pays the {1}",
+        "exactly one green remains with one white"
+      ]
+    },
+    "no-mana": {
+      "method": "cannotActivateWithoutMana",
+      "status": "passed",
+      "semantics": [
+        "with no other mana source the ability is not playable"
+      ]
+    },
+    "tapped": {
+      "method": "tappedPrairieCannotActivate",
+      "status": "passed",
+      "semantics": [
+        "the {T} cost: a tapped Prairie cannot activate"
+      ]
+    },
+    "once": {
+      "method": "prairieTapsOncePerTurn",
+      "status": "passed",
+      "semantics": [
+        "after one activation the ability is no longer playable"
+      ]
+    },
+    "cast-spell": {
+      "method": "prairieManaCastsGreenWhiteSpell",
+      "status": "passed",
+      "semantics": [
+        "the {G}{W} pays a {G}{W} creature spell",
+        "mana ability does not use the stack"
+      ]
+    },
+    "opponent": {
+      "method": "opponentsPrairieNotPlayable",
+      "status": "passed",
+      "semantics": [
+        "only the controller can activate it"
+      ]
+    }
+  }
+}

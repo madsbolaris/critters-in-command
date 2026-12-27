@@ -1,0 +1,67 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "283c7d2ad0b429eef5db2dc1f17e4d9f2930e491aa4e9e5e834d1b8dab68b75e",
+  "adapter_source_sha256": "90cd12d6d333dfc7798321fc87305f84f3bf02a8a4d87096291850a6a44808cd",
+  "prompt_sha256": "c151199cb0611fefc1f599434e637f0386e9480bde6039de8ea911af080a8738",
+  "scenarios": {
+    "single-type": {
+      "method": "singleLandTypeIsAutomatic",
+      "status": "passed",
+      "semantics": [
+        "{T}: add one mana of the only type another land you control could produce",
+        "the mana ability pays no life and taps only Reflecting Pool"
+      ]
+    },
+    "colorless-choice": {
+      "method": "colorlessIsOfferedWhenALandProducesIt",
+      "status": "passed",
+      "semantics": [
+        "colorless is a type a land could produce",
+        "with two possible types the controller chooses which to add"
+      ]
+    },
+    "any-color-land": {
+      "method": "anyColorLandOffersAnyColor",
+      "status": "passed",
+      "semantics": [
+        "a land that adds any color lets Reflecting Pool add that color without tapping it"
+      ]
+    },
+    "tapped-land": {
+      "method": "tappedLandStillCounts",
+      "status": "passed",
+      "semantics": [
+        "a tapped land you control still counts: its types are offered"
+      ]
+    },
+    "opponents-lands": {
+      "method": "opponentsLandsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "only lands you control count, never an opponent's lands"
+      ]
+    },
+    "nonland-source": {
+      "method": "nonlandManaSourceDoesNotCount",
+      "status": "passed",
+      "semantics": [
+        "only lands count: a mana artifact's colors are not offered"
+      ]
+    },
+    "yavimaya": {
+      "method": "yavimayaMakesEveryLandAForest",
+      "status": "passed",
+      "semantics": [
+        "Yavimaya, Cradle of Growth makes it a Forest that taps for {G}, so green could be produced"
+      ]
+    },
+    "taps-once": {
+      "method": "tappedPoolCannotActivateAgain",
+      "status": "passed",
+      "semantics": [
+        "the {T} cost: after one activation the mana ability is no longer playable this turn"
+      ]
+    }
+  }
+}
