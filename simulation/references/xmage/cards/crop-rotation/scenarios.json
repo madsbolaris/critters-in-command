@@ -1,0 +1,33 @@
+{
+  "card": "Crop Rotation",
+  "required_scenarios": [
+    {
+      "id": "sacrifice-land-fetches-land",
+      "method": "sacrificesLandAndFetchesUntappedLand",
+      "semantics": [
+        "casting Crop Rotation sacrifices A's Plains as an additional cost",
+        "Plains is in A's graveyard",
+        "A's searched Mountain is on the battlefield untapped",
+        "Crop Rotation is in A's graveyard"
+      ]
+    },
+    {
+      "id": "land-creature-legal",
+      "method": "sacrificesLandCreature",
+      "semantics": [
+        "Dryad Arbor (a land creature) can be sacrificed to pay the cost",
+        "Dryad Arbor is in A's graveyard",
+        "A's searched Mountain is on the battlefield"
+      ]
+    },
+    {
+      "id": "no-land-in-library",
+      "method": "noLandInLibraryStillSacrifices",
+      "semantics": [
+        "with no land card in A's library, the spell still resolves",
+        "Plains is in A's graveyard and no land enters"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

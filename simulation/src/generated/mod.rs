@@ -39,6 +39,7 @@ pub mod counterspell;
 pub mod coveted_jewel;
 pub mod cragcrown_pathway;
 pub mod craterhoof_behemoth;
+pub mod crop_rotation;
 pub mod deflecting_swat;
 pub mod delighted_halfling;
 pub mod demonic_tutor;

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 79,
-  "unsupported_cards": 21,
+  "supported_cards": 80,
+  "unsupported_cards": 20,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1127,9 +1127,66 @@
     {
       "name": "Crop Rotation",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unsupported library-search card class CropRotation",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Crop Rotation",
+        "mana_cost": [
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "SacrificeTarget": {
+                "filter": {
+                  "controller": "You",
+                  "token": false,
+                  "untapped": false,
+                  "card_types": [
+                    "Land"
+                  ],
+                  "excluded_subtypes": [],
+                  "minimum_mana_value": null
+                }
+              }
+            },
+            "targets": [],
+            "effects": [
+              {
+                "SearchLibraryPut": {
+                  "filter": {
+                    "card_types": [
+                      "Land"
+                    ],
+                    "subtypes_any": [],
+                    "basic": null
+                  },
+                  "minimum": 1,
+                  "maximum": 1,
+                  "optional": false,
+                  "fail_to_find": true,
+                  "tapped": false,
+                  "reveal": false,
+                  "shuffle": true,
+                  "library_owner": "Controller",
+                  "destination": "Battlefield",
+                  "destination_controller": "Controller"
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Deflecting Swat",

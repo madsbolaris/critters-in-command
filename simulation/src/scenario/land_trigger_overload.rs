@@ -124,7 +124,10 @@ enum Shape {
 
 /// True if the ability has any part of this family.
 fn is_family_ability(ability: &Ability) -> bool {
-    (ability.kind == AbilityKind::Spell && ability.cost != Cost::None)
+    // Crop Rotation's sacrifice cost belongs to `spells`.
+    (ability.kind == AbilityKind::Spell
+        && ability.cost != Cost::None
+        && !crate::ir::is_crop_rotation_spell(ability))
         || crate::ir::is_vandalblast_spell(ability)
         || ability
             .trigger

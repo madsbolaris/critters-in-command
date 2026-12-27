@@ -909,6 +909,18 @@ fn extract_library_search(
             true,
             Some("FilterCard"),
         ),
+        "CropRotation" => (
+            "Crop Rotation",
+            include_str!("../references/xmage/cards/crop-rotation/source.java"),
+            "8ea36284937cc4c0f72df26ba51973478b8f93c07d965ed7dc5da0ac68a40107",
+            SearchLibraryFilter {
+                card_types: vec![CardType::Land],
+                subtypes_any: vec![],
+                basic: None,
+            },
+            false,
+            Some("FilterLandCard"),
+        ),
         _ if source.contains("SearchLibraryPutInPlayEffect") => {
             bail!("unsupported library-search card class {class}");
         }
@@ -940,12 +952,20 @@ fn extract_library_search(
             "unmapped library-search Java semantics for {class}: expected complete pinned constructor and filter"
         );
     }
+    // Crop Rotation's "As an additional cost to cast this spell, sacrifice a land."
+    let cost = if class == "CropRotation" {
+        Cost::SacrificeTarget {
+            filter: crate::ir::sacrifice_a_land_filter(),
+        }
+    } else {
+        Cost::None
+    };
     let mut card = characteristics.clone();
     card.abilities = vec![Ability {
         kind: AbilityKind::Spell,
         trigger: None,
         activation_condition: None,
-        cost: Cost::None,
+        cost,
         targets: vec![],
         effects: vec![Effect::SearchLibraryPut {
             filter,
@@ -967,6 +987,12 @@ fn extract_library_search(
         .collect::<BTreeSet<_>>();
     if let Some(constructor) = filter_constructor {
         mapped.insert(constructor.into());
+    }
+    if class == "CropRotation" {
+        if !crate::ir::is_crop_rotation_card(&card) {
+            bail!("Crop Rotation's characteristics differ from its pinned shape");
+        }
+        mapped.insert("SacrificeTargetCost".into());
     }
     Ok(Some((card, mapped)))
 }

@@ -87,12 +87,20 @@ pub enum SpellStep {
     },
     /// Player 0 casts spell copy `copy` with no mode or target choice at all.
     CastWithoutChoice(usize),
+    /// Player 0 casts spell copy `copy` (mode 0, no targets) sacrificing world permanent
+    /// `sacrifice` for its additional cost (`GameState::cast_spell_sacrificing`).
+    CastSacrificing { copy: usize, sacrifice: usize },
     /// Player 0 casts spell copy `copy` announcing this X, with these world targets.
     CastX {
         copy: usize,
         x: u16,
         targets: Vec<usize>,
     },
+    /// Resolve the top object declining its library search (illegal for a mandatory one).
+    ResolveDeclineSearch,
+    /// Resolve the top object searching but finding no card (legal: "a land card" may be
+    /// failed to find even when the library has one).
+    ResolveFindNothing,
     /// Resolve the top object answering Finale of Devastation's search: whether the library
     /// is searched and the world card found there or in the graveyard.
     ResolveSearch {
@@ -173,6 +181,8 @@ enum Shape {
     CabarettiCharm,
     /// Pawpatch Formation (`ir::is_pawpatch_formation_spell`).
     PawpatchFormation,
+    /// Crop Rotation (`ir::is_crop_rotation_spell`).
+    CropRotation,
 }
 
 /// True if the ability belongs to this family (in any shape): a spell ability with targets,
@@ -199,6 +209,7 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
             }))
         || crate::ir::is_token_spell(ability)
         || crate::ir::is_vitalize_spell(ability)
+        || crate::ir::is_crop_rotation_spell(ability)
         || ability.effects.iter().any(|effect| {
             crate::ir::is_removal_spell_effect(effect)
                 || crate::ir::is_x_spell_effect(effect)
@@ -301,6 +312,8 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
         Shape::CabarettiCharm
     } else if crate::ir::is_pawpatch_formation_spell(ability) {
         Shape::PawpatchFormation
+    } else if crate::ir::is_crop_rotation_spell(ability) {
+        Shape::CropRotation
     } else {
         return None;
     }))
@@ -1867,6 +1880,106 @@ fn pawpatch_cases() -> Vec<Case> {
     ]
 }
 
+fn crop_world() -> Vec<(WorldCard, SpellRole)> {
+    vec![
+        permanent("Own Land", vec![CardType::Land], 0), // 0
+        permanent("Opp Land", vec![CardType::Land], 1), // 1
+        creature("Own Bear", 2, 0),                     // 2
+        permanent("Own Relic", vec![CardType::Artifact], 0), // 3
+        {
+            let (mut card, role) = permanent("Own Dryad Arbor", vec![CardType::Land], 0);
+            card.card_types = vec![CardType::Land, CardType::Creature];
+            card.toughness = 1;
+            (card, role)
+        }, // 4
+        library_card("Library Forest", vec![CardType::Land], 0), // 5
+        library_card("Library Plains", vec![CardType::Land], 0), // 6
+    ]
+}
+
+/// Crop Rotation's cases: casting it requires sacrificing exactly one land its caster
+/// controls (a land creature too; another player's land, a creature, an artifact, or no
+/// choice at all are illegal); the land goes to the graveyard as the spell is cast; on
+/// resolution a land card from the library enters untapped under the caster's control and
+/// the library is shuffled; with no land card in the library nothing enters.
+fn crop_rotation_cases() -> Vec<Case> {
+    use SpellStep::*;
+    let sac = |sacrifice: usize| CastSacrificing { copy: 0, sacrifice };
+    // Library filler is nonland so the only land card in the library is "Library Forest".
+    let scenario = |world, steps| {
+        let mut case = scenario(world, steps);
+        case.library_type = CardType::Creature;
+        case
+    };
+    let resolved = |sacrifice: usize| scenario(crop_world(), vec![sac(sacrifice), ResolveAll]);
+    vec![
+        (
+            "sacrifice-land-fetches-land",
+            resolved(0),
+            vec![
+                "cost.sacrifice",
+                "effect.search",
+                "effect.untapped",
+                "effect.shuffle",
+            ],
+        ),
+        (
+            "sacrificed-as-cast",
+            scenario(crop_world(), vec![sac(0)]),
+            vec!["cost.sacrifice", "spell.stack"],
+        ),
+        ("land-creature-legal", resolved(4), vec!["cost.filter"]),
+        (
+            "opponents-land-illegal",
+            resolved(1),
+            vec!["cost.controller"],
+        ),
+        ("creature-illegal", resolved(2), vec!["cost.filter"]),
+        ("artifact-illegal", resolved(3), vec!["cost.filter"]),
+        (
+            "cast-without-sacrifice-illegal",
+            scenario(crop_world(), vec![cast(0, vec![]), ResolveAll]),
+            vec!["cost.required"],
+        ),
+        (
+            "cast-plain-illegal",
+            scenario(crop_world(), vec![CastWithoutChoice(0), ResolveAll]),
+            vec!["cost.required"],
+        ),
+        (
+            "no-land-in-library",
+            scenario(
+                crop_world()
+                    .into_iter()
+                    .filter(|(card, _)| !card.name.starts_with("Library"))
+                    .collect(),
+                vec![sac(0), ResolveAll],
+            ),
+            vec!["effect.fail-to-find"],
+        ),
+        (
+            "declining-search-illegal",
+            scenario(crop_world(), vec![sac(0), ResolveDeclineSearch]),
+            vec!["effect.search"],
+        ),
+        (
+            "may-fail-to-find",
+            scenario(crop_world(), vec![sac(0), ResolveFindNothing]),
+            vec!["effect.fail-to-find", "effect.shuffle"],
+        ),
+        (
+            "countered-land-still-sacrificed",
+            scenario(crop_world(), vec![sac(0), CounterTop]),
+            vec!["cost.sacrifice"],
+        ),
+        (
+            "fetched-land-probed",
+            probed(resolved(0), 5),
+            vec!["effect.untapped", "effect.controller"],
+        ),
+    ]
+}
+
 fn grave(
     name: &str,
     card_types: Vec<CardType>,
@@ -2479,6 +2592,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::ExileRemoval => ("exile-removal", exile_removal_cases()),
         Shape::CabarettiCharm => ("cabaretti-charm", charm_cases()),
         Shape::PawpatchFormation => ("pawpatch-formation", pawpatch_cases()),
+        Shape::CropRotation => ("crop-rotation", crop_rotation_cases()),
     };
     if matches!(shape, Shape::BeastWithin | Shape::ChaosWarp) {
         cases.extend(single_target_cases());
@@ -2811,6 +2925,20 @@ fn run(
                     .err()
             }
             SpellStep::CastWithoutChoice(copy) => state.cast_spell(copies[*copy], 0).err(),
+            SpellStep::CastSacrificing { copy, sacrifice } => {
+                let sacrifice = state.legacy_object_id(world[*sacrifice])?;
+                state
+                    .cast_spell_sacrificing(
+                        copies[*copy],
+                        0,
+                        ModeChoice {
+                            mode: 0,
+                            targets: vec![],
+                        },
+                        sacrifice,
+                    )
+                    .err()
+            }
             SpellStep::CastX { copy, x, targets } => {
                 let targets = targets
                     .iter()
@@ -2891,6 +3019,12 @@ fn run(
                     },
                 )
                 .err(),
+            SpellStep::ResolveDeclineSearch => state
+                .resolve_top_with_search_choice(None, LibrarySearchChoice::Decline)
+                .err(),
+            SpellStep::ResolveFindNothing => state
+                .resolve_top_with_search_choice(None, LibrarySearchChoice::Select(vec![]))
+                .err(),
             SpellStep::ResolveAll => resolve_all(state)?,
         };
         if error.is_some() {
@@ -2957,6 +3091,59 @@ mod tests {
 
     fn commune() -> CardDefinition {
         crate::generated::commune_with_dinosaurs::definition().clone()
+    }
+
+    #[test]
+    fn crop_rotation_sacrifices_a_land_and_fetches_one() {
+        let card = crate::generated::crop_rotation::definition().clone();
+        assert!(crate::ir::is_crop_rotation_card(&card));
+        assert_eq!(card.validate(), Ok(()));
+        let scenarios = generate_scenarios(&card);
+        let (state, error, probed) = play(&card, &scenarios, "fetched-land-probed");
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Own Land").is_empty());
+        assert_eq!(on_battlefield(&state, "Library Forest"), vec![0]);
+        assert!(on_battlefield(&state, "Library Plains").is_empty());
+        assert!(probed.is_some());
+        let (state, error, _) = play(&card, &scenarios, "may-fail-to-find");
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Own Land").is_empty());
+        assert!(on_battlefield(&state, "Library Forest").is_empty());
+        let (_, error, _) = play(&card, &scenarios, "declining-search-illegal");
+        assert!(error.is_some());
+        let (state, error, _) = play(&card, &scenarios, "sacrificed-as-cast");
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Own Land").is_empty());
+        assert_eq!(state.stack.len(), 1);
+        let (state, error, _) = play(&card, &scenarios, "land-creature-legal");
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Own Dryad Arbor").is_empty());
+        for illegal in [
+            "opponents-land-illegal",
+            "creature-illegal",
+            "artifact-illegal",
+            "cast-without-sacrifice-illegal",
+            "cast-plain-illegal",
+        ] {
+            let (state, error, _) = play(&card, &scenarios, illegal);
+            assert!(error.is_some(), "{illegal}");
+            assert!(state.stack.is_empty(), "{illegal}");
+        }
+        let (state, error, _) = play(&card, &scenarios, "countered-land-still-sacrificed");
+        assert_eq!(error, None);
+        assert!(on_battlefield(&state, "Own Land").is_empty());
+        for mutation in mana_permanent_mutations(&card) {
+            let suite = if mutation.requires_behavioral_kill {
+                &scenarios[1..]
+            } else {
+                &scenarios[..]
+            };
+            assert!(
+                !verify_scenarios(&mutation.card, suite).is_empty(),
+                "{} survived",
+                mutation.description
+            );
+        }
     }
 
     fn pawpatch() -> CardDefinition {

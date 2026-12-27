@@ -1,0 +1,12 @@
+{
+  "name": "Crop Rotation",
+  "slug": "crop-rotation",
+  "xmage_class": "CropRotation",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8ea36284937cc4c0f72df26ba51973478b8f93c07d965ed7dc5da0ac68a40107",
+  "generated_module": "crop_rotation",
+  "adapter_class": "CicGeneratedCropRotationTest"
+}

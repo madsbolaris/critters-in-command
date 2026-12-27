@@ -422,6 +422,9 @@ pub enum Event {
     ControlChanged(ObjectId, PlayerId),
     /// The permanent got +power/+toughness until end of turn (`BoostTarget`).
     PermanentBoosted(ObjectId, i32, i32),
+    /// The permanent was sacrificed to pay this spell's additional cost
+    /// (`GameState::cast_spell_sacrificing`).
+    SacrificedForSpell(CardInstanceId, ObjectId),
     /// The permanent was put into its owner's graveyard for having 0 or less toughness
     /// (CR 704.5f).
     PermanentPutIntoGraveyard(ObjectId),
@@ -2305,6 +2308,12 @@ impl GameState {
         if abilities.is_empty() {
             return Err(EngineError::UnknownAbility);
         }
+        if abilities
+            .iter()
+            .any(|ability| matches!(ability.cost, Cost::SacrificeTarget { .. }))
+        {
+            return Err(EngineError::MissingSacrificeChoice);
+        }
         if abilities.iter().any(|ability| !ability.targets.is_empty()) {
             return Err(EngineError::MissingTarget);
         }
@@ -2382,6 +2391,19 @@ impl GameState {
         choice: ModeChoice,
         x: Option<u16>,
     ) -> Result<(), EngineError> {
+        self.cast_spell_with_x_and_sacrifice(spell, controller, choice, x, false)
+    }
+
+    /// `cast_spell_with_x`; `sacrifice_paid_by_caller` is set only by
+    /// `cast_spell_sacrificing`, which pays the spell's additional sacrifice cost itself.
+    fn cast_spell_with_x_and_sacrifice(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+        x: Option<u16>,
+        sacrifice_paid_by_caller: bool,
+    ) -> Result<(), EngineError> {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
@@ -2428,6 +2450,10 @@ impl GameState {
             [ability, _] if crate::ir::is_vandalblast_card(&card) => *ability,
             _ => return Err(EngineError::UnknownAbility),
         };
+        // An additional sacrifice cost (Crop Rotation) is paid only by `cast_spell_sacrificing`.
+        if matches!(ability.cost, Cost::SacrificeTarget { .. }) && !sacrifice_paid_by_caller {
+            return Err(EngineError::MissingSacrificeChoice);
+        }
         match (card.mana_cost.contains(&ManaSymbol::X), x) {
             (true, None) => return Err(EngineError::MissingXChoice),
             (false, Some(_)) => return Err(EngineError::UnexpectedXChoice),
@@ -2494,6 +2520,67 @@ impl GameState {
             next.events.push(Event::XAnnounced(spell, x));
         }
         next.sync_zone_counts()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Cast an instant or sorcery whose spell ability carries an additional "sacrifice a
+    /// <filter>" cost (XMage `getSpellAbility().addCost(new SacrificeTargetCost(filter))`,
+    /// Crop Rotation), choosing `sacrifice` as the cost is paid (CR 601.2h): it must be a
+    /// permanent `controller` controls that matches the filter and may be sacrificed
+    /// (`IllegalSelection` otherwise). The spell is put on the stack exactly as
+    /// `cast_spell_with_x` would (mode, targets, cast triggers), then the permanent is
+    /// sacrificed: it goes to its owner's graveyard and its dies triggers are queued (CR
+    /// 700.4). A spell without that cost is `UnexpectedSacrificeChoice`. Mana costs are not paid
+    /// here. Failure leaves the state unchanged.
+    pub fn cast_spell_sacrificing(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: ModeChoice,
+        sacrifice: ObjectId,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        let card = self
+            .definitions
+            .get(&spell)
+            .ok_or(EngineError::MissingDefinition)?
+            .clone();
+        let cost = match card
+            .abilities
+            .iter()
+            .filter(|ability| ability.kind == AbilityKind::Spell)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
+            [ability] if matches!(ability.cost, Cost::SacrificeTarget { .. }) => {
+                ability.cost.clone()
+            }
+            _ => return Err(EngineError::UnexpectedSacrificeChoice),
+        };
+        let Cost::SacrificeTarget { filter } = &cost else {
+            unreachable!("matched above");
+        };
+        let permanent = self
+            .permanents
+            .get(&sacrifice)
+            .ok_or(EngineError::UnknownPermanent)?;
+        if permanent.controller != controller
+            || !matches_filter(permanent, controller, filter)
+            || self.sacrifice_prohibited(sacrifice)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let mut next = self.clone();
+        next.cast_spell_with_x_and_sacrifice(spell, controller, choice, None, true)?;
+        let source_id = next.legacy_object_id(spell)?;
+        next.pay_non_mana_cost(&cost, controller, source_id, &[sacrifice])?;
+        next.events
+            .push(Event::SacrificedForSpell(spell, sacrifice));
+        next.sync_zone_counts()?;
+        next.queue_dies_triggers()?;
         *self = next;
         Ok(())
     }
@@ -11761,6 +11848,11 @@ fn turn_condition_matches(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
+    /// A spell with an additional sacrifice cost was cast without choosing what to sacrifice
+    /// (`cast_spell_sacrificing`).
+    MissingSacrificeChoice,
+    /// A sacrifice was chosen for a spell without an additional sacrifice cost.
+    UnexpectedSacrificeChoice,
     /// A loyalty ability of this permanent was already activated this turn (CR 606.3).
     LoyaltyAbilityAlreadyActivated,
     /// A -N loyalty cost with fewer than N loyalty counters on the planeswalker (CR 606.4).

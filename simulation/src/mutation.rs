@@ -503,7 +503,71 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(cda_power_toughness_mutations(card));
     mutations.extend(cabaretti_charm_mutations(card));
     mutations.extend(pawpatch_formation_mutations(card));
+    mutations.extend(crop_rotation_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
+    mutations
+}
+
+/// Behavioral mutations of Crop Rotation (`ir::is_crop_rotation_card`), each killed by the
+/// `spells` family's Crop Rotation cases: the sacrifice cost dropped or its filter changed,
+/// and the search's card type, tapped state, destination, or shuffle changed.
+pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_crop_rotation_card(card) {
+        return mutations;
+    }
+    fn search(card: &mut CardDefinition) -> &mut Effect {
+        &mut card.abilities[0].effects[0]
+    }
+    behavioral(&mut mutations, card, "no additional cost", |card| {
+        card.abilities[0].cost = Cost::None;
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "sacrifice a creature instead",
+        |card| {
+            card.abilities[0].cost = Cost::SacrificeTarget {
+                filter: crate::ir::PermanentFilter {
+                    card_types: vec![CardType::Creature],
+                    ..crate::ir::sacrifice_a_land_filter()
+                },
+            };
+        },
+    );
+    behavioral(&mut mutations, card, "sacrifice any permanent", |card| {
+        card.abilities[0].cost = Cost::SacrificeTarget {
+            filter: crate::ir::PermanentFilter {
+                card_types: vec![],
+                ..crate::ir::sacrifice_a_land_filter()
+            },
+        };
+    });
+    // No "sacrifice anyone's land" mutation: a player can only sacrifice permanents they
+    // control (CR 701.21a), so widening the filter's controller is unobservable.
+    behavioral(&mut mutations, card, "fetched land enters tapped", |card| {
+        if let Effect::SearchLibraryPut { tapped, .. } = search(card) {
+            *tapped = true;
+        }
+    });
+    behavioral(&mut mutations, card, "fetched land goes to hand", |card| {
+        if let Effect::SearchLibraryPut { destination, .. } = search(card) {
+            *destination = crate::ir::Zone::Hand;
+        }
+    });
+    behavioral(&mut mutations, card, "searches for a creature", |card| {
+        if let Effect::SearchLibraryPut { filter, .. } = search(card) {
+            filter.card_types = vec![CardType::Creature];
+        }
+    });
+    behavioral(&mut mutations, card, "no shuffle", |card| {
+        if let Effect::SearchLibraryPut { shuffle, .. } = search(card) {
+            *shuffle = false;
+        }
+    });
+    behavioral(&mut mutations, card, "no search", |card| {
+        card.abilities[0].effects.clear();
+    });
     mutations
 }
 

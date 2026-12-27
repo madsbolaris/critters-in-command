@@ -2510,8 +2510,10 @@ impl CardDefinition {
                 {
                     return Err("non-activated abilities cannot have activation costs".into());
                 }
+                // Crop Rotation's additional "sacrifice a land" spell cost.
                 Cost::SacrificeTarget { .. }
-                    if !matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated) =>
+                    if !(matches!(ability.kind, AbilityKind::Mana | AbilityKind::Activated)
+                        || is_crop_rotation_spell(ability) && is_crop_rotation_card(self)) =>
                 {
                     return Err("non-activated abilities cannot have activation costs".into());
                 }
@@ -3893,7 +3895,10 @@ fn validate_land_trigger_overload_parts(
             .effects
             .iter()
             .any(|effect| matches!(effect, Effect::DestroyEach { .. }));
-    if (overload_parts || is_vandalblast_spell(ability)) && !is_vandalblast_card(card) {
+    let crop_rotation = is_crop_rotation_spell(ability) && is_crop_rotation_card(card);
+    if (overload_parts && !crop_rotation || is_vandalblast_spell(ability))
+        && !is_vandalblast_card(card)
+    {
         return Err("alternative-cost spell abilities, destroy-each, and destroy-target-artifact-you-don't-control require exactly Vandalblast's shape: a sorcery with the targeted spell ability and its overload".into());
     }
     Ok(())
@@ -6751,6 +6756,65 @@ fn validate_keyword_target_parts(card: &CardDefinition, ability: &Ability) -> Re
         );
     }
     Ok(())
+}
+
+/// XMage's `StaticFilters.FILTER_LAND` as a `SacrificeTargetCost` filter: one land the
+/// caster controls.
+pub fn sacrifice_a_land_filter() -> PermanentFilter {
+    PermanentFilter {
+        controller: ControllerPredicate::You,
+        token: false,
+        untapped: false,
+        card_types: vec![CardType::Land],
+        excluded_subtypes: vec![],
+        minimum_mana_value: None,
+    }
+}
+
+/// Crop Rotation's spell ability: "As an additional cost to cast this spell, sacrifice a land.
+/// Search your library for a land card, put that card onto the battlefield, then shuffle."
+/// (XMage `addCost(new SacrificeTargetCost(StaticFilters.FILTER_LAND))` and
+/// `SearchLibraryPutInPlayEffect(new TargetCardInLibrary(new FilterLandCard()), false, true)`:
+/// untapped, not revealed, not optional, failing to find is legal, always shuffles.)
+pub fn is_crop_rotation_spell(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Spell
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.cost
+            == Cost::SacrificeTarget {
+                filter: sacrifice_a_land_filter(),
+            }
+        && ability.effects
+            == [Effect::SearchLibraryPut {
+                filter: SearchLibraryFilter {
+                    card_types: vec![CardType::Land],
+                    subtypes_any: vec![],
+                    basic: None,
+                },
+                minimum: 1,
+                maximum: 1,
+                optional: false,
+                fail_to_find: true,
+                tapped: false,
+                reveal: false,
+                shuffle: true,
+                library_owner: AffectedPlayer::Controller,
+                destination: Zone::Battlefield,
+                destination_controller: AffectedPlayer::Controller,
+            }]
+}
+
+/// Crop Rotation: a nonlegendary {G} instant whose only ability is `is_crop_rotation_spell`.
+pub fn is_crop_rotation_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [spell] if is_crop_rotation_spell(spell))
 }
 
 /// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.

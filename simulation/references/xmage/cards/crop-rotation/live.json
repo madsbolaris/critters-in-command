@@ -1,0 +1,36 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "8ea36284937cc4c0f72df26ba51973478b8f93c07d965ed7dc5da0ac68a40107",
+  "adapter_source_sha256": "e960d894bde05a1bcebd2e1c2a3491066bf5afb4503c51c2d0be0e2d23a8992f",
+  "prompt_sha256": "205075fd05f9f2f2a3bc5c164147e87f2c4137aaeb1aabf32984cd6a771ea50b",
+  "scenarios": {
+    "sacrifice-land-fetches-land": {
+      "method": "sacrificesLandAndFetchesUntappedLand",
+      "status": "passed",
+      "semantics": [
+        "casting Crop Rotation sacrifices A's Plains as an additional cost",
+        "Plains is in A's graveyard",
+        "A's searched Mountain is on the battlefield untapped",
+        "Crop Rotation is in A's graveyard"
+      ]
+    },
+    "land-creature-legal": {
+      "method": "sacrificesLandCreature",
+      "status": "passed",
+      "semantics": [
+        "Dryad Arbor (a land creature) can be sacrificed to pay the cost",
+        "Dryad Arbor is in A's graveyard",
+        "A's searched Mountain is on the battlefield"
+      ]
+    },
+    "no-land-in-library": {
+      "method": "noLandInLibraryStillSacrifices",
+      "status": "passed",
+      "semantics": [
+        "with no land card in A's library, the spell still resolves",
+        "Plains is in A's graveyard and no land enters"
+      ]
+    }
+  }
+}
