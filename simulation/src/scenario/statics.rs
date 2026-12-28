@@ -55,6 +55,10 @@ pub enum EntRole {
     MouseScout,
     /// "Bat Scout": a {W} 1/1 Bat creature.
     BatScout,
+    /// Parallel Lives (generated): doubles creature tokens its controller creates.
+    ParallelLives,
+    /// Anointed Procession (generated): doubles every token its controller creates.
+    AnointedProcession,
 }
 
 /// One world card.
@@ -99,6 +103,8 @@ pub enum EntStep {
     Observe(usize),
     /// Record the `ordinal`th battlefield token's characteristics (creation order).
     ObserveToken(usize),
+    /// Player 0 casts world instant or sorcery `index`, paying from the pool.
+    CastSpell(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +122,7 @@ enum Shape {
     AuraShards,
     Harvestrite,
     Questcaller,
+    SecondHarvest,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -146,6 +153,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_valley_questcaller_card(card) {
         return Some(Some(Shape::Questcaller));
+    }
+    if crate::ir::is_second_harvest_card(card) {
+        return Some(Some(Shape::SecondHarvest));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -205,6 +215,8 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
         EntRole::HeadOfTheHomestead => {
             crate::generated::head_of_the_homestead::definition().clone()
         }
+        EntRole::ParallelLives => crate::generated::parallel_lives::definition().clone(),
+        EntRole::AnointedProcession => crate::generated::anointed_procession::definition().clone(),
         EntRole::BirdScout | EntRole::MouseScout | EntRole::BatScout => {
             let (name, kind) = match role {
                 EntRole::BirdScout => ("Bird Scout", "BIRD"),
@@ -1032,6 +1044,129 @@ fn questcaller_cases() -> Vec<Case> {
     ]
 }
 
+/// Second Harvest cases. World 0 is Second Harvest in A's hand, 1 Farmer Cotton in A's hand
+/// (cast for X: X Halflings and X Food), 2 Head of the Homestead in A's hand (put onto the
+/// battlefield: two Rabbit tokens), then any doublers.
+fn harvest_cases() -> Vec<Case> {
+    use EntRole::{AnointedProcession, FarmerCotton, HeadOfTheHomestead, ParallelLives, UnderTest};
+    use EntStep::{CastSpell, ObserveToken, ResolveAll};
+    use EntZone::{Battlefield, Hand};
+    let world = |extra: &[(EntRole, usize, EntZone)]| {
+        let mut world = vec![
+            card(UnderTest, 0, Hand),
+            card(FarmerCotton, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+        ];
+        world.extend(
+            extra
+                .iter()
+                .map(|(role, owner, zone)| card(*role, *owner, *zone)),
+        );
+        world
+    };
+    let pay = |green: u8, colorless: u8| {
+        vec![
+            EntStep::AddMana {
+                color: ColoredMana::Green,
+                amount: green,
+            },
+            EntStep::AddMana {
+                color: ColoredMana::Colorless,
+                amount: colorless,
+            },
+            CastSpell(0),
+        ]
+    };
+    let harvest = || {
+        let mut steps = pay(2, 2);
+        steps.push(ResolveAll);
+        steps
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let head = |controller: usize| vec![put(2, controller), ResolveAll];
+    vec![
+        (
+            "copies-creature-and-noncreature-tokens",
+            scenario(2, world(&[]), then(cotton(1, 1), harvest())),
+            vec!["effect.token-copy", "filter.token"],
+        ),
+        (
+            "copies-two-rabbits",
+            scenario(2, world(&[]), then(head(0), harvest())),
+            vec!["effect.token-copy", "quantity.each"],
+        ),
+        (
+            "copy-is-a-one-one-white-rabbit",
+            scenario(
+                2,
+                world(&[]),
+                then(then(head(0), harvest()), vec![ObserveToken(2)]),
+            ),
+            vec!["effect.token-copy", "copy.characteristics"],
+        ),
+        (
+            "copies-every-kind-once",
+            scenario(2, world(&[]), then(then(cotton(1, 2), head(0)), harvest())),
+            vec!["effect.token-copy", "quantity.each"],
+        ),
+        (
+            "no-tokens-creates-nothing",
+            scenario(2, world(&[]), harvest()),
+            vec!["effect.token-copy"],
+        ),
+        (
+            "opponents-tokens-are-not-copied",
+            scenario(2, world(&[]), then(head(1), harvest())),
+            vec!["controller.you"],
+        ),
+        (
+            "parallel-lives-doubles-creature-copies-only",
+            scenario(
+                2,
+                world(&[(ParallelLives, 0, Battlefield)]),
+                then(cotton(1, 1), harvest()),
+            ),
+            vec!["replacement.token-doubler", "effect.token-copy"],
+        ),
+        (
+            "anointed-procession-doubles-every-copy",
+            scenario(
+                2,
+                world(&[(AnointedProcession, 0, Battlefield)]),
+                then(cotton(1, 1), harvest()),
+            ),
+            vec!["replacement.token-doubler", "effect.token-copy"],
+        ),
+        (
+            "opponents-doubler-does-not-apply",
+            scenario(
+                2,
+                world(&[(AnointedProcession, 1, Battlefield)]),
+                then(cotton(1, 1), harvest()),
+            ),
+            vec!["replacement.token-doubler", "controller.you"],
+        ),
+        (
+            "uses-the-stack",
+            scenario(2, world(&[]), then(head(0), pay(2, 2))),
+            vec!["stack"],
+        ),
+        (
+            "needs-two-green",
+            scenario(2, world(&[]), then(head(0), pay(1, 3))),
+            vec!["cost.mana"],
+        ),
+        (
+            "needs-four-mana",
+            scenario(2, world(&[]), then(head(0), pay(2, 1))),
+            vec!["cost.mana"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -1043,6 +1178,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::AuraShards => ("aura-shards", aura_shards_cases()),
         Shape::Harvestrite => ("harvestrite-host", harvestrite_cases()),
         Shape::Questcaller => ("valley-questcaller", questcaller_cases()),
+        Shape::SecondHarvest => ("second-harvest", harvest_cases()),
     };
     Some(
         cases
@@ -1133,6 +1269,18 @@ fn step(
         EntStep::AddMana { color, amount } => add_mana(state, *color, *amount).err(),
         EntStep::Cast { index, x } => state
             .cast_permanent_paying_mana_with_x(world[*index], 0, *x, &[])
+            .err(),
+        EntStep::CastSpell(index) => state
+            .cast_spell_paying_mana(
+                world[*index],
+                0,
+                crate::engine::ModeChoice {
+                    mode: 0,
+                    targets: vec![],
+                },
+                None,
+                &[],
+            )
             .err(),
         EntStep::Put { index, controller } => state
             .enter_battlefield(
@@ -1643,6 +1791,59 @@ mod tests {
         }
     }
 
+    fn second_harvest() -> CardDefinition {
+        crate::generated::second_harvest::definition().clone()
+    }
+
+    #[test]
+    fn second_harvest_copies_each_controlled_token() {
+        let card = second_harvest();
+        card.validate().unwrap();
+        // (case, A's Halflings, A's Food, A's Rabbits, B's Rabbits)
+        for (id, halflings, food, rabbits, theirs) in [
+            ("copies-creature-and-noncreature-tokens", 2, 2, 0, 0),
+            ("copies-two-rabbits", 0, 0, 4, 0),
+            ("copy-is-a-one-one-white-rabbit", 0, 0, 4, 0),
+            ("copies-every-kind-once", 4, 4, 4, 0),
+            ("no-tokens-creates-nothing", 0, 0, 0, 0),
+            ("opponents-tokens-are-not-copied", 0, 0, 0, 2),
+            // Parallel Lives: Cotton's Halfling doubled (2), each copied twice (+4); Food once.
+            ("parallel-lives-doubles-creature-copies-only", 6, 2, 0, 0),
+            // Anointed Procession: 2 + 2, each copied twice.
+            ("anointed-procession-doubles-every-copy", 6, 6, 0, 0),
+            ("opponents-doubler-does-not-apply", 2, 2, 0, 0),
+            ("uses-the-stack", 0, 0, 2, 0),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(played.tokens("Halfling Token", 0), halflings, "{id}");
+            assert_eq!(played.tokens("Food Token", 0), food, "{id}");
+            assert_eq!(played.tokens("Rabbit Token", 0), rabbits, "{id}");
+            assert_eq!(played.tokens("Rabbit Token", 1), theirs, "{id}");
+        }
+        let snapshot = {
+            let (_, case, _) = harvest_cases()
+                .into_iter()
+                .find(|(name, _, _)| *name == "copy-is-a-one-one-white-rabbit")
+                .unwrap();
+            execute(&card, &case)
+        };
+        assert_eq!(
+            snapshot.permanent_power.zip(snapshot.permanent_toughness),
+            Some((1, 1))
+        );
+        let (_, case, _) = harvest_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == "uses-the-stack")
+            .unwrap();
+        assert_eq!(execute(&card, &case).stack_depth, 1);
+        for id in ["needs-two-green", "needs-four-mana"] {
+            let played = play(&card, id);
+            assert!(played.error.is_some(), "{id}");
+            assert_eq!(played.tokens("Rabbit Token", 0), 2, "{id}");
+        }
+    }
+
     #[test]
     fn every_mutation_is_killed() {
         for card in [
@@ -1651,6 +1852,7 @@ mod tests {
             tremors(),
             panharmonicon(),
             questcaller(),
+            second_harvest(),
         ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 6, "{}", card.name);

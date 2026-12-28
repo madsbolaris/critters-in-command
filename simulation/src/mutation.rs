@@ -510,6 +510,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(pollen_shield_hare_mutations(card));
     mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(valley_questcaller_mutations(card));
+    mutations.extend(second_harvest_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
@@ -798,6 +799,28 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of Second Harvest (`ir::is_second_harvest_card`), each killed by the
+/// `statics` family's `second-harvest-*` cases: the copy effect replaced or removed.
+pub fn second_harvest_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_second_harvest_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "no copy effect", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "draws instead of copying", |card| {
+        card.abilities[0].effects = vec![Effect::DrawCards { amount: 1 }];
+    });
+    behavioral(&mut mutations, card, "copies each token twice", |card| {
+        card.abilities[0].effects = vec![
+            Effect::CreateTokenCopyOfEachControlledToken,
+            Effect::CreateTokenCopyOfEachControlledToken,
+        ];
     });
     mutations
 }

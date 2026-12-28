@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 91,
-  "unsupported_cards": 9,
+  "supported_cards": 92,
+  "unsupported_cards": 8,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -3761,9 +3761,37 @@
     {
       "name": "Second Harvest",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect SecondHarvestEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Second Harvest",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "CreateTokenCopyOfEachControlledToken"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Secure the Wastes",

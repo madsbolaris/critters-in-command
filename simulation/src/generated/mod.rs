@@ -124,6 +124,7 @@ pub mod sarkhan_unbroken;
 pub mod savannah;
 pub mod scalding_tarn;
 pub mod scrubland;
+pub mod second_harvest;
 pub mod secure_the_wastes;
 pub mod seedborn_muse;
 pub mod skullclamp;

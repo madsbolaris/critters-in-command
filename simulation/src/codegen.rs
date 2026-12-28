@@ -1294,6 +1294,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::EntersWithXPlusOneCounters => {
             line(output, indent, "Effect::EntersWithXPlusOneCounters,");
         }
+        Effect::CreateTokenCopyOfEachControlledToken => {
+            line(
+                output,
+                indent,
+                "Effect::CreateTokenCopyOfEachControlledToken,",
+            );
+        }
         Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => {
             line(
                 output,

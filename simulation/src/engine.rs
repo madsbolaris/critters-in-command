@@ -7505,6 +7505,49 @@ impl GameState {
         Ok(())
     }
 
+    /// Second Harvest (XMage `SecondHarvestEffect`): for each token `controller` controls on
+    /// resolution (battlefield order), create a token copy under their control. A token made
+    /// from a `TokenDefinition` is copied by creating that token again (one creation per
+    /// copied token, so token doublers apply to each); a token copy of a card (Vaultborn
+    /// Tyrant, eternalize) is copied from its definition and color override, failing closed
+    /// under a doubler (`create_token_copy`). A token whose definition is temporarily
+    /// rewritten (a transformed face or gained abilities) fails closed.
+    fn copy_each_controlled_token(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        let player = game::PlayerId::new(controller as u32);
+        let mut tokens = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            if self.game.is_token(*card)
+                && self
+                    .game
+                    .object(*card)
+                    .map_err(EngineError::Game)?
+                    .controller
+                    == player
+            {
+                tokens.push(*card);
+            }
+        }
+        for token in tokens {
+            if self.face_restore.contains_key(&token) || self.gained_restore.contains_key(&token) {
+                return Err(EngineError::UnsupportedTokenCopy);
+            }
+            if let Some(definition) = self.token_definitions.get(&token).cloned() {
+                for created in self.create_tokens_returning(&definition, 1, controller)? {
+                    self.events.push(Event::TokenCopyCreated(created, token));
+                }
+            } else {
+                let definition = self
+                    .definitions
+                    .get(&token)
+                    .ok_or(EngineError::MissingDefinition)?
+                    .clone();
+                let colors = self.color_overrides.get(&token).cloned();
+                self.create_token_copy(token, definition, colors, controller)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Sylvan Library's effect for `controller` (XMage `SylvanLibraryEffect`): with a `draw`
     /// answer, draw two, then the chosen `min(2, n)` cards among the `n` cards in their hand
     /// drawn this turn are each kept by paying 4 life (requires at least 4 life and allowed
@@ -10518,6 +10561,9 @@ impl GameState {
                 Effect::Scry { .. } => return Err(EngineError::UnsupportedTarget),
                 Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => {
                     self.resolve_sylvan_library(controller)?;
+                }
+                Effect::CreateTokenCopyOfEachControlledToken => {
+                    self.copy_each_controlled_token(controller)?;
                 }
                 // Jacked Rabbit: the source's power now (negative as 0); a source that left
                 // the battlefield (its last known information) fails closed.

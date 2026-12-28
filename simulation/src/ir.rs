@@ -1186,6 +1186,14 @@ pub enum Effect {
     /// `MissingSylvanLibraryChoice`. Only valid in Sylvan Library's shape
     /// (`is_sylvan_library_card`).
     MayDrawTwoThenPayLifeOrPutBackDrawnCards,
+    /// "For each token you control, create a token that's a copy of that permanent." (Second
+    /// Harvest's card-local `SecondHarvestEffect`: `CreateTokenCopyTargetEffect` per token the
+    /// controller controls on resolution): each copy is a separate creation, so token doublers
+    /// apply to each. A token's copiable values are the characteristics its creating effect
+    /// defined (its `TokenDefinition`, or the card definition a copy effect gave it); counters,
+    /// damage, attachments, and non-copy effects are not copied. Only valid in Second
+    /// Harvest's shape (`is_second_harvest_card`).
+    CreateTokenCopyOfEachControlledToken,
     BoostEquippedCreature {
         power: i32,
         toughness: i32,
@@ -6383,6 +6391,13 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if ability
+        .effects
+        .contains(&Effect::CreateTokenCopyOfEachControlledToken)
+        && !is_second_harvest_card(card)
+    {
+        return Err("copy-each-token effects require exactly Second Harvest's card shape".into());
+    }
     if is_sylvan_library_part(ability) && !is_sylvan_library_card(card) {
         return Err(
             "draw-two pay-life-or-put-back draw-step effects require exactly Sylvan Library's card shape"
@@ -6520,6 +6535,25 @@ pub fn is_valley_questcaller_part(ability: &Ability) -> bool {
     }) || ability.trigger.as_ref().is_some_and(|trigger| {
         trigger.event == TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter
     })
+}
+
+/// Second Harvest: a {2}{G}{G} instant whose only ability is the spell ability "For each token
+/// you control, create a token that's a copy of that permanent."
+pub fn is_second_harvest_card(card: &CardDefinition) -> bool {
+    card.name == "Second Harvest"
+        && card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [spell] if is_plain_spell_ability(spell)
+                && spell.targets.is_empty()
+                && spell.effects == [Effect::CreateTokenCopyOfEachControlledToken]
+        )
 }
 
 /// Sylvan Library: a {1}{G} enchantment whose only ability is "At the beginning of your draw
@@ -7080,6 +7114,9 @@ pub fn is_entry_statics_part(ability: &Ability) -> bool {
                 | TriggerEvent::ThisOrAnotherControlledRabbitEnters
         )
     }) || is_valley_questcaller_part(ability)
+        || ability
+            .effects
+            .contains(&Effect::CreateTokenCopyOfEachControlledToken)
 }
 
 /// One of the token doublers, Panharmonicon, or Impact Tremors.
@@ -7090,6 +7127,7 @@ pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
         || is_aura_shards_card(card)
         || is_harvestrite_host_card(card)
         || is_valley_questcaller_card(card)
+        || is_second_harvest_card(card)
 }
 
 /// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell

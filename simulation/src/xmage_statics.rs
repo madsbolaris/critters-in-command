@@ -39,6 +39,9 @@
 //!   Mode(new DrawCardSourceControllerEffect(1)).addEffect(new CreateTokenEffect(new
 //!   FoodToken())))` (`ir::is_pawpatch_formation_spell`).
 //!
+//! - Second Harvest ({2}{G}{G} instant): the card-local `SecondHarvestEffect` (a
+//!   `CreateTokenCopyTargetEffect` per token the controller controls,
+//!   `Effect::CreateTokenCopyOfEachControlledToken`, `ir::is_second_harvest_card`).
 //! - Eiganjo, Seat of the Empire (legendary land): `WhiteManaAbility()` and `ChannelAbility(
 //!   "{2}{W}", new DamageTargetEffect(4, "it"))` + `TargetAttackingOrBlockingCreature()` +
 //!   `LegendaryCreatureCostAdjuster` (`ir::is_eiganjo_card`).
@@ -67,7 +70,18 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 16] = [
+const PINNED: [Pinned; 17] = [
+    Pinned {
+        class: "SecondHarvest",
+        name: "Second Harvest",
+        sha256: "fd318877d01aab8da48c611d9b68dee4b17ffcdfbb7afecbbc20195c73add6e0",
+        constructors: &[
+            "SecondHarvestEffect",
+            "FilterControlledPermanent",
+            "CreateTokenCopyTargetEffect",
+            "FixedTarget",
+        ],
+    },
     Pinned {
         class: "EiganjoSeatOfTheEmpire",
         name: "Eiganjo, Seat of the Empire",
@@ -364,6 +378,20 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "SecondHarvest" {
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Spell,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::CreateTokenCopyOfEachControlledToken],
+        }];
+        if !crate::ir::is_second_harvest_card(&card) {
+            bail!("Second Harvest's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

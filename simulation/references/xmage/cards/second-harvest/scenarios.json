@@ -1,0 +1,48 @@
+{
+  "card": "Second Harvest",
+  "required_scenarios": [
+    {
+      "id": "copies-creature-and-noncreature-tokens",
+      "method": "copiesCreatureAndNoncreatureTokens",
+      "semantics": [
+        "for each token A controls (creature or noncreature), A creates one token copy of it"
+      ]
+    },
+    {
+      "id": "copies-rabbits-as-one-one-white",
+      "method": "copiesRabbitsAsOneOneWhiteRabbits",
+      "semantics": [
+        "each copy of a 1/1 white Rabbit token is a 1/1 white Rabbit token; the nontoken creature that made them is not copied"
+      ]
+    },
+    {
+      "id": "no-tokens-creates-nothing",
+      "method": "noTokensCreatesNothing",
+      "semantics": [
+        "with no tokens, Second Harvest creates nothing; nontoken permanents are never copied"
+      ]
+    },
+    {
+      "id": "opponents-tokens-not-copied",
+      "method": "opponentsTokensAreNotCopied",
+      "semantics": [
+        "only tokens A controls are copied; the opponent's tokens are not"
+      ]
+    },
+    {
+      "id": "parallel-lives-doubles-each-copy",
+      "method": "parallelLivesDoublesEachCreatureCopy",
+      "semantics": [
+        "each copy is a separate token creation under A's control, so A's Parallel Lives doubles each creature-token copy"
+      ]
+    },
+    {
+      "id": "anointed-procession-doubles-every-copy",
+      "method": "anointedProcessionDoublesEveryCopy",
+      "semantics": [
+        "A's Anointed Procession doubles every token copy, creature or noncreature"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}
