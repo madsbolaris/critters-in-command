@@ -522,6 +522,9 @@ pub struct ScenarioSnapshot {
     pub permanent_trample: Option<bool>,
     #[serde(default)]
     pub permanent_first_strike: Option<bool>,
+    /// Whether the probed permanent has double strike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permanent_double_strike: Option<bool>,
     #[serde(default)]
     pub permanent_vigilance: Option<bool>,
     /// The probed permanent's total toxic N (poison counters it gives with combat damage).
@@ -1432,6 +1435,7 @@ fn definition_scenario(card: &CardDefinition) -> Scenario {
             permanent_reach: None,
             permanent_trample: None,
             permanent_first_strike: None,
+            permanent_double_strike: None,
             permanent_vigilance: None,
             permanent_toxic: None,
             permanent_hexproof: None,
@@ -1890,6 +1894,7 @@ fn snapshot(
         permanent_reach: characteristics.map(|value| value.reach),
         permanent_trample: characteristics.map(|value| value.trample),
         permanent_first_strike: characteristics.map(|value| value.first_strike),
+        permanent_double_strike: characteristics.map(|value| value.double_strike),
         permanent_vigilance: characteristics.map(|value| value.vigilance),
         permanent_toxic: characteristics.map(|value| value.toxic),
         permanent_hexproof: characteristics.map(|value| value.hexproof),

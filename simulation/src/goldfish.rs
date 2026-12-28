@@ -2896,6 +2896,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ControlledCreaturesHaveAnyColorMana
         | Effect::ReturnDiedSourceAsEnchantment
         | Effect::ReduceSourceSpellCostByGreatestControlledPower
+        | Effect::TieredControlledCreatureAnthem { .. }
         | Effect::PutPlusOneCounterOnEnteredPermanent
         | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
         | Effect::GainLifePerControlledToken
@@ -9983,6 +9984,9 @@ impl DynamicCharacteristics {
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Haste => self.haste = true,
             Keyword::FirstStrike => self.first_strike = true,
+            // Only Jetmir grants double strike, and its anthem fails closed in
+            // `validate_runtime_effect`, so a goldfish game never reaches this.
+            Keyword::DoubleStrike => {}
             Keyword::Vigilance => self.vigilance = true,
             Keyword::ProtectionFrom(color) => {
                 if !self.protection_from.contains(&color) {

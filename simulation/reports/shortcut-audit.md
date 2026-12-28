@@ -224,3 +224,22 @@ real rule, count the card toward the compile, no waiver needed.
     opponent profiles removes a card from a graveyard at instant speed).
   - Size: negligible.
   - Removal cost: none needed (simulator is correct).
+
+- **Jetmir, Nexus of Revels** (`references/xmage/cards/jetmir-nexus-of-revels/`).
+  Double strike (CR 702.4) is modeled only for unblocked attackers dealing
+  damage to a player, through the explicit two-step API
+  `GameState::deal_unblocked_combat_damage_in_step` (first-strike step, stack
+  resolves, regular step). Not an approximation: every other combat path fails
+  closed for a double striker (`UnsupportedCombat`): the single-step
+  `deal_unblocked_combat_damage`, blocked combat (`deal_blocked_combat_damage`,
+  attacker or blocker with double strike), and damage to a planeswalker.
+  - Location: `engine.rs` combat functions; statics case
+    `jetmir-double-striker-single-step-fails-closed`. The goldfish runtime fails
+    closed on `Effect::TieredControlledCreatureAnthem` (validate_runtime_effect).
+  - Skew: none silently; a versus/goldfish game reaching level 3 (nine
+    creatures) with a blocked double striker stops with an error rather than
+    mis-simulating.
+  - Size: affects only Baylen boards with Jetmir and nine or more creatures.
+  - Removal cost: medium - split blocked combat damage into first-strike and
+    regular steps (first strike is currently also fail-closed there), then wire
+    the runtime combat loop to call both steps.

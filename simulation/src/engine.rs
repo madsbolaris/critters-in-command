@@ -161,6 +161,9 @@ pub struct PermanentCharacteristics {
     pub indestructible: bool,
     pub haste: bool,
     pub first_strike: bool,
+    /// Double strike (CR 702.4b): deals both first-strike and regular combat damage.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub double_strike: bool,
     pub flying: bool,
     pub reach: bool,
     pub trample: bool,
@@ -209,6 +212,7 @@ impl PermanentCharacteristics {
             Keyword::Reach => self.reach = true,
             Keyword::Haste => self.haste = true,
             Keyword::FirstStrike => self.first_strike = true,
+            Keyword::DoubleStrike => self.double_strike = true,
             Keyword::Indestructible => self.indestructible = true,
             Keyword::Trample => self.trample = true,
             Keyword::Hexproof => self.hexproof = true,
@@ -8043,6 +8047,7 @@ impl GameState {
             indestructible: false,
             haste: false,
             first_strike: false,
+            double_strike: false,
             flying: false,
             reach: false,
             trample: permanent.trample_until_turn == Some(self.turn),
@@ -8175,6 +8180,39 @@ impl GameState {
                             )
                             .map_err(|_| EngineError::ArithmeticOverflow)?;
                             creature_boosts.push((artifacts, artifacts));
+                        }
+                        continue;
+                    }
+                    // Jetmir (layers 6 and 7c): every creature its controller controls, by
+                    // how many creatures that player controls (after type-changing effects).
+                    if let Effect::TieredControlledCreatureAnthem { step } = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                            && *step > 0
+                        {
+                            let creatures = self
+                                .permanents
+                                .values()
+                                .filter(|other| {
+                                    other.controller == source.controller
+                                        && other.card_types.contains(&CardType::Creature)
+                                })
+                                .count();
+                            let level = (creatures / usize::from(*step)).min(3);
+                            if level > 0 {
+                                creature_boosts.push((
+                                    i32::try_from(level)
+                                        .map_err(|_| EngineError::ArithmeticOverflow)?,
+                                    0,
+                                ));
+                                creature_grants.push(Keyword::Vigilance);
+                            }
+                            if level > 1 {
+                                creature_grants.push(Keyword::Trample);
+                            }
+                            if level > 2 {
+                                creature_grants.push(Keyword::DoubleStrike);
+                            }
                         }
                         continue;
                     }
@@ -8491,6 +8529,46 @@ impl GameState {
         attacker: ObjectId,
         defender: PlayerId,
     ) -> Result<(), EngineError> {
+        // A double striker deals damage in both combat damage steps
+        // (`deal_unblocked_combat_damage_in_step`).
+        if self
+            .characteristics_for(&self.registered_sources(), attacker)?
+            .double_strike
+        {
+            return Err(EngineError::UnsupportedCombat);
+        }
+        self.deal_unblocked_damage_once(attacker, defender)
+    }
+
+    /// One combat damage step (CR 510.4) for an unblocked attacking registered creature: in the
+    /// first-strike step (`first_strike_step`) only a creature with first strike or double
+    /// strike deals damage; in the regular step every creature without first strike, and any
+    /// with double strike, deals damage (CR 702.4b, 702.7b). Each step reads current power and
+    /// queues its own "deals combat damage" triggers, so the caller resolves the stack between
+    /// the steps. A creature that deals no damage in this step is `Ok` with nothing done.
+    pub fn deal_unblocked_combat_damage_in_step(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        first_strike_step: bool,
+    ) -> Result<(), EngineError> {
+        let characteristics = self.characteristics_for(&self.registered_sources(), attacker)?;
+        let deals = if first_strike_step {
+            characteristics.first_strike || characteristics.double_strike
+        } else {
+            !characteristics.first_strike || characteristics.double_strike
+        };
+        if !deals {
+            return Ok(());
+        }
+        self.deal_unblocked_damage_once(attacker, defender)
+    }
+
+    fn deal_unblocked_damage_once(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+    ) -> Result<(), EngineError> {
         let card = self
             .registered_card_on_battlefield(attacker)
             .ok_or(EngineError::UnknownPermanent)?;
@@ -8588,6 +8666,10 @@ impl GameState {
             .any(|kind| matches!(kind, CardType::Creature | CardType::Battle))
         {
             return Err(EngineError::UnsupportedTarget);
+        }
+        // Double strike against a planeswalker (two damage steps) is not modeled.
+        if characteristics.double_strike {
+            return Err(EngineError::UnsupportedCombat);
         }
         if characteristics.power <= 0 {
             return Ok(());
@@ -8695,7 +8777,10 @@ impl GameState {
         {
             return Err(EngineError::IllegalSelection);
         }
-        if characteristics.first_strike || characteristics.combat_damage_draw > 0 {
+        if characteristics.first_strike
+            || characteristics.double_strike
+            || characteristics.combat_damage_draw > 0
+        {
             return Err(EngineError::UnsupportedCombat);
         }
         let mut seen = BTreeSet::new();
@@ -8718,7 +8803,8 @@ impl GameState {
             {
                 return Err(EngineError::IllegalSelection);
             }
-            if blocker.first_strike || !blocker.protection_from.is_empty() {
+            if blocker.first_strike || blocker.double_strike || !blocker.protection_from.is_empty()
+            {
                 return Err(EngineError::UnsupportedCombat);
             }
             let marked = self
@@ -10900,7 +10986,8 @@ impl GameState {
                 | Effect::ControlledCreatureTokensHaveAnyColorMana
                 | Effect::ControlledCreaturesHaveAnyColorMana
                 // A spell-cost modification read while casting (`spell_casting_cost`).
-                | Effect::ReduceSourceSpellCostByGreatestControlledPower => {
+                | Effect::ReduceSourceSpellCostByGreatestControlledPower
+                | Effect::TieredControlledCreatureAnthem { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {
@@ -12793,6 +12880,7 @@ fn has_keyword(characteristics: &PermanentCharacteristics, keyword: Keyword) -> 
         Keyword::Indestructible => characteristics.indestructible,
         Keyword::Haste => characteristics.haste,
         Keyword::FirstStrike => characteristics.first_strike,
+        Keyword::DoubleStrike => characteristics.double_strike,
         Keyword::Vigilance => characteristics.vigilance,
         Keyword::ProtectionFrom(color) => characteristics.protection_from.contains(&color),
         Keyword::Hexproof => characteristics.hexproof,

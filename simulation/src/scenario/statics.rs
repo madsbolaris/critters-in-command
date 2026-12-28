@@ -132,6 +132,12 @@ pub enum EntStep {
     Destroy(usize),
     /// Player 0 activates world permanent `index`'s own ability `ability` (no mana choice).
     ActivateOwn { index: usize, ability: usize },
+    /// World permanent `index` (player 0's) deals one combat damage step's damage unblocked to
+    /// player 1 (`GameState::deal_unblocked_combat_damage_in_step`).
+    UnblockedDamageStep { index: usize, first_strike: bool },
+    /// World permanent `index` (player 0's) deals its combat damage unblocked to player 1 in a
+    /// single step (`GameState::deal_unblocked_combat_damage`).
+    UnblockedDamage(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -154,11 +160,14 @@ enum Shape {
     Springleaf,
     EnduringVitality,
     GreatHenge,
+    Jetmir,
 }
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn owns_ability(ability: &Ability) -> bool {
-    crate::ir::is_entry_statics_part(ability) || crate::ir::is_the_great_henge_part(ability)
+    crate::ir::is_entry_statics_part(ability)
+        || crate::ir::is_the_great_henge_part(ability)
+        || crate::ir::is_jetmir_part(ability)
 }
 
 /// True if the card is one of this family's whole-card shapes.
@@ -166,6 +175,7 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
     crate::ir::is_entry_statics_card(card)
         || crate::ir::is_enduring_vitality_card(card)
         || crate::ir::is_the_great_henge_card(card)
+        || crate::ir::is_jetmir_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -201,6 +211,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_the_great_henge_card(card) {
         return Some(Some(Shape::GreatHenge));
+    }
+    if crate::ir::is_jetmir_card(card) {
+        return Some(Some(Shape::Jetmir));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1561,6 +1574,148 @@ fn springleaf_cases() -> Vec<Case> {
     ]
 }
 
+/// Jetmir, Nexus of Revels: "Creatures you control get +1/+0 and have vigilance as long as you
+/// control three or more creatures. Creatures you control also get +1/+0 and have trample as
+/// long as you control six or more creatures. Creatures you control also get +1/+0 and have
+/// double strike as long as you control nine or more creatures." World: 0 Jetmir (A's hand),
+/// 1-8 Green Bears (A's hand), 9-13 Green Bears owned by B (B's hand), 14 Farmer Cotton (A's
+/// hand), 15 Stone (A's hand).
+fn jetmir_cases() -> Vec<Case> {
+    use EntRole::{FarmerCotton, GreenBear, Stone, UnderTest};
+    use EntStep::{Exile, Observe, ObserveToken, ResolveAll, UnblockedDamage};
+    use EntZone::Hand;
+    let world = || {
+        let mut world = vec![card(UnderTest, 0, Hand)];
+        world.extend((0..8).map(|_| card(GreenBear, 0, Hand)));
+        world.extend((0..5).map(|_| card(GreenBear, 1, Hand)));
+        world.push(card(FarmerCotton, 0, Hand));
+        world.push(card(Stone, 0, Hand));
+        world
+    };
+    // Jetmir and the first `bears` of A's Bears on the battlefield under A's control.
+    let mine = |bears: usize| {
+        let mut steps = vec![put(0, 0)];
+        steps.extend((1..=bears).map(|index| put(index, 0)));
+        steps
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let step = |first_strike: bool| EntStep::UnblockedDamageStep {
+        index: 1,
+        first_strike,
+    };
+    vec![
+        (
+            "two-creatures-no-bonus",
+            scenario(2, world(), then(mine(1), vec![Observe(1)])),
+            vec!["condition.creature-count", "definition"],
+        ),
+        (
+            "jetmir-alone-is-five-four",
+            scenario(2, world(), then(mine(1), vec![Observe(0)])),
+            vec!["definition"],
+        ),
+        (
+            "three-creatures-plus-one-and-vigilance",
+            scenario(2, world(), then(mine(2), vec![Observe(1)])),
+            vec!["condition.creature-count", "layer.7c", "layer.6"],
+        ),
+        (
+            "jetmir-boosts-itself",
+            scenario(2, world(), then(mine(2), vec![Observe(0)])),
+            vec!["filter.self-included"],
+        ),
+        (
+            "five-creatures-still-level-one",
+            scenario(2, world(), then(mine(4), vec![Observe(1)])),
+            vec!["condition.creature-count"],
+        ),
+        (
+            "six-creatures-plus-two-and-trample",
+            scenario(2, world(), then(mine(5), vec![Observe(1)])),
+            vec!["condition.creature-count", "keyword.trample"],
+        ),
+        (
+            "eight-creatures-still-level-two",
+            scenario(2, world(), then(mine(7), vec![Observe(1)])),
+            vec!["condition.creature-count"],
+        ),
+        (
+            "nine-creatures-plus-three-and-double-strike",
+            scenario(2, world(), then(mine(8), vec![Observe(1)])),
+            vec!["condition.creature-count", "keyword.double-strike"],
+        ),
+        (
+            "opponents-creatures-do-not-count",
+            scenario(
+                2,
+                world(),
+                then(mine(1), vec![put(9, 1), put(10, 1), put(11, 1), Observe(1)]),
+            ),
+            vec!["filter.controller"],
+        ),
+        (
+            "opponents-creatures-are-not-boosted",
+            scenario(2, world(), then(mine(2), vec![put(9, 1), Observe(9)])),
+            vec!["filter.controller"],
+        ),
+        (
+            "creature-tokens-count-and-are-boosted",
+            scenario(
+                2,
+                world(),
+                then(vec![put(0, 0)], then(cotton(14, 2), vec![ObserveToken(0)])),
+            ),
+            vec!["filter.token", "condition.creature-count"],
+        ),
+        (
+            "noncreatures-do-not-count",
+            scenario(2, world(), then(mine(1), vec![put(15, 0), Observe(1)])),
+            vec!["filter.creature"],
+        ),
+        (
+            "bonus-ends-when-a-creature-leaves",
+            scenario(2, world(), then(mine(2), vec![Exile(2), Observe(1)])),
+            vec!["condition.creature-count", "duration.while-condition"],
+        ),
+        (
+            "bonus-ends-when-jetmir-leaves",
+            scenario(2, world(), then(mine(3), vec![Exile(0), Observe(1)])),
+            vec!["duration.while-on-battlefield"],
+        ),
+        (
+            "double-strike-deals-damage-in-both-steps",
+            scenario(
+                2,
+                world(),
+                then(mine(8), vec![step(true), ResolveAll, step(false)]),
+            ),
+            vec!["keyword.double-strike", "combat.damage"],
+        ),
+        (
+            "double-striker-first-strike-step-only",
+            scenario(2, world(), then(mine(8), vec![step(true)])),
+            vec!["keyword.double-strike", "combat.first-strike-step"],
+        ),
+        (
+            "regular-creature-skips-first-strike-step",
+            scenario(
+                2,
+                world(),
+                then(mine(2), vec![step(true), ResolveAll, step(false)]),
+            ),
+            vec!["combat.damage"],
+        ),
+        (
+            "double-striker-single-step-fails-closed",
+            scenario(2, world(), then(mine(8), vec![UnblockedDamage(1)])),
+            vec!["fail-closed"],
+        ),
+    ]
+}
+
 /// The Great Henge: "This spell costs {X} less to cast, where X is the greatest power among
 /// creatures you control. {T}: Add {G}{G}. You gain 2 life. Whenever a nontoken creature you
 /// control enters, put a +1/+1 counter on it and draw a card." World: 0 The Great Henge (A's
@@ -1973,6 +2128,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Springleaf => ("springleaf-parade", springleaf_cases()),
         Shape::EnduringVitality => ("enduring-vitality", vitality_cases()),
         Shape::GreatHenge => ("the-great-henge", henge_cases()),
+        Shape::Jetmir => ("jetmir", jetmir_cases()),
     };
     Some(
         cases
@@ -2208,6 +2364,19 @@ fn step(
             state.queue_pending_dies_triggers().err()
         }
         EntStep::Resolve => state.resolve_top(None).err(),
+        EntStep::UnblockedDamageStep {
+            index,
+            first_strike,
+        } => {
+            let id = state.legacy_object_id(world[*index])?;
+            state
+                .deal_unblocked_combat_damage_in_step(id, 1, *first_strike)
+                .err()
+        }
+        EntStep::UnblockedDamage(index) => {
+            let id = state.legacy_object_id(world[*index])?;
+            state.deal_unblocked_combat_damage(id, 1).err()
+        }
         EntStep::ActivateOwn { index, ability } => {
             let card = world[*index];
             let definition = state
@@ -2895,6 +3064,123 @@ mod tests {
         assert_eq!(springleaf_snapshot("uses-the-stack").stack_depth, 1);
     }
 
+    fn jetmir() -> CardDefinition {
+        crate::generated::jetmir_nexus_of_revels::definition().clone()
+    }
+
+    fn jetmir_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = jetmir_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&jetmir(), &case)
+    }
+
+    #[test]
+    fn jetmir_tiers_by_controlled_creature_count() {
+        let card = jetmir();
+        card.validate().unwrap();
+        assert!(crate::ir::is_jetmir_card(&card));
+        // (case, power, toughness, vigilance, trample, double strike)
+        for (id, power, toughness, vigilance, trample, double) in [
+            ("two-creatures-no-bonus", 2, 2, false, false, false),
+            ("jetmir-alone-is-five-four", 5, 4, false, false, false),
+            (
+                "three-creatures-plus-one-and-vigilance",
+                3,
+                2,
+                true,
+                false,
+                false,
+            ),
+            ("jetmir-boosts-itself", 6, 4, true, false, false),
+            ("five-creatures-still-level-one", 3, 2, true, false, false),
+            (
+                "six-creatures-plus-two-and-trample",
+                4,
+                2,
+                true,
+                true,
+                false,
+            ),
+            ("eight-creatures-still-level-two", 4, 2, true, true, false),
+            (
+                "nine-creatures-plus-three-and-double-strike",
+                5,
+                2,
+                true,
+                true,
+                true,
+            ),
+            (
+                "opponents-creatures-do-not-count",
+                2,
+                2,
+                false,
+                false,
+                false,
+            ),
+            (
+                "opponents-creatures-are-not-boosted",
+                2,
+                2,
+                false,
+                false,
+                false,
+            ),
+            (
+                "creature-tokens-count-and-are-boosted",
+                2,
+                1,
+                true,
+                false,
+                false,
+            ),
+            ("noncreatures-do-not-count", 2, 2, false, false, false),
+            (
+                "bonus-ends-when-a-creature-leaves",
+                2,
+                2,
+                false,
+                false,
+                false,
+            ),
+            ("bonus-ends-when-jetmir-leaves", 2, 2, false, false, false),
+        ] {
+            let snapshot = jetmir_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(
+                (
+                    snapshot.permanent_power,
+                    snapshot.permanent_toughness,
+                    snapshot.permanent_vigilance,
+                    snapshot.permanent_trample,
+                    snapshot.permanent_double_strike,
+                ),
+                (
+                    Some(power),
+                    Some(toughness),
+                    Some(vigilance),
+                    Some(trample),
+                    Some(double)
+                ),
+                "{id}"
+            );
+        }
+        for (id, life) in [
+            ("double-strike-deals-damage-in-both-steps", 30),
+            ("double-striker-first-strike-step-only", 35),
+            ("regular-creature-skips-first-strike-step", 37),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(played.life()[1], life, "{id}");
+        }
+        let failed = jetmir_snapshot("double-striker-single-step-fails-closed");
+        assert!(failed.activation_error.is_some());
+        assert_eq!(failed.life_totals[1], 40);
+    }
+
     fn henge() -> CardDefinition {
         crate::generated::the_great_henge::definition().clone()
     }
@@ -3082,6 +3368,7 @@ mod tests {
     #[test]
     fn every_mutation_is_killed() {
         for card in [
+            jetmir(),
             henge(),
             vitality(),
             procession(),

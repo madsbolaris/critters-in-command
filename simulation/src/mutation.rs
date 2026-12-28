@@ -513,6 +513,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(second_harvest_mutations(card));
     mutations.extend(enduring_vitality_mutations(card));
     mutations.extend(the_great_henge_mutations(card));
+    mutations.extend(jetmir_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -802,6 +803,32 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of Jetmir, Nexus of Revels (`ir::is_jetmir_card`), each killed by the
+/// `statics` family's `jetmir-*` cases: the tier size, the anthem removed, or replaced by a flat
+/// +1/+0.
+pub fn jetmir_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_jetmir_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "tiers of two creatures", |card| {
+        card.abilities[0].effects = vec![Effect::TieredControlledCreatureAnthem { step: 2 }];
+    });
+    behavioral(&mut mutations, card, "tiers of four creatures", |card| {
+        card.abilities[0].effects = vec![Effect::TieredControlledCreatureAnthem { step: 4 }];
+    });
+    behavioral(&mut mutations, card, "no anthem", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "flat +1/+0 anthem", |card| {
+        card.abilities[0].effects = vec![Effect::BoostCreaturesYouControl {
+            power: 1,
+            toughness: 0,
+        }];
     });
     mutations
 }

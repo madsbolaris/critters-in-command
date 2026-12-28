@@ -85,6 +85,7 @@ pub mod inventors_fair;
 pub mod island;
 pub mod jacked_rabbit;
 pub mod jeskas_will;
+pub mod jetmir_nexus_of_revels;
 pub mod karplusan_forest;
 pub mod krosan_grip;
 pub mod lotus_petal;

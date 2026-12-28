@@ -1322,6 +1322,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 "Effect::ReduceSourceSpellCostByGreatestControlledPower,",
             );
         }
+        Effect::TieredControlledCreatureAnthem { step } => {
+            line(
+                output,
+                indent,
+                &format!("Effect::TieredControlledCreatureAnthem {{ step: {step} }},"),
+            );
+        }
         Effect::PutPlusOneCounterOnEnteredPermanent => {
             line(
                 output,
@@ -1852,6 +1859,7 @@ fn keyword_name(value: Keyword) -> String {
         Keyword::Indestructible => "Keyword::Indestructible".into(),
         Keyword::Haste => "Keyword::Haste".into(),
         Keyword::FirstStrike => "Keyword::FirstStrike".into(),
+        Keyword::DoubleStrike => "Keyword::DoubleStrike".into(),
         Keyword::Vigilance => "Keyword::Vigilance".into(),
         Keyword::ProtectionFrom(color) => format!("Keyword::ProtectionFrom(Color::{color:?})"),
         Keyword::Hexproof => "Keyword::Hexproof".into(),

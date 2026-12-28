@@ -1,0 +1,12 @@
+{
+  "name": "Jetmir, Nexus of Revels",
+  "slug": "jetmir-nexus-of-revels",
+  "xmage_class": "JetmirNexusOfRevels",
+  "xmage_package": "mage.cards.j",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2604ad76916e646caca01cf51311a0798512083335a2de1b8672f6958c24b673",
+  "generated_module": "jetmir_nexus_of_revels",
+  "adapter_class": "CicGeneratedJetmirNexusOfRevelsTest"
+}

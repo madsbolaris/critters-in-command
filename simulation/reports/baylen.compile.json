@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 96,
-  "unsupported_cards": 4,
+  "supported_cards": 97,
+  "unsupported_cards": 3,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -2852,9 +2852,51 @@
     {
       "name": "Jetmir, Nexus of Revels",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Jetmir, Nexus of Revels",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Red",
+          "Green",
+          "White"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "CAT"
+          },
+          {
+            "Named": "DEMON"
+          }
+        ],
+        "power": 5,
+        "toughness": 4,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "TieredControlledCreatureAnthem": {
+                  "step": 3
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Karplusan Forest",

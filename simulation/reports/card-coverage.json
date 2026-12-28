@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 949,
-  "supported_cards": 203,
-  "unsupported_cards": 741,
+  "supported_cards": 204,
+  "unsupported_cards": 740,
   "missing_cards": 5,
   "ambiguous_cards": 0,
   "unsupported_constructor_frequency": {
@@ -772,8 +772,6 @@
     "JaceWielderOfMysteriesEffect": 1,
     "JackdawSavior": 1,
     "JaheiraFriendOfTheForest": 1,
-    "JetmirNexusOfRevels": 1,
-    "JetmirNexusOfRevelsEffect": 1,
     "JubilantSkybonder": 1,
     "JudgesFamiliar": 1,
     "JunkToken": 3,
@@ -1275,7 +1273,7 @@
     "SimpleActivatedAbility": 119,
     "SimpleEvasionAbility": 1,
     "SimpleManaAbility": 30,
-    "SimpleStaticAbility": 165,
+    "SimpleStaticAbility": 164,
     "SimulacrumShaper": 1,
     "SinkIntoStupor": 1,
     "SkipDrawStepEffect": 1,
@@ -7806,10 +7804,10 @@
     },
     {
       "name": "Jetmir, Nexus of Revels",
-      "status": "unsupported",
+      "status": "supported",
       "xmage_class": "JetmirNexusOfRevels",
       "source": "Mage.Sets/src/mage/cards/j/JetmirNexusOfRevels.java",
-      "detail": "card has no mapped XMage ability constructor",
+      "detail": null,
       "constructors": [
         "JetmirNexusOfRevels",
         "JetmirNexusOfRevelsEffect",

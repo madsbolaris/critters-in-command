@@ -1244,6 +1244,15 @@ pub enum Effect {
     /// Never reduces colored symbols. Only valid in The Great Henge's shape
     /// (`is_the_great_henge_card`).
     ReduceSourceSpellCostByGreatestControlledPower,
+    /// Jetmir, Nexus of Revels' card-local `JetmirNexusOfRevelsEffect` (a `ContinuousEffectImpl`
+    /// on layers 6 and 7c): with `level = min(N / step, 3)` where N is the number of creatures
+    /// its controller controls (after type-changing effects), each creature its controller
+    /// controls gets +level/+0 (layer 7c) and has vigilance (level >= 1), trample (level >= 2),
+    /// and double strike (level 3) (layer 6). Only valid with `step` 3 in Jetmir's shape
+    /// (`is_jetmir_card`).
+    TieredControlledCreatureAnthem {
+        step: u8,
+    },
     /// "Put a +1/+1 counter on it" (The Great Henge: `AddCountersTargetEffect(P1P1)` with the
     /// target pointer set to the entered permanent): one +1/+1 counter on the permanent whose
     /// entering triggered the ability, if it is still on the battlefield as that object (CR
@@ -2063,6 +2072,10 @@ pub enum Keyword {
     FirstStrike,
     /// Attacking doesn't cause this creature to tap (CR 702.20b).
     Vigilance,
+    /// Double strike (CR 702.4): this creature deals both first-strike and regular combat
+    /// damage. Only ever granted by Jetmir, Nexus of Revels (`Effect::TieredControlledCreatureAnthem`,
+    /// `is_jetmir_card`); no printed or other granted double strike is mapped.
+    DoubleStrike,
     /// Protection from a color (CR 702.16): it can't be blocked by creatures of that color,
     /// can't be the target of spells or abilities from sources of that color, damage from
     /// such sources is prevented, and it can't be enchanted/equipped/fortified by them. The
@@ -4215,6 +4228,39 @@ pub fn is_enduring_vitality_part(ability: &Ability) -> bool {
         .as_ref()
         .is_some_and(|trigger| trigger.condition == Some(Condition::SourceWasCreature))
         || ability.activation_condition == Some(Condition::SourceWasCreature)
+}
+
+/// Jetmir, Nexus of Revels: a legendary {1}{R}{G}{W} 5/4 Cat Demon creature whose only ability
+/// is the plain static `TieredControlledCreatureAnthem { step: 3 }`.
+pub fn is_jetmir_card(card: &CardDefinition) -> bool {
+    card.name == "Jetmir, Nexus of Revels"
+        && card.card_types == [CardType::Creature]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes == [Subtype::Named("CAT".into()), Subtype::Named("DEMON".into())]
+        && card.mana_cost
+            == [
+                ManaSymbol::Generic(1),
+                ManaSymbol::Red,
+                ManaSymbol::Green,
+                ManaSymbol::White,
+            ]
+        && card.power == 5
+        && card.toughness == 4
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [anthem]
+        if is_plain_static_ability(
+            anthem,
+            &Effect::TieredControlledCreatureAnthem { step: 3 }
+        ))
+}
+
+/// Whether the ability carries a part only Jetmir may have: its tiered anthem or any double
+/// strike keyword.
+pub fn is_jetmir_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(effect, Effect::TieredControlledCreatureAnthem { .. })
+            || format!("{effect:?}").contains("DoubleStrike")
+    })
 }
 
 /// The Great Henge's "{T}: Add {G}{G}. You gain 2 life." (XMage `SimpleManaAbility(Zone.
@@ -6726,6 +6772,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
         && !is_springleaf_parade_card(card)
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
+    }
+    if is_jetmir_part(ability) && !is_jetmir_card(card) {
+        return Err("tiered controlled-creature anthems and double strike require exactly Jetmir, Nexus of Revels' card shape".into());
     }
     if is_the_great_henge_part(ability) && !is_the_great_henge_card(card) {
         return Err("greatest-power self cost reductions, nontoken-creature-enters triggers, and counters on the entered permanent require exactly The Great Henge's card shape".into());

@@ -49,6 +49,9 @@
 //!   `EnduringGlimmerTriggeredAbility` (dies, if it was a creature, return it as an enchantment:
 //!   `Condition::SourceWasCreature`, `Effect::ReturnDiedSourceAsEnchantment`;
 //!   `ir::is_enduring_vitality_card`).
+//! - Jetmir, Nexus of Revels ({1}{R}{G}{W} legendary 5/4 Cat Demon): the card-local
+//!   `JetmirNexusOfRevelsEffect` (`Effect::TieredControlledCreatureAnthem { step: 3 }`,
+//!   `ir::is_jetmir_card`).
 //! - The Great Henge ({7}{G}{G} legendary artifact): the card-local
 //!   `TheGreatHengeCostReductionEffect` (`Effect::ReduceSourceSpellCostByGreatestControlledPower`),
 //!   `SimpleManaAbility(Mana.GreenMana(2), TapSourceCost)` + `GainLifeEffect(2)`, and
@@ -86,7 +89,17 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 20] = [
+const PINNED: [Pinned; 21] = [
+    Pinned {
+        class: "JetmirNexusOfRevels",
+        name: "Jetmir, Nexus of Revels",
+        sha256: "2604ad76916e646caca01cf51311a0798512083335a2de1b8672f6958c24b673",
+        constructors: &[
+            "MageInt",
+            "SimpleStaticAbility",
+            "JetmirNexusOfRevelsEffect",
+        ],
+    },
     Pinned {
         class: "TheGreatHenge",
         name: "The Great Henge",
@@ -454,6 +467,15 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "JetmirNexusOfRevels" {
+        card.abilities = vec![plain_static(Effect::TieredControlledCreatureAnthem {
+            step: 3,
+        })];
+        if !crate::ir::is_jetmir_card(&card) {
+            bail!("Jetmir, Nexus of Revels' characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

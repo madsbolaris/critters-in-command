@@ -1,0 +1,81 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2604ad76916e646caca01cf51311a0798512083335a2de1b8672f6958c24b673",
+  "adapter_source_sha256": "23912b7b25014787499fe726ed2a6e2a83539e86cf0237e5b205b916dac4ccb9",
+  "prompt_sha256": "e70bfb195a0908a92cfc2ea0e687dcf2ba4d04230278c3b8e90c32570e1b460c",
+  "scenarios": {
+    "two-creatures-no-bonus": {
+      "method": "twoCreaturesGetNothing",
+      "status": "passed",
+      "semantics": [
+        "with two creatures (Jetmir and Grizzly Bears) nothing is boosted or granted: Bears 2/2 without vigilance, Jetmir 5/4"
+      ]
+    },
+    "three-creatures-plus-one-vigilance": {
+      "method": "threeCreaturesPlusOneAndVigilance",
+      "status": "passed",
+      "semantics": [
+        "with three creatures each creature A controls gets +1/+0 and vigilance, not trample: Bears 3/2, Jetmir 6/4"
+      ]
+    },
+    "six-creatures-plus-two-trample": {
+      "method": "sixCreaturesPlusTwoAndTrample",
+      "status": "passed",
+      "semantics": [
+        "with six creatures each gets +2/+0, vigilance and trample, not double strike: Bears 4/2"
+      ]
+    },
+    "nine-creatures-plus-three-double-strike": {
+      "method": "nineCreaturesPlusThreeAndDoubleStrike",
+      "status": "passed",
+      "semantics": [
+        "with nine creatures each gets +3/+0, vigilance, trample and double strike: Bears 5/2, Jetmir 8/4"
+      ]
+    },
+    "double-strike-deals-damage-twice": {
+      "method": "doubleStrikeUnblockedDealsDamageTwice",
+      "status": "passed",
+      "semantics": [
+        "a 5/2 double-striking Bears attacking unblocked deals 5 first-strike and 5 regular combat damage: B goes to 10",
+        "vigilance: it stays untapped"
+      ]
+    },
+    "vigilance-attacker-stays-untapped": {
+      "method": "vigilanceAttackerStaysUntapped",
+      "status": "passed",
+      "semantics": [
+        "with three creatures an attacking Bears (3/2, vigilance) stays untapped and deals 3"
+      ]
+    },
+    "opponents-creatures-do-not-count": {
+      "method": "opponentsCreaturesDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "only creatures A controls count: Jetmir and one Bears with five opposing Bears get nothing",
+        "the opponent's creatures are not boosted either"
+      ]
+    },
+    "tokens-count-and-are-boosted": {
+      "method": "creatureTokensCountAndAreBoosted",
+      "status": "passed",
+      "semantics": [
+        "creature tokens count and are boosted: Jetmir plus two Soldier tokens from Raise the Alarm makes three; the Soldiers are 2/1 with vigilance"
+      ]
+    },
+    "bonus-drops-when-a-creature-leaves": {
+      "method": "bonusDropsWhenCreatureLeaves",
+      "status": "passed",
+      "semantics": [
+        "when one of three creatures dies the count drops to two and the bonus ends: the remaining Bears is 2/2 without vigilance"
+      ]
+    },
+    "noncreatures-do-not-count": {
+      "method": "noncreaturePermanentsDoNotCount",
+      "status": "passed",
+      "semantics": [
+        "noncreature permanents (Sol Ring, Forests) do not count: Jetmir and one Bears get nothing"
+      ]
+    }
+  }
+}
