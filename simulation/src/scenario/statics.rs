@@ -14,6 +14,10 @@
 //! - Warren Warleader (`ir::is_warren_warleader_card`): offspring {2} paid as it is cast makes
 //!   a 1/1 token copy (not when unpaid or put onto the battlefield); "whenever you attack"
 //!   creates a tapped and attacking Rabbit or gives attacking creatures +1/+1 until end of turn.
+//! - Caretaker's Talent (`ir::is_caretakers_talent_card`): one or more tokens its controller
+//!   controls entering draws a card at most once each turn; {W} and {3}{W} level-ups at sorcery
+//!   speed; becoming level 2 copies a target token its controller controls; level 3 gives its
+//!   controller's creature tokens +2/+2.
 //!
 //! The whole shared game, every engine event, life totals, the stack, and mana pools are
 //! snapshotted, so each mutation is killed by executed behavior. Unsupported shapes fail
@@ -156,6 +160,10 @@ pub enum EntStep {
     /// Record the `ordinal`th battlefield token copy's characteristics (a token copied from a
     /// card's definition, not created from a `TokenDefinition`; creation order).
     ObserveTokenCopy(usize),
+    /// Queue the target choice for the next targeted trigger put on the stack: the
+    /// `ordinal`th battlefield tokens (creation order among tokens made from a
+    /// `TokenDefinition`, any controller); empty for "no target".
+    TriggerTargetTokens(Vec<usize>),
 }
 
 #[derive(Clone, Debug)]
@@ -180,6 +188,7 @@ enum Shape {
     GreatHenge,
     Jetmir,
     WarrenWarleader,
+    CaretakersTalent,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -188,6 +197,7 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
         || crate::ir::is_the_great_henge_part(ability)
         || crate::ir::is_jetmir_part(ability)
         || crate::ir::is_warren_warleader_part(ability)
+        || crate::ir::is_caretakers_talent_part(ability)
 }
 
 /// True if the card is one of this family's whole-card shapes.
@@ -197,6 +207,7 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
         || crate::ir::is_the_great_henge_card(card)
         || crate::ir::is_jetmir_card(card)
         || crate::ir::is_warren_warleader_card(card)
+        || crate::ir::is_caretakers_talent_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -238,6 +249,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_warren_warleader_card(card) {
         return Some(Some(Shape::WarrenWarleader));
+    }
+    if crate::ir::is_caretakers_talent_card(card) {
+        return Some(Some(Shape::CaretakersTalent));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1819,6 +1833,370 @@ fn warren_cases() -> Vec<Case> {
     ]
 }
 
+/// Caretaker's Talent cases. World: 0 Caretaker's Talent (A's hand), 1 and 2 Head of the
+/// Homestead (A's hand; put onto the battlefield, its enters trigger creates two 1/1 Rabbit
+/// tokens), 3 Green Bear (A's hand), 4 Head of the Homestead (B's hand), 5 Parallel Lives (A's
+/// hand), then five Fields in A's library to draw. Tokens are targeted by creation order.
+fn caretaker_cases() -> Vec<Case> {
+    use EntRole::{Field, GreenBear, HeadOfTheHomestead, ParallelLives, UnderTest};
+    use EntStep::{
+        ActivateOwn, CastPermanent, Exile, NextOwnTurn, Observe, ObserveToken, Resolve, ResolveAll,
+        TriggerTargetTokens,
+    };
+    use EntZone::{Hand, Library};
+    let world = || {
+        let mut world = vec![
+            card(UnderTest, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(HeadOfTheHomestead, 1, Hand),
+            card(ParallelLives, 0, Hand),
+        ];
+        world.extend((0..5).map(|_| card(Field, 0, Library)));
+        world
+    };
+    let mana = |color: ColoredMana, amount: u8| EntStep::AddMana { color, amount };
+    let white = |amount: u8| mana(ColoredMana::White, amount);
+    let colorless = |amount: u8| mana(ColoredMana::Colorless, amount);
+    let steps = |parts: Vec<Vec<EntStep>>| parts.into_iter().flatten().collect::<Vec<_>>();
+    // Caretaker's Talent on A's battlefield, then a Head of the Homestead's two Rabbits.
+    let talent = || vec![put(0, 0)];
+    let rabbits = |index: usize, controller: usize| vec![put(index, controller), ResolveAll];
+    let level_two = |token: usize| {
+        vec![
+            white(1),
+            TriggerTargetTokens(vec![token]),
+            ActivateOwn {
+                index: 0,
+                ability: 1,
+            },
+            ResolveAll,
+        ]
+    };
+    let level_two_untargeted = || {
+        vec![
+            white(1),
+            TriggerTargetTokens(vec![]),
+            ActivateOwn {
+                index: 0,
+                ability: 1,
+            },
+            ResolveAll,
+        ]
+    };
+    let level_three = || {
+        vec![
+            white(1),
+            colorless(3),
+            ActivateOwn {
+                index: 0,
+                ability: 3,
+            },
+            ResolveAll,
+        ]
+    };
+    vec![
+        (
+            "cast-for-two-and-white",
+            scenario(
+                2,
+                world(),
+                vec![
+                    white(1),
+                    colorless(2),
+                    CastPermanent(0),
+                    ResolveAll,
+                    Observe(0),
+                ],
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "cast-needs-white",
+            scenario(2, world(), vec![colorless(3), CastPermanent(0)]),
+            vec!["cost.mana"],
+        ),
+        (
+            "token-entry-draws-a-card",
+            scenario(2, world(), steps(vec![talent(), rabbits(1, 0)])),
+            vec!["trigger.one-or-more-tokens-enter", "effect.draw"],
+        ),
+        (
+            "draw-uses-the-stack",
+            scenario(2, world(), steps(vec![talent(), vec![put(1, 0), Resolve]])),
+            vec!["trigger.one-or-more-tokens-enter", "stack"],
+        ),
+        (
+            "only-once-each-turn",
+            scenario(
+                2,
+                world(),
+                steps(vec![talent(), rabbits(1, 0), rabbits(2, 0)]),
+            ),
+            vec!["trigger.limit-once-each-turn"],
+        ),
+        (
+            "again-next-turn",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    vec![NextOwnTurn],
+                    rabbits(2, 0),
+                ]),
+            ),
+            vec!["trigger.limit-once-each-turn"],
+        ),
+        (
+            "nontoken-creature-does-not-draw",
+            scenario(2, world(), steps(vec![talent(), rabbits(3, 0)])),
+            vec!["filter.token"],
+        ),
+        (
+            "opponents-tokens-do-not-draw",
+            scenario(2, world(), steps(vec![talent(), rabbits(4, 1)])),
+            vec!["controller.you"],
+        ),
+        (
+            "level-two-copies-target-token",
+            scenario(
+                2,
+                world(),
+                steps(vec![talent(), rabbits(1, 0), level_two(0)]),
+            ),
+            vec![
+                "class.level",
+                "trigger.becomes-class-level",
+                "effect.token-copy",
+            ],
+        ),
+        (
+            "level-two-copy-draws-next-turn",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    vec![NextOwnTurn],
+                    level_two(0),
+                ]),
+            ),
+            vec!["effect.token-copy", "trigger.limit-once-each-turn"],
+        ),
+        (
+            "level-up-uses-the-stack",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    vec![
+                        white(1),
+                        TriggerTargetTokens(vec![0]),
+                        ActivateOwn {
+                            index: 0,
+                            ability: 1,
+                        },
+                    ],
+                ]),
+            ),
+            vec!["class.level", "stack"],
+        ),
+        (
+            "level-two-needs-white",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    vec![
+                        colorless(1),
+                        ActivateOwn {
+                            index: 0,
+                            ability: 1,
+                        },
+                    ],
+                ]),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "level-two-is-sorcery-speed",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    vec![
+                        put(1, 0),
+                        white(1),
+                        ActivateOwn {
+                            index: 0,
+                            ability: 1,
+                        },
+                    ],
+                ]),
+            ),
+            vec!["timing.sorcery"],
+        ),
+        (
+            "level-two-only-once",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    level_two(0),
+                    vec![
+                        white(1),
+                        ActivateOwn {
+                            index: 0,
+                            ability: 1,
+                        },
+                    ],
+                ]),
+            ),
+            vec!["class.level"],
+        ),
+        (
+            "level-three-needs-level-two",
+            scenario(
+                2,
+                world(),
+                steps(vec![talent(), rabbits(1, 0), level_three()]),
+            ),
+            vec!["class.level"],
+        ),
+        (
+            "level-two-does-not-boost",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    level_two(0),
+                    vec![ObserveToken(0)],
+                ]),
+            ),
+            vec!["class.level", "effect.boost-tokens"],
+        ),
+        (
+            "level-three-boosts-creature-tokens",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    level_two(0),
+                    level_three(),
+                    vec![ObserveToken(2)],
+                ]),
+            ),
+            vec!["class.level", "effect.boost-tokens"],
+        ),
+        (
+            "level-three-needs-three-and-white",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    level_two(0),
+                    vec![
+                        white(1),
+                        colorless(2),
+                        ActivateOwn {
+                            index: 0,
+                            ability: 3,
+                        },
+                    ],
+                ]),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "level-three-skips-nontoken-creatures",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    vec![put(3, 0)],
+                    rabbits(1, 0),
+                    level_two(0),
+                    level_three(),
+                    vec![Observe(3)],
+                ]),
+            ),
+            vec!["filter.token"],
+        ),
+        (
+            "level-three-skips-opponents-tokens",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    rabbits(4, 1),
+                    level_two(0),
+                    level_three(),
+                    vec![ObserveToken(2)],
+                ]),
+            ),
+            vec!["controller.you"],
+        ),
+        (
+            "parallel-lives-doubles-the-copy",
+            scenario(
+                2,
+                world(),
+                steps(vec![vec![put(5, 0)], talent(), rabbits(1, 0), level_two(0)]),
+            ),
+            vec!["replacement.token-doubler", "effect.token-copy"],
+        ),
+        (
+            "level-two-without-a-token",
+            scenario(2, world(), steps(vec![talent(), level_two_untargeted()])),
+            vec!["trigger.becomes-class-level", "target.token-you-control"],
+        ),
+        (
+            "opponents-token-is-not-a-legal-target",
+            scenario(
+                2,
+                world(),
+                steps(vec![talent(), rabbits(4, 1), level_two(0)]),
+            ),
+            vec!["target.token-you-control"],
+        ),
+        (
+            "level-resets-when-it-leaves",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    talent(),
+                    rabbits(1, 0),
+                    level_two(0),
+                    vec![Exile(0), put(0, 0)],
+                    level_three(),
+                ]),
+            ),
+            vec!["class.level"],
+        ),
+    ]
+}
+
 /// Jetmir, Nexus of Revels: "Creatures you control get +1/+0 and have vigilance as long as you
 /// control three or more creatures. Creatures you control also get +1/+0 and have trample as
 /// long as you control six or more creatures. Creatures you control also get +1/+0 and have
@@ -2375,6 +2753,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::GreatHenge => ("the-great-henge", henge_cases()),
         Shape::Jetmir => ("jetmir", jetmir_cases()),
         Shape::WarrenWarleader => ("warren-warleader", warren_cases()),
+        Shape::CaretakersTalent => ("caretakers-talent", caretaker_cases()),
     };
     Some(
         cases
@@ -2562,6 +2941,23 @@ fn step(
                 false,
             )
             .err(),
+        EntStep::TriggerTargetTokens(ordinals) => {
+            let tokens = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .collect::<Vec<_>>();
+            let mut targets = Vec::with_capacity(ordinals.len());
+            for ordinal in ordinals {
+                let Some(card) = tokens.get(*ordinal) else {
+                    return Ok(Some(EngineError::IllegalSelection));
+                };
+                targets.push(state.legacy_object_id(*card)?);
+            }
+            state.trigger_target_choices.push(targets);
+            None
+        }
         EntStep::TriggerTargets(indexes) => {
             let mut targets = Vec::with_capacity(indexes.len());
             for index in indexes {
@@ -3464,6 +3860,108 @@ mod tests {
         );
     }
 
+    fn caretaker() -> CardDefinition {
+        crate::generated::caretakers_talent::definition().clone()
+    }
+
+    fn caretaker_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = caretaker_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&caretaker(), &case)
+    }
+
+    #[test]
+    fn caretakers_talent_draws_levels_copies_and_boosts() {
+        let card = caretaker();
+        card.validate().unwrap();
+        assert!(crate::ir::is_caretakers_talent_card(&card));
+        let drawn = |id: &str| {
+            let snapshot = caretaker_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            5 - snapshot.library_cards
+        };
+        // (case, cards drawn, A's Rabbit tokens)
+        for (id, draws, rabbits) in [
+            ("token-entry-draws-a-card", 1, 2),
+            ("only-once-each-turn", 1, 4),
+            ("again-next-turn", 2, 4),
+            ("nontoken-creature-does-not-draw", 0, 0),
+            ("opponents-tokens-do-not-draw", 0, 0),
+            ("level-two-copies-target-token", 1, 3),
+            ("level-two-copy-draws-next-turn", 2, 3),
+            ("parallel-lives-doubles-the-copy", 1, 6),
+        ] {
+            assert_eq!(drawn(id), draws, "{id}");
+            assert_eq!(play(&card, id).tokens("Rabbit Token", 0), rabbits, "{id}");
+        }
+        for id in ["draw-uses-the-stack", "level-up-uses-the-stack"] {
+            let snapshot = caretaker_snapshot(id);
+            assert_eq!(
+                (snapshot.activation_error, snapshot.stack_depth),
+                (None, 1),
+                "{id}"
+            );
+        }
+        for (id, error) in [
+            ("cast-needs-white", EngineError::CannotPayMana),
+            ("level-two-needs-white", EngineError::CannotPayMana),
+            (
+                "level-three-needs-three-and-white",
+                EngineError::CannotPayMana,
+            ),
+            (
+                "level-two-is-sorcery-speed",
+                EngineError::ActivationConditionNotMet,
+            ),
+            (
+                "level-two-only-once",
+                EngineError::ActivationConditionNotMet,
+            ),
+            (
+                "level-three-needs-level-two",
+                EngineError::ActivationConditionNotMet,
+            ),
+            (
+                "level-resets-when-it-leaves",
+                EngineError::ActivationConditionNotMet,
+            ),
+            (
+                "opponents-token-is-not-a-legal-target",
+                EngineError::IllegalSelection,
+            ),
+        ] {
+            assert_eq!(play(&card, id).error, Some(error), "{id}");
+        }
+        // (case, observed power, toughness)
+        for (id, power, toughness) in [
+            ("cast-for-two-and-white", 0, 0),
+            ("level-two-does-not-boost", 1, 1),
+            ("level-three-boosts-creature-tokens", 3, 3),
+            ("level-three-skips-nontoken-creatures", 2, 2),
+            ("level-three-skips-opponents-tokens", 1, 1),
+        ] {
+            let snapshot = caretaker_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(
+                (snapshot.permanent_power, snapshot.permanent_toughness),
+                (Some(power), Some(toughness)),
+                "{id}"
+            );
+        }
+        let untargeted = play(&card, "level-two-without-a-token");
+        // No token to target: the level-2 trigger is removed from the stack (CR 603.3d).
+        assert_eq!(
+            (
+                untargeted.error.clone(),
+                untargeted.state.stack.len(),
+                untargeted.tokens("Rabbit Token", 0)
+            ),
+            (None, 0, 0)
+        );
+    }
+
     fn jetmir() -> CardDefinition {
         crate::generated::jetmir_nexus_of_revels::definition().clone()
     }
@@ -3768,6 +4266,7 @@ mod tests {
     #[test]
     fn every_mutation_is_killed() {
         for card in [
+            caretaker(),
             warren(),
             jetmir(),
             henge(),

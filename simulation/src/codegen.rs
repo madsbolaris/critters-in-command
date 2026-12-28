@@ -503,6 +503,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
         Condition::YourTurn => "Condition::YourTurn".into(),
         Condition::SourceWasCast => "Condition::SourceWasCast".into(),
         Condition::OffspringPaid => "Condition::OffspringPaid".into(),
+        Condition::ClassLevelIs(level) => format!("Condition::ClassLevelIs({level})"),
         Condition::OpponentControlsMoreLands => "Condition::OpponentControlsMoreLands".into(),
         Condition::SourceOnBattlefield => "Condition::SourceOnBattlefield".into(),
         Condition::CommanderControlled => "Condition::CommanderControlled".into(),
@@ -611,6 +612,12 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
             "TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter"
         }
         TriggerEvent::EquippedCreatureDies => "TriggerEvent::EquippedCreatureDies",
+        TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn => {
+            "TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn"
+        }
+        TriggerEvent::SourceBecomesClassLevel(level) => {
+            return format!("TriggerEvent::SourceBecomesClassLevel({level})");
+        }
     }
     .into()
 }
@@ -1328,6 +1335,25 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             write_vec(output, indent + 1, "cost", cost, mana_symbol);
             line(output, indent, "},");
         }
+        Effect::GainClassLevel { level } => line(
+            output,
+            indent,
+            &format!("Effect::GainClassLevel {{ level: {level} }},"),
+        ),
+        Effect::CreateTokenCopyOfTarget => {
+            line(output, indent, "Effect::CreateTokenCopyOfTarget,");
+        }
+        Effect::BoostCreatureTokensYouControlAtClassLevel {
+            level,
+            power,
+            toughness,
+        } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostCreatureTokensYouControlAtClassLevel {{ level: {level}, power: {power}, toughness: {toughness} }},"
+            ),
+        ),
         Effect::CreateOneOneTokenCopyOfSource => {
             line(output, indent, "Effect::CreateOneOneTokenCopyOfSource,");
         }

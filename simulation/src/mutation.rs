@@ -515,6 +515,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(the_great_henge_mutations(card));
     mutations.extend(jetmir_mutations(card));
     mutations.extend(warren_warleader_mutations(card));
+    mutations.extend(caretakers_talent_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -804,6 +805,70 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of Caretaker's Talent (`ir::is_caretakers_talent_card`), each killed
+/// by the `statics` family's `caretakers-talent-*` cases: the token-entry draw, the level-up
+/// costs, conditions, and levels, the level-2 copy, and the level-3 token anthem.
+pub fn caretakers_talent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::Condition;
+    let mut mutations = Vec::new();
+    if !crate::ir::is_caretakers_talent_card(card) {
+        return mutations;
+    }
+    let anthem = |level, power, toughness| Effect::BoostCreatureTokensYouControlAtClassLevel {
+        level,
+        power,
+        toughness,
+    };
+    behavioral(&mut mutations, card, "token entry draws two", |card| {
+        card.abilities[0].effects = vec![Effect::DrawCards { amount: 2 }];
+    });
+    behavioral(&mut mutations, card, "no token entry draw", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "level 2 costs {1}", |card| {
+        card.abilities[1].cost = Cost::Mana(vec![ManaSymbol::Generic(1)]);
+    });
+    behavioral(&mut mutations, card, "level 2 at instant speed", |card| {
+        card.abilities[1].activation_condition = Some(Condition::ClassLevelIs(1));
+    });
+    behavioral(&mut mutations, card, "level 2 repeatable", |card| {
+        card.abilities[1].activation_condition = Some(Condition::SorcerySpeed);
+    });
+    behavioral(&mut mutations, card, "level 2 skips to level 3", |card| {
+        card.abilities[1].effects = vec![Effect::GainClassLevel { level: 3 }];
+    });
+    behavioral(&mut mutations, card, "no level 2 copy", |card| {
+        card.abilities[2].effects.clear();
+    });
+    behavioral(&mut mutations, card, "copy at level 3", |card| {
+        if let Some(trigger) = card.abilities[2].trigger.as_mut() {
+            trigger.event = TriggerEvent::SourceBecomesClassLevel(3);
+        }
+    });
+    behavioral(&mut mutations, card, "level 3 costs {2}{W}", |card| {
+        card.abilities[3].cost = Cost::Mana(vec![ManaSymbol::Generic(2), ManaSymbol::White]);
+    });
+    behavioral(&mut mutations, card, "level 3 from level 1", |card| {
+        card.abilities[3].activation_condition = Some(Condition::And(vec![
+            Condition::SorcerySpeed,
+            Condition::ClassLevelIs(1),
+        ]));
+    });
+    behavioral(&mut mutations, card, "anthem at level 2", |card| {
+        card.abilities[4].effects = vec![anthem(2, 2, 2)];
+    });
+    behavioral(&mut mutations, card, "anthem +1/+1", |card| {
+        card.abilities[4].effects = vec![anthem(3, 1, 1)];
+    });
+    behavioral(&mut mutations, card, "anthem without a level", |card| {
+        card.abilities[4].effects = vec![Effect::BoostCreatureTokensYouControl {
+            power: 2,
+            toughness: 2,
+        }];
     });
     mutations
 }

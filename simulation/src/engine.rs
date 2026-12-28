@@ -826,6 +826,14 @@ pub struct GameState {
     /// still that object (XMage `OffspringCondition` reads the source's cost tag).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     offspring_paid: BTreeMap<CardInstanceId, game::ObjectId>,
+    /// Class levels above 1 (CR 716.3), with the battlefield object each applies to: a Class is
+    /// level 1 unless a level-up ability resolved for that object (`Effect::GainClassLevel`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    class_levels: BTreeMap<CardInstanceId, (game::ObjectId, u8)>,
+    /// Once-each-turn triggers (`TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn`)
+    /// that already triggered this turn, per source object; cleared as the turn ends.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    once_per_turn_triggered: BTreeSet<(CardInstanceId, game::ObjectId)>,
     /// Players with protection from everything until their next turn begins (The One Ring,
     /// `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -877,6 +885,8 @@ impl GameState {
             cast_x_values: BTreeMap::new(),
             offspring_spells: BTreeMap::new(),
             offspring_paid: BTreeMap::new(),
+            class_levels: BTreeMap::new(),
+            once_per_turn_triggered: BTreeSet::new(),
             protected_players: BTreeSet::new(),
         }
     }
@@ -2016,6 +2026,59 @@ impl GameState {
                 self.queue_source_triggers(
                     &definition,
                     TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+                    controller,
+                    watcher_id,
+                )?;
+            }
+        }
+        // Caretaker's Talent's "whenever one or more tokens you control enter ... only once each
+        // turn": once per batch, if any entered permanent is a token its controller controls,
+        // and at most once each turn per source object. Panharmonicon's additional trigger
+        // against the once-each-turn limit is not modeled and fails closed.
+        for watcher in &battlefield {
+            let Some(definition) = self.definitions.get(watcher).cloned() else {
+                continue;
+            };
+            if !has_trigger_event(
+                &definition,
+                TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn,
+            ) {
+                continue;
+            }
+            let object = self.game.object(*watcher).map_err(EngineError::Game)?;
+            if object.abilities_removed {
+                continue;
+            }
+            let controller = object.controller.get() as usize;
+            let watcher_object = self
+                .game
+                .card(*watcher)
+                .map_err(EngineError::Game)?
+                .object_id;
+            let watcher_id = self.legacy_object_id(*watcher)?;
+            let mut triggered = false;
+            for card in &entered {
+                if !self.game.is_token(*card) {
+                    continue;
+                }
+                let entered_object = self.game.object(*card).map_err(EngineError::Game)?;
+                if entered_object.controller.get() as usize != controller {
+                    continue;
+                }
+                let entered_id = self.legacy_object_id(*card)?;
+                if self.additional_entry_triggers(controller, entered_id)? > 0 {
+                    return Err(EngineError::UnsupportedTriggerLimit);
+                }
+                triggered = true;
+            }
+            if triggered
+                && self
+                    .once_per_turn_triggered
+                    .insert((*watcher, watcher_object))
+            {
+                self.queue_source_triggers(
+                    &definition,
+                    TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn,
                     controller,
                     watcher_id,
                 )?;
@@ -5275,6 +5338,21 @@ impl GameState {
         selected: &[ObjectId],
         targets: &[ObjectId],
     ) -> Result<(), EngineError> {
+        self.can_activate_from(card, ability_index, controller, None, selected, targets)
+    }
+
+    /// `can_activate` for a known source permanent: activation conditions that read the
+    /// source (a Class's `Condition::ClassLevelIs`) are evaluated against it; without a source
+    /// they fail closed (`UnsupportedCondition`).
+    pub fn can_activate_from(
+        &self,
+        card: &CardDefinition,
+        ability_index: usize,
+        controller: PlayerId,
+        source_id: Option<ObjectId>,
+        selected: &[ObjectId],
+        targets: &[ObjectId],
+    ) -> Result<(), EngineError> {
         if controller >= self.players.len()
             || self
                 .game
@@ -5302,8 +5380,16 @@ impl GameState {
         {
             return Err(EngineError::ActivatedAbilityProhibited);
         }
+        // Only a Class's level condition reads the source here; every other activation
+        // condition keeps its source-free evaluation.
+        let condition_source = source_id.filter(|_| {
+            ability
+                .activation_condition
+                .as_ref()
+                .is_some_and(mentions_class_level)
+        });
         if let Some(condition) = &ability.activation_condition
-            && !self.activation_condition_matches(condition, controller, None)?
+            && !self.activation_condition_matches(condition, controller, condition_source)?
         {
             return Err(EngineError::ActivationConditionNotMet);
         }
@@ -5554,7 +5640,14 @@ impl GameState {
         mana_choice: Option<ColoredMana>,
     ) -> Result<(), EngineError> {
         self.require_no_pending_dies()?;
-        self.can_activate(card, ability_index, controller, selected, targets)?;
+        self.can_activate_from(
+            card,
+            ability_index,
+            controller,
+            Some(source_id),
+            selected,
+            targets,
+        )?;
         if self.modifiers.abilities_removed_from.contains(&source_id) {
             return Err(EngineError::AbilitiesRemoved);
         }
@@ -6199,8 +6292,11 @@ impl GameState {
                 continue;
             }
             if !ability.targets.is_empty() {
+                let caretaker_copy = ability.effects == [Effect::CreateTokenCopyOfTarget]
+                    && ability.targets == [crate::ir::token_you_control_target()];
                 if !crate::ir::is_aura_shards_trigger(ability)
                     && !crate::ir::is_harvestrite_host_trigger(ability)
+                    && !caretaker_copy
                 {
                     return Err(EngineError::UnsupportedTarget);
                 }
@@ -6583,6 +6679,16 @@ impl GameState {
                     .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
                 let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
                 Ok(self.cast_permanents.get(&card) == Some(&object))
+            }
+            // A Class's level (CR 716.3): level 1 unless a level-up resolved for this object.
+            Condition::ClassLevelIs(level) => {
+                let Some(source_id) = source_id else {
+                    return Err(EngineError::UnsupportedCondition);
+                };
+                let card = self
+                    .registered_card_on_battlefield(source_id)
+                    .ok_or(EngineError::UnknownPermanent)?;
+                Ok(self.class_level(card)? == *level)
             }
             // "If its offspring cost was paid": the source is still the battlefield object a
             // resolving spell cast with its offspring cost became.
@@ -7780,27 +7886,7 @@ impl GameState {
         let target = self
             .registered_card_on_battlefield(object.targets[0])
             .ok_or(EngineError::UnknownPermanent)?;
-        if x > 0 {
-            if self.face_restore.contains_key(&target) || self.gained_restore.contains_key(&target)
-            {
-                return Err(EngineError::UnsupportedTokenCopy);
-            }
-            if let Some(definition) = self.token_definitions.get(&target).cloned() {
-                for created in self.create_tokens_returning(&definition, x, controller)? {
-                    self.events.push(Event::TokenCopyCreated(created, target));
-                }
-            } else {
-                let definition = self
-                    .definitions
-                    .get(&target)
-                    .ok_or(EngineError::MissingDefinition)?
-                    .clone();
-                let colors = self.color_overrides.get(&target).cloned();
-                for _ in 0..x {
-                    self.create_token_copy(target, definition.clone(), colors.clone(), controller)?;
-                }
-            }
-        }
+        self.create_token_copies_of(target, x, controller)?;
         let player = game::PlayerId::new(controller as u32);
         let mut tokens = Vec::new();
         for card in self.game.cards_in(game::Zone::Battlefield) {
@@ -8002,6 +8088,7 @@ impl GameState {
         self.attacking.clear();
         self.blocking.clear();
         self.ability_resolutions_this_turn.clear();
+        self.once_per_turn_triggered.clear();
         // Conditional mana empties with the pool (CR 500.4).
         for player in &mut self.players {
             player.conditional_mana.clear();
@@ -8307,6 +8394,27 @@ impl GameState {
                             && *source_id != permanent_id
                         {
                             tribal_boosts.push((*power, *toughness));
+                        }
+                        continue;
+                    }
+                    // Caretaker's Talent level 3 (layer 7c): creature tokens its controller
+                    // controls, while the Class is at least that level.
+                    if let Effect::BoostCreatureTokensYouControlAtClassLevel {
+                        level,
+                        power,
+                        toughness,
+                    } = effect
+                    {
+                        let leveled = match self.registered_card_on_battlefield(*source_id) {
+                            Some(card) => self.class_level(card)? >= *level,
+                            None => false,
+                        };
+                        if leveled
+                            && !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                            && permanent.token
+                        {
+                            creature_boosts.push((*power, *toughness));
                         }
                         continue;
                     }
@@ -9164,6 +9272,16 @@ impl GameState {
         if object.effects.contains(&Effect::CreateXTokenCopiesOfTarget) {
             return self.resolve_for_the_common_good(object);
         }
+        // Caretaker's Talent's level 2 trigger: its target is legal (checked above).
+        if object.effects == [Effect::CreateTokenCopyOfTarget] {
+            let [target] = object.targets.as_slice() else {
+                return Err(EngineError::UnsupportedTarget);
+            };
+            let target = self
+                .registered_card_on_battlefield(*target)
+                .ok_or(EngineError::UnknownPermanent)?;
+            return self.create_token_copies_of(target, 1, object.controller);
+        }
         // Harvestrite Host's ability has started resolving (its target is legal): count it
         // (XMage `AbilityResolvedWatcher`, per source object, reset at end of turn).
         if object.effects.iter().any(|effect| {
@@ -9287,6 +9405,50 @@ impl GameState {
             .map_err(EngineError::Game)?;
         self.events
             .push(Event::EquipmentAttached(equipment, creature));
+        Ok(())
+    }
+
+    /// The class level of a battlefield Class (CR 716.3): 1 unless a level-up ability resolved
+    /// for its current object.
+    fn class_level(&self, card: CardInstanceId) -> Result<u8, EngineError> {
+        let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+        Ok(match self.class_levels.get(&card) {
+            Some((recorded, level)) if *recorded == object => *level,
+            _ => 1,
+        })
+    }
+
+    /// Create `count` token copies of the battlefield permanent `target` in one creation (a
+    /// token made from a `TokenDefinition` is created again, so a token doubler doubles the
+    /// batch once; a token copy of a card is copied from its definition, failing closed under a
+    /// doubler; a permanent with a temporarily rewritten definition fails closed).
+    fn create_token_copies_of(
+        &mut self,
+        target: CardInstanceId,
+        count: u16,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        if count == 0 {
+            return Ok(());
+        }
+        if self.face_restore.contains_key(&target) || self.gained_restore.contains_key(&target) {
+            return Err(EngineError::UnsupportedTokenCopy);
+        }
+        if let Some(definition) = self.token_definitions.get(&target).cloned() {
+            for created in self.create_tokens_returning(&definition, count, controller)? {
+                self.events.push(Event::TokenCopyCreated(created, target));
+            }
+        } else {
+            let definition = self
+                .definitions
+                .get(&target)
+                .ok_or(EngineError::MissingDefinition)?
+                .clone();
+            let colors = self.color_overrides.get(&target).cloned();
+            for _ in 0..count {
+                self.create_token_copy(target, definition.clone(), colors.clone(), controller)?;
+            }
+        }
         Ok(())
     }
 
@@ -10945,6 +11107,7 @@ impl GameState {
                 | Effect::BoostCreatureTokensYouControl { .. }
                 | Effect::EntersWithXPlusOneCounters
                 | Effect::OffspringCost { .. }
+                | Effect::BoostCreatureTokensYouControlAtClassLevel { .. }
                 | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
                 | Effect::BoostEquippedCreature { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
@@ -11057,6 +11220,7 @@ impl GameState {
                 // For the Common Good's effects resolve only together, with its X and target
                 // (`resolve_for_the_common_good`); anywhere else they fail closed.
                 Effect::CreateXTokenCopiesOfTarget
+                | Effect::CreateTokenCopyOfTarget
                 | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
                 | Effect::GainLifePerControlledToken
                 // A static grant (`granted_abilities`), never resolved.
@@ -11069,6 +11233,31 @@ impl GameState {
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {
                     self.copy_each_controlled_token(controller)?;
+                }
+                // A Class's level-up (CR 716.2a): a Class that left the battlefield (or became a
+                // new object) gains nothing; otherwise it becomes that level and its "when this
+                // Class becomes level N" triggers.
+                Effect::GainClassLevel { level } => {
+                    let Some(card) = self.registered_card_on_battlefield(source_id) else {
+                        continue;
+                    };
+                    let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                    self.class_levels.insert(card, (object, *level));
+                    let definition = self
+                        .definitions
+                        .get(&card)
+                        .ok_or(EngineError::MissingDefinition)?
+                        .clone();
+                    let permanent = self.game.object(card).map_err(EngineError::Game)?;
+                    if !permanent.abilities_removed {
+                        let owner = permanent.controller.get() as usize;
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::SourceBecomesClassLevel(*level),
+                            owner,
+                            source_id,
+                        )?;
+                    }
                 }
                 // Offspring: a 1/1 token copy of the source permanent's copiable values. A source
                 // that left the battlefield (its last known information) fails closed.
@@ -13062,12 +13251,25 @@ fn definition_colors(definition: &CardDefinition) -> Vec<Color> {
     colors
 }
 
+/// Whether an activation condition reads a Class's level (`Condition::ClassLevelIs`).
+fn mentions_class_level(condition: &Condition) -> bool {
+    match condition {
+        Condition::ClassLevelIs(_) => true,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            conditions.iter().any(mentions_class_level)
+        }
+        Condition::Not(condition) => mentions_class_level(condition),
+        _ => false,
+    }
+}
+
 /// Effects that act on the stack object's captured target.
 fn effect_uses_target(effect: &Effect) -> bool {
     matches!(
         effect,
         Effect::UntapTarget
             | Effect::CreateXTokenCopiesOfTarget
+            | Effect::CreateTokenCopyOfTarget
             | Effect::GainAbilityTarget { .. }
             | Effect::DealDamageToTarget { .. }
             | Effect::ReturnFromGraveyardToHandTarget
@@ -13545,6 +13747,9 @@ pub enum EngineError {
     UnsupportedDiesTrigger,
     /// A token copy in a shape the engine does not model (a copied eternalize ability).
     UnsupportedTokenCopy,
+    /// A once-each-turn trigger would trigger an additional time (Panharmonicon); how the
+    /// limit counts the additional instance is not modeled.
+    UnsupportedTriggerLimit,
     /// An effect or intervening-if reads its source permanent (its counters, or whether it was
     /// cast), but the source left the battlefield: its last known information is not modeled.
     UnsupportedSourceLastKnownInformation,

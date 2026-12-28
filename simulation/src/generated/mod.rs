@@ -26,6 +26,7 @@ pub mod brushland;
 pub mod burgeoning;
 pub mod burrowguard_mentor;
 pub mod cabaretti_charm;
+pub mod caretakers_talent;
 pub mod cavern_of_souls;
 pub mod chaos_warp;
 pub mod chord_of_calling;

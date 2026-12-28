@@ -49,6 +49,16 @@
 //!   `EnduringGlimmerTriggeredAbility` (dies, if it was a creature, return it as an enchantment:
 //!   `Condition::SourceWasCreature`, `Effect::ReturnDiedSourceAsEnchantment`;
 //!   `ir::is_enduring_vitality_card`).
+//! - Caretaker's Talent ({2}{W} Class enchantment): `EntersBattlefieldOneOrMoreTriggeredAbility(
+//!   DrawCardSourceControllerEffect(1), FILTER_PERMANENT_TOKENS, TargetController.YOU)
+//!   .setTriggersLimitEachTurn(1)` (`TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn`),
+//!   `ClassLevelAbility(2, "{W}")` / `ClassLevelAbility(3, "{3}{W}")` (sorcery-speed level-ups,
+//!   `Condition::ClassLevelIs`, `Effect::GainClassLevel`), `BecomesClassLevelTriggeredAbility(
+//!   CreateTokenCopyTargetEffect(), 2)` targeting a token you control
+//!   (`Effect::CreateTokenCopyOfTarget`), and `GainClassAbilitySourceEffect(BoostControlledEffect(
+//!   2, 2, WhileOnBattlefield, FILTER_CREATURE_TOKENS), 3)`
+//!   (`Effect::BoostCreatureTokensYouControlAtClassLevel`; `ir::is_caretakers_talent_card`). The
+//!   `ClassReminderAbility` is reminder text only.
 //! - Warren Warleader ({2}{W}{W} 4/4 Rabbit Knight): `OffspringAbility("{2}")` (optional
 //!   additional cost, `Effect::OffspringCost`; ETB if paid, `Condition::OffspringPaid`,
 //!   `Effect::CreateOneOneTokenCopyOfSource`) and `AttacksWithCreaturesTriggeredAbility(
@@ -94,7 +104,25 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 22] = [
+const PINNED: [Pinned; 23] = [
+    Pinned {
+        class: "CaretakersTalent",
+        name: "Caretaker's Talent",
+        sha256: "913dc5d9a4ef1b373bac778f243826471a1f3e7e024851b4ee9968d96809d5e5",
+        constructors: &[
+            "ClassReminderAbility",
+            "EntersBattlefieldOneOrMoreTriggeredAbility",
+            "DrawCardSourceControllerEffect",
+            "ClassLevelAbility",
+            "BecomesClassLevelTriggeredAbility",
+            "CreateTokenCopyTargetEffect",
+            "TargetPermanent",
+            "FilterControlledPermanent",
+            "SimpleStaticAbility",
+            "GainClassAbilitySourceEffect",
+            "BoostControlledEffect",
+        ],
+    },
     Pinned {
         class: "WarrenWarleader",
         name: "Warren Warleader",
@@ -486,6 +514,60 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "CaretakersTalent" {
+        let triggered = |event, targets, effects| Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets,
+            effects,
+        };
+        let level_up = |from: u8, cost| Ability {
+            kind: AbilityKind::Activated,
+            trigger: None,
+            activation_condition: Some(crate::ir::Condition::And(vec![
+                crate::ir::Condition::SorcerySpeed,
+                crate::ir::Condition::ClassLevelIs(from),
+            ])),
+            cost: Cost::Mana(cost),
+            targets: vec![],
+            effects: vec![Effect::GainClassLevel { level: from + 1 }],
+        };
+        card.abilities = vec![
+            triggered(
+                TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn,
+                vec![],
+                vec![Effect::DrawCards { amount: 1 }],
+            ),
+            level_up(1, vec![crate::ir::ManaSymbol::White]),
+            triggered(
+                TriggerEvent::SourceBecomesClassLevel(2),
+                vec![crate::ir::token_you_control_target()],
+                vec![Effect::CreateTokenCopyOfTarget],
+            ),
+            level_up(
+                2,
+                vec![
+                    crate::ir::ManaSymbol::Generic(3),
+                    crate::ir::ManaSymbol::White,
+                ],
+            ),
+            plain_static(Effect::BoostCreatureTokensYouControlAtClassLevel {
+                level: 3,
+                power: 2,
+                toughness: 2,
+            }),
+        ];
+        if !crate::ir::is_caretakers_talent_card(&card) {
+            bail!("Caretaker's Talent's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

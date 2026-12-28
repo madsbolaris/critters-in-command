@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 98,
-  "unsupported_cards": 2,
+  "supported_cards": 99,
+  "unsupported_cards": 1,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -903,9 +903,153 @@
     {
       "name": "Caretaker's Talent",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Caretaker's Talent",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [
+          {
+            "Named": "CLASS"
+          }
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "OneOrMoreControlledTokensEnterOncePerTurn",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": {
+              "And": [
+                "SorcerySpeed",
+                {
+                  "ClassLevelIs": 1
+                }
+              ]
+            },
+            "cost": {
+              "Mana": [
+                "White"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "GainClassLevel": {
+                  "level": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": {
+                "SourceBecomesClassLevel": 2
+              },
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": true,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CreateTokenCopyOfTarget"
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": {
+              "And": [
+                "SorcerySpeed",
+                {
+                  "ClassLevelIs": 2
+                }
+              ]
+            },
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 3
+                },
+                "White"
+              ]
+            },
+            "targets": [],
+            "effects": [
+              {
+                "GainClassLevel": {
+                  "level": 3
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostCreatureTokensYouControlAtClassLevel": {
+                  "level": 3,
+                  "power": 2,
+                  "toughness": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Cavern of Souls",

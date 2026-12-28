@@ -1,0 +1,76 @@
+{
+  "card": "Caretaker's Talent",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "token-entry-draws-a-card",
+      "method": "tokenEntryDrawsACard",
+      "semantics": [
+        "two Soldier tokens entering at once under your control draw exactly one card"
+      ]
+    },
+    {
+      "id": "only-once-each-turn",
+      "method": "onlyOnceEachTurn",
+      "semantics": [
+        "a second batch of tokens entering in the same turn draws nothing more"
+      ]
+    },
+    {
+      "id": "again-next-turn",
+      "method": "againNextTurn",
+      "semantics": [
+        "the draw triggers again in a later turn"
+      ]
+    },
+    {
+      "id": "nontoken-creature-does-not-draw",
+      "method": "nontokenCreatureDoesNotDraw",
+      "semantics": [
+        "a nontoken creature entering draws nothing"
+      ]
+    },
+    {
+      "id": "opponents-tokens-do-not-draw",
+      "method": "opponentsTokensDoNotDraw",
+      "semantics": [
+        "an opponent's tokens entering do not draw you a card"
+      ]
+    },
+    {
+      "id": "level-two-copies-target-token",
+      "method": "levelTwoCopiesTargetToken",
+      "semantics": [
+        "{W}: level 2 creates a token copy of the target token you control; the copy entering the same turn does not draw again"
+      ]
+    },
+    {
+      "id": "level-two-copy-draws-next-turn",
+      "method": "levelTwoCopyDrawsNextTurn",
+      "semantics": [
+        "leveling to 2 on a later turn: the copy entering draws a card"
+      ]
+    },
+    {
+      "id": "level-two-does-not-boost",
+      "method": "levelTwoDoesNotBoost",
+      "semantics": [
+        "at level 2 creature tokens are not boosted"
+      ]
+    },
+    {
+      "id": "level-three-boosts-creature-tokens",
+      "method": "levelThreeBoostsCreatureTokens",
+      "semantics": [
+        "{3}{W}: level 3: creature tokens you control get +2/+2; a nontoken creature does not"
+      ]
+    },
+    {
+      "id": "parallel-lives-doubles-the-copy",
+      "method": "parallelLivesDoublesTheCopy",
+      "semantics": [
+        "with Parallel Lives the level-2 copy creates two tokens"
+      ]
+    }
+  ]
+}

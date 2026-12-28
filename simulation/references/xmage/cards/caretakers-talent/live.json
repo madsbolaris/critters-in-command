@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "913dc5d9a4ef1b373bac778f243826471a1f3e7e024851b4ee9968d96809d5e5",
+  "adapter_source_sha256": "0b109fcae823b8d2121bea82f2af2070864e35300e5415ad3e4d9bcadf989e55",
+  "prompt_sha256": "8fa1714e6777656f408227f7b9b94c634f3f15ca205118622b176ce36fc2338f",
+  "scenarios": {
+    "token-entry-draws-a-card": {
+      "method": "tokenEntryDrawsACard",
+      "status": "passed",
+      "semantics": [
+        "two Soldier tokens entering at once under your control draw exactly one card"
+      ]
+    },
+    "only-once-each-turn": {
+      "method": "onlyOnceEachTurn",
+      "status": "passed",
+      "semantics": [
+        "a second batch of tokens entering in the same turn draws nothing more"
+      ]
+    },
+    "again-next-turn": {
+      "method": "againNextTurn",
+      "status": "passed",
+      "semantics": [
+        "the draw triggers again in a later turn"
+      ]
+    },
+    "nontoken-creature-does-not-draw": {
+      "method": "nontokenCreatureDoesNotDraw",
+      "status": "passed",
+      "semantics": [
+        "a nontoken creature entering draws nothing"
+      ]
+    },
+    "opponents-tokens-do-not-draw": {
+      "method": "opponentsTokensDoNotDraw",
+      "status": "passed",
+      "semantics": [
+        "an opponent's tokens entering do not draw you a card"
+      ]
+    },
+    "level-two-copies-target-token": {
+      "method": "levelTwoCopiesTargetToken",
+      "status": "passed",
+      "semantics": [
+        "{W}: level 2 creates a token copy of the target token you control; the copy entering the same turn does not draw again"
+      ]
+    },
+    "level-two-copy-draws-next-turn": {
+      "method": "levelTwoCopyDrawsNextTurn",
+      "status": "passed",
+      "semantics": [
+        "leveling to 2 on a later turn: the copy entering draws a card"
+      ]
+    },
+    "level-two-does-not-boost": {
+      "method": "levelTwoDoesNotBoost",
+      "status": "passed",
+      "semantics": [
+        "at level 2 creature tokens are not boosted"
+      ]
+    },
+    "level-three-boosts-creature-tokens": {
+      "method": "levelThreeBoostsCreatureTokens",
+      "status": "passed",
+      "semantics": [
+        "{3}{W}: level 3: creature tokens you control get +2/+2; a nontoken creature does not"
+      ]
+    },
+    "parallel-lives-doubles-the-copy": {
+      "method": "parallelLivesDoublesTheCopy",
+      "status": "passed",
+      "semantics": [
+        "with Parallel Lives the level-2 copy creates two tokens"
+      ]
+    }
+  }
+}

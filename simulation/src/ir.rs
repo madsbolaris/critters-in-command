@@ -264,6 +264,17 @@ pub enum TriggerEvent {
     /// stays on the battlefield with its abilities; the trigger is controlled by the
     /// Equipment's controller. Only valid in Skullclamp's shape (`is_skullclamp_card`).
     EquippedCreatureDies,
+    /// "Whenever one or more tokens you control enter, ... This ability triggers only once each
+    /// turn." (XMage `EntersBattlefieldOneOrMoreTriggeredAbility(effect,
+    /// FILTER_PERMANENT_TOKENS, TargetController.YOU).setTriggersLimitEachTurn(1)`): once per
+    /// batch of permanents entering at the same time, if any of them is a token its controller
+    /// controls right after entering, and at most once each turn per source object. Only valid
+    /// in Caretaker's Talent's shape (`is_caretakers_talent_card`).
+    OneOrMoreControlledTokensEnterOncePerTurn,
+    /// "When this Class becomes level N" (XMage `BecomesClassLevelTriggeredAbility(effect, N)`):
+    /// the source Class's level-up ability resolved, making it level N. Only valid in
+    /// Caretaker's Talent's shape (`is_caretakers_talent_card`).
+    SourceBecomesClassLevel(u8),
     /// A Saga's chapter ability (CR 714.2b, XMage `ChapterTriggeredAbility`): triggers when
     /// lore counters are put on the source and their number goes from below `chapter` to
     /// `chapter` or more. Only valid in Urza's Saga's shape (`is_urzas_saga_card`).
@@ -494,6 +505,12 @@ pub enum Condition {
     /// once true as the trigger is queued it stays true on resolution. Only valid as the
     /// intervening-if of Warren Warleader's offspring trigger (`is_warren_warleader_card`).
     OffspringPaid,
+    /// "Level N" activation restriction of a Class's level-up ability (XMage
+    /// `ClassLevelAbility(N, cost)`: activatable only if the Class is level N-1, CR 716.2a): the
+    /// source permanent's current class level is exactly this value. A Class is level 1 unless
+    /// a level-up ability resolved for that object (CR 716.3). Only valid in Caretaker's
+    /// Talent's shape (`is_caretakers_talent_card`).
+    ClassLevelIs(u8),
     /// "If an opponent controls more lands than you" (XMage `OpponentControlsMoreCondition(
     /// StaticFilters.FILTER_LANDS)`): some opponent of the controller controls more permanents
     /// whose current card types include land than the controller does, counted at check time.
@@ -1290,6 +1307,29 @@ pub enum Effect {
     /// controls that are attacking) is fixed on resolution (CR 611.2c). Only valid in Warren
     /// Warleader's "whenever you attack" second mode (`is_warren_warleader_card`).
     BoostAttackingCreaturesYouControlUntilEndOfTurn {
+        power: i32,
+        toughness: i32,
+    },
+    /// A Class's level-up resolution (XMage `ClassLevelAbility`'s `SetClassLevelEffect`, CR
+    /// 716.2a): the source permanent becomes level `level` (if it is still that object), then
+    /// its "when this Class becomes level `level`" triggers. Only valid in Caretaker's Talent's
+    /// shape (`is_caretakers_talent_card`).
+    GainClassLevel {
+        level: u8,
+    },
+    /// "Create a token that's a copy of target token you control" (XMage
+    /// `CreateTokenCopyTargetEffect()`): one token copy of the target's copiable values (a
+    /// token made from a `TokenDefinition` is created again, so a doubler applies; a copy of a
+    /// card's definition under a doubler fails closed). Only valid in Caretaker's Talent's level
+    /// 2 trigger (`is_caretakers_talent_card`).
+    CreateTokenCopyOfTarget,
+    /// "Creature tokens you control get +`power`/+`toughness`" gained at class level `level`
+    /// (XMage `GainClassAbilitySourceEffect(BoostControlledEffect(power, toughness,
+    /// WhileOnBattlefield, FILTER_CREATURE_TOKENS), level)`, layer 7c): applies only while the
+    /// source Class is level `level` or higher. Only valid in Caretaker's Talent's shape
+    /// (`is_caretakers_talent_card`).
+    BoostCreatureTokensYouControlAtClassLevel {
+        level: u8,
         power: i32,
         toughness: i32,
     },
@@ -4387,6 +4427,107 @@ pub fn is_warren_warleader_part(ability: &Ability) -> bool {
             .is_some_and(|trigger| trigger.condition == Some(Condition::OffspringPaid))
 }
 
+/// Caretaker's Talent's "token you control" target (XMage `FilterControlledPermanent` +
+/// `TokenPredicate.TRUE`, one permanent).
+pub fn token_you_control_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::You);
+    target.filter.token = Some(true);
+    target
+}
+
+/// Caretaker's Talent: a {2}{W} Class enchantment whose abilities are exactly, in XMage's order
+/// (the reminder ability omitted): "Whenever one or more tokens you control enter, draw a card.
+/// This ability triggers only once each turn."; "{W}: Level 2"; "When this Class becomes level
+/// 2, create a token that's a copy of target token you control."; "{3}{W}: Level 3"; and level
+/// 3's "Creature tokens you control get +2/+2."
+pub fn is_caretakers_talent_card(card: &CardDefinition) -> bool {
+    let level_up = |ability: &Ability, cost: Vec<ManaSymbol>, from: u8| {
+        ability.kind == AbilityKind::Activated
+            && ability.trigger.is_none()
+            && ability.activation_condition
+                == Some(Condition::And(vec![
+                    Condition::SorcerySpeed,
+                    Condition::ClassLevelIs(from),
+                ]))
+            && ability.cost == Cost::Mana(cost)
+            && ability.targets.is_empty()
+            && ability.effects == [Effect::GainClassLevel { level: from + 1 }]
+    };
+    let triggered = |ability: &Ability, event: TriggerEvent| {
+        ability.kind == AbilityKind::Triggered
+            && ability.trigger
+                == Some(Trigger {
+                    event,
+                    condition: None,
+                    scope: TriggerScope::Controller,
+                })
+            && ability.activation_condition.is_none()
+            && ability.cost == Cost::None
+    };
+    card.name == "Caretaker's Talent"
+        && card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Named("CLASS".into())]
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::White]
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [draw, level2, copy, level3, anthem]
+                if triggered(draw, TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn)
+                    && draw.targets.is_empty()
+                    && draw.effects == [Effect::DrawCards { amount: 1 }]
+                    && level_up(level2, vec![ManaSymbol::White], 1)
+                    && triggered(copy, TriggerEvent::SourceBecomesClassLevel(2))
+                    && copy.targets == [token_you_control_target()]
+                    && copy.effects == [Effect::CreateTokenCopyOfTarget]
+                    && level_up(
+                        level3,
+                        vec![ManaSymbol::Generic(3), ManaSymbol::White],
+                        2,
+                    )
+                    && is_plain_static_ability(
+                        anthem,
+                        &Effect::BoostCreatureTokensYouControlAtClassLevel {
+                            level: 3,
+                            power: 2,
+                            toughness: 2,
+                        },
+                    )
+        )
+}
+
+/// Whether the ability carries a part only Caretaker's Talent may have.
+pub fn is_caretakers_talent_part(ability: &Ability) -> bool {
+    fn condition_part(condition: &Condition) -> bool {
+        match condition {
+            Condition::ClassLevelIs(_) => true,
+            Condition::And(conditions) | Condition::Or(conditions) => {
+                conditions.iter().any(condition_part)
+            }
+            Condition::Not(condition) => condition_part(condition),
+            _ => false,
+        }
+    }
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::GainClassLevel { .. }
+                | Effect::CreateTokenCopyOfTarget
+                | Effect::BoostCreatureTokensYouControlAtClassLevel { .. }
+        )
+    }) || ability.trigger.as_ref().is_some_and(|trigger| {
+        matches!(
+            trigger.event,
+            TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn
+                | TriggerEvent::SourceBecomesClassLevel(_)
+        ) || trigger.condition.as_ref().is_some_and(condition_part)
+    }) || ability
+        .activation_condition
+        .as_ref()
+        .is_some_and(condition_part)
+}
+
 /// Whether the ability carries a part only Jetmir may have: its tiered anthem or any double
 /// strike keyword.
 pub fn is_jetmir_part(ability: &Ability) -> bool {
@@ -6906,6 +7047,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
     }
+    if is_caretakers_talent_part(ability) && !is_caretakers_talent_card(card) {
+        return Err("class levels, level-gated token anthems, once-each-turn token-entry draws, and token copies of a target token require exactly Caretaker's Talent's card shape".into());
+    }
     if is_warren_warleader_part(ability) && !is_warren_warleader_card(card) {
         return Err("offspring costs and triggers, tapped-and-attacking tokens, and attacking-creature boosts require exactly Warren Warleader's card shape".into());
     }
@@ -8768,11 +8912,18 @@ fn validate_phase_channel_aura_parts(
         });
     let etali_transform = is_etali_transform_ability(ability) && is_etali_card(card);
     let vitalize = is_vitalize_spell(ability) && card.card_types == [CardType::Instant];
+    // Caretaker's Talent's level-ups are sorcery-speed (CR 716.2a); the card shape pins them.
+    let class_level_up = is_caretakers_talent_card(card)
+        && ability
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::GainClassLevel { .. }));
     if assault_parts
         && !is_aggravated_assault_ability(ability)
         && !is_flail_fanatic_sorcery_activation(card, ability)
         && !etali_transform
         && !vitalize
+        && !class_level_up
     {
         return Err("sorcery-speed activation, untap-all-creatures, and additional combat-and-main-phase require exactly Aggravated Assault's shape: an untargeted activated ability with a mana cost, activated only as a sorcery, that untaps all creatures you control then adds an additional combat phase followed by an additional main phase".into());
     }

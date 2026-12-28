@@ -269,3 +269,34 @@ real rule, count the card toward the compile, no waiver needed.
   - Removal cost: small-medium - let `create_token_copy` create
     `token_multiplier` copies (one creation event, CR 111.1/614.1) and
     re-verify Second Harvest / For the Common Good live cases under doublers.
+
+- **Caretaker's Talent** (`references/xmage/cards/caretakers-talent/`). Class
+  levels (CR 716) are a per-object record `GameState::class_levels` (level 1
+  unless a level-up resolved for that battlefield object; a Class that leaves
+  and returns is level 1 again). Level-ups are sorcery-speed activated
+  abilities gated by `Condition::ClassLevelIs(n-1)`, evaluated against the
+  source permanent (`GameState::can_activate_from`). Becoming level 2 queues
+  the targeted copy trigger (no token to target: the trigger is removed, CR
+  603.3d); level 3's +2/+2 applies in layer 7c while the record says level 3.
+  The draw is once per batch of entering permanents containing a token its
+  controller controls, at most once each turn per source object. Not an
+  approximation; two paths fail closed:
+  the once-each-turn draw when Panharmonicon would add a trigger instance
+  (how XMage's per-turn limit counts the extra instance is not modeled;
+  `UnsupportedTriggerLimit`), and the level-2 copy of a token that is itself a
+  copy of a card (e.g. Warren Warleader's offspring) under a token doubler
+  (`UnsupportedTokenCopy`, shared with Second Harvest / For the Common Good).
+  - Location: `engine.rs` (`Effect::GainClassLevel`,
+    `Effect::CreateTokenCopyOfTarget`,
+    `TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn`,
+    `create_token_copies_of`). The goldfish runtime fails closed on all three
+    Class effects and on `Condition::ClassLevelIs` (validate_runtime_effect /
+    validate_runtime_condition).
+  - Skew: none silently; Panharmonicon + Caretaker's Talent with a token entry
+    stops with an error.
+  - Size: Baylen runs Panharmonicon, so the draw + Panharmonicon line is
+    realistic once the goldfish runtime supports this card.
+  - Removal cost: small - establish how XMage's `TriggersLimitEachTurn`
+    counts a Panharmonicon additional instance (live case: Panharmonicon +
+    Caretaker's Talent + a token entering, count draws), model exactly that,
+    and keep the live case.

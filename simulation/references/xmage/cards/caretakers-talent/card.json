@@ -1,0 +1,12 @@
+{
+  "name": "Caretaker's Talent",
+  "slug": "caretakers-talent",
+  "xmage_class": "CaretakersTalent",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "913dc5d9a4ef1b373bac778f243826471a1f3e7e024851b4ee9968d96809d5e5",
+  "generated_module": "caretakers_talent",
+  "adapter_class": "CicGeneratedCaretakersTalentTest"
+}
