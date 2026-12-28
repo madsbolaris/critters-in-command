@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 95,
-  "unsupported_cards": 5,
+  "supported_cards": 96,
+  "unsupported_cards": 4,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -5863,9 +5863,79 @@
     {
       "name": "The Great Henge",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed this.addAbility constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "The Great Henge",
+        "mana_cost": [
+          {
+            "Generic": 7
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ReduceSourceSpellCostByGreatestControlledPower"
+            ]
+          },
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "Green",
+                  "amount": 2
+                }
+              },
+              {
+                "ChangeLife": {
+                  "player": "Controller",
+                  "amount": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "NontokenCreatureEntersUnderYourControl",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "PutPlusOneCounterOnEnteredPermanent",
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Three Tree City",

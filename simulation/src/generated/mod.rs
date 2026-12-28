@@ -147,6 +147,7 @@ pub mod sylvan_library;
 pub mod taiga;
 pub mod talisman_of_dominance;
 pub mod temple_garden;
+pub mod the_great_henge;
 pub mod the_immortal_sun;
 pub mod the_mightstone_and_weakstone;
 pub mod the_one_ring;

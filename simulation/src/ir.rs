@@ -276,6 +276,15 @@ pub enum TriggerEvent {
     /// entering permanent's card types are read right after it entered. Only valid in Impact
     /// Tremors' shape (`is_impact_tremors_card`).
     CreatureEntersUnderYourControl,
+    /// "Whenever a nontoken creature you control enters" (The Great Henge: XMage
+    /// `EntersBattlefieldControlledTriggeredAbility(Zone.BATTLEFIELD, effect,
+    /// StaticFilters.FILTER_CREATURE_NON_TOKEN, false, SetTargetPointer.PERMANENT)`): triggers
+    /// once per nontoken creature that enters under the source's controller's control
+    /// (including creatures entering simultaneously with the source, CR 603.6a); the entering
+    /// permanent's card types are read right after it entered, and the trigger refers to that
+    /// permanent (`Effect::PutPlusOneCounterOnEnteredPermanent`). Only valid in The Great
+    /// Henge's shape (`is_the_great_henge_card`).
+    NontokenCreatureEntersUnderYourControl,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1226,6 +1235,21 @@ pub enum Effect {
     /// (layer 4; `ObjectState::returned_as_enchantment`). Only valid as Enduring Vitality's dies
     /// trigger (`is_enduring_vitality_card`).
     ReturnDiedSourceAsEnchantment,
+    /// "This spell costs {X} less to cast, where X is the greatest power among creatures you
+    /// control." (The Great Henge's card-local `TheGreatHengeCostReductionEffect`, a
+    /// `SimpleStaticAbility(Zone.ALL, ...)` `CostModificationEffectImpl(REDUCE_COST)` with
+    /// `GreatestAmongPermanentsValue.POWER_CONTROLLED_CREATURES`): while casting the source
+    /// card as a spell, its generic cost is reduced by the greatest current power (after every
+    /// continuous effect; 0 if negative or no creature) among creatures its caster controls.
+    /// Never reduces colored symbols. Only valid in The Great Henge's shape
+    /// (`is_the_great_henge_card`).
+    ReduceSourceSpellCostByGreatestControlledPower,
+    /// "Put a +1/+1 counter on it" (The Great Henge: `AddCountersTargetEffect(P1P1)` with the
+    /// target pointer set to the entered permanent): one +1/+1 counter on the permanent whose
+    /// entering triggered the ability, if it is still on the battlefield as that object (CR
+    /// 400.7); otherwise nothing. Only valid as the first effect of The Great Henge's
+    /// `NontokenCreatureEntersUnderYourControl` trigger (`is_the_great_henge_trigger`).
+    PutPlusOneCounterOnEnteredPermanent,
     /// "Then tokens you control gain indestructible until your next turn."
     /// (`GainAbilityControlledEffect(IndestructibleAbility, Duration.UntilYourNextTurn,
     /// FILTER_PERMANENT_TOKENS)`): the affected tokens are fixed on resolution (CR 611.2c), and
@@ -4193,6 +4217,86 @@ pub fn is_enduring_vitality_part(ability: &Ability) -> bool {
         || ability.activation_condition == Some(Condition::SourceWasCreature)
 }
 
+/// The Great Henge's "{T}: Add {G}{G}. You gain 2 life." (XMage `SimpleManaAbility(Zone.
+/// BATTLEFIELD, Mana.GreenMana(2), TapSourceCost)` + `GainLifeEffect(2)`).
+pub fn the_great_henge_mana_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![
+            Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 2,
+            },
+            Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount: 2,
+            },
+        ],
+    }
+}
+
+/// The Great Henge's "Whenever a nontoken creature you control enters, put a +1/+1 counter on
+/// it and draw a card.": an unconditional, controller-scoped, targetless, cost-free trigger on
+/// `NontokenCreatureEntersUnderYourControl` whose effects are exactly the counter on the
+/// entered permanent, then drawing one card.
+pub fn is_the_great_henge_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::NontokenCreatureEntersUnderYourControl,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                Effect::PutPlusOneCounterOnEnteredPermanent,
+                Effect::DrawCards { amount: 1 },
+            ]
+}
+
+/// The Great Henge: a legendary {7}{G}{G} artifact with no subtypes whose abilities are exactly
+/// the plain static `ReduceSourceSpellCostByGreatestControlledPower`,
+/// `the_great_henge_mana_ability`, and `is_the_great_henge_trigger`.
+pub fn is_the_great_henge_card(card: &CardDefinition) -> bool {
+    card.name == "The Great Henge"
+        && card.card_types == [CardType::Artifact]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(7), ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [reduction, mana, trigger]
+                if is_plain_static_ability(
+                    reduction,
+                    &Effect::ReduceSourceSpellCostByGreatestControlledPower
+                ) && *mana == the_great_henge_mana_ability()
+                    && is_the_great_henge_trigger(trigger)
+        )
+}
+
+/// Whether the ability carries a part only The Great Henge may have.
+pub fn is_the_great_henge_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::ReduceSourceSpellCostByGreatestControlledPower
+                | Effect::PutPlusOneCounterOnEnteredPermanent
+        )
+    }) || ability.trigger.as_ref().is_some_and(|trigger| {
+        trigger.event == TriggerEvent::NontokenCreatureEntersUnderYourControl
+    })
+}
+
 pub fn forest_mana_ability() -> Ability {
     Ability {
         kind: AbilityKind::Mana,
@@ -6622,6 +6726,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
         && !is_springleaf_parade_card(card)
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
+    }
+    if is_the_great_henge_part(ability) && !is_the_great_henge_card(card) {
+        return Err("greatest-power self cost reductions, nontoken-creature-enters triggers, and counters on the entered permanent require exactly The Great Henge's card shape".into());
     }
     if is_enduring_vitality_part(ability) && !is_enduring_vitality_card(card) {
         return Err("granting creatures an any-color mana ability, was-a-creature conditions, and returning as an enchantment require exactly Enduring Vitality's card shape".into());

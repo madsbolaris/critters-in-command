@@ -62,6 +62,8 @@ pub enum EntRole {
     /// Valley Questcaller (generated): other Rabbits, Bats, Birds, and Mice its controller
     /// controls get +1/+1.
     ValleyQuestcaller,
+    /// "Big Wurm": a {4}{G}{G} 6/4 green creature.
+    BigWurm,
 }
 
 /// One world card.
@@ -128,6 +130,8 @@ pub enum EntStep {
     /// World permanent `index` is put into its owner's graveyard (as if destroyed), then the
     /// pending dies triggers go on the stack.
     Destroy(usize),
+    /// Player 0 activates world permanent `index`'s own ability `ability` (no mana choice).
+    ActivateOwn { index: usize, ability: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -149,16 +153,19 @@ enum Shape {
     CommonGood,
     Springleaf,
     EnduringVitality,
+    GreatHenge,
 }
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn owns_ability(ability: &Ability) -> bool {
-    crate::ir::is_entry_statics_part(ability)
+    crate::ir::is_entry_statics_part(ability) || crate::ir::is_the_great_henge_part(ability)
 }
 
 /// True if the card is one of this family's whole-card shapes.
 pub(super) fn owns_card(card: &CardDefinition) -> bool {
-    crate::ir::is_entry_statics_card(card) || crate::ir::is_enduring_vitality_card(card)
+    crate::ir::is_entry_statics_card(card)
+        || crate::ir::is_enduring_vitality_card(card)
+        || crate::ir::is_the_great_henge_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -191,6 +198,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_enduring_vitality_card(card) {
         return Some(Some(Shape::EnduringVitality));
+    }
+    if crate::ir::is_the_great_henge_card(card) {
+        return Some(Some(Shape::GreatHenge));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -236,6 +246,13 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
             0,
         ),
         EntRole::Field => plain("Field", vec![], vec![CardType::Land], 0, 0),
+        EntRole::BigWurm => plain(
+            "Big Wurm",
+            vec![ManaSymbol::Generic(4), ManaSymbol::Green, ManaSymbol::Green],
+            vec![CardType::Creature],
+            6,
+            4,
+        ),
         EntRole::RabbitScout => {
             let mut scout = plain(
                 "Rabbit Scout",
@@ -1544,6 +1561,192 @@ fn springleaf_cases() -> Vec<Case> {
     ]
 }
 
+/// The Great Henge: "This spell costs {X} less to cast, where X is the greatest power among
+/// creatures you control. {T}: Add {G}{G}. You gain 2 life. Whenever a nontoken creature you
+/// control enters, put a +1/+1 counter on it and draw a card." World: 0 The Great Henge (A's
+/// hand), 1 Green Bear (A's hand), 2 Big Wurm (`wurm`: A's or B's battlefield, or A's hand), 3
+/// Green Bear owned by B (B's hand), 4 Farmer Cotton (A's hand), 5-7 Fields (A's library).
+fn henge_cases() -> Vec<Case> {
+    use EntRole::{BigWurm, FarmerCotton, Field, GreenBear, UnderTest};
+    use EntStep::{CastPermanent, Exile, NextOwnTurn, Observe, Resolve, ResolveAll};
+    use EntZone::{Battlefield, Hand, Library};
+    let world = |wurm_owner: usize, wurm_zone: EntZone| {
+        vec![
+            card(UnderTest, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(BigWurm, wurm_owner, wurm_zone),
+            card(GreenBear, 1, Hand),
+            card(FarmerCotton, 0, Hand),
+            card(Field, 0, Library),
+            card(Field, 0, Library),
+            card(Field, 0, Library),
+        ]
+    };
+    let mine = || world(0, Hand);
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let mana = |green: u8, colorless: u8| {
+        let mut steps = vec![EntStep::AddMana {
+            color: ColoredMana::Green,
+            amount: green,
+        }];
+        if colorless > 0 {
+            steps.push(EntStep::AddMana {
+                color: ColoredMana::Colorless,
+                amount: colorless,
+            });
+        }
+        steps
+    };
+    let cast_henge =
+        |green: u8, colorless: u8| then(mana(green, colorless), vec![CastPermanent(0)]);
+    let tap_henge = EntStep::ActivateOwn {
+        index: 0,
+        ability: 1,
+    };
+    vec![
+        (
+            "full-cost-without-creatures",
+            scenario(
+                2,
+                mine(),
+                then(cast_henge(2, 7), vec![ResolveAll, Observe(0)]),
+            ),
+            vec!["cost.mana", "cost.reduction", "definition"],
+        ),
+        (
+            "full-cost-needs-nine",
+            scenario(2, mine(), cast_henge(2, 6)),
+            vec!["cost.mana", "cost.reduction"],
+        ),
+        (
+            "wurm-reduces-by-six",
+            scenario(
+                2,
+                world(0, Battlefield),
+                then(cast_henge(2, 1), vec![ResolveAll, Observe(0)]),
+            ),
+            vec!["cost.reduction", "value.greatest-power"],
+        ),
+        (
+            "greatest-power-not-total",
+            scenario(
+                2,
+                world(0, Battlefield),
+                vec![
+                    put(1, 0),
+                    EntStep::AddMana {
+                        color: ColoredMana::Green,
+                        amount: 2,
+                    },
+                    CastPermanent(0),
+                ],
+            ),
+            vec!["value.greatest-power"],
+        ),
+        (
+            "reduction-never-reduces-green",
+            scenario(2, world(0, Battlefield), cast_henge(1, 2)),
+            vec!["cost.reduction", "cost.generic-only"],
+        ),
+        (
+            "opponents-creature-does-not-reduce",
+            scenario(2, world(1, Battlefield), cast_henge(2, 1)),
+            vec!["filter.controller", "value.greatest-power"],
+        ),
+        (
+            "taps-for-two-green-and-gains-two",
+            scenario(2, mine(), vec![put(0, 0), tap_henge.clone()]),
+            vec!["mana.ability", "effect.gain-life"],
+        ),
+        (
+            "henge-mana-casts-bear-which-triggers",
+            scenario(
+                2,
+                mine(),
+                vec![
+                    put(0, 0),
+                    tap_henge,
+                    CastPermanent(1),
+                    ResolveAll,
+                    Observe(1),
+                ],
+            ),
+            vec!["mana.ability", "trigger.creature-enters", "effect.counter"],
+        ),
+        (
+            "nontoken-creature-gets-counter-and-draws",
+            scenario(
+                2,
+                mine(),
+                vec![put(0, 0), put(1, 0), ResolveAll, Observe(1)],
+            ),
+            vec!["trigger.creature-enters", "effect.counter", "effect.draw"],
+        ),
+        (
+            "trigger-uses-the-stack",
+            scenario(2, mine(), vec![put(0, 0), put(1, 0)]),
+            vec!["trigger.creature-enters", "stack"],
+        ),
+        (
+            "each-creature-triggers-separately",
+            scenario(
+                2,
+                mine(),
+                vec![put(0, 0), put(1, 0), put(2, 0), ResolveAll, Observe(2)],
+            ),
+            vec!["trigger.creature-enters", "effect.counter", "effect.draw"],
+        ),
+        (
+            "creature-tokens-do-not-trigger",
+            scenario(2, mine(), then(vec![put(0, 0)], cotton(4, 2))),
+            vec!["filter.nontoken"],
+        ),
+        (
+            "opponents-creature-does-not-trigger",
+            scenario(2, mine(), vec![put(0, 0), put(3, 1)]),
+            vec!["filter.controller"],
+        ),
+        (
+            "henge-itself-entering-does-not-trigger",
+            scenario(2, mine(), vec![put(0, 0)]),
+            vec!["filter.creature"],
+        ),
+        (
+            "creature-gone-before-resolution-still-draws",
+            scenario(2, mine(), vec![put(0, 0), put(1, 0), Exile(1), Resolve]),
+            vec!["effect.counter", "zone.same-object", "effect.draw"],
+        ),
+        (
+            "henge-gone-trigger-still-resolves",
+            scenario(
+                2,
+                mine(),
+                vec![put(0, 0), put(1, 0), Exile(0), Resolve, Observe(1)],
+            ),
+            vec!["trigger.independent-of-source"],
+        ),
+        (
+            "henge-mana-on-a-later-turn",
+            scenario(
+                2,
+                mine(),
+                vec![
+                    put(0, 0),
+                    NextOwnTurn,
+                    EntStep::ActivateOwn {
+                        index: 0,
+                        ability: 1,
+                    },
+                ],
+            ),
+            vec!["mana.ability"],
+        ),
+    ]
+}
+
 /// Enduring Vitality: vigilance; "Creatures you control have '{T}: Add one mana of any
 /// color.'"; "When Enduring Vitality dies, if it was a creature, return it to the battlefield
 /// under its owner's control. It's an enchantment." World: 0 Enduring Vitality (A's hand), 1
@@ -1769,6 +1972,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::CommonGood => ("for-the-common-good", common_good_cases()),
         Shape::Springleaf => ("springleaf-parade", springleaf_cases()),
         Shape::EnduringVitality => ("enduring-vitality", vitality_cases()),
+        Shape::GreatHenge => ("the-great-henge", henge_cases()),
     };
     Some(
         cases
@@ -2004,6 +2208,18 @@ fn step(
             state.queue_pending_dies_triggers().err()
         }
         EntStep::Resolve => state.resolve_top(None).err(),
+        EntStep::ActivateOwn { index, ability } => {
+            let card = world[*index];
+            let definition = state
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?
+                .clone();
+            let source = state.legacy_object_id(card)?;
+            state
+                .activate(&definition, *ability, 0, source, &[], &[], None)
+                .err()
+        }
         EntStep::ResolveAll => {
             for _ in 0..MAX_RESOLUTIONS {
                 if state.stack.is_empty() {
@@ -2679,6 +2895,101 @@ mod tests {
         assert_eq!(springleaf_snapshot("uses-the-stack").stack_depth, 1);
     }
 
+    fn henge() -> CardDefinition {
+        crate::generated::the_great_henge::definition().clone()
+    }
+
+    fn henge_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = henge_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&henge(), &case)
+    }
+
+    #[test]
+    fn the_great_henge_reduces_taps_for_life_and_grows_nontoken_creatures() {
+        let card = henge();
+        card.validate().unwrap();
+        assert!(crate::ir::is_the_great_henge_card(&card));
+        for id in ["full-cost-without-creatures", "wurm-reduces-by-six"] {
+            let snapshot = henge_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(
+                snapshot.permanent_card_types,
+                vec![CardType::Artifact],
+                "{id}"
+            );
+            assert!(snapshot.mana.is_empty(), "{id}: {:?}", snapshot.mana);
+        }
+        for id in [
+            "full-cost-needs-nine",
+            "greatest-power-not-total",
+            "reduction-never-reduces-green",
+            "opponents-creature-does-not-reduce",
+        ] {
+            assert!(henge_snapshot(id).activation_error.is_some(), "{id}");
+        }
+        let tapped = henge_snapshot("taps-for-two-green-and-gains-two");
+        assert_eq!(tapped.activation_error, None);
+        assert_eq!(tapped.mana, vec![(ColoredMana::Green, 2)]);
+        assert_eq!(tapped.life_totals[0], 42);
+        let later = henge_snapshot("henge-mana-on-a-later-turn");
+        assert_eq!(later.activation_error, None);
+        assert_eq!(later.mana, vec![(ColoredMana::Green, 2)]);
+        let cast = henge_snapshot("henge-mana-casts-bear-which-triggers");
+        assert_eq!(cast.activation_error, None);
+        assert_eq!(
+            (cast.permanent_power, cast.permanent_toughness),
+            (Some(3), Some(3))
+        );
+        assert_eq!(cast.life_totals[0], 42);
+        let hand = |played: &Played| {
+            played
+                .state
+                .game
+                .cards_in(game::Zone::Hand(game::PlayerId::new(0)))
+                .len()
+        };
+        let played = play(&card, "nontoken-creature-gets-counter-and-draws");
+        assert_eq!(played.error, None);
+        // Henge and the Bear left A's hand (5 cards); one card drawn.
+        assert_eq!(hand(&played), 3);
+        let bear = henge_snapshot("nontoken-creature-gets-counter-and-draws");
+        assert_eq!(
+            (bear.permanent_power, bear.permanent_toughness),
+            (Some(3), Some(3))
+        );
+        assert_eq!(henge_snapshot("trigger-uses-the-stack").stack_depth, 1);
+        let played = play(&card, "each-creature-triggers-separately");
+        assert_eq!(played.error, None);
+        assert_eq!(hand(&played), 4 - 2 + 1);
+        assert_eq!(
+            henge_snapshot("each-creature-triggers-separately").permanent_power,
+            Some(7)
+        );
+        // Farmer Cotton (a nontoken creature) triggers once; its two Halflings don't.
+        let tokens = henge_snapshot("creature-tokens-do-not-trigger");
+        assert_eq!(tokens.activation_error, None);
+        assert_eq!((tokens.stack_depth, tokens.library_cards), (0, 2));
+        for id in [
+            "opponents-creature-does-not-trigger",
+            "henge-itself-entering-does-not-trigger",
+        ] {
+            let snapshot = henge_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(snapshot.stack_depth, 0, "{id}");
+            assert_eq!(snapshot.library_cards, 3, "{id}: nothing drawn");
+        }
+        let played = play(&card, "creature-gone-before-resolution-still-draws");
+        assert_eq!(played.error, None);
+        assert!(played.state.stack.is_empty());
+        assert_eq!(hand(&played), 3);
+        let gone = henge_snapshot("henge-gone-trigger-still-resolves");
+        assert_eq!(gone.activation_error, None);
+        assert_eq!(gone.permanent_power, Some(3));
+    }
+
     fn vitality() -> CardDefinition {
         crate::generated::enduring_vitality::definition().clone()
     }
@@ -2771,6 +3082,7 @@ mod tests {
     #[test]
     fn every_mutation_is_killed() {
         for card in [
+            henge(),
             vitality(),
             procession(),
             lives(),

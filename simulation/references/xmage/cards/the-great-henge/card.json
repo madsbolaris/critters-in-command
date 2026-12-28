@@ -1,0 +1,12 @@
+{
+  "name": "The Great Henge",
+  "slug": "the-great-henge",
+  "xmage_class": "TheGreatHenge",
+  "xmage_package": "mage.cards.t",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "1cc0961c97f7ed1ef18e8ecb7c4b67648aa8284c803f19a95106196f5e6ae900",
+  "generated_module": "the_great_henge",
+  "adapter_class": "CicGeneratedTheGreatHengeTest"
+}

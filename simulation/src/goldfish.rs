@@ -2895,6 +2895,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ControlledCreatureTokensHaveAnyColorMana
         | Effect::ControlledCreaturesHaveAnyColorMana
         | Effect::ReturnDiedSourceAsEnchantment
+        | Effect::ReduceSourceSpellCostByGreatestControlledPower
+        | Effect::PutPlusOneCounterOnEnteredPermanent
         | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
         | Effect::GainLifePerControlledToken
         | Effect::CreateTokensEqualToSourcePower { .. }

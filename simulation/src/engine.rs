@@ -300,6 +300,13 @@ pub enum StackReference {
     SourceCard(CardInstanceId),
     /// A dies trigger (Vaultborn Tyrant): the died permanent's last known information.
     Died(DiedPermanent),
+    /// The Great Henge's enters trigger: the permanent whose entering triggered it, as the
+    /// object it was right after entering (CR 400.7: a later zone change makes it a different
+    /// object).
+    Entered {
+        card: CardInstanceId,
+        object: game::ObjectId,
+    },
 }
 
 /// Last known information of a registered permanent with a dies trigger that left the
@@ -1924,6 +1931,31 @@ impl GameState {
                         )?;
                     }
                 }
+                // The Great Henge: "whenever a nontoken creature you control enters"; the
+                // trigger refers to that permanent.
+                if has_trigger_event(
+                    &definition,
+                    TriggerEvent::NontokenCreatureEntersUnderYourControl,
+                ) && !self.game.is_token(card)
+                    && self.is_creature(entered_id)?
+                {
+                    let entered_object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                    let queued_from = self.stack.len();
+                    for _ in 0..times {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::NontokenCreatureEntersUnderYourControl,
+                            controller,
+                            watcher_id,
+                        )?;
+                    }
+                    for object in &mut self.stack[queued_from..] {
+                        object.reference = Some(Box::new(StackReference::Entered {
+                            card,
+                            object: entered_object,
+                        }));
+                    }
+                }
             }
         }
         // Valley Questcaller's "whenever one or more other Rabbits, Bats, Birds, and/or Mice
@@ -2103,15 +2135,7 @@ impl GameState {
         }
         let origin = self.permanent_cast_origin(card, controller)?;
         // This test interpreter only casts free permanents, including reduced costs.
-        let cost = self
-            .game
-            .casting_cost(
-                card,
-                game::PlayerId::new(controller as u32),
-                &self.definitions,
-                choice,
-            )
-            .map_err(EngineError::Game)?;
+        let cost = self.spell_casting_cost(card, controller, choice, None)?;
         if cost.additional_generic != 0
             || cost
                 .symbols
@@ -2162,15 +2186,8 @@ impl GameState {
             return Err(EngineError::MissingTarget);
         }
         let origin = self.permanent_cast_origin(card, controller)?;
-        let cost = self
-            .game
-            .casting_cost(
-                card,
-                game::PlayerId::new(controller as u32),
-                &self.definitions,
-                &game::CostReductionChoice::Maximum,
-            )
-            .map_err(EngineError::Game)?;
+        let cost =
+            self.spell_casting_cost(card, controller, &game::CostReductionChoice::Maximum, None)?;
         let mut symbols = cost.symbols.clone();
         if cost.additional_generic > 0 {
             symbols.push(ManaSymbol::Generic(
@@ -2241,16 +2258,12 @@ impl GameState {
             return Err(EngineError::UnexpectedXChoice);
         }
         let origin = self.permanent_cast_origin(card, controller)?;
-        let cost = self
-            .game
-            .casting_cost_with_x(
-                card,
-                game::PlayerId::new(controller as u32),
-                &self.definitions,
-                &game::CostReductionChoice::Maximum,
-                Some(x),
-            )
-            .map_err(EngineError::Game)?;
+        let cost = self.spell_casting_cost(
+            card,
+            controller,
+            &game::CostReductionChoice::Maximum,
+            Some(x),
+        )?;
         let mut next = self.clone();
         let uncounterable = next.pay_spell_cost(card, controller, &cost, convoke)?;
         match origin {
@@ -2287,16 +2300,8 @@ impl GameState {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
-        let cost = self
-            .game
-            .casting_cost_with_x(
-                spell,
-                game::PlayerId::new(controller as u32),
-                &self.definitions,
-                &game::CostReductionChoice::Maximum,
-                x,
-            )
-            .map_err(EngineError::Game)?;
+        let cost =
+            self.spell_casting_cost(spell, controller, &game::CostReductionChoice::Maximum, x)?;
         let mut next = self.clone();
         let uncounterable = next.pay_spell_cost(spell, controller, &cost, convoke)?;
         next.cast_spell_with_x(spell, controller, choice, x.map(u16::from))?;
@@ -2413,6 +2418,66 @@ impl GameState {
             self.events.push(Event::ConvokeTapped(card, id));
         }
         Ok(uncounterable)
+    }
+
+    /// The cost to cast `card` (`game::casting_cost_with_x`), then any self cost reduction read
+    /// from the engine's characteristics: The Great Henge's
+    /// `Effect::ReduceSourceSpellCostByGreatestControlledPower` reduces the generic part (the
+    /// printed generic symbols, then any additional generic such as commander tax) by the
+    /// greatest current power among creatures `controller` controls (0 if none or negative).
+    fn spell_casting_cost(
+        &self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        choice: &game::CostReductionChoice,
+        x: Option<u8>,
+    ) -> Result<game::CastingCost, EngineError> {
+        let mut cost = self
+            .game
+            .casting_cost_with_x(
+                card,
+                game::PlayerId::new(controller as u32),
+                &self.definitions,
+                choice,
+                x,
+            )
+            .map_err(EngineError::Game)?;
+        let reduces = self.definitions.get(&card).is_some_and(|definition| {
+            definition.abilities.iter().any(|ability| {
+                ability
+                    .effects
+                    .contains(&Effect::ReduceSourceSpellCostByGreatestControlledPower)
+            })
+        });
+        if !reduces {
+            return Ok(cost);
+        }
+        let sources = self.registered_sources();
+        let mut greatest: i32 = 0;
+        for (permanent_id, permanent) in &self.permanents {
+            if permanent.controller != controller
+                || self
+                    .registered_card_for(*permanent_id)
+                    .is_some_and(|card| self.game.zone_of(card) != Ok(game::Zone::Battlefield))
+            {
+                continue;
+            }
+            let characteristics = self.characteristics_for(&sources, *permanent_id)?;
+            if characteristics.card_types.contains(&CardType::Creature) {
+                greatest = greatest.max(characteristics.power);
+            }
+        }
+        let mut remaining = u32::try_from(greatest).map_err(|_| EngineError::ArithmeticOverflow)?;
+        for symbol in &mut cost.symbols {
+            if let ManaSymbol::Generic(amount) = symbol {
+                let reduced = remaining.min(u32::from(*amount));
+                *amount -= u8::try_from(reduced).map_err(|_| EngineError::ArithmeticOverflow)?;
+                remaining -= reduced;
+            }
+        }
+        let reduced = remaining.min(cost.additional_generic);
+        cost.additional_generic -= reduced;
+        Ok(cost)
     }
 
     fn put_permanent_spell_on_stack(
@@ -8865,6 +8930,13 @@ impl GameState {
         if let [Effect::ReturnDiedSourceAsEnchantment] = object.effects.as_slice() {
             return self.resolve_enduring_glimmer(object, entry_choice);
         }
+        if let [
+            Effect::PutPlusOneCounterOnEnteredPermanent,
+            Effect::DrawCards { amount },
+        ] = object.effects.as_slice()
+        {
+            return self.resolve_great_henge_trigger(object, *amount);
+        }
         if let [Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count }] =
             object.effects.as_slice()
         {
@@ -9162,6 +9234,42 @@ impl GameState {
                 .returned_as_enchantment = true;
             self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
         }
+        self.sync_zone_counts()
+    }
+
+    /// Resolve The Great Henge's enters trigger (`is_the_great_henge_trigger`): one +1/+1 counter
+    /// on the entered permanent if it is still on the battlefield as the object that entered
+    /// (XMage's target pointer to the permanent with its zone change counter; otherwise
+    /// `AddCountersTargetEffect` does nothing), then its controller draws `amount` cards either
+    /// way. A trigger without the entered permanent's reference fails closed.
+    fn resolve_great_henge_trigger(
+        &mut self,
+        object: &StackObject,
+        amount: u8,
+    ) -> Result<(), EngineError> {
+        let Some(StackReference::Entered {
+            card,
+            object: entered,
+        }) = object.reference.as_deref()
+        else {
+            return Err(EngineError::UnsupportedTarget);
+        };
+        if self.game.contains_card(*card)
+            && self.game.zone_of(*card).map_err(EngineError::Game)? == game::Zone::Battlefield
+            && self.game.card(*card).map_err(EngineError::Game)?.object_id == *entered
+        {
+            if self.modifiers.prevent_counters {
+                let id = self.legacy_object_id(*card)?;
+                self.events
+                    .push(Event::CountersPrevented(id, CounterType::PlusOnePlusOne, 1));
+            } else {
+                self.game
+                    .add_counter(*card, CounterType::PlusOnePlusOne.game_counter_name(), 1)
+                    .map_err(EngineError::Game)?;
+                self.sync_zone_counts()?;
+            }
+        }
+        self.draw_cards(object.controller, amount)?;
         self.sync_zone_counts()
     }
 
@@ -10297,6 +10405,11 @@ impl GameState {
                 Effect::ReturnDiedSourceAsEnchantment => {
                     return Err(EngineError::UnsupportedDiesTrigger);
                 }
+                // Resolved only with its draw as The Great Henge's trigger
+                // (`resolve_great_henge_trigger`), which carries the entered permanent.
+                Effect::PutPlusOneCounterOnEnteredPermanent => {
+                    return Err(EngineError::UnsupportedTarget);
+                }
                 // Static, attachment, and mana-trigger parts never resolve from the stack.
                 Effect::EnchantLand
                 | Effect::EnchantForest
@@ -10785,7 +10898,9 @@ impl GameState {
                 | Effect::GainLifePerControlledToken
                 // A static grant (`granted_abilities`), never resolved.
                 | Effect::ControlledCreatureTokensHaveAnyColorMana
-                | Effect::ControlledCreaturesHaveAnyColorMana => {
+                | Effect::ControlledCreaturesHaveAnyColorMana
+                // A spell-cost modification read while casting (`spell_casting_cost`).
+                | Effect::ReduceSourceSpellCostByGreatestControlledPower => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {

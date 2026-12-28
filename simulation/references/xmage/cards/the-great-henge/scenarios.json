@@ -1,0 +1,78 @@
+{
+  "card": "The Great Henge",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "cost-reduced-by-greatest-power",
+      "method": "costReducedByGreatestPower",
+      "semantics": [
+        "the spell costs {X} less where X is the greatest power among creatures you control: with Craw Wurm (power 6) it costs {1}{G}{G}",
+        "it resolves onto the battlefield"
+      ]
+    },
+    {
+      "id": "not-castable-without-enough-reduction",
+      "method": "notCastableWithSmallReduction",
+      "semantics": [
+        "with only Grizzly Bears (power 2) it costs {5}{G}{G}: three Forests can't cast it"
+      ]
+    },
+    {
+      "id": "reduction-reads-current-power",
+      "method": "reductionReadsBoostedPower",
+      "semantics": [
+        "the reduction reads current power: Glorious Anthem makes Grizzly Bears power 3, so six Forests cast it ({4}{G}{G})"
+      ]
+    },
+    {
+      "id": "reduction-reduces-only-generic",
+      "method": "reductionNeverReducesGreen",
+      "semantics": [
+        "a reduction of 7 or more removes only the generic part: with a power-7 creature, two Forests ({G}{G}) cast it"
+      ]
+    },
+    {
+      "id": "taps-for-gg-and-gains-life",
+      "method": "tapsForGreenGreenAndGainsTwoLife",
+      "semantics": [
+        "{T}: Add {G}{G} adds two green mana and its controller gains 2 life"
+      ]
+    },
+    {
+      "id": "mana-casts-creature-which-triggers",
+      "method": "hengeManaCastsCreatureWhichTriggers",
+      "semantics": [
+        "the Henge's {G}{G} pays for Grizzly Bears; the Bears entering gets a +1/+1 counter and its controller draws a card",
+        "its controller gained 2 life"
+      ]
+    },
+    {
+      "id": "nontoken-creature-counter-and-draw",
+      "method": "nontokenCreatureEntersGetsCounterAndDraws",
+      "semantics": [
+        "whenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card"
+      ]
+    },
+    {
+      "id": "token-creatures-do-not-trigger",
+      "method": "creatureTokensDoNotTrigger",
+      "semantics": [
+        "creature tokens entering do not trigger it: no counters, no cards drawn"
+      ]
+    },
+    {
+      "id": "opponents-creature-does-not-trigger",
+      "method": "opponentsCreatureDoesNotTrigger",
+      "semantics": [
+        "a creature entering under an opponent's control does not trigger it"
+      ]
+    },
+    {
+      "id": "creature-gone-still-draws",
+      "method": "creatureGoneBeforeResolutionStillDraws",
+      "semantics": [
+        "if the entered creature leaves the battlefield before the trigger resolves, no counter is put on anything but its controller still draws a card"
+      ]
+    }
+  ]
+}

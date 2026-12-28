@@ -49,6 +49,12 @@
 //!   `EnduringGlimmerTriggeredAbility` (dies, if it was a creature, return it as an enchantment:
 //!   `Condition::SourceWasCreature`, `Effect::ReturnDiedSourceAsEnchantment`;
 //!   `ir::is_enduring_vitality_card`).
+//! - The Great Henge ({7}{G}{G} legendary artifact): the card-local
+//!   `TheGreatHengeCostReductionEffect` (`Effect::ReduceSourceSpellCostByGreatestControlledPower`),
+//!   `SimpleManaAbility(Mana.GreenMana(2), TapSourceCost)` + `GainLifeEffect(2)`, and
+//!   `EntersBattlefieldControlledTriggeredAbility(AddCountersTargetEffect(P1P1),
+//!   FILTER_CREATURE_NON_TOKEN, SetTargetPointer.PERMANENT)` + `DrawCardSourceControllerEffect(1)`
+//!   (`ir::is_the_great_henge_card`).
 //! - Second Harvest ({2}{G}{G} instant): the card-local `SecondHarvestEffect` (a
 //!   `CreateTokenCopyTargetEffect` per token the controller controls,
 //!   `Effect::CreateTokenCopyOfEachControlledToken`, `ir::is_second_harvest_card`).
@@ -80,7 +86,22 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 19] = [
+const PINNED: [Pinned; 20] = [
+    Pinned {
+        class: "TheGreatHenge",
+        name: "The Great Henge",
+        sha256: "1cc0961c97f7ed1ef18e8ecb7c4b67648aa8284c803f19a95106196f5e6ae900",
+        constructors: &[
+            "SimpleStaticAbility",
+            "TheGreatHengeCostReductionEffect",
+            "SimpleManaAbility",
+            "TapSourceCost",
+            "GainLifeEffect",
+            "EntersBattlefieldControlledTriggeredAbility",
+            "AddCountersTargetEffect",
+            "DrawCardSourceControllerEffect",
+        ],
+    },
     Pinned {
         class: "EnduringVitality",
         name: "Enduring Vitality",
@@ -433,6 +454,31 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "TheGreatHenge" {
+        card.abilities = vec![
+            plain_static(Effect::ReduceSourceSpellCostByGreatestControlledPower),
+            crate::ir::the_great_henge_mana_ability(),
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(Trigger {
+                    event: TriggerEvent::NontokenCreatureEntersUnderYourControl,
+                    condition: None,
+                    scope: TriggerScope::Controller,
+                }),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![
+                    Effect::PutPlusOneCounterOnEnteredPermanent,
+                    Effect::DrawCards { amount: 1 },
+                ],
+            },
+        ];
+        if !crate::ir::is_the_great_henge_card(&card) {
+            bail!("The Great Henge's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

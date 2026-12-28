@@ -600,6 +600,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::CreatureEntersUnderYourControl => {
             "TriggerEvent::CreatureEntersUnderYourControl"
         }
+        TriggerEvent::NontokenCreatureEntersUnderYourControl => {
+            "TriggerEvent::NontokenCreatureEntersUnderYourControl"
+        }
         TriggerEvent::ThisOrAnotherControlledRabbitEnters => {
             "TriggerEvent::ThisOrAnotherControlledRabbitEnters"
         }
@@ -1311,6 +1314,20 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         }
         Effect::ReturnDiedSourceAsEnchantment => {
             line(output, indent, "Effect::ReturnDiedSourceAsEnchantment,");
+        }
+        Effect::ReduceSourceSpellCostByGreatestControlledPower => {
+            line(
+                output,
+                indent,
+                "Effect::ReduceSourceSpellCostByGreatestControlledPower,",
+            );
+        }
+        Effect::PutPlusOneCounterOnEnteredPermanent => {
+            line(
+                output,
+                indent,
+                "Effect::PutPlusOneCounterOnEnteredPermanent,",
+            );
         }
         Effect::CreateXTokenCopiesOfTarget => {
             line(output, indent, "Effect::CreateXTokenCopiesOfTarget,");

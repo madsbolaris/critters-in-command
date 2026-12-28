@@ -1,0 +1,81 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "1cc0961c97f7ed1ef18e8ecb7c4b67648aa8284c803f19a95106196f5e6ae900",
+  "adapter_source_sha256": "0bb174509ab8b5d42581c7f4187dc55162d90cb1830ab192a51769fbf8bc69e8",
+  "prompt_sha256": "3978c455fdaed4201bb0d00fc3df85f1d27126b42ff2f142eaca6a6f6c7d217f",
+  "scenarios": {
+    "cost-reduced-by-greatest-power": {
+      "method": "costReducedByGreatestPower",
+      "status": "passed",
+      "semantics": [
+        "the spell costs {X} less where X is the greatest power among creatures you control: with Craw Wurm (power 6) it costs {1}{G}{G}",
+        "it resolves onto the battlefield"
+      ]
+    },
+    "not-castable-without-enough-reduction": {
+      "method": "notCastableWithSmallReduction",
+      "status": "passed",
+      "semantics": [
+        "with only Grizzly Bears (power 2) it costs {5}{G}{G}: three Forests can't cast it"
+      ]
+    },
+    "reduction-reads-current-power": {
+      "method": "reductionReadsBoostedPower",
+      "status": "passed",
+      "semantics": [
+        "the reduction reads current power: Glorious Anthem makes Grizzly Bears power 3, so six Forests cast it ({4}{G}{G})"
+      ]
+    },
+    "reduction-reduces-only-generic": {
+      "method": "reductionNeverReducesGreen",
+      "status": "passed",
+      "semantics": [
+        "a reduction of 7 or more removes only the generic part: with a power-7 creature, two Forests ({G}{G}) cast it"
+      ]
+    },
+    "taps-for-gg-and-gains-life": {
+      "method": "tapsForGreenGreenAndGainsTwoLife",
+      "status": "passed",
+      "semantics": [
+        "{T}: Add {G}{G} adds two green mana and its controller gains 2 life"
+      ]
+    },
+    "mana-casts-creature-which-triggers": {
+      "method": "hengeManaCastsCreatureWhichTriggers",
+      "status": "passed",
+      "semantics": [
+        "the Henge's {G}{G} pays for Grizzly Bears; the Bears entering gets a +1/+1 counter and its controller draws a card",
+        "its controller gained 2 life"
+      ]
+    },
+    "nontoken-creature-counter-and-draw": {
+      "method": "nontokenCreatureEntersGetsCounterAndDraws",
+      "status": "passed",
+      "semantics": [
+        "whenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card"
+      ]
+    },
+    "token-creatures-do-not-trigger": {
+      "method": "creatureTokensDoNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "creature tokens entering do not trigger it: no counters, no cards drawn"
+      ]
+    },
+    "opponents-creature-does-not-trigger": {
+      "method": "opponentsCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a creature entering under an opponent's control does not trigger it"
+      ]
+    },
+    "creature-gone-still-draws": {
+      "method": "creatureGoneBeforeResolutionStillDraws",
+      "status": "passed",
+      "semantics": [
+        "if the entered creature leaves the battlefield before the trigger resolves, no counter is put on anything but its controller still draws a card"
+      ]
+    }
+  }
+}

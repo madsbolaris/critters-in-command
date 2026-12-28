@@ -512,6 +512,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(valley_questcaller_mutations(card));
     mutations.extend(second_harvest_mutations(card));
     mutations.extend(enduring_vitality_mutations(card));
+    mutations.extend(the_great_henge_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -801,6 +802,71 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of The Great Henge (`ir::is_the_great_henge_card`), each killed by the
+/// `statics` family's `the-great-henge-*` cases: the cost reduction, the mana ability's mana and
+/// life, and the enters trigger's filter and effects.
+pub fn the_great_henge_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{AffectedPlayer, ManaSymbol, TriggerEvent};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_the_great_henge_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "no cost reduction", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "mana ability adds one green",
+        |card| {
+            card.abilities[1].effects[0] = Effect::AddMana {
+                mana: ManaSymbol::Green,
+                amount: 1,
+            };
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "mana ability adds colorless",
+        |card| {
+            card.abilities[1].effects[0] = Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 2,
+            };
+        },
+    );
+    behavioral(&mut mutations, card, "mana ability gains no life", |card| {
+        card.abilities[1].effects.truncate(1);
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "mana ability gains one life",
+        |card| {
+            card.abilities[1].effects[1] = Effect::ChangeLife {
+                player: AffectedPlayer::Controller,
+                amount: 1,
+            };
+        },
+    );
+    behavioral(&mut mutations, card, "trigger draws nothing", |card| {
+        card.abilities[2].effects.truncate(1);
+    });
+    behavioral(&mut mutations, card, "trigger puts no counter", |card| {
+        card.abilities[2].effects.remove(0);
+    });
+    behavioral(&mut mutations, card, "trigger draws two", |card| {
+        card.abilities[2].effects[1] = Effect::DrawCards { amount: 2 };
+    });
+    behavioral(&mut mutations, card, "any creature triggers", |card| {
+        if let Some(trigger) = card.abilities[2].trigger.as_mut() {
+            trigger.event = TriggerEvent::CreatureEntersUnderYourControl;
+        }
     });
     mutations
 }
