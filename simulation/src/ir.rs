@@ -1106,6 +1106,21 @@ pub enum Effect {
         power: i32,
         toughness: i32,
     },
+    /// "Creature tokens you control get +`power`/+`toughness`" (XMage
+    /// `BoostControlledEffect(power, toughness, Duration.WhileOnBattlefield,
+    /// StaticFilters.FILTER_CREATURE_TOKENS, false)`, layer 7c): while the source is on the
+    /// battlefield with its abilities, every creature token its controller controls gets the
+    /// boost (a nontoken source does not). Only valid as the single effect of Pollen-Shield
+    /// Hare's static ability (`is_pollen_shield_hare_card`).
+    BoostCreatureTokensYouControl {
+        power: i32,
+        toughness: i32,
+    },
+    /// "Target ... gets +X/+X until end of turn, where X is the number of creatures you
+    /// control" (XMage `BoostTargetEffect(CreaturesYouControlCount.PLURAL,
+    /// CreaturesYouControlCount.PLURAL)`, `Duration.EndOfTurn`, layer 7c): X is counted on
+    /// resolution (CR 608.2h) and fixed. Only valid in Hare Raising (`is_hare_raising_card`).
+    BoostTargetPerControlledCreatureUntilEndOfTurn,
     /// "If `condition`, you may [pay `cost`] rather than pay this spell's mana cost" (XMage
     /// `AlternativeCostSourceAbility`, CR 118.9): the caster of this instant may cast it for
     /// `cost` instead of its mana cost while `condition` holds as it is cast. Only valid as the
@@ -2266,6 +2281,7 @@ impl CardDefinition {
             let jeskas_will_spell = is_jeskas_will_spell(ability) && is_jeskas_will_card(self);
             let zoological_study_spell =
                 is_zoological_study_spell(ability) && is_zoological_study_card(self);
+            let hare_raising_spell = is_hare_raising_spell(ability) && is_hare_raising_card(self);
             let counter_spell =
                 is_counter_target_spell(ability) && is_counter_target_spell_card(self);
             let modal_charm_spell = (is_cabaretti_charm_spell(ability)
@@ -2296,6 +2312,7 @@ impl CardDefinition {
                 && !random_spell
                 && !jeskas_will_spell
                 && !zoological_study_spell
+                && !hare_raising_spell
                 && !modal_charm_spell
                 && !is_removal_spell(ability)
                 && !is_aura_attach_land_spell(ability)
@@ -2429,6 +2446,7 @@ impl CardDefinition {
                 )
             });
             if targeted_activation
+                && !hare_raising_spell
                 && (ability.kind != AbilityKind::Activated
                     || ability.cost == Cost::None
                     || ability.trigger.is_some()
@@ -6150,9 +6168,12 @@ fn validate_other_face(card: &CardDefinition) -> Result<(), String> {
                 return Err("an adventure face has exactly the Adventure subtype".into());
             }
             adventure.validate_characteristics()?;
-            if !is_zoological_study_card(adventure) {
+            let supported = is_zoological_study_card(adventure)
+                || (is_hare_raising_card(adventure) && is_pollen_shield_hare_card(card));
+            if !supported {
                 return Err(
-                    "adventures are only supported in Zoological Study's exact shape".into(),
+                    "adventures are only supported in Zoological Study's or Hare Raising's exact shape"
+                        .into(),
                 );
             }
             if card
@@ -6204,7 +6225,89 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::BoostTargetPerControlledCreatureUntilEndOfTurn
+        )
+    }) && !is_hare_raising_card(card)
+    {
+        return Err(
+            "+X/+X per creature you control to a target requires exactly Hare Raising's adventure shape"
+                .into(),
+        );
+    }
+    if ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::BoostCreatureTokensYouControl { .. }))
+        && !is_pollen_shield_hare_card(card)
+    {
+        return Err(
+            "creature-token anthems require exactly Pollen-Shield Hare's card shape".into(),
+        );
+    }
     Ok(())
+}
+
+/// Hare Raising's spell ability (Pollen-Shield Hare's adventure): "Target creature you control
+/// gains vigilance and gets +X/+X until end of turn, where X is the number of creatures you
+/// control." (XMage `GainAbilityTargetEffect(VigilanceAbility)` then
+/// `BoostTargetEffect(CreaturesYouControlCount.PLURAL, ..PLURAL)` with
+/// `TargetControlledCreaturePermanent()`).
+pub fn is_hare_raising_spell(ability: &Ability) -> bool {
+    is_plain_spell_ability(ability)
+        && ability.targets == [creature_you_control_target()]
+        && ability.effects
+            == [
+                Effect::GainAbilityTarget {
+                    keyword: Keyword::Vigilance,
+                    duration: Duration::EndOfTurn,
+                },
+                Effect::BoostTargetPerControlledCreatureUntilEndOfTurn,
+            ]
+}
+
+/// Hare Raising: the {G} Sorcery — Adventure face of Pollen-Shield Hare whose only ability is
+/// `is_hare_raising_spell`.
+pub fn is_hare_raising_card(card: &CardDefinition) -> bool {
+    card.name == "Hare Raising"
+        && card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes == [adventure_subtype()]
+        && card.mana_cost == [ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [spell] if is_hare_raising_spell(spell))
+}
+
+/// Pollen-Shield Hare: a nonlegendary {1}{W} 2/2 Rabbit creature whose only ability is
+/// "Creature tokens you control get +1/+1", with Hare Raising as its adventure (or, on the
+/// stack or battlefield as the card, its front face alone).
+pub fn is_pollen_shield_hare_card(card: &CardDefinition) -> bool {
+    card.name == "Pollen-Shield Hare"
+        && card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit]
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::White]
+        && card.power == 2
+        && card.toughness == 2
+        && matches!(
+            card.abilities.as_slice(),
+            [anthem] if is_plain_static_ability(
+                anthem,
+                &Effect::BoostCreatureTokensYouControl {
+                    power: 1,
+                    toughness: 1,
+                },
+            )
+        )
+        && match card.other_face.as_deref() {
+            None => true,
+            Some(OtherFace::Adventure(adventure)) => is_hare_raising_card(adventure),
+            Some(_) => false,
+        }
 }
 
 /// Validate the Tibalt's Trickery and Reckless Handling parts: each may appear only in its

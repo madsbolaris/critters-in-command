@@ -353,6 +353,9 @@ fn extract_adventurer(
     arguments: &[String],
     statements: &[String],
 ) -> Result<(CardDefinition, BTreeSet<String>)> {
+    if class == "PollenShieldHare" {
+        return pollen_shield_hare(source, canonical_name);
+    }
     if arguments.len() != 7 {
         bail!(
             "unmapped AdventureCard constructor: expected 7 arguments, found {}",
@@ -396,6 +399,89 @@ fn extract_adventurer(
         extract_adventure(source, &adventure, &adventure_statements)?;
     mapped.extend(adventure_mapped);
     card.other_face = Some(Box::new(OtherFace::Adventure(adventure_card)));
+    Ok((card, mapped))
+}
+
+/// SHA-256 of Pollen-Shield Hare's source at the pinned XMage commit.
+const POLLEN_SHIELD_HARE_SHA256: &str =
+    "4fbe4e20ae0aeb99303ed46a7e3c69ba7e32f2b538275c857b934f4cf9715c7d";
+
+/// Pollen-Shield Hare // Hare Raising, extracted by pinned source hash (its static
+/// `BoostControlledEffect(1, 1, WhileOnBattlefield, FILTER_CREATURE_TOKENS, false)` and the
+/// adventure's `GainAbilityTargetEffect(VigilanceAbility)` +
+/// `BoostTargetEffect(CreaturesYouControlCount.PLURAL, ..PLURAL)` with
+/// `TargetControlledCreaturePermanent()` have no general template): a {1}{W} 2/2 Rabbit,
+/// "Creature tokens you control get +1/+1", and the {G} Sorcery — Adventure "Target creature
+/// you control gains vigilance and gets +X/+X until end of turn, where X is the number of
+/// creatures you control."
+fn pollen_shield_hare(
+    source: &str,
+    canonical_name: &str,
+) -> Result<(CardDefinition, BTreeSet<String>)> {
+    use crate::ir::{Duration, Keyword, ManaSymbol};
+    if canonical_name != "Pollen-Shield Hare" {
+        bail!("PollenShieldHare requires its canonical name");
+    }
+    crate::xmage::verify_pinned_source(source, POLLEN_SHIELD_HARE_SHA256)?;
+    let adventure = CardDefinition {
+        name: "Hare Raising".into(),
+        mana_cost: vec![ManaSymbol::Green],
+        supertypes: vec![],
+        card_types: vec![CardType::Sorcery],
+        subtypes: vec![crate::ir::adventure_subtype()],
+        power: 0,
+        toughness: 0,
+        abilities: vec![Ability {
+            kind: AbilityKind::Spell,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![crate::ir::creature_you_control_target()],
+            effects: vec![
+                Effect::GainAbilityTarget {
+                    keyword: Keyword::Vigilance,
+                    duration: Duration::EndOfTurn,
+                },
+                Effect::BoostTargetPerControlledCreatureUntilEndOfTurn,
+            ],
+        }],
+        other_face: None,
+    };
+    let card = CardDefinition {
+        name: canonical_name.into(),
+        mana_cost: vec![ManaSymbol::Generic(1), ManaSymbol::White],
+        supertypes: vec![],
+        card_types: vec![CardType::Creature],
+        subtypes: vec![Subtype::Rabbit],
+        power: 2,
+        toughness: 2,
+        abilities: vec![Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::BoostCreatureTokensYouControl {
+                power: 1,
+                toughness: 1,
+            }],
+        }],
+        other_face: Some(Box::new(OtherFace::Adventure(adventure))),
+    };
+    if !crate::ir::is_pollen_shield_hare_card(&card) {
+        bail!("Pollen-Shield Hare's characteristics differ from its pinned shape");
+    }
+    let mapped = [
+        "MageInt",
+        "SimpleStaticAbility",
+        "BoostControlledEffect",
+        "GainAbilityTargetEffect",
+        "BoostTargetEffect",
+        "TargetControlledCreaturePermanent",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
     Ok((card, mapped))
 }
 

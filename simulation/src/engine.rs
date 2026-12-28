@@ -6914,6 +6914,7 @@ impl GameState {
         let object = self.stack.last().cloned().ok_or(EngineError::EmptyStack)?;
         let mut next = self.clone();
         next.stack.pop();
+        let events_before = next.events.len();
         if let Some(spell) = object.spell_card
             && !next
                 .definitions
@@ -6956,8 +6957,11 @@ impl GameState {
                 controller_search,
             )?;
         }
+        // A targeted adventure whose every target became illegal does not resolve (CR 608.2b):
+        // it goes to its owner's graveyard, not exile (CR 715.4).
         if let Some(spell) = object.spell_card
             && next.adventure_spells.contains(&spell)
+            && next.events[events_before..].last() != Some(&Event::AbilityFizzled)
         {
             next.exile_resolved_adventure(spell, object.controller)?;
         }
@@ -7066,8 +7070,9 @@ impl GameState {
 
     /// Cast an adventurer card from its owner's hand as its adventure (CR 715.3): the spell
     /// has only the adventure's characteristics (`OtherFace::Adventure`) and its spell ability's
-    /// effects. Supported adventures are untargeted sorceries (`ir::is_zoological_study_card`),
-    /// so sorcery timing applies (CR 307.1). Never from exile (an exiled adventurer card may
+    /// effects. Supported adventures are sorceries (`ir::is_zoological_study_card`, untargeted;
+    /// `ir::is_hare_raising_card`, targeted via `cast_adventure_targeting`), so sorcery timing
+    /// applies (CR 307.1). Never from exile (an exiled adventurer card may
     /// only be cast as the card, CR 715.4) or any zone other than the owner's hand. Like
     /// `cast_spell`, the mana cost is not paid. A card with no adventure is `NoAdventure`.
     /// Failure leaves the state unchanged.
@@ -7075,6 +7080,21 @@ impl GameState {
         &mut self,
         card: CardInstanceId,
         controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        self.cast_adventure_targeting(card, controller, Vec::new())
+    }
+
+    /// `cast_adventure` with the adventure's targets chosen as it is put on the stack (CR
+    /// 601.2c; Hare Raising, `ir::is_hare_raising_card`): validated like
+    /// `cast_spell_with_x`'s (count, filter, zone, hexproof/shroud, protection from the
+    /// adventure's colors), and ward triggers are queued. An untargeted adventure takes no
+    /// targets (`WrongSelectionCount`); a targeted one needs them (`MissingTarget`). Failure
+    /// leaves the state unchanged.
+    pub fn cast_adventure_targeting(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        targets: Vec<ObjectId>,
     ) -> Result<(), EngineError> {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
@@ -7102,10 +7122,30 @@ impl GameState {
         let [ability] = adventure.abilities.as_slice() else {
             return Err(EngineError::UnknownAbility);
         };
-        if ability.kind != AbilityKind::Spell || !ability.targets.is_empty() {
+        if ability.kind != AbilityKind::Spell {
             return Err(EngineError::UnknownAbility);
         }
+        let specs = ability.targets.clone();
         let effects = ability.effects.clone();
+        let source_colors = if specs.is_empty() {
+            if !targets.is_empty() {
+                return Err(EngineError::WrongSelectionCount);
+            }
+            Vec::new()
+        } else {
+            if !crate::ir::is_hare_raising_card(&adventure) {
+                return Err(EngineError::UnknownAbility);
+            }
+            if targets.is_empty() {
+                return Err(EngineError::MissingTarget);
+            }
+            self.validate_targets(&specs, controller, &targets)?;
+            self.validate_stack_object_targets(&effects, &specs, &targets)?;
+            let colors = definition_colors(&adventure);
+            self.validate_target_protection(&colors, &targets)?;
+            colors
+        };
+        let targeted = !specs.is_empty();
         let mut next = self.clone();
         next.face_restore.insert(card, definition);
         next.definitions.insert(card, adventure);
@@ -7117,15 +7157,21 @@ impl GameState {
             .map_err(EngineError::Game)?
             .controller = game::PlayerId::new(controller as u32);
         next.adventure_spells.insert(card);
+        // Untargeted adventures keep the legacy placeholder source (unchanged behavior).
+        let source_id = if targeted {
+            next.legacy_object_id(card)?
+        } else {
+            1
+        };
         next.stack.push(StackObject {
             controller,
-            source_id: 1,
+            source_id,
             effects,
             spell_card: Some(card),
-            targets: Vec::new(),
-            target_specs: Vec::new(),
+            targets,
+            target_specs: specs,
             intervening_if: None,
-            source_colors: Vec::new(),
+            source_colors,
             x_value: None,
             reference: None,
             target_player: None,
@@ -7133,6 +7179,9 @@ impl GameState {
         });
         next.events.push(Event::AdventureCast(card, controller));
         next.events.push(Event::SpellPutOnStack(card, controller));
+        if targeted {
+            next.queue_ward_triggers(next.stack.len() - 1)?;
+        }
         next.queue_spell_cast_triggers(card, controller)?;
         next.sync_zone_counts()?;
         *self = next;
@@ -7473,6 +7522,16 @@ impl GameState {
                     if let Effect::BoostCreaturesYouControl { power, toughness } = effect {
                         if !self.registered_source_lost_abilities(*source_id)
                             && permanent.controller == source.controller
+                        {
+                            creature_boosts.push((*power, *toughness));
+                        }
+                        continue;
+                    }
+                    // Pollen-Shield Hare (layer 7c): creature tokens its controller controls.
+                    if let Effect::BoostCreatureTokensYouControl { power, toughness } = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                            && permanent.token
                         {
                             creature_boosts.push((*power, *toughness));
                         }
@@ -9188,6 +9247,45 @@ impl GameState {
         Ok((card, *id))
     }
 
+    /// Give the single registered target +`power`/+`toughness` until end of turn (layer 7c),
+    /// then check its state-based actions: 0 or less toughness puts it into its owner's
+    /// graveyard even if indestructible (CR 704.5f); marked damage at least its toughness
+    /// destroys it (CR 704.5g).
+    fn boost_target_until_end_of_turn(
+        &mut self,
+        targets: &[ObjectId],
+        power: i32,
+        toughness: i32,
+    ) -> Result<(), EngineError> {
+        let (card, id) = self.registered_target(targets)?;
+        self.game
+            .boost_until_end_of_turn(card, power, toughness)
+            .map_err(EngineError::Game)?;
+        self.events
+            .push(Event::PermanentBoosted(id, power, toughness));
+        let characteristics = self.characteristics_for(&self.registered_sources(), id)?;
+        let damage = self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .marked_damage;
+        let toughness = characteristics.toughness;
+        if toughness <= 0 {
+            self.game
+                .destroy_permanents(&[card])
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::PermanentPutIntoGraveyard(id));
+            self.sync_zone_counts()?;
+        } else if i64::from(damage) >= i64::from(toughness) && !characteristics.indestructible {
+            self.game
+                .destroy_permanents(&[card])
+                .map_err(EngineError::Game)?;
+            self.events.push(Event::PermanentDestroyed(id));
+            self.sync_zone_counts()?;
+        }
+        Ok(())
+    }
+
     /// Every registered battlefield permanent as a characteristics source.
     pub(crate) fn registered_sources(&self) -> Vec<(ObjectId, &CardDefinition)> {
         self.registered_permanents
@@ -9810,6 +9908,7 @@ impl GameState {
                 | Effect::EntersTriggersTriggerAdditionalTime
                 | Effect::BoostColorlessCreaturesYouControl { .. }
                 | Effect::BoostCreaturesYouControl { .. }
+                | Effect::BoostCreatureTokensYouControl { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
                 | Effect::AlternativeCost { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
@@ -9882,38 +9981,14 @@ impl GameState {
                     toughness,
                     duration: Duration::EndOfTurn,
                 } => {
-                    let (card, id) = self.registered_target(targets)?;
-                    self.game
-                        .boost_until_end_of_turn(card, *power, *toughness)
-                        .map_err(EngineError::Game)?;
-                    self.events
-                        .push(Event::PermanentBoosted(id, *power, *toughness));
-                    // State-based actions for the boosted creature: 0 or less toughness puts
-                    // it into its owner's graveyard even if indestructible (CR 704.5f);
-                    // marked damage at least its toughness destroys it (CR 704.5g).
-                    let characteristics =
-                        self.characteristics_for(&self.registered_sources(), id)?;
-                    let damage = self
-                        .game
-                        .object(card)
-                        .map_err(EngineError::Game)?
-                        .marked_damage;
-                    let toughness = characteristics.toughness;
-                    if toughness <= 0 {
-                        self.game
-                            .destroy_permanents(&[card])
-                            .map_err(EngineError::Game)?;
-                        self.events.push(Event::PermanentPutIntoGraveyard(id));
-                        self.sync_zone_counts()?;
-                    } else if i64::from(damage) >= i64::from(toughness)
-                        && !characteristics.indestructible
-                    {
-                        self.game
-                            .destroy_permanents(&[card])
-                            .map_err(EngineError::Game)?;
-                        self.events.push(Event::PermanentDestroyed(id));
-                        self.sync_zone_counts()?;
-                    }
+                    self.boost_target_until_end_of_turn(targets, *power, *toughness)?;
+                }
+                // Hare Raising: X is the number of creatures the controller controls now, on
+                // resolution (CR 608.2h).
+                Effect::BoostTargetPerControlledCreatureUntilEndOfTurn => {
+                    let count = i32::try_from(self.controlled_creatures(controller)?.len())
+                        .map_err(|_| EngineError::ArithmeticOverflow)?;
+                    self.boost_target_until_end_of_turn(targets, count, count)?;
                 }
                 Effect::AddRestrictedMana {
                     mana: ManaSymbol::Colorless,
@@ -11838,6 +11913,7 @@ fn effect_uses_target(effect: &Effect) -> bool {
             | Effect::DealDamageToTarget { .. }
             | Effect::ReturnFromGraveyardToHandTarget
             | Effect::BoostTarget { .. }
+            | Effect::BoostTargetPerControlledCreatureUntilEndOfTurn
             | Effect::DestroyTarget
             | Effect::MayDestroyTarget
             | Effect::CreateTokenForTargetController { .. }

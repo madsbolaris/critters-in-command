@@ -507,6 +507,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(claim_jumper_mutations(card));
     mutations.extend(aura_shards_mutations(card));
     mutations.extend(harvestrite_host_mutations(card));
+    mutations.extend(pollen_shield_hare_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -626,6 +627,94 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Pollen-Shield Hare // Hare Raising (`ir::is_pollen_shield_hare_card`),
+/// each killed by the `two_faced` family's `pollen-shield-hare-*` cases: the anthem's size or
+/// filter, and Hare Raising's keyword, boost, target, or cost.
+pub fn pollen_shield_hare_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Duration, Keyword, ManaSymbol, OtherFace};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_pollen_shield_hare_card(card) || card.other_face.is_none() {
+        return mutations;
+    }
+    fn adventure(card: &mut CardDefinition) -> &mut CardDefinition {
+        match card.other_face.as_deref_mut() {
+            Some(OtherFace::Adventure(adventure)) => adventure,
+            _ => unreachable!("checked: Pollen-Shield Hare has its adventure"),
+        }
+    }
+    fn raising(card: &mut CardDefinition) -> &mut Vec<Effect> {
+        &mut adventure(card).abilities[0].effects
+    }
+    behavioral(&mut mutations, card, "anthem is +2/+2", |card| {
+        card.abilities[0].effects = vec![Effect::BoostCreatureTokensYouControl {
+            power: 2,
+            toughness: 2,
+        }];
+    });
+    behavioral(&mut mutations, card, "anthem is +1/+0", |card| {
+        card.abilities[0].effects = vec![Effect::BoostCreatureTokensYouControl {
+            power: 1,
+            toughness: 0,
+        }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "anthem boosts every creature you control",
+        |card| {
+            card.abilities[0].effects = vec![Effect::BoostCreaturesYouControl {
+                power: 1,
+                toughness: 1,
+            }];
+        },
+    );
+    behavioral(&mut mutations, card, "raising grants haste", |card| {
+        raising(card)[0] = Effect::GainAbilityTarget {
+            keyword: Keyword::Haste,
+            duration: Duration::EndOfTurn,
+        };
+    });
+    behavioral(&mut mutations, card, "raising grants nothing", |card| {
+        raising(card).remove(0);
+    });
+    behavioral(&mut mutations, card, "raising boosts +2/+2 flat", |card| {
+        raising(card)[1] = Effect::BoostTarget {
+            power: 2,
+            toughness: 2,
+            duration: Duration::EndOfTurn,
+        };
+    });
+    behavioral(&mut mutations, card, "raising boosts nothing", |card| {
+        raising(card).truncate(1);
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "raising targets any creature",
+        |card| {
+            adventure(card).abilities[0].targets[0].filter.controller = None;
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "raising targets any permanent you control",
+        |card| {
+            adventure(card).abilities[0].targets[0]
+                .filter
+                .card_types
+                .clear();
+        },
+    );
+    behavioral(&mut mutations, card, "raising is an instant", |card| {
+        adventure(card).card_types = vec![CardType::Instant];
+    });
+    behavioral(&mut mutations, card, "hare costs {W}", |card| {
+        card.mana_cost = vec![ManaSymbol::White];
     });
     mutations
 }
@@ -2105,6 +2194,23 @@ pub fn two_faced_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
                             replacement: EntryReplacement::AlwaysTapped,
                         }],
                     });
+                }),
+            ]
+        }
+        // Pollen-Shield Hare's own behavior edits are `pollen_shield_hare_mutations`.
+        Some(OtherFace::Adventure(_)) if crate::ir::is_pollen_shield_hare_card(card) => {
+            structural_edits = vec![
+                ("the adventure costs {1}{G}", |card| {
+                    back(card).mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::Green];
+                }),
+                ("the adventure is renamed", |card| {
+                    back(card).name = "Other Raising".into();
+                }),
+            ];
+            vec![
+                ("the adventure is gone", |card| card.other_face = None),
+                ("the adventure does nothing", |card| {
+                    back(card).abilities[0].effects.clear();
                 }),
             ]
         }

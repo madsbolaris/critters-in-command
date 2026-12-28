@@ -1,0 +1,61 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4fbe4e20ae0aeb99303ed46a7e3c69ba7e32f2b538275c857b934f4cf9715c7d",
+  "adapter_source_sha256": "f7e41e70be1dff3dc4de5604940d750dbf42d174c149795ada1d0b6b1645256a",
+  "prompt_sha256": "214fc222cd031d51d4e0029ec8bccef5fb80060af1a73ef101fb4b6709024f7e",
+  "scenarios": {
+    "raising-boosts-by-creatures-you-control": {
+      "method": "hareRaisingBoostsByCreaturesYouControl",
+      "status": "passed",
+      "semantics": [
+        "Hare Raising (the {G} sorcery adventure) is cast from hand targeting a creature A controls",
+        "the target gains vigilance and gets +X/+X until end of turn, X the number of creatures A controls (an opponent's creature is not counted)",
+        "the resolved adventure is exiled"
+      ]
+    },
+    "raising-ends-at-end-of-turn": {
+      "method": "hareRaisingEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the boost and vigilance last until end of turn: on the next turn the target is back to its printed power/toughness without vigilance"
+      ]
+    },
+    "cast-hare-from-exile": {
+      "method": "castHareFromExileAfterAdventure",
+      "status": "passed",
+      "semantics": [
+        "after Hare Raising resolves, Pollen-Shield Hare may be cast from exile as the {1}{W} 2/2 creature"
+      ]
+    },
+    "raising-fizzles-to-graveyard": {
+      "method": "hareRaisingWithIllegalTargetGoesToGraveyard",
+      "status": "passed",
+      "semantics": [
+        "if Hare Raising's only target is gone when it would resolve, it does not resolve and the card goes to its owner's graveyard, not exile"
+      ]
+    },
+    "anthem-boosts-creature-tokens": {
+      "method": "anthemBoostsCreatureTokensYouControl",
+      "status": "passed",
+      "semantics": [
+        "with Pollen-Shield Hare on the battlefield, creature tokens A controls get +1/+1",
+        "nontoken creatures (including the Hare itself) are not boosted"
+      ]
+    },
+    "anthem-skips-opponents-tokens": {
+      "method": "opponentsHareDoesNotBoostYourTokens",
+      "status": "passed",
+      "semantics": [
+        "a Pollen-Shield Hare B controls does not boost creature tokens A controls"
+      ]
+    },
+    "two-hares-stack": {
+      "method": "twoHaresGiveTokensPlusTwo",
+      "status": "passed",
+      "semantics": [
+        "two Pollen-Shield Hares A controls give A's creature tokens +2/+2"
+      ]
+    }
+  }
+}

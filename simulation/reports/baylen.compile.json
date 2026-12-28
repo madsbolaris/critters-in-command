@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 85,
-  "unsupported_cards": 15,
+  "supported_cards": 86,
+  "unsupported_cards": 14,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -3261,9 +3261,102 @@
     {
       "name": "Pollen-Shield Hare",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "face Pollen-Shield Hare",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Pollen-Shield Hare",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit"
+        ],
+        "power": 2,
+        "toughness": 2,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostCreatureTokensYouControl": {
+                  "power": 1,
+                  "toughness": 1
+                }
+              }
+            ]
+          }
+        ],
+        "other_face": {
+          "Adventure": {
+            "name": "Hare Raising",
+            "mana_cost": [
+              "Green"
+            ],
+            "supertypes": [],
+            "card_types": [
+              "Sorcery"
+            ],
+            "subtypes": [
+              {
+                "Named": "ADVENTURE"
+              }
+            ],
+            "power": 0,
+            "toughness": 0,
+            "abilities": [
+              {
+                "kind": "Spell",
+                "trigger": null,
+                "activation_condition": null,
+                "cost": "None",
+                "targets": [
+                  {
+                    "zones": [
+                      "Battlefield"
+                    ],
+                    "filter": {
+                      "controller": "You",
+                      "owner": null,
+                      "card_types": [
+                        "Creature"
+                      ],
+                      "subtypes": [],
+                      "excluded_card_types": [],
+                      "excluded_subtypes": [],
+                      "token": null,
+                      "basic": null,
+                      "minimum_mana_value": null,
+                      "maximum_mana_value": null
+                    },
+                    "minimum": 1,
+                    "maximum": 1
+                  }
+                ],
+                "effects": [
+                  {
+                    "GainAbilityTarget": {
+                      "keyword": "Vigilance",
+                      "duration": "EndOfTurn"
+                    }
+                  },
+                  "BoostTargetPerControlledCreatureUntilEndOfTurn"
+                ]
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "Raise the Past",

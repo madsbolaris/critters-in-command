@@ -47,6 +47,9 @@ pub enum TfRole {
     Island,
     /// "Colorless Trinket", {2} artifact.
     Trinket,
+    /// Head of the Homestead (generated): {3}{G}{W}... a 3/2 whose ETB creates two 1/1 Rabbit
+    /// tokens.
+    Head,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +101,21 @@ pub enum TfStep {
     Combat,
     /// Pass the turn around the table back to the first player's precombat main phase.
     NextOwnMainPhase,
+    /// The player casts world adventurer card `index` as its adventure targeting these world
+    /// permanents.
+    CastAdventureTargeting {
+        index: usize,
+        player: usize,
+        targets: Vec<usize>,
+    },
+    /// Resolve the whole stack with no choices.
+    ResolveAll,
+    /// Record world permanent `index`'s current characteristics (power, toughness, keywords)
+    /// in the snapshot; the last observation wins.
+    Observe(usize),
+    /// Record the characteristics of the `ordinal`th creature token on the battlefield (in
+    /// creation order) in the snapshot; the last observation wins.
+    ObserveToken(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +131,8 @@ enum Shape {
     ModalLands,
     /// Monster Manual // Zoological Study.
     MonsterManual,
+    /// Pollen-Shield Hare // Hare Raising.
+    PollenShieldHare,
 }
 
 /// The card's shape, `Some(None)` if it is one-faced, or `None` if its faces have an
@@ -130,6 +150,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
                 && card.card_types == [CardType::Artifact] =>
         {
             Some(Some(Shape::MonsterManual))
+        }
+        Some(OtherFace::Adventure(_)) if crate::ir::is_pollen_shield_hare_card(card) => {
+            Some(Some(Shape::PollenShieldHare))
         }
         // Etali's transforming back face belongs to `etali_saga`.
         Some(OtherFace::TransformBack { .. }) if crate::ir::is_etali_card(card) => Some(None),
@@ -204,6 +227,7 @@ fn role_definition(card: &CardDefinition, role: TfRole) -> CardDefinition {
             0,
             vec![],
         ),
+        TfRole::Head => crate::generated::head_of_the_homestead::definition().clone(),
     }
 }
 
@@ -670,6 +694,198 @@ fn manual_cases() -> Vec<Case> {
     ]
 }
 
+/// The Pollen-Shield Hare world: 0 the card (A's hand unless `hare` says otherwise), 1 Grizzly
+/// Bears (A's battlefield, the usual target), 2 Silvercoat Lion (A's battlefield), 3 Silvercoat
+/// Lion (B's battlefield), 4 Colorless Trinket (A's battlefield), 5 Head of the Homestead (A's
+/// hand), 6 a second copy of the card (owner and zone from `second`, B's hand if `None`).
+fn hare_world(hare: TfZone, second: Option<(usize, TfZone)>) -> Vec<TfCard> {
+    use TfRole::*;
+    let (second_owner, second_zone) = second.unwrap_or((1, TfZone::Hand));
+    vec![
+        card(UnderTest, 0, hare),
+        card(Bears, 0, TfZone::Battlefield),
+        card(Lion, 0, TfZone::Battlefield),
+        card(Lion, 1, TfZone::Battlefield),
+        card(Trinket, 0, TfZone::Battlefield),
+        card(Head, 0, TfZone::Hand),
+        card(UnderTest, second_owner, second_zone),
+    ]
+}
+
+fn hare_cases() -> Vec<Case> {
+    use TfStep::*;
+    let raising = |targets: Vec<usize>| CastAdventureTargeting {
+        index: 0,
+        player: 0,
+        targets,
+    };
+    let cast = |index: usize| CastPermanent { index, player: 0 };
+    let in_hand = |steps| two_player(hare_world(TfZone::Hand, None), steps);
+    let on_field = |steps| two_player(hare_world(TfZone::Battlefield, None), steps);
+    // Cast Head of the Homestead and resolve it and its token trigger.
+    let head = || vec![cast(5), ResolveAll];
+    let with = |mut steps: Vec<TfStep>, more: Vec<TfStep>| {
+        steps.extend(more);
+        steps
+    };
+    vec![
+        (
+            "raising-boosts-by-creatures-you-control",
+            in_hand(vec![raising(vec![1]), Resolve, Observe(1)]),
+            vec![
+                "cast Hare Raising (the adventure) from hand targeting a creature you control",
+                "the target gains vigilance until end of turn",
+                "the target gets +X/+X, X the number of creatures you control (2: an opponent's creature is not counted)",
+                "the resolved adventure is exiled",
+            ],
+        ),
+        (
+            "raising-counts-on-resolution",
+            in_hand(vec![raising(vec![1]), Bounce(2), Resolve, Observe(1)]),
+            vec![
+                "X is counted as Hare Raising resolves: a creature that left before then is not counted",
+            ],
+        ),
+        (
+            "raising-counts-tokens",
+            in_hand(with(head(), vec![raising(vec![1]), Resolve, Observe(1)])),
+            vec!["creature tokens you control are counted (X = 5)"],
+        ),
+        (
+            "raising-ends-at-end-of-turn",
+            in_hand(vec![
+                raising(vec![1]),
+                Resolve,
+                NextOwnMainPhase,
+                Observe(1),
+            ]),
+            vec!["the boost and vigilance end at end of turn"],
+        ),
+        (
+            "raising-opponents-creature-rejected",
+            in_hand(vec![raising(vec![3])]),
+            vec!["the target must be a creature you control"],
+        ),
+        (
+            "raising-noncreature-rejected",
+            in_hand(vec![raising(vec![4])]),
+            vec!["the target must be a creature"],
+        ),
+        (
+            "raising-needs-a-target",
+            in_hand(vec![raising(vec![])]),
+            vec!["Hare Raising cannot be cast without a target"],
+        ),
+        (
+            "raising-one-target-only",
+            in_hand(vec![raising(vec![1, 2])]),
+            vec!["exactly one target"],
+        ),
+        (
+            "raising-fizzles-to-graveyard",
+            in_hand(vec![raising(vec![1]), Bounce(1), Resolve, cast(0)]),
+            vec![
+                "with its target gone Hare Raising does not resolve and goes to the graveyard, not exile",
+                "the card cannot then be cast from the graveyard",
+            ],
+        ),
+        (
+            "cast-hare-from-exile-after-raising",
+            in_hand(vec![
+                raising(vec![1]),
+                Resolve,
+                cast(0),
+                Resolve,
+                Observe(0),
+            ]),
+            vec![
+                "after the adventure, Pollen-Shield Hare may be cast from exile as the {1}{W} creature",
+                "it enters as a 2/2 (the anthem does not boost a nontoken creature)",
+            ],
+        ),
+        (
+            "raising-is-sorcery-speed",
+            in_hand(vec![Combat, raising(vec![1])]),
+            vec!["Hare Raising is a sorcery: not during combat"],
+        ),
+        (
+            "raising-only-on-your-turn",
+            in_hand(vec![CastAdventureTargeting {
+                index: 6,
+                player: 1,
+                targets: vec![3],
+            }]),
+            vec!["Hare Raising is a sorcery: not on an opponent's turn"],
+        ),
+        (
+            "untargeted-adventure-cast-rejected",
+            in_hand(vec![CastAdventure {
+                index: 0,
+                player: 0,
+            }]),
+            vec!["the targeted adventure needs its target chosen as it is cast"],
+        ),
+        (
+            "anthem-boosts-your-creature-tokens",
+            on_field(with(head(), vec![ObserveToken(0)])),
+            vec![
+                "creature tokens you control get +1/+1 (the 1/1 Rabbit tokens are 2/2)",
+                "the anthem is static: no stack object",
+            ],
+        ),
+        (
+            "anthem-second-token",
+            on_field(with(head(), vec![ObserveToken(1)])),
+            vec!["every creature token you control gets +1/+1"],
+        ),
+        (
+            "anthem-skips-nontoken-creatures",
+            on_field(with(head(), vec![Observe(5)])),
+            vec!["a nontoken creature (Head of the Homestead, 3/2) is not boosted"],
+        ),
+        (
+            "anthem-skips-itself",
+            on_field(vec![Observe(0)]),
+            vec!["Pollen-Shield Hare itself is a nontoken creature: 2/2"],
+        ),
+        (
+            "anthem-only-on-the-battlefield",
+            in_hand(with(head(), vec![ObserveToken(0)])),
+            vec!["in hand the Hare grants nothing: the tokens are 1/1"],
+        ),
+        (
+            "anthem-ends-when-hare-leaves",
+            on_field(with(head(), vec![Bounce(0), ObserveToken(0)])),
+            vec!["once the Hare leaves the battlefield the tokens are 1/1 again"],
+        ),
+        (
+            "anthem-skips-opponents-tokens",
+            two_player(
+                hare_world(TfZone::Hand, Some((1, TfZone::Battlefield))),
+                with(head(), vec![ObserveToken(0)]),
+            ),
+            vec!["an opponent's Pollen-Shield Hare does not boost your tokens"],
+        ),
+        (
+            "two-hares-stack",
+            two_player(
+                hare_world(TfZone::Battlefield, Some((0, TfZone::Battlefield))),
+                with(head(), vec![ObserveToken(0)]),
+            ),
+            vec!["two Pollen-Shield Hares give your tokens +2/+2"],
+        ),
+        (
+            "raising-from-opponents-hand-rejected",
+            in_hand(vec![CastAdventureTargeting {
+                index: 6,
+                player: 0,
+                targets: vec![1],
+            }]),
+            vec!["only the card's owner may cast its adventure, from their own hand"],
+        ),
+    ]
+}
+
 /// Scenarios for the card, `Some(vec![])` if it is one-faced, or `None` if its faces have an
 /// unsupported shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
@@ -679,6 +895,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let (name, cases) = match shape {
         Shape::ModalLands => ("modal-lands", pathway_cases()),
         Shape::MonsterManual => ("monster-manual", manual_cases()),
+        Shape::PollenShieldHare => ("pollen-shield-hare", hare_cases()),
     };
     Some(
         cases
@@ -720,7 +937,10 @@ fn add_mana(state: &mut GameState, player: usize, mana: &[ManaSymbol]) -> Result
             ManaSymbol::Blue => (ColoredMana::Blue, game::Mana::Blue, 1),
             ManaSymbol::Black => (ColoredMana::Black, game::Mana::Black, 1),
             ManaSymbol::Red => (ColoredMana::Red, game::Mana::Red, 1),
-            ManaSymbol::Green => (ColoredMana::Green, game::Mana::Green, 1),
+            // Hybrid {G/W} (Head of the Homestead) is paid with green.
+            ManaSymbol::Green | ManaSymbol::HybridGreenWhite => {
+                (ColoredMana::Green, game::Mana::Green, 1)
+            }
             _ => return Err(EngineError::UnsupportedCost),
         };
         *state.players[player].mana.entry(color).or_default() += amount;
@@ -738,6 +958,7 @@ fn step_error(
     state: &mut GameState,
     world: &[game::CardInstanceId],
     step: &TfStep,
+    observed: &mut Option<PermanentCharacteristics>,
 ) -> Result<Option<EngineError>, EngineError> {
     Ok(match step {
         TfStep::PlayLand { index, player } => state
@@ -832,14 +1053,66 @@ fn step_error(
             set_main(state)?;
             None
         }
+        TfStep::CastAdventureTargeting {
+            index,
+            player,
+            targets,
+        } => {
+            let targets = targets
+                .iter()
+                .map(|target| state.legacy_object_id(world_card(world, *target)?))
+                .collect::<Result<Vec<_>, _>>()?;
+            state
+                .cast_adventure_targeting(world_card(world, *index)?, *player, targets)
+                .err()
+        }
+        TfStep::ResolveAll => {
+            let mut error = None;
+            for _ in 0..MAX_TWO_FACED_RESOLUTIONS {
+                if state.stack.is_empty() {
+                    break;
+                }
+                if let Err(failure) = state.resolve_top(None) {
+                    error = Some(failure);
+                    break;
+                }
+            }
+            if error.is_none() && !state.stack.is_empty() {
+                return Err(EngineError::Game(game::GameError::InvariantViolation(
+                    "two-faced scenario exceeded its resolution bound".into(),
+                )));
+            }
+            error
+        }
+        TfStep::Observe(index) => {
+            let id = state.legacy_object_id(world_card(world, *index)?)?;
+            *observed = Some(state.characteristics_for(&state.registered_sources(), id)?);
+            None
+        }
+        TfStep::ObserveToken(ordinal) => {
+            let card = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .nth(*ordinal)
+                .ok_or(EngineError::IllegalSelection)?;
+            let id = state.legacy_object_id(card)?;
+            *observed = Some(state.characteristics_for(&state.registered_sources(), id)?);
+            None
+        }
     })
 }
+
+/// Bound on `TfStep::ResolveAll`'s resolutions.
+const MAX_TWO_FACED_RESOLUTIONS: usize = 16;
 
 fn run(
     state: &mut GameState,
     under_test: &CardDefinition,
     case: &TfScenario,
     world: &mut Vec<game::CardInstanceId>,
+    observed: &mut Option<PermanentCharacteristics>,
 ) -> Result<Option<EngineError>, EngineError> {
     for entry in &case.world {
         let owner = game::PlayerId::new(entry.owner as u32);
@@ -870,7 +1143,7 @@ fn run(
     }
     set_main(state)?;
     for step in &case.steps {
-        if let Some(error) = step_error(state, world, step)? {
+        if let Some(error) = step_error(state, world, step, observed)? {
             return Ok(Some(error));
         }
     }
@@ -880,8 +1153,9 @@ fn run(
 pub(super) fn execute(card: &CardDefinition, case: &TfScenario) -> ScenarioSnapshot {
     let mut state = GameState::new(case.players);
     let mut world = Vec::new();
-    match run(&mut state, card, case, &mut world) {
-        Ok(error) => snapshot(&state, error, None),
+    let mut observed = None;
+    match run(&mut state, card, case, &mut world, &mut observed) {
+        Ok(error) => snapshot(&state, error, observed.as_ref()),
         Err(setup) => {
             let mut result = snapshot(&state, None, None);
             result.activation_error = Some(format!("setup: {setup:?}"));
@@ -931,7 +1205,7 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {id}"));
         let mut state = GameState::new(case.players);
         let mut world = Vec::new();
-        let error = run(&mut state, card, &case, &mut world).expect("setup");
+        let error = run(&mut state, card, &case, &mut world, &mut None).expect("setup");
         Played {
             state,
             error,
@@ -1156,13 +1430,83 @@ mod tests {
     fn generated_definitions_validate() {
         pathway_card().validate().unwrap();
         manual_card().validate().unwrap();
+        hare_card().validate().unwrap();
+    }
+
+    fn hare_card() -> CardDefinition {
+        crate::generated::pollen_shield_hare::definition().clone()
+    }
+
+    /// (error, observed power, toughness, vigilance) of a Pollen-Shield Hare case.
+    fn hare(id: &str) -> (Option<String>, Option<i32>, Option<i32>, Option<bool>) {
+        let (_, case, _) = hare_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        let snapshot = execute(&hare_card(), &case);
+        (
+            snapshot.activation_error,
+            snapshot.permanent_power,
+            snapshot.permanent_toughness,
+            snapshot.permanent_vigilance,
+        )
+    }
+
+    #[test]
+    fn pollen_shield_hare_anthem_and_hare_raising() {
+        let ok =
+            |power, toughness, vigilance| (None, Some(power), Some(toughness), Some(vigilance));
+        assert_eq!(
+            hare("raising-boosts-by-creatures-you-control"),
+            ok(4, 4, true)
+        );
+        assert_eq!(hare("raising-counts-on-resolution"), ok(3, 3, true));
+        assert_eq!(hare("raising-counts-tokens"), ok(7, 7, true));
+        assert_eq!(hare("raising-ends-at-end-of-turn"), ok(2, 2, false));
+        assert_eq!(hare("cast-hare-from-exile-after-raising"), ok(2, 2, false));
+        assert_eq!(hare("anthem-boosts-your-creature-tokens"), ok(2, 2, false));
+        assert_eq!(hare("anthem-second-token"), ok(2, 2, false));
+        assert_eq!(hare("anthem-skips-nontoken-creatures"), ok(3, 2, false));
+        assert_eq!(hare("anthem-skips-itself"), ok(2, 2, false));
+        assert_eq!(hare("anthem-only-on-the-battlefield"), ok(1, 1, false));
+        assert_eq!(hare("anthem-ends-when-hare-leaves"), ok(1, 1, false));
+        assert_eq!(hare("anthem-skips-opponents-tokens"), ok(1, 1, false));
+        assert_eq!(hare("two-hares-stack"), ok(3, 3, false));
+        for (id, error) in [
+            ("raising-opponents-creature-rejected", "IllegalSelection"),
+            ("raising-noncreature-rejected", "IllegalSelection"),
+            ("raising-needs-a-target", "MissingTarget"),
+            ("raising-one-target-only", "WrongSelectionCount"),
+            ("raising-is-sorcery-speed", "SorceryTimingRequired"),
+            ("raising-only-on-your-turn", "SorceryTimingRequired"),
+            ("untargeted-adventure-cast-rejected", "MissingTarget"),
+            ("raising-from-opponents-hand-rejected", "IllegalSelection"),
+        ] {
+            assert_eq!(hare(id).0.as_deref(), Some(error), "{id}");
+        }
+        // A fizzled adventure goes to the graveyard and cannot then be cast.
+        let (_, case, _) = hare_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == "raising-fizzles-to-graveyard")
+            .unwrap();
+        let mut state = GameState::new(case.players);
+        let mut world = Vec::new();
+        let error = run(&mut state, &hare_card(), &case, &mut world, &mut None).unwrap();
+        assert!(error.is_some());
+        assert_eq!(
+            state.game.zone_of(world[0]).unwrap(),
+            game::Zone::Graveyard(game::PlayerId::new(0))
+        );
+        assert!(state.events.contains(&Event::AbilityFizzled));
     }
 
     #[test]
     fn two_faced_scenarios_verify_and_kill_every_mutation() {
-        for (card, minimum_scenarios, minimum_mutations) in
-            [(pathway_card(), 15, 6), (manual_card(), 26, 10)]
-        {
+        for (card, minimum_scenarios, minimum_mutations) in [
+            (pathway_card(), 15, 6),
+            (manual_card(), 26, 10),
+            (hare_card(), 22, 11),
+        ] {
             let scenarios = generate_scenarios(&card);
             assert!(
                 scenarios.len() >= minimum_scenarios,

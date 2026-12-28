@@ -1,0 +1,12 @@
+{
+  "name": "Pollen-Shield Hare",
+  "slug": "pollen-shield-hare",
+  "xmage_class": "PollenShieldHare",
+  "xmage_package": "mage.cards.p",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4fbe4e20ae0aeb99303ed46a7e3c69ba7e32f2b538275c857b934f4cf9715c7d",
+  "generated_module": "pollen_shield_hare",
+  "adapter_class": "CicGeneratedPollenShieldHareTest"
+}

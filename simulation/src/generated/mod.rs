@@ -107,6 +107,7 @@ pub mod path_to_exile;
 pub mod pawpatch_formation;
 pub mod plains;
 pub mod plateau;
+pub mod pollen_shield_hare;
 pub mod prismatic_vista;
 pub mod quicksilver_amulet;
 pub mod raise_the_past;
