@@ -7548,6 +7548,85 @@ impl GameState {
         Ok(())
     }
 
+    /// For the Common Good (`ir::is_for_the_common_good_card`), its single target already
+    /// checked legal: create X token copies of the target in one creation (a token made from a
+    /// `TokenDefinition` is created again, so a token doubler doubles the batch once; a token
+    /// copy of a card is copied from its definition, failing closed under a doubler; a token
+    /// with a temporarily rewritten definition fails closed), then each token the controller
+    /// controls gains indestructible until the controller's next turn (the set fixed now, CR
+    /// 611.2c), then the controller gains 1 life per token they control.
+    fn resolve_for_the_common_good(&mut self, object: &StackObject) -> Result<(), EngineError> {
+        if object.effects
+            != [
+                Effect::CreateXTokenCopiesOfTarget,
+                Effect::ControlledTokensGainIndestructibleUntilYourNextTurn,
+                Effect::GainLifePerControlledToken,
+            ]
+            || object.targets.len() != 1
+        {
+            return Err(EngineError::UnsupportedTarget);
+        }
+        let x = object.x_value.ok_or(EngineError::MissingXChoice)?;
+        let controller = object.controller;
+        let target = self
+            .registered_card_on_battlefield(object.targets[0])
+            .ok_or(EngineError::UnknownPermanent)?;
+        if x > 0 {
+            if self.face_restore.contains_key(&target) || self.gained_restore.contains_key(&target)
+            {
+                return Err(EngineError::UnsupportedTokenCopy);
+            }
+            if let Some(definition) = self.token_definitions.get(&target).cloned() {
+                for created in self.create_tokens_returning(&definition, x, controller)? {
+                    self.events.push(Event::TokenCopyCreated(created, target));
+                }
+            } else {
+                let definition = self
+                    .definitions
+                    .get(&target)
+                    .ok_or(EngineError::MissingDefinition)?
+                    .clone();
+                let colors = self.color_overrides.get(&target).cloned();
+                for _ in 0..x {
+                    self.create_token_copy(target, definition.clone(), colors.clone(), controller)?;
+                }
+            }
+        }
+        let player = game::PlayerId::new(controller as u32);
+        let mut tokens = Vec::new();
+        for card in self.game.cards_in(game::Zone::Battlefield) {
+            if self.game.is_token(*card)
+                && self
+                    .game
+                    .object(*card)
+                    .map_err(EngineError::Game)?
+                    .controller
+                    == player
+            {
+                tokens.push(*card);
+            }
+        }
+        for token in &tokens {
+            self.game
+                .grant_keyword_until_next_turn_of(*token, Keyword::Indestructible, player)
+                .map_err(EngineError::Game)?;
+            let id = self.legacy_object_id(*token)?;
+            self.events.push(Event::KeywordGranted(
+                id,
+                Keyword::Indestructible,
+                crate::ir::Duration::UntilYourNextTurn,
+            ));
+        }
+        let gained = i32::try_from(tokens.len()).map_err(|_| EngineError::ArithmeticOverflow)?;
+        let resources_before = self.players.clone();
+        self.players[controller].life = self.players[controller]
+            .life
+            .checked_add(gained)
+            .ok_or(EngineError::ArithmeticOverflow)?;
+        self.sync_player_resources(&resources_before)?;
+        Ok(())
+    }
+
     /// Sylvan Library's effect for `controller` (XMage `SylvanLibraryEffect`): with a `draw`
     /// answer, draw two, then the chosen `min(2, n)` cards among the `n` cards in their hand
     /// drawn this turn are each kept by paying 4 life (requires at least 4 life and allowed
@@ -7725,6 +7804,11 @@ impl GameState {
             self.game.turn.active_player.get() as usize
         };
         // "Until your next turn" ends as that player's next turn begins (CR 611.2b).
+        if !self.definitions.is_empty() {
+            self.game
+                .end_keywords_until_next_turn_of(game::PlayerId::new(self.active_player as u32))
+                .expect("registered legacy game has valid battlefield objects");
+        }
         if self.protected_players.remove(&self.active_player) {
             self.events
                 .push(Event::PlayerProtectionEnded(self.active_player));
@@ -8109,7 +8193,11 @@ impl GameState {
         if let Some(card) = self.registered_card_for(permanent_id)
             && let Ok(object) = self.game.object(card)
         {
-            for keyword in &object.granted_keywords {
+            for keyword in object
+                .granted_keywords
+                .iter()
+                .chain(object.keywords_until_next_turn_of.keys())
+            {
                 result.add_keyword(*keyword);
             }
             // "Gets +X/+Y until end of turn" (layer 7c) after every setting effect.
@@ -8760,6 +8848,10 @@ impl GameState {
                 }
                 Err(error) => return Err(error),
             }
+        }
+        // For the Common Good: its target is legal (checked above).
+        if object.effects.contains(&Effect::CreateXTokenCopiesOfTarget) {
+            return self.resolve_for_the_common_good(object);
         }
         // Harvestrite Host's ability has started resolving (its target is legal): count it
         // (XMage `AbilityResolvedWatcher`, per source object, reset at end of turn).
@@ -10534,6 +10626,11 @@ impl GameState {
                 } => {
                     self.boost_target_until_end_of_turn(targets, *power, *toughness)?;
                 }
+                // No "until your next turn" boost is modeled.
+                Effect::BoostTarget {
+                    duration: Duration::UntilYourNextTurn,
+                    ..
+                } => return Err(EngineError::StaticEffectCannotResolve),
                 // Scry 1 (CR 701.22): the controller's answer puts the top card on the bottom or
                 // leaves it; an empty library needs (and takes) no answer.
                 Effect::Scry { amount: 1 } => {
@@ -10561,6 +10658,13 @@ impl GameState {
                 Effect::Scry { .. } => return Err(EngineError::UnsupportedTarget),
                 Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => {
                     self.resolve_sylvan_library(controller)?;
+                }
+                // For the Common Good's effects resolve only together, with its X and target
+                // (`resolve_for_the_common_good`); anywhere else they fail closed.
+                Effect::CreateXTokenCopiesOfTarget
+                | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
+                | Effect::GainLifePerControlledToken => {
+                    return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {
                     self.copy_each_controlled_token(controller)?;
@@ -10828,6 +10932,10 @@ impl GameState {
                             .game
                             .grant_keyword_until_end_of_turn(card, *keyword)
                             .map_err(EngineError::Game)?,
+                        // No targeted "until your next turn" grant is modeled.
+                        Duration::UntilYourNextTurn => {
+                            return Err(EngineError::StaticEffectCannotResolve);
+                        }
                     }
                     self.events
                         .push(Event::KeywordGranted(id, *keyword, *duration));
@@ -12505,6 +12613,7 @@ fn effect_uses_target(effect: &Effect) -> bool {
     matches!(
         effect,
         Effect::UntapTarget
+            | Effect::CreateXTokenCopiesOfTarget
             | Effect::GainAbilityTarget { .. }
             | Effect::DealDamageToTarget { .. }
             | Effect::ReturnFromGraveyardToHandTarget

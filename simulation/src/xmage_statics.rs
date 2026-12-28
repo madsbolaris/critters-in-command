@@ -39,6 +39,10 @@
 //!   Mode(new DrawCardSourceControllerEffect(1)).addEffect(new CreateTokenEffect(new
 //!   FoodToken())))` (`ir::is_pawpatch_formation_spell`).
 //!
+//! - For the Common Good ({X}{X}{G} sorcery): the card-local `ForTheCommonGoodEffect` (X
+//!   token copies of target token you control), `GainAbilityControlledEffect(Indestructible,
+//!   Duration.UntilYourNextTurn, FILTER_PERMANENT_TOKENS)`, and `GainLifeEffect(
+//!   PermanentsOnBattlefieldCount(token you control))` (`ir::is_for_the_common_good_card`).
 //! - Second Harvest ({2}{G}{G} instant): the card-local `SecondHarvestEffect` (a
 //!   `CreateTokenCopyTargetEffect` per token the controller controls,
 //!   `Effect::CreateTokenCopyOfEachControlledToken`, `ir::is_second_harvest_card`).
@@ -70,7 +74,22 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 17] = [
+const PINNED: [Pinned; 18] = [
+    Pinned {
+        class: "ForTheCommonGood",
+        name: "For the Common Good",
+        sha256: "b512f7bbaa7e1c5b3325a40d14e217ed34057a2772834104bef98b26ee7454b1",
+        constructors: &[
+            "FilterControlledPermanent",
+            "PermanentsOnBattlefieldCount",
+            "ValueHint",
+            "ForTheCommonGoodEffect",
+            "TargetPermanent",
+            "GainAbilityControlledEffect",
+            "GainLifeEffect",
+            "CreateTokenCopyTargetEffect",
+        ],
+    },
     Pinned {
         class: "SecondHarvest",
         name: "Second Harvest",
@@ -378,6 +397,24 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "ForTheCommonGood" {
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Spell,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![crate::ir::controlled_token_target()],
+            effects: vec![
+                Effect::CreateXTokenCopiesOfTarget,
+                Effect::ControlledTokensGainIndestructibleUntilYourNextTurn,
+                Effect::GainLifePerControlledToken,
+            ],
+        }];
+        if !crate::ir::is_for_the_common_good_card(&card) {
+            bail!("For the Common Good's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

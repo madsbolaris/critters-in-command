@@ -1194,6 +1194,22 @@ pub enum Effect {
     /// damage, attachments, and non-copy effects are not copied. Only valid in Second
     /// Harvest's shape (`is_second_harvest_card`).
     CreateTokenCopyOfEachControlledToken,
+    /// "Create X tokens that are copies of target token you control." (For the Common Good's
+    /// card-local `ForTheCommonGoodEffect`: one `CreateTokenCopyTargetEffect` of X tokens): a
+    /// single creation of X copies, so a token doubler doubles the batch once; X = 0 creates
+    /// nothing. Copiable values as for `CreateTokenCopyOfEachControlledToken`. Only valid in
+    /// For the Common Good's shape (`is_for_the_common_good_card`).
+    CreateXTokenCopiesOfTarget,
+    /// "Then tokens you control gain indestructible until your next turn."
+    /// (`GainAbilityControlledEffect(IndestructibleAbility, Duration.UntilYourNextTurn,
+    /// FILTER_PERMANENT_TOKENS)`): the affected tokens are fixed on resolution (CR 611.2c), and
+    /// the grant ends as the controller's next turn begins (CR 611.2b), when an affected token
+    /// changes zones, or when it loses all abilities. Only valid in For the Common Good's shape.
+    ControlledTokensGainIndestructibleUntilYourNextTurn,
+    /// "You gain 1 life for each token you control." (`GainLifeEffect(PermanentsOnBattlefield
+    /// Count(token you control))`), counted on resolution after the effects before it. Only
+    /// valid in For the Common Good's shape.
+    GainLifePerControlledToken,
     BoostEquippedCreature {
         power: i32,
         toughness: i32,
@@ -2001,6 +2017,8 @@ pub enum Keyword {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Duration {
     EndOfTurn,
+    /// Until the controller's next turn begins (CR 611.2b).
+    UntilYourNextTurn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2139,7 +2157,16 @@ impl CardDefinition {
             return Err("the X-token ETB trigger shape is only valid on a permanent card whose mana cost has exactly one {X}".into());
         }
         let ravenous = x_symbols == 1 && is_jacked_rabbit_card(self);
-        if x_symbols > 0 && !x_spell && !x_token_spell && !x_etb_tokens && !chord && !ravenous {
+        // For the Common Good ({X}{X}{G}): each {X} is paid as X generic (CR 107.3).
+        let common_good = x_symbols == 2 && is_for_the_common_good_card(self);
+        if x_symbols > 0
+            && !x_spell
+            && !x_token_spell
+            && !x_etb_tokens
+            && !chord
+            && !ravenous
+            && !common_good
+        {
             return Err("{X} mana costs require exactly Finale of Devastation's, Subterranean Tremors', the X-token spell, or the X-token ETB trigger shape".into());
         }
         let token_spell = self.abilities.iter().any(is_token_spell);
@@ -2407,6 +2434,7 @@ impl CardDefinition {
                 && !is_aura_attach_forest_spell(ability)
                 && !is_boseiju_channel_ability(ability)
                 && !is_vandalblast_card_spell(self, ability)
+                && !is_for_the_common_good_card(self)
             {
                 return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
             }
@@ -6398,6 +6426,17 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
     {
         return Err("copy-each-token effects require exactly Second Harvest's card shape".into());
     }
+    if ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::CreateXTokenCopiesOfTarget
+                | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
+                | Effect::GainLifePerControlledToken
+        )
+    }) && !is_for_the_common_good_card(card)
+    {
+        return Err("For the Common Good's effects require exactly its card shape".into());
+    }
     if is_sylvan_library_part(ability) && !is_sylvan_library_card(card) {
         return Err(
             "draw-two pay-life-or-put-back draw-step effects require exactly Sylvan Library's card shape"
@@ -6553,6 +6592,55 @@ pub fn is_second_harvest_card(card: &CardDefinition) -> bool {
             [spell] if is_plain_spell_ability(spell)
                 && spell.targets.is_empty()
                 && spell.effects == [Effect::CreateTokenCopyOfEachControlledToken]
+        )
+}
+
+/// XMage's `FilterControlledPermanent("token you control")` + `TokenPredicate.TRUE` as a
+/// target: one token permanent its controller controls.
+pub fn controlled_token_target() -> TargetSpec {
+    TargetSpec {
+        zones: vec![Zone::Battlefield],
+        filter: ObjectFilter {
+            controller: Some(ControllerPredicate::You),
+            owner: None,
+            card_types: vec![],
+            subtypes: vec![],
+            excluded_card_types: vec![],
+            excluded_subtypes: vec![],
+            token: Some(true),
+            basic: None,
+            minimum_mana_value: None,
+            maximum_mana_value: None,
+            land_alternative_nonbasic: false,
+            keyword: None,
+            combat: None,
+        },
+        minimum: 1,
+        maximum: 1,
+    }
+}
+
+/// For the Common Good: a {X}{X}{G} sorcery whose only ability is the spell ability "Create X
+/// tokens that are copies of target token you control. Then tokens you control gain
+/// indestructible until your next turn. You gain 1 life for each token you control."
+pub fn is_for_the_common_good_card(card: &CardDefinition) -> bool {
+    card.name == "For the Common Good"
+        && card.card_types == [CardType::Sorcery]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::X, ManaSymbol::X, ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [spell] if is_plain_spell_ability(spell)
+                && spell.targets == [controlled_token_target()]
+                && spell.effects == [
+                    Effect::CreateXTokenCopiesOfTarget,
+                    Effect::ControlledTokensGainIndestructibleUntilYourNextTurn,
+                    Effect::GainLifePerControlledToken,
+                ]
         )
 }
 
@@ -7117,6 +7205,9 @@ pub fn is_entry_statics_part(ability: &Ability) -> bool {
         || ability
             .effects
             .contains(&Effect::CreateTokenCopyOfEachControlledToken)
+        || ability
+            .effects
+            .contains(&Effect::CreateXTokenCopiesOfTarget)
 }
 
 /// One of the token doublers, Panharmonicon, or Impact Tremors.
@@ -7128,6 +7219,7 @@ pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
         || is_harvestrite_host_card(card)
         || is_valley_questcaller_card(card)
         || is_second_harvest_card(card)
+        || is_for_the_common_good_card(card)
 }
 
 /// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell

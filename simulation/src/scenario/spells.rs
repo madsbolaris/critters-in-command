@@ -199,6 +199,8 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
         || crate::ir::is_vandalblast_overload(ability)
         || super::alt_cost_modal::owns_ability(ability)
         || super::random_spells::owns_ability(ability)
+        // For the Common Good belongs to `statics` (with the token copy effects).
+        || ability.effects.contains(&Effect::CreateXTokenCopiesOfTarget)
     {
         return false;
     }

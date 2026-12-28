@@ -56,6 +56,7 @@ pub mod farseek;
 pub mod finale_of_devastation;
 pub mod flawless_maneuver;
 pub mod flooded_strand;
+pub mod for_the_common_good;
 pub mod force_of_vigor;
 pub mod forest;
 pub mod forsaken_monument;

@@ -1,0 +1,65 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b512f7bbaa7e1c5b3325a40d14e217ed34057a2772834104bef98b26ee7454b1",
+  "adapter_source_sha256": "0afb8d8091c2591eccecd519d561de30a5ccd20a35b45b178253a3ddf0efa45d",
+  "prompt_sha256": "49cc5fbdcff9d4604e6c2c2fe66b7f7c30c646378c95f5f0fce9f9ebbbda93ae",
+  "scenarios": {
+    "copies-target-token-x-times": {
+      "method": "copiesTargetTokenXTimes",
+      "status": "passed",
+      "semantics": [
+        "X token copies of target token A controls are created; A then gains 1 life per token A controls (after the copies)"
+      ]
+    },
+    "x-zero-still-protects-and-gains": {
+      "method": "xZeroStillProtectsAndGainsLife",
+      "status": "passed",
+      "semantics": [
+        "with X = 0 no copy is created, but A's tokens still gain indestructible and A still gains 1 life per token"
+      ]
+    },
+    "indestructible-through-opponents-turn": {
+      "method": "indestructibleLastsThroughOpponentsTurn",
+      "status": "passed",
+      "semantics": [
+        "A's tokens (copies included) are indestructible during the opponent's following turn: a destroy-all-creatures spell does not destroy them, while a nontoken creature dies"
+      ]
+    },
+    "indestructible-ends-at-your-next-turn": {
+      "method": "indestructibleEndsAtYourNextTurn",
+      "status": "passed",
+      "semantics": [
+        "indestructible ends when A's next turn begins: on the opponent's turn after that, a destroy-all-creatures spell destroys the tokens"
+      ]
+    },
+    "noncreature-token-copies": {
+      "method": "copiesAndProtectsNoncreatureTokens",
+      "status": "passed",
+      "semantics": [
+        "a noncreature token (Treasure) can be the target, is copied, and gains indestructible"
+      ]
+    },
+    "opponents-tokens-excluded": {
+      "method": "opponentsTokensAreExcluded",
+      "status": "passed",
+      "semantics": [
+        "the opponent's tokens are not copied, not counted for life, and do not gain indestructible"
+      ]
+    },
+    "parallel-lives-doubles-batch": {
+      "method": "parallelLivesDoublesTheBatchOnce",
+      "status": "passed",
+      "semantics": [
+        "the X copies are one creation: A's Parallel Lives doubles them once (creature tokens)"
+      ]
+    },
+    "anointed-procession-doubles-noncreature": {
+      "method": "anointedProcessionDoublesNoncreatureCopies",
+      "status": "passed",
+      "semantics": [
+        "A's Anointed Procession doubles noncreature token copies once"
+      ]
+    }
+  }
+}

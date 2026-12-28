@@ -511,6 +511,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(valley_questcaller_mutations(card));
     mutations.extend(second_harvest_mutations(card));
+    mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
@@ -821,6 +822,43 @@ pub fn second_harvest_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
             Effect::CreateTokenCopyOfEachControlledToken,
             Effect::CreateTokenCopyOfEachControlledToken,
         ];
+    });
+    mutations
+}
+
+/// Behavioral mutations of For the Common Good (`ir::is_for_the_common_good_card`), each killed
+/// by the `statics` family's `for-the-common-good-*` cases: the copies, the indestructible
+/// grant and its duration, the life gain, and the target filter.
+pub fn for_the_common_good_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::Keyword;
+    let mut mutations = Vec::new();
+    if !crate::ir::is_for_the_common_good_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "no copies", |card| {
+        card.abilities[0].effects.remove(0);
+    });
+    behavioral(&mut mutations, card, "no indestructible", |card| {
+        card.abilities[0].effects.remove(1);
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "indestructible for creatures until end of turn",
+        |card| {
+            card.abilities[0].effects[1] = Effect::GainKeywordControlledCreaturesUntilEndOfTurn {
+                keyword: Keyword::Indestructible,
+            };
+        },
+    );
+    behavioral(&mut mutations, card, "no life gain", |card| {
+        card.abilities[0].effects.truncate(2);
+    });
+    behavioral(&mut mutations, card, "targets any token", |card| {
+        card.abilities[0].targets[0].filter.controller = None;
+    });
+    behavioral(&mut mutations, card, "targets any creature", |card| {
+        card.abilities[0].targets = vec![crate::ir::creature_permanent_target()];
     });
     mutations
 }

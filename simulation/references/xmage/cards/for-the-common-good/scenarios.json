@@ -1,0 +1,62 @@
+{
+  "card": "For the Common Good",
+  "required_scenarios": [
+    {
+      "id": "copies-target-token-x-times",
+      "method": "copiesTargetTokenXTimes",
+      "semantics": [
+        "X token copies of target token A controls are created; A then gains 1 life per token A controls (after the copies)"
+      ]
+    },
+    {
+      "id": "x-zero-still-protects-and-gains",
+      "method": "xZeroStillProtectsAndGainsLife",
+      "semantics": [
+        "with X = 0 no copy is created, but A's tokens still gain indestructible and A still gains 1 life per token"
+      ]
+    },
+    {
+      "id": "indestructible-through-opponents-turn",
+      "method": "indestructibleLastsThroughOpponentsTurn",
+      "semantics": [
+        "A's tokens (copies included) are indestructible during the opponent's following turn: a destroy-all-creatures spell does not destroy them, while a nontoken creature dies"
+      ]
+    },
+    {
+      "id": "indestructible-ends-at-your-next-turn",
+      "method": "indestructibleEndsAtYourNextTurn",
+      "semantics": [
+        "indestructible ends when A's next turn begins: on the opponent's turn after that, a destroy-all-creatures spell destroys the tokens"
+      ]
+    },
+    {
+      "id": "noncreature-token-copies",
+      "method": "copiesAndProtectsNoncreatureTokens",
+      "semantics": [
+        "a noncreature token (Treasure) can be the target, is copied, and gains indestructible"
+      ]
+    },
+    {
+      "id": "opponents-tokens-excluded",
+      "method": "opponentsTokensAreExcluded",
+      "semantics": [
+        "the opponent's tokens are not copied, not counted for life, and do not gain indestructible"
+      ]
+    },
+    {
+      "id": "parallel-lives-doubles-batch",
+      "method": "parallelLivesDoublesTheBatchOnce",
+      "semantics": [
+        "the X copies are one creation: A's Parallel Lives doubles them once (creature tokens)"
+      ]
+    },
+    {
+      "id": "anointed-procession-doubles-noncreature",
+      "method": "anointedProcessionDoublesNoncreatureCopies",
+      "semantics": [
+        "A's Anointed Procession doubles noncreature token copies once"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

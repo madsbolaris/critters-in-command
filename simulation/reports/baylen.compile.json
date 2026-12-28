@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 92,
-  "unsupported_cards": 8,
+  "supported_cards": 93,
+  "unsupported_cards": 7,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1867,9 +1867,57 @@
     {
       "name": "For the Common Good",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect ForTheCommonGoodEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "For the Common Good",
+        "mana_cost": [
+          "X",
+          "X",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Sorcery"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": true,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "CreateXTokenCopiesOfTarget",
+              "ControlledTokensGainIndestructibleUntilYourNextTurn",
+              "GainLifePerControlledToken"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Forest",

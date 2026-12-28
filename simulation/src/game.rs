@@ -159,6 +159,12 @@ pub struct ObjectState {
     /// when a later effect removes all of the object's abilities.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub granted_keywords: BTreeSet<crate::ir::Keyword>,
+    /// Keywords granted to this object "until your next turn", each with the player whose next
+    /// turn ends it (For the Common Good). They end as that player's turn begins (CR 611.2b,
+    /// `GameState::end_turn`), with the object when it changes zones (CR 400.7), and when a
+    /// later effect removes all of the object's abilities; cleanup does not end them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keywords_until_next_turn_of: BTreeMap<crate::ir::Keyword, PlayerId>,
     /// The summed power/toughness change of "gets +X/+Y until end of turn" effects on this
     /// object (`BoostTarget`, layer 7c). Ends in the cleanup step (CR 514.2) and with the
     /// object when it changes zones (CR 400.7); losing all abilities does not end it.
@@ -232,6 +238,7 @@ impl ObjectState {
             untap_restrictions: BTreeSet::new(),
             card_types_override: None,
             granted_keywords: BTreeSet::new(),
+            keywords_until_next_turn_of: BTreeMap::new(),
             boost_until_end_of_turn: None,
             attached_to: None,
             chosen_color: None,
@@ -2171,6 +2178,30 @@ impl GameState {
         Ok(true)
     }
 
+    /// Grant a keyword to a battlefield object until `player`'s next turn begins.
+    pub fn grant_keyword_until_next_turn_of(
+        &mut self,
+        card: CardInstanceId,
+        keyword: crate::ir::Keyword,
+        player: PlayerId,
+    ) -> Result<(), GameError> {
+        self.require_battlefield(card)?;
+        self.object_mut(card)?
+            .keywords_until_next_turn_of
+            .insert(keyword, player);
+        Ok(())
+    }
+
+    /// End every "until your next turn" keyword grant tied to `player` (their turn begins).
+    pub fn end_keywords_until_next_turn_of(&mut self, player: PlayerId) -> Result<(), GameError> {
+        for card in self.cards_in(Zone::Battlefield).to_vec() {
+            self.object_mut(card)?
+                .keywords_until_next_turn_of
+                .retain(|_, until| *until != player);
+        }
+        Ok(())
+    }
+
     /// Grant a keyword to a battlefield object until end of turn.
     pub fn grant_keyword_until_end_of_turn(
         &mut self,
@@ -2442,6 +2473,7 @@ impl GameState {
         if removed {
             // A later "loses all abilities" effect also removes earlier granted keywords.
             object.granted_keywords.clear();
+            object.keywords_until_next_turn_of.clear();
         }
         Ok(())
     }

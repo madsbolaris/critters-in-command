@@ -105,6 +105,9 @@ pub enum EntStep {
     ObserveToken(usize),
     /// Player 0 casts world instant or sorcery `index`, paying from the pool.
     CastSpell(usize),
+    /// Player 0 casts world instant or sorcery `index` announcing X, targeting the `token`th
+    /// battlefield token (creation order), paying from the pool.
+    CastSpellTargetingToken { index: usize, x: u8, token: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -123,6 +126,7 @@ enum Shape {
     Harvestrite,
     Questcaller,
     SecondHarvest,
+    CommonGood,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -156,6 +160,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_second_harvest_card(card) {
         return Some(Some(Shape::SecondHarvest));
+    }
+    if crate::ir::is_for_the_common_good_card(card) {
+        return Some(Some(Shape::CommonGood));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1167,6 +1174,162 @@ fn harvest_cases() -> Vec<Case> {
     ]
 }
 
+/// For the Common Good cases. World 0 is For the Common Good in A's hand, 1 Farmer Cotton in
+/// A's hand (cast for X: X Halflings and X Food), 2 Head of the Homestead in A's hand (put onto
+/// the battlefield: two Rabbit tokens), then any doublers. Tokens are targeted by creation
+/// order among the battlefield tokens.
+fn common_good_cases() -> Vec<Case> {
+    use EntRole::{AnointedProcession, FarmerCotton, HeadOfTheHomestead, ParallelLives, UnderTest};
+    use EntStep::{EndTurn, Observe, ObserveToken, ResolveAll};
+    use EntZone::{Battlefield, Hand};
+    let world = |extra: &[(EntRole, usize, EntZone)]| {
+        let mut world = vec![
+            card(UnderTest, 0, Hand),
+            card(FarmerCotton, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+        ];
+        world.extend(
+            extra
+                .iter()
+                .map(|(role, owner, zone)| card(*role, *owner, *zone)),
+        );
+        world
+    };
+    // Pay {X}{X}{G} with `green` green and `colorless` colorless and cast it for X targeting
+    // the `token`th token.
+    let pay = |green: u8, colorless: u8, x: u8, token: usize| {
+        vec![
+            EntStep::AddMana {
+                color: ColoredMana::Green,
+                amount: green,
+            },
+            EntStep::AddMana {
+                color: ColoredMana::Colorless,
+                amount: colorless,
+            },
+            EntStep::CastSpellTargetingToken { index: 0, x, token },
+        ]
+    };
+    let good = |x: u8, token: usize| {
+        let mut steps = pay(1, 2 * x, x, token);
+        steps.push(ResolveAll);
+        steps
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let head = |controller: usize| vec![put(2, controller), ResolveAll];
+    let rabbits = |rest: Vec<EntStep>| scenario(2, world(&[]), then(head(0), rest));
+    vec![
+        (
+            "x-two-copies-a-rabbit-twice",
+            rabbits(good(2, 0)),
+            vec!["effect.token-copy", "quantity.x", "effect.life"],
+        ),
+        (
+            "x-one-copies-once",
+            rabbits(good(1, 1)),
+            vec!["effect.token-copy", "quantity.x"],
+        ),
+        (
+            "x-zero-copies-nothing",
+            rabbits(then(good(0, 0), vec![ObserveToken(0)])),
+            vec!["quantity.x", "effect.indestructible", "effect.life"],
+        ),
+        (
+            "copies-a-food",
+            scenario(2, world(&[]), then(cotton(1, 1), good(2, 1))),
+            vec!["effect.token-copy", "copy.noncreature"],
+        ),
+        (
+            "noncreature-tokens-gain-indestructible",
+            scenario(
+                2,
+                world(&[]),
+                then(then(cotton(1, 1), good(0, 0)), vec![ObserveToken(1)]),
+            ),
+            vec!["effect.indestructible", "filter.token"],
+        ),
+        (
+            "copies-gain-indestructible",
+            rabbits(then(good(1, 0), vec![ObserveToken(2)])),
+            vec!["effect.indestructible", "order.then"],
+        ),
+        (
+            "indestructible-lasts-through-opponents-turn",
+            rabbits(then(good(1, 0), vec![EndTurn, ObserveToken(0)])),
+            vec!["duration.until-your-next-turn"],
+        ),
+        (
+            "indestructible-ends-at-your-next-turn",
+            rabbits(then(good(1, 0), vec![EndTurn, EndTurn, ObserveToken(0)])),
+            vec!["duration.until-your-next-turn"],
+        ),
+        (
+            "nontoken-permanents-not-indestructible",
+            rabbits(then(good(1, 0), vec![Observe(2)])),
+            vec!["filter.token"],
+        ),
+        (
+            "opponents-token-is-not-a-target",
+            scenario(2, world(&[]), then(head(1), good(1, 0))),
+            vec!["target.controller-you"],
+        ),
+        (
+            "opponents-tokens-not-counted-or-indestructible",
+            scenario(
+                2,
+                world(&[]),
+                then(
+                    then(head(1), cotton(1, 1)),
+                    then(good(1, 2), vec![ObserveToken(0)]),
+                ),
+            ),
+            vec!["controller.you", "effect.life"],
+        ),
+        (
+            "parallel-lives-doubles-the-batch-once",
+            scenario(
+                2,
+                world(&[(ParallelLives, 0, Battlefield)]),
+                then(head(0), good(2, 0)),
+            ),
+            vec!["replacement.token-doubler", "quantity.x"],
+        ),
+        (
+            "parallel-lives-skips-a-food-copy",
+            scenario(
+                2,
+                world(&[(ParallelLives, 0, Battlefield)]),
+                then(cotton(1, 1), good(1, 2)),
+            ),
+            vec!["replacement.token-doubler", "copy.noncreature"],
+        ),
+        (
+            "anointed-procession-doubles-the-batch-once",
+            scenario(
+                2,
+                world(&[(AnointedProcession, 0, Battlefield)]),
+                then(head(0), good(2, 0)),
+            ),
+            vec!["replacement.token-doubler", "quantity.x"],
+        ),
+        ("uses-the-stack", rabbits(pay(1, 2, 1, 0)), vec!["stack"]),
+        (
+            "each-x-is-paid",
+            rabbits(pay(1, 3, 2, 0)),
+            vec!["cost.mana", "quantity.x"],
+        ),
+        ("needs-green", rabbits(pay(0, 3, 1, 0)), vec!["cost.mana"]),
+        (
+            "needs-a-token-to-target",
+            scenario(2, world(&[]), good(1, 0)),
+            vec!["target.required"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -1179,6 +1342,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Harvestrite => ("harvestrite-host", harvestrite_cases()),
         Shape::Questcaller => ("valley-questcaller", questcaller_cases()),
         Shape::SecondHarvest => ("second-harvest", harvest_cases()),
+        Shape::CommonGood => ("for-the-common-good", common_good_cases()),
     };
     Some(
         cases
@@ -1282,6 +1446,30 @@ fn step(
                 &[],
             )
             .err(),
+        EntStep::CastSpellTargetingToken { index, x, token } => {
+            let Some(target) = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .nth(*token)
+            else {
+                return Ok(Some(EngineError::IllegalSelection));
+            };
+            let target = state.legacy_object_id(target)?;
+            state
+                .cast_spell_paying_mana(
+                    world[*index],
+                    0,
+                    crate::engine::ModeChoice {
+                        mode: 0,
+                        targets: vec![target],
+                    },
+                    Some(*x),
+                    &[],
+                )
+                .err()
+        }
         EntStep::Put { index, controller } => state
             .enter_battlefield(
                 world[*index],
@@ -1844,6 +2032,82 @@ mod tests {
         }
     }
 
+    fn common_good() -> CardDefinition {
+        crate::generated::for_the_common_good::definition().clone()
+    }
+
+    fn common_good_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = common_good_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&common_good(), &case)
+    }
+
+    #[test]
+    fn for_the_common_good_copies_protects_and_gains_life() {
+        let card = common_good();
+        card.validate().unwrap();
+        // (case, A's Halflings, A's Food, A's Rabbits, B's Rabbits, A's life)
+        for (id, halflings, food, rabbits, theirs, life) in [
+            ("x-two-copies-a-rabbit-twice", 0, 0, 4, 0, 44),
+            ("x-one-copies-once", 0, 0, 3, 0, 43),
+            ("x-zero-copies-nothing", 0, 0, 2, 0, 42),
+            ("copies-a-food", 1, 3, 0, 0, 44),
+            ("noncreature-tokens-gain-indestructible", 1, 1, 0, 0, 42),
+            ("copies-gain-indestructible", 0, 0, 3, 0, 43),
+            (
+                "opponents-tokens-not-counted-or-indestructible",
+                2,
+                1,
+                0,
+                2,
+                43,
+            ),
+            // Head's two Rabbits doubled (4), then X = 2 copies doubled once (+4).
+            ("parallel-lives-doubles-the-batch-once", 0, 0, 8, 0, 48),
+            // Cotton's Halfling doubled (2), Food not; one Food copy, not doubled.
+            ("parallel-lives-skips-a-food-copy", 2, 2, 0, 0, 44),
+            ("anointed-procession-doubles-the-batch-once", 0, 0, 8, 0, 48),
+            ("uses-the-stack", 0, 0, 2, 0, 40),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(played.tokens("Halfling Token", 0), halflings, "{id}");
+            assert_eq!(played.tokens("Food Token", 0), food, "{id}");
+            assert_eq!(played.tokens("Rabbit Token", 0), rabbits, "{id}");
+            assert_eq!(played.tokens("Rabbit Token", 1), theirs, "{id}");
+            assert_eq!(played.life()[0], life, "{id}");
+            assert_eq!(played.life()[1], 40, "{id}");
+        }
+        for (id, indestructible) in [
+            ("x-zero-copies-nothing", true),
+            ("noncreature-tokens-gain-indestructible", true),
+            ("copies-gain-indestructible", true),
+            ("indestructible-lasts-through-opponents-turn", true),
+            ("indestructible-ends-at-your-next-turn", false),
+            ("nontoken-permanents-not-indestructible", false),
+            ("opponents-tokens-not-counted-or-indestructible", false),
+        ] {
+            assert_eq!(
+                common_good_snapshot(id).permanent_indestructible,
+                Some(indestructible),
+                "{id}"
+            );
+        }
+        assert_eq!(common_good_snapshot("uses-the-stack").stack_depth, 1);
+        for id in [
+            "opponents-token-is-not-a-target",
+            "each-x-is-paid",
+            "needs-green",
+            "needs-a-token-to-target",
+        ] {
+            let played = play(&card, id);
+            assert!(played.error.is_some(), "{id}");
+            assert_eq!(played.life()[0], 40, "{id}");
+        }
+    }
+
     #[test]
     fn every_mutation_is_killed() {
         for card in [
@@ -1853,6 +2117,7 @@ mod tests {
             panharmonicon(),
             questcaller(),
             second_harvest(),
+            common_good(),
         ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 6, "{}", card.name);

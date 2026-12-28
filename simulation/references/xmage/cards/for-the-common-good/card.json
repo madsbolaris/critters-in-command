@@ -1,0 +1,12 @@
+{
+  "name": "For the Common Good",
+  "slug": "for-the-common-good",
+  "xmage_class": "ForTheCommonGood",
+  "xmage_package": "mage.cards.f",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b512f7bbaa7e1c5b3325a40d14e217ed34057a2772834104bef98b26ee7454b1",
+  "generated_module": "for_the_common_good",
+  "adapter_class": "CicGeneratedForTheCommonGoodTest"
+}

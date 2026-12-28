@@ -2890,6 +2890,9 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::BoostEquippedCreature { .. }
         | Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards
         | Effect::CreateTokenCopyOfEachControlledToken
+        | Effect::CreateXTokenCopiesOfTarget
+        | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
+        | Effect::GainLifePerControlledToken
         | Effect::CreateTokensEqualToSourcePower { .. }
         | Effect::DealDamageToTargetPerControlledCreature => {
             bail!("{path}: effect {effect:?} is unsupported")
@@ -10277,7 +10280,11 @@ fn dynamic_characteristics(
             .checked_add(toughness)
             .context("toughness overflow")?;
     }
-    for keyword in &target_object.granted_keywords {
+    for keyword in target_object
+        .granted_keywords
+        .iter()
+        .chain(target_object.keywords_until_next_turn_of.keys())
+    {
         result.add_keyword(*keyword);
     }
     let counters = target_object

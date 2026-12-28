@@ -1294,6 +1294,19 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::EntersWithXPlusOneCounters => {
             line(output, indent, "Effect::EntersWithXPlusOneCounters,");
         }
+        Effect::CreateXTokenCopiesOfTarget => {
+            line(output, indent, "Effect::CreateXTokenCopiesOfTarget,");
+        }
+        Effect::ControlledTokensGainIndestructibleUntilYourNextTurn => {
+            line(
+                output,
+                indent,
+                "Effect::ControlledTokensGainIndestructibleUntilYourNextTurn,",
+            );
+        }
+        Effect::GainLifePerControlledToken => {
+            line(output, indent, "Effect::GainLifePerControlledToken,");
+        }
         Effect::CreateTokenCopyOfEachControlledToken => {
             line(
                 output,
@@ -1836,6 +1849,7 @@ fn option_bool(value: Option<bool>) -> String {
 fn duration_name(value: Duration) -> &'static str {
     match value {
         Duration::EndOfTurn => "Duration::EndOfTurn",
+        Duration::UntilYourNextTurn => "Duration::UntilYourNextTurn",
     }
 }
 
