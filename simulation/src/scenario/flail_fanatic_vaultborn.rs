@@ -206,6 +206,11 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     if crate::ir::is_skullclamp_card(card) {
         return Some(Some(Shape::Skullclamp));
     }
+    // Enduring Vitality's dies trigger is covered by the statics family's
+    // `enduring-vitality-*` cases.
+    if crate::ir::is_enduring_vitality_card(card) {
+        return Some(None);
+    }
     if card.abilities.iter().any(owns_ability) {
         return None;
     }

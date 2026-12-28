@@ -1,0 +1,74 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b18a98f101eaaf04fd963aa95fca45580276136db585e80c8a87ff48e09eef3a",
+  "adapter_source_sha256": "458c662df0d5fcf2714269c09d78222a1826843771320ec74fd1dfaa40b29fe1",
+  "prompt_sha256": "b64853516d7709b82f657e416bff3ccf27d947bb9669dcb719bb60d0aba24236",
+  "scenarios": {
+    "dies-returns-as-enchantment": {
+      "method": "diesReturnsAsEnchantment",
+      "status": "passed",
+      "semantics": [
+        "when Enduring Vitality dies while a creature, its trigger returns it to the battlefield under its owner's control",
+        "it is an enchantment only: not a creature, no Elk or Glimmer subtype"
+      ]
+    },
+    "returned-enchantment-dies-for-good": {
+      "method": "returnedEnchantmentDiesForGood",
+      "status": "passed",
+      "semantics": [
+        "if it dies again as a noncreature enchantment, the intervening-if fails and it stays in the graveyard"
+      ]
+    },
+    "return-is-not-a-creature-entering": {
+      "method": "returnDoesNotTriggerCreatureEnters",
+      "status": "passed",
+      "semantics": [
+        "the returned permanent enters as an enchantment, so 'whenever a creature you control enters' (Impact Tremors) does not trigger"
+      ]
+    },
+    "taps-itself-for-any-color": {
+      "method": "vitalityTapsItselfForAnyColor",
+      "status": "passed",
+      "semantics": [
+        "creatures you control include Enduring Vitality itself: it taps for red to cast Lightning Bolt"
+      ]
+    },
+    "grants-nontoken-creatures": {
+      "method": "grantsNontokenCreatureMana",
+      "status": "passed",
+      "semantics": [
+        "a nontoken creature you control (Grizzly Bears) also has '{T}: Add one mana of any color'"
+      ]
+    },
+    "returned-still-grants": {
+      "method": "returnedEnchantmentStillGrantsMana",
+      "status": "passed",
+      "semantics": [
+        "after returning as an enchantment it still grants the mana ability to creatures you control",
+        "it no longer has the ability itself (it is not a creature)"
+      ]
+    },
+    "summoning-sick-cannot-tap": {
+      "method": "summoningSickVitalityCannotTap",
+      "status": "passed",
+      "semantics": [
+        "the granted {T} ability is subject to summoning sickness"
+      ]
+    },
+    "opponents-vitality-grants-nothing": {
+      "method": "opponentsVitalityGrantsNothing",
+      "status": "passed",
+      "semantics": [
+        "an opponent's Enduring Vitality does not grant your creatures the mana ability"
+      ]
+    },
+    "vigilance": {
+      "method": "vitalityHasVigilance",
+      "status": "passed",
+      "semantics": [
+        "vigilance: attacking does not tap Enduring Vitality"
+      ]
+    }
+  }
+}

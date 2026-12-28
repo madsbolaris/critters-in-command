@@ -48,6 +48,7 @@ pub mod demonic_tutor;
 pub mod displaced_dinosaurs;
 pub mod eiganjo_seat_of_the_empire;
 pub mod eladamris_call;
+pub mod enduring_vitality;
 pub mod etali_primal_conqueror;
 pub mod exploration;
 pub mod fanatic_of_rhonas;

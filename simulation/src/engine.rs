@@ -322,6 +322,14 @@ pub struct DiedPermanent {
     pub abilities_removed: bool,
     /// Its definition (its copiable values: the printed card or token copy).
     pub definition: CardDefinition,
+    /// Its last known card types included creature (`Condition::SourceWasCreature`). Only
+    /// computed for a definition with that condition; `false` otherwise.
+    #[serde(default)]
+    pub was_creature: bool,
+    /// The graveyard object it became (CR 400.7), if it went to a graveyard; a later zone
+    /// change makes it a different object.
+    #[serde(default)]
+    pub graveyard_object: Option<game::ObjectId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -4114,6 +4122,25 @@ impl GameState {
             if abilities_removed || !(died || token_unsupported) {
                 continue;
             }
+            // "If it was a creature" (Enduring Glimmer) reads the permanent's last known
+            // characteristics (every continuous effect applied as it last existed).
+            let was_creature = if definition.abilities.iter().any(|ability| {
+                ability.trigger.as_ref().is_some_and(|trigger| {
+                    trigger.event == TriggerEvent::Dies
+                        && trigger.condition == Some(Condition::SourceWasCreature)
+                })
+            }) {
+                self.characteristics_for(&self.registered_sources(), *old_id)?
+                    .card_types
+                    .contains(&CardType::Creature)
+            } else {
+                false
+            };
+            let graveyard_object = if died {
+                Some(self.game.card(*card).map_err(EngineError::Game)?.object_id)
+            } else {
+                None
+            };
             departed.push(DiedPermanent {
                 card: *card,
                 id: *old_id,
@@ -4122,6 +4149,8 @@ impl GameState {
                 died,
                 abilities_removed,
                 definition: definition.clone(),
+                was_creature,
+                graveyard_object,
             });
         }
         self.pending_dies.extend(departed);
@@ -4290,6 +4319,8 @@ impl GameState {
                 }
                 let condition_holds = match &trigger.condition {
                     Some(Condition::SourceIsNotToken) => !died.token,
+                    // A token's "if it was a creature" trigger fails closed below.
+                    Some(Condition::SourceWasCreature) if !died.token => died.was_creature,
                     None if !died.token => true,
                     _ => return Err(EngineError::UnsupportedDiesTrigger),
                 };
@@ -4663,6 +4694,12 @@ impl GameState {
         permanent.power = definition.power;
         permanent.toughness = definition.toughness;
         if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield {
+            // Enduring Glimmer (layer 4, applied as it entered): an enchantment only, with only
+            // its enchantment subtypes.
+            if object.returned_as_enchantment {
+                permanent.card_types = vec![CardType::Enchantment];
+                permanent.subtypes.retain(crate::ir::is_enchantment_subtype);
+            }
             // Crew (layer 4): an artifact creature until end of turn.
             if object.crewed {
                 for card_type in [CardType::Artifact, CardType::Creature] {
@@ -4976,6 +5013,19 @@ impl GameState {
                             && self
                                 .registered_card_for(permanent_id)
                                 .is_some_and(|card| self.game.is_token(card))
+                            && self
+                                .characteristics_for(&sources, permanent_id)?
+                                .card_types
+                                .contains(&CardType::Creature)
+                        {
+                            granted.push(crate::ir::any_color_mana_ability());
+                        }
+                        continue;
+                    }
+                    if *effect == Effect::ControlledCreaturesHaveAnyColorMana {
+                        // Enduring Vitality: creatures its controller controls (layer 6, after
+                        // type-changing effects), itself included while it is a creature.
+                        if permanent.controller == source.controller
                             && self
                                 .characteristics_for(&sources, permanent_id)?
                                 .card_types
@@ -6430,7 +6480,8 @@ impl GameState {
             | Condition::Threshold { .. }
             | Condition::ManaValueAtLeast(_)
             // Only read from a died permanent's last known information (dies triggers).
-            | Condition::SourceIsNotToken => Err(EngineError::UnsupportedCondition),
+            | Condition::SourceIsNotToken
+            | Condition::SourceWasCreature => Err(EngineError::UnsupportedCondition),
         }
     }
 
@@ -8771,6 +8822,13 @@ impl GameState {
             (Some(Condition::SourceIsNotToken), _) => {
                 return Err(EngineError::UnsupportedDiesTrigger);
             }
+            // "If it was a creature": last known information, which cannot change.
+            (Some(Condition::SourceWasCreature), Some(StackReference::Died(died))) => {
+                died.was_creature
+            }
+            (Some(Condition::SourceWasCreature), _) => {
+                return Err(EngineError::UnsupportedDiesTrigger);
+            }
             // Ravenous: X was captured on the trigger as it was queued and cannot change.
             (Some(Condition::XAtLeast(minimum)), _) => {
                 object.x_value.unwrap_or(0) >= u16::from(*minimum)
@@ -8803,6 +8861,9 @@ impl GameState {
         }
         if let [Effect::CreateArtifactTokenCopyOfSource] = object.effects.as_slice() {
             return self.resolve_artifact_token_copy(object);
+        }
+        if let [Effect::ReturnDiedSourceAsEnchantment] = object.effects.as_slice() {
+            return self.resolve_enduring_glimmer(object, entry_choice);
         }
         if let [Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count }] =
             object.effects.as_slice()
@@ -9065,6 +9126,43 @@ impl GameState {
             .get() as usize;
         self.create_token_copy(*card, definition, Some(vec![Color::Black]), owner)?;
         Ok(())
+    }
+
+    /// Resolve Enduring Vitality's dies trigger (`Effect::ReturnDiedSourceAsEnchantment`, XMage
+    /// `EnduringGlimmerReturnEffect`): if the died card is still the graveyard object it became
+    /// as it died (CR 400.7), it is put onto the battlefield under its owner's control as an
+    /// enchantment only (`ObjectState::returned_as_enchantment`, XMage `EnduringGlimmerTypeEffect`,
+    /// layer 4), so "whenever a creature enters" abilities don't see a creature. Otherwise it
+    /// does nothing. A trigger without the died permanent's information fails closed.
+    fn resolve_enduring_glimmer(
+        &mut self,
+        object: &StackObject,
+        entry_choice: game::EntryChoice,
+    ) -> Result<(), EngineError> {
+        let Some(StackReference::Died(died)) = object.reference.as_deref() else {
+            return Err(EngineError::UnsupportedDiesTrigger);
+        };
+        let card = died.card;
+        if died.token || !self.game.contains_card(card) {
+            return Err(EngineError::UnsupportedDiesTrigger);
+        }
+        let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
+        let still_there = self.game.zone_of(card).map_err(EngineError::Game)?
+            == game::Zone::Graveyard(owner)
+            && died.graveyard_object
+                == Some(self.game.card(card).map_err(EngineError::Game)?.object_id);
+        if !still_there {
+            return Ok(());
+        }
+        self.enter_battlefield_without_triggers(card, owner.get() as usize, entry_choice, false)?;
+        if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Battlefield {
+            self.game
+                .object_mut(card)
+                .map_err(EngineError::Game)?
+                .returned_as_enchantment = true;
+            self.events.push(Event::CardsPutOntoBattlefield(vec![card]));
+        }
+        self.sync_zone_counts()
     }
 
     /// Resolve Vaultborn Tyrant's dies trigger (`Effect::CreateArtifactTokenCopyOfSource`):
@@ -10194,6 +10292,11 @@ impl GameState {
                 Effect::EternalizeSourceCard | Effect::CreateArtifactTokenCopyOfSource => {
                     return Err(EngineError::UnsupportedTokenCopy);
                 }
+                // Resolved only as the single effect of its own stack object
+                // (`resolve_enduring_glimmer`).
+                Effect::ReturnDiedSourceAsEnchantment => {
+                    return Err(EngineError::UnsupportedDiesTrigger);
+                }
                 // Static, attachment, and mana-trigger parts never resolve from the stack.
                 Effect::EnchantLand
                 | Effect::EnchantForest
@@ -10681,7 +10784,8 @@ impl GameState {
                 | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
                 | Effect::GainLifePerControlledToken
                 // A static grant (`granted_abilities`), never resolved.
-                | Effect::ControlledCreatureTokensHaveAnyColorMana => {
+                | Effect::ControlledCreatureTokensHaveAnyColorMana
+                | Effect::ControlledCreaturesHaveAnyColorMana => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {

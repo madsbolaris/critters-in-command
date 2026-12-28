@@ -548,6 +548,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
         }
         Condition::SorcerySpeed => "Condition::SorcerySpeed".into(),
         Condition::SourceIsNotToken => "Condition::SourceIsNotToken".into(),
+        Condition::SourceWasCreature => "Condition::SourceWasCreature".into(),
     }
 }
 
@@ -1300,6 +1301,16 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 indent,
                 "Effect::ControlledCreatureTokensHaveAnyColorMana,",
             );
+        }
+        Effect::ControlledCreaturesHaveAnyColorMana => {
+            line(
+                output,
+                indent,
+                "Effect::ControlledCreaturesHaveAnyColorMana,",
+            );
+        }
+        Effect::ReturnDiedSourceAsEnchantment => {
+            line(output, indent, "Effect::ReturnDiedSourceAsEnchantment,");
         }
         Effect::CreateXTokenCopiesOfTarget => {
             line(output, indent, "Effect::CreateXTokenCopiesOfTarget,");

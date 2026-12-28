@@ -43,6 +43,12 @@
 //!   token copies of target token you control), `GainAbilityControlledEffect(Indestructible,
 //!   Duration.UntilYourNextTurn, FILTER_PERMANENT_TOKENS)`, and `GainLifeEffect(
 //!   PermanentsOnBattlefieldCount(token you control))` (`ir::is_for_the_common_good_card`).
+//! - Enduring Vitality ({1}{G}{G} 3/3 Elk Glimmer enchantment creature): vigilance,
+//!   `GainAbilityControlledEffect(new AnyColorManaAbility(), WhileOnBattlefield,
+//!   FILTER_PERMANENT_CREATURES)` (`Effect::ControlledCreaturesHaveAnyColorMana`), and
+//!   `EnduringGlimmerTriggeredAbility` (dies, if it was a creature, return it as an enchantment:
+//!   `Condition::SourceWasCreature`, `Effect::ReturnDiedSourceAsEnchantment`;
+//!   `ir::is_enduring_vitality_card`).
 //! - Second Harvest ({2}{G}{G} instant): the card-local `SecondHarvestEffect` (a
 //!   `CreateTokenCopyTargetEffect` per token the controller controls,
 //!   `Effect::CreateTokenCopyOfEachControlledToken`, `ir::is_second_harvest_card`).
@@ -74,7 +80,19 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 18] = [
+const PINNED: [Pinned; 19] = [
+    Pinned {
+        class: "EnduringVitality",
+        name: "Enduring Vitality",
+        sha256: "b18a98f101eaaf04fd963aa95fca45580276136db585e80c8a87ff48e09eef3a",
+        constructors: &[
+            "MageInt",
+            "SimpleStaticAbility",
+            "GainAbilityControlledEffect",
+            "AnyColorManaAbility",
+            "EnduringGlimmerTriggeredAbility",
+        ],
+    },
     Pinned {
         class: "ForTheCommonGood",
         name: "For the Common Good",
@@ -415,6 +433,30 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "EnduringVitality" {
+        card.abilities = vec![
+            plain_static(Effect::StaticSourceKeyword {
+                keyword: Keyword::Vigilance,
+            }),
+            plain_static(Effect::ControlledCreaturesHaveAnyColorMana),
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(Trigger {
+                    event: TriggerEvent::Dies,
+                    condition: Some(crate::ir::Condition::SourceWasCreature),
+                    scope: TriggerScope::Controller,
+                }),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::ReturnDiedSourceAsEnchantment],
+            },
+        ];
+        if !crate::ir::is_enduring_vitality_card(&card) {
+            bail!("Enduring Vitality's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

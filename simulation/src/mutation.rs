@@ -511,6 +511,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(valley_questcaller_mutations(card));
     mutations.extend(second_harvest_mutations(card));
+    mutations.extend(enduring_vitality_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -800,6 +801,63 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of Enduring Vitality (`ir::is_enduring_vitality_card`), each killed by
+/// the `statics` family's `enduring-vitality-*` cases: vigilance, the creature mana grant's
+/// filter, and the Enduring Glimmer trigger's condition and effect.
+pub fn enduring_vitality_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Condition, Keyword};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_enduring_vitality_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "no vigilance", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "trample instead of vigilance",
+        |card| {
+            card.abilities[0].effects = vec![Effect::StaticSourceKeyword {
+                keyword: Keyword::Trample,
+            }];
+        },
+    );
+    behavioral(&mut mutations, card, "no mana grant", |card| {
+        card.abilities[1].effects.clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "grant to creature tokens only",
+        |card| {
+            card.abilities[1].effects = vec![Effect::ControlledCreatureTokensHaveAnyColorMana];
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "returns even if not a creature",
+        |card| {
+            if let Some(trigger) = card.abilities[2].trigger.as_mut() {
+                trigger.condition = None;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "condition is not-a-token", |card| {
+        if let Some(trigger) = card.abilities[2].trigger.as_mut() {
+            trigger.condition = Some(Condition::SourceIsNotToken);
+        }
+    });
+    behavioral(&mut mutations, card, "dies trigger does nothing", |card| {
+        card.abilities[2].effects.clear();
+    });
+    behavioral(&mut mutations, card, "dies draws a card instead", |card| {
+        card.abilities[2].effects = vec![Effect::DrawCards { amount: 1 }];
     });
     mutations
 }

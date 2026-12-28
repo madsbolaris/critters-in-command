@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 94,
-  "unsupported_cards": 6,
+  "supported_cards": 95,
+  "unsupported_cards": 5,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1579,9 +1579,73 @@
     {
       "name": "Enduring Vitality",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped GainAbilityControlledEffect ability new AnyColorManaAbility() (only TrampleAbility and HasteAbility are mapped)",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Enduring Vitality",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green",
+          "Green"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment",
+          "Creature"
+        ],
+        "subtypes": [
+          {
+            "Named": "ELK"
+          },
+          {
+            "Named": "GLIMMER"
+          }
+        ],
+        "power": 3,
+        "toughness": 3,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "StaticSourceKeyword": {
+                  "keyword": "Vigilance"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ControlledCreaturesHaveAnyColorMana"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Dies",
+              "condition": "SourceWasCreature",
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "ReturnDiedSourceAsEnchantment"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Farmer Cotton",

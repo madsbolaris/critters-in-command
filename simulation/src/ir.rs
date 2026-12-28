@@ -468,6 +468,11 @@ pub enum Condition {
     /// the trigger source was not a token. Only valid as the intervening-if of Vaultborn
     /// Tyrant's dies trigger (`is_vaultborn_tyrant_dies_trigger`).
     SourceIsNotToken,
+    /// "If it was a creature" (Enduring Glimmer, XMage `EnduringGlimmerTriggeredAbility.
+    /// checkInterveningIfClause`: the permanent that left the battlefield `isCreature`): the
+    /// died source's last known information had the creature type. Only valid as the
+    /// intervening-if of Enduring Vitality's dies trigger (`is_enduring_vitality_card`).
+    SourceWasCreature,
     /// "If you cast it" (XMage `CastFromEverywhereSourceCondition`): the source permanent
     /// entered the battlefield as a resolving spell (from any zone it was cast from), and it
     /// is still that object. Only valid as the intervening-if of The One Ring's ETB trigger
@@ -1206,6 +1211,21 @@ pub enum Effect {
     /// `any_color_mana_ability` (granted after its own abilities; summoning sickness applies to
     /// the {T} cost). Only valid in Springleaf Parade's shape (`is_springleaf_parade_card`).
     ControlledCreatureTokensHaveAnyColorMana,
+    /// "Creatures you control have '{T}: Add one mana of any color.'" (Enduring Vitality's
+    /// `GainAbilityControlledEffect(new AnyColorManaAbility(), WhileOnBattlefield,
+    /// FILTER_PERMANENT_CREATURES)`, layer 6): every creature its controller controls (after
+    /// type-changing effects, the source itself included while it is a creature) has
+    /// `any_color_mana_ability`, granted after its own abilities; summoning sickness applies to
+    /// the {T} cost. Only valid in Enduring Vitality's shape (`is_enduring_vitality_card`).
+    ControlledCreaturesHaveAnyColorMana,
+    /// Enduring Glimmer's "return it to the battlefield under its owner's control. It's an
+    /// enchantment." (XMage `EnduringGlimmerReturnEffect` + `EnduringGlimmerTypeEffect`): if the
+    /// died card is still in its owner's graveyard as the object that died (CR 400.7), it is
+    /// put onto the battlefield under its owner's control, and as it enters (and for as long as
+    /// it remains that object) it is an enchantment only, with only its enchantment subtypes
+    /// (layer 4; `ObjectState::returned_as_enchantment`). Only valid as Enduring Vitality's dies
+    /// trigger (`is_enduring_vitality_card`).
+    ReturnDiedSourceAsEnchantment,
     /// "Then tokens you control gain indestructible until your next turn."
     /// (`GainAbilityControlledEffect(IndestructibleAbility, Duration.UntilYourNextTurn,
     /// FILTER_PERMANENT_TOKENS)`): the affected tokens are fixed on resolution (CR 611.2c), and
@@ -4089,6 +4109,90 @@ pub fn is_springleaf_parade_card(card: &CardDefinition) -> bool {
         )
 }
 
+/// XMage's enchantment subtypes (`SubTypeSet.EnchantmentType`), the subtypes a permanent keeps
+/// when an effect makes it "an enchantment" only (`retainAllEnchantmentSubTypes`).
+pub fn is_enchantment_subtype(subtype: &Subtype) -> bool {
+    match subtype {
+        Subtype::Aura => true,
+        Subtype::Named(name) => matches!(
+            name.to_ascii_uppercase().as_str(),
+            "AURA"
+                | "BACKGROUND"
+                | "CARTOUCHE"
+                | "CASE"
+                | "CLASS"
+                | "CURSE"
+                | "PLAN"
+                | "ROLE"
+                | "ROOM"
+                | "RUNE"
+                | "SAGA"
+                | "SHARD"
+                | "SHRINE"
+        ),
+        _ => false,
+    }
+}
+
+/// Enduring Vitality's dies trigger: "When Enduring Vitality dies, if it was a creature, return
+/// it to the battlefield under its owner's control. It's an enchantment." (XMage
+/// `EnduringGlimmerTriggeredAbility`).
+pub fn is_enduring_glimmer_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.cost == Cost::None
+        && ability.activation_condition.is_none()
+        && ability.targets.is_empty()
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::Dies,
+                condition: Some(Condition::SourceWasCreature),
+                scope: TriggerScope::Controller,
+            })
+        && ability.effects == [Effect::ReturnDiedSourceAsEnchantment]
+}
+
+/// Enduring Vitality: a nonlegendary {1}{G}{G} 3/3 Elk Glimmer enchantment creature whose
+/// abilities are exactly vigilance, "Creatures you control have '{T}: Add one mana of any
+/// color.'", and `is_enduring_glimmer_trigger`.
+pub fn is_enduring_vitality_card(card: &CardDefinition) -> bool {
+    card.name == "Enduring Vitality"
+        && card.card_types == [CardType::Enchantment, CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes
+            == [
+                Subtype::Named("ELK".into()),
+                Subtype::Named("GLIMMER".into()),
+            ]
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 3
+        && card.toughness == 3
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [vigilance, grant, dies]
+                if is_plain_static_ability(
+                    vigilance,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Vigilance }
+                ) && is_plain_static_ability(grant, &Effect::ControlledCreaturesHaveAnyColorMana)
+                    && is_enduring_glimmer_trigger(dies)
+        )
+}
+
+/// Whether the ability carries a part only Enduring Vitality may have: its creature mana
+/// grant, its return-as-enchantment effect, or the was-a-creature condition.
+pub fn is_enduring_vitality_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::ControlledCreaturesHaveAnyColorMana | Effect::ReturnDiedSourceAsEnchantment
+        )
+    }) || ability
+        .trigger
+        .as_ref()
+        .is_some_and(|trigger| trigger.condition == Some(Condition::SourceWasCreature))
+        || ability.activation_condition == Some(Condition::SourceWasCreature)
+}
+
 pub fn forest_mana_ability() -> Ability {
     Ability {
         kind: AbilityKind::Mana,
@@ -6519,6 +6623,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
     }
+    if is_enduring_vitality_part(ability) && !is_enduring_vitality_card(card) {
+        return Err("granting creatures an any-color mana ability, was-a-creature conditions, and returning as an enchantment require exactly Enduring Vitality's card shape".into());
+    }
     if is_sylvan_library_part(ability) && !is_sylvan_library_card(card) {
         return Err(
             "draw-two pay-life-or-put-back draw-step effects require exactly Sylvan Library's card shape"
@@ -8260,9 +8367,11 @@ fn validate_flail_fanatic_vaultborn_parts(
     card: &CardDefinition,
     ability: &Ability,
 ) -> Result<(), String> {
+    let shared_with_other_card = (is_skullclamp_card(card) && is_skullclamp_equip(ability))
+        || (is_enduring_vitality_card(card) && is_enduring_glimmer_trigger(ability));
     if is_flail_fanatic_vaultborn_family_part(ability)
         && !is_flail_fanatic_vaultborn_object(card)
-        && !(is_skullclamp_card(card) && is_skullclamp_equip(ability))
+        && !shared_with_other_card
     {
         return Err("equipped-creature color boost, opponents-can't-cast, equip attach, eternalize, graveyard-exile costs, this-or-another enters triggers, dies triggers, not-a-token conditions, and artifact token copies require exactly Conqueror's Flail's, Fanatic of Rhonas's, or Vaultborn Tyrant's card shape".into());
     }

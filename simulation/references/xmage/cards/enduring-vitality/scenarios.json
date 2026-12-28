@@ -1,0 +1,71 @@
+{
+  "card": "Enduring Vitality",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "dies-returns-as-enchantment",
+      "method": "diesReturnsAsEnchantment",
+      "semantics": [
+        "when Enduring Vitality dies while a creature, its trigger returns it to the battlefield under its owner's control",
+        "it is an enchantment only: not a creature, no Elk or Glimmer subtype"
+      ]
+    },
+    {
+      "id": "returned-enchantment-dies-for-good",
+      "method": "returnedEnchantmentDiesForGood",
+      "semantics": [
+        "if it dies again as a noncreature enchantment, the intervening-if fails and it stays in the graveyard"
+      ]
+    },
+    {
+      "id": "return-is-not-a-creature-entering",
+      "method": "returnDoesNotTriggerCreatureEnters",
+      "semantics": [
+        "the returned permanent enters as an enchantment, so 'whenever a creature you control enters' (Impact Tremors) does not trigger"
+      ]
+    },
+    {
+      "id": "taps-itself-for-any-color",
+      "method": "vitalityTapsItselfForAnyColor",
+      "semantics": [
+        "creatures you control include Enduring Vitality itself: it taps for red to cast Lightning Bolt"
+      ]
+    },
+    {
+      "id": "grants-nontoken-creatures",
+      "method": "grantsNontokenCreatureMana",
+      "semantics": [
+        "a nontoken creature you control (Grizzly Bears) also has '{T}: Add one mana of any color'"
+      ]
+    },
+    {
+      "id": "returned-still-grants",
+      "method": "returnedEnchantmentStillGrantsMana",
+      "semantics": [
+        "after returning as an enchantment it still grants the mana ability to creatures you control",
+        "it no longer has the ability itself (it is not a creature)"
+      ]
+    },
+    {
+      "id": "summoning-sick-cannot-tap",
+      "method": "summoningSickVitalityCannotTap",
+      "semantics": [
+        "the granted {T} ability is subject to summoning sickness"
+      ]
+    },
+    {
+      "id": "opponents-vitality-grants-nothing",
+      "method": "opponentsVitalityGrantsNothing",
+      "semantics": [
+        "an opponent's Enduring Vitality does not grant your creatures the mana ability"
+      ]
+    },
+    {
+      "id": "vigilance",
+      "method": "vitalityHasVigilance",
+      "semantics": [
+        "vigilance: attacking does not tap Enduring Vitality"
+      ]
+    }
+  ]
+}

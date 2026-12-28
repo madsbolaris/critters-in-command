@@ -184,6 +184,11 @@ pub struct ObjectState {
     /// (CR 514.2) and with the object when it changes zones (CR 400.7).
     #[serde(default, skip_serializing_if = "is_false")]
     pub crewed: bool,
+    /// Enduring Glimmer's "It's an enchantment" (`Effect::ReturnDiedSourceAsEnchantment`, XMage
+    /// `EnduringGlimmerTypeEffect`, layer 4): this object is an enchantment only, with only its
+    /// enchantment subtypes. Set as it enters and lasts as long as this object (CR 400.7).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub returned_as_enchantment: bool,
     /// Displaced Dinosaurs' entry animations on this object (`Effect::HistoricEntersAsCreature`,
     /// applied by `GameState::apply_historic_entry_animations` as the object entered), one per
     /// applying source in battlefield order. They last as long as this object (CR 400.7) and
@@ -243,6 +248,7 @@ impl ObjectState {
             attached_to: None,
             chosen_color: None,
             crewed: false,
+            returned_as_enchantment: false,
             entry_animations: Vec::new(),
             cant_block_this_turn: false,
             loyalty_activated_turn: None,

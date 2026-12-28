@@ -2691,6 +2691,7 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         | Condition::XAtLeast(_)
         | Condition::SorcerySpeed
         | Condition::SourceIsNotToken
+        | Condition::SourceWasCreature
         | Condition::SourceWasCast
         | Condition::OpponentControlsMoreLands => {
             bail!("{path}: condition {condition:?} is unsupported")
@@ -2892,6 +2893,8 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::CreateTokenCopyOfEachControlledToken
         | Effect::CreateXTokenCopiesOfTarget
         | Effect::ControlledCreatureTokensHaveAnyColorMana
+        | Effect::ControlledCreaturesHaveAnyColorMana
+        | Effect::ReturnDiedSourceAsEnchantment
         | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
         | Effect::GainLifePerControlledToken
         | Effect::CreateTokensEqualToSourcePower { .. }
@@ -8778,6 +8781,7 @@ fn activation_condition_holds(
         | Condition::XAtLeast(_)
         | Condition::SorcerySpeed
         | Condition::SourceIsNotToken
+        | Condition::SourceWasCreature
         | Condition::SourceWasCast
         | Condition::OpponentControlsMoreLands => {
             bail!("unsupported activation condition reached runtime: {condition:?}")

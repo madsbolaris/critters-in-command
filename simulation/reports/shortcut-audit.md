@@ -206,3 +206,21 @@ real rule, count the card toward the compile, no waiver needed.
     Baylen's mana/food lines.
   - Removal cost: none needed (simulator is correct). If upstream XMage adds the
     creature filter, the adapter could add a Food-count assertion.
+
+- **Enduring Vitality** (`references/xmage/cards/enduring-vitality/`). Rule: the
+  dies trigger returns "it", the card that died, only if it is still that object
+  in the graveyard (CR 400.7, 603.6c-style "it" tracking). Pinned XMage 9baa6fdd
+  `EnduringGlimmerReturnEffect.apply` does `game.getCard(source.getSourceId())`
+  and `moveCards` it to the battlefield with no zone-change-counter check, so a
+  card exiled (or otherwise moved) from the graveyard in response would still be
+  returned, from wherever it now is.
+  - Location: engine `resolve_enduring_glimmer` returns the card only if it is
+    still in its owner's graveyard as the object it became on dying
+    (`DiedPermanent::graveyard_object`); statics case
+    `enduring-vitality-exiled-from-graveyard-in-response-stays-exiled`. The live
+    adapter never moves the card out of the graveyard in response, so the
+    divergence is not tested against XMage.
+  - Skew: none in Baylen goldfish/versus play (nothing in the deck or the
+    opponent profiles removes a card from a graveyard at instant speed).
+  - Size: negligible.
+  - Removal cost: none needed (simulator is correct).

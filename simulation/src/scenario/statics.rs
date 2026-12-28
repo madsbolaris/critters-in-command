@@ -79,6 +79,8 @@ pub enum EntStep {
     AddMana { color: ColoredMana, amount: u8 },
     /// Player 0 casts world card `index` announcing X, paying from the pool.
     Cast { index: usize, x: u8 },
+    /// Player 0 casts world permanent card `index` (no {X} in its cost), paying from the pool.
+    CastPermanent(usize),
     /// World card `index` is put onto the battlefield under `controller`'s control (not cast).
     Put { index: usize, controller: usize },
     /// Queue the target choice (world indexes; empty for "no target") for the next targeted
@@ -123,6 +125,9 @@ pub enum EntStep {
     /// Player 0 activates the first granted ability of world permanent `index`, choosing
     /// `color`.
     TapWorldForMana { index: usize, color: ColoredMana },
+    /// World permanent `index` is put into its owner's graveyard (as if destroyed), then the
+    /// pending dies triggers go on the stack.
+    Destroy(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -143,6 +148,7 @@ enum Shape {
     SecondHarvest,
     CommonGood,
     Springleaf,
+    EnduringVitality,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -152,7 +158,7 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
 
 /// True if the card is one of this family's whole-card shapes.
 pub(super) fn owns_card(card: &CardDefinition) -> bool {
-    crate::ir::is_entry_statics_card(card)
+    crate::ir::is_entry_statics_card(card) || crate::ir::is_enduring_vitality_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -182,6 +188,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_springleaf_parade_card(card) {
         return Some(Some(Shape::Springleaf));
+    }
+    if crate::ir::is_enduring_vitality_card(card) {
+        return Some(Some(Shape::EnduringVitality));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1535,6 +1544,216 @@ fn springleaf_cases() -> Vec<Case> {
     ]
 }
 
+/// Enduring Vitality: vigilance; "Creatures you control have '{T}: Add one mana of any
+/// color.'"; "When Enduring Vitality dies, if it was a creature, return it to the battlefield
+/// under its owner's control. It's an enchantment." World: 0 Enduring Vitality (A's hand), 1
+/// Green Bear (A's hand), 2 Farmer Cotton (A's hand), 3 Impact Tremors (A's hand), 4 a second
+/// Enduring Vitality owned by B (B's hand).
+fn vitality_cases() -> Vec<Case> {
+    use EntRole::{FarmerCotton, GreenBear, ImpactTremors, UnderTest};
+    use EntStep::{Destroy, Exile, NextOwnTurn, Observe, ResolveAll};
+    use EntZone::Hand;
+    let world = || {
+        vec![
+            card(UnderTest, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(FarmerCotton, 0, Hand),
+            card(ImpactTremors, 0, Hand),
+            card(UnderTest, 1, Hand),
+        ]
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let tap = |index: usize, color: ColoredMana| EntStep::TapWorldForMana { index, color };
+    let tap_token = |token: usize, color: ColoredMana| EntStep::TapTokenForMana { token, color };
+    let returned = || vec![put(0, 0), Destroy(0), ResolveAll];
+    let pay = |green: u8, colorless: u8| {
+        vec![
+            EntStep::AddMana {
+                color: ColoredMana::Green,
+                amount: green,
+            },
+            EntStep::AddMana {
+                color: ColoredMana::Colorless,
+                amount: colorless,
+            },
+            EntStep::CastPermanent(0),
+        ]
+    };
+    vec![
+        (
+            "dies-returns-as-an-enchantment",
+            scenario(2, world(), then(returned(), vec![Observe(0)])),
+            vec!["trigger.dies", "effect.return", "layer.type-change"],
+        ),
+        (
+            "dies-trigger-uses-the-stack",
+            scenario(2, world(), vec![put(0, 0), Destroy(0)]),
+            vec!["trigger.dies", "stack"],
+        ),
+        (
+            "returned-enchantment-dies-for-good",
+            scenario(2, world(), then(returned(), vec![Destroy(0), ResolveAll])),
+            vec!["condition.was-creature"],
+        ),
+        (
+            "exiled-from-graveyard-in-response-stays-exiled",
+            scenario(
+                2,
+                world(),
+                vec![put(0, 0), Destroy(0), Exile(0), ResolveAll],
+            ),
+            vec!["effect.return", "zone.same-object"],
+        ),
+        (
+            "exiled-from-battlefield-does-not-trigger",
+            scenario(2, world(), vec![put(0, 0), Exile(0)]),
+            vec!["trigger.dies", "zone.graveyard"],
+        ),
+        (
+            "returns-under-its-owners-control",
+            scenario(
+                2,
+                world(),
+                vec![put(4, 0), Destroy(4), ResolveAll, Observe(4)],
+            ),
+            vec!["effect.return", "controller.owner"],
+        ),
+        (
+            "returned-is-not-a-creature-entering",
+            scenario(
+                2,
+                world(),
+                then(vec![put(3, 0)], then(returned(), vec![Observe(0)])),
+            ),
+            vec!["layer.type-change", "trigger.creature-enters"],
+        ),
+        (
+            "has-vigilance",
+            scenario(2, world(), vec![put(0, 0), Observe(0)]),
+            vec!["keyword.vigilance"],
+        ),
+        (
+            "taps-itself-for-blue",
+            scenario(
+                2,
+                world(),
+                vec![put(0, 0), NextOwnTurn, tap(0, ColoredMana::Blue)],
+            ),
+            vec!["grant.mana-ability", "grant.self"],
+        ),
+        (
+            "nontoken-creature-taps-for-red",
+            scenario(
+                2,
+                world(),
+                vec![put(0, 0), put(1, 0), NextOwnTurn, tap(1, ColoredMana::Red)],
+            ),
+            vec!["grant.mana-ability", "filter.creature"],
+        ),
+        (
+            "creature-token-taps-for-white",
+            scenario(
+                2,
+                world(),
+                then(
+                    then(vec![put(0, 0)], cotton(2, 1)),
+                    vec![NextOwnTurn, tap_token(0, ColoredMana::White)],
+                ),
+            ),
+            vec!["grant.mana-ability", "filter.token"],
+        ),
+        (
+            "noncreature-token-has-no-mana-ability",
+            scenario(
+                2,
+                world(),
+                then(
+                    then(vec![put(0, 0)], cotton(2, 1)),
+                    vec![NextOwnTurn, tap_token(1, ColoredMana::Green)],
+                ),
+            ),
+            vec!["filter.creature"],
+        ),
+        (
+            "returned-enchantment-still-grants-mana",
+            scenario(
+                2,
+                world(),
+                then(
+                    vec![put(1, 0)],
+                    then(returned(), vec![NextOwnTurn, tap(1, ColoredMana::Black)]),
+                ),
+            ),
+            vec!["grant.mana-ability", "duration.while-on-battlefield"],
+        ),
+        (
+            "returned-enchantment-has-no-mana-ability",
+            scenario(
+                2,
+                world(),
+                then(returned(), vec![NextOwnTurn, tap(0, ColoredMana::Green)]),
+            ),
+            vec!["filter.creature", "layer.type-change"],
+        ),
+        (
+            "summoning-sick-creature-cannot-tap",
+            scenario(
+                2,
+                world(),
+                vec![
+                    put(0, 0),
+                    NextOwnTurn,
+                    put(1, 0),
+                    tap(1, ColoredMana::Green),
+                ],
+            ),
+            vec!["cost.tap", "summoning-sickness"],
+        ),
+        (
+            "opponents-vitality-grants-nothing",
+            scenario(
+                2,
+                world(),
+                vec![
+                    put(0, 1),
+                    put(1, 0),
+                    NextOwnTurn,
+                    tap(1, ColoredMana::Green),
+                ],
+            ),
+            vec!["controller.you"],
+        ),
+        (
+            "grant-ends-when-vitality-leaves",
+            scenario(
+                2,
+                world(),
+                vec![
+                    put(0, 0),
+                    put(1, 0),
+                    NextOwnTurn,
+                    Exile(0),
+                    tap(1, ColoredMana::Green),
+                ],
+            ),
+            vec!["duration.while-on-battlefield"],
+        ),
+        (
+            "cast-for-one-and-two-green",
+            scenario(2, world(), then(pay(2, 1), vec![ResolveAll, Observe(0)])),
+            vec!["cost.mana", "definition"],
+        ),
+        (
+            "needs-two-green",
+            scenario(2, world(), pay(1, 2)),
+            vec!["cost.mana"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -1549,6 +1768,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::SecondHarvest => ("second-harvest", harvest_cases()),
         Shape::CommonGood => ("for-the-common-good", common_good_cases()),
         Shape::Springleaf => ("springleaf-parade", springleaf_cases()),
+        Shape::EnduringVitality => ("enduring-vitality", vitality_cases()),
     };
     Some(
         cases
@@ -1658,6 +1878,7 @@ fn step(
         EntStep::Cast { index, x } => state
             .cast_permanent_paying_mana_with_x(world[*index], 0, *x, &[])
             .err(),
+        EntStep::CastPermanent(index) => state.cast_permanent_paying_mana(world[*index], 0).err(),
         EntStep::CastSpell(index) => state
             .cast_spell_paying_mana(
                 world[*index],
@@ -1768,6 +1989,19 @@ fn step(
                 .map_err(EngineError::Game)?;
             state.sync_zone_counts()?;
             None
+        }
+        EntStep::Destroy(index) => {
+            let owner = state
+                .game
+                .card(world[*index])
+                .map_err(EngineError::Game)?
+                .owner;
+            state
+                .game
+                .move_card(world[*index], game::Zone::Graveyard(owner))
+                .map_err(EngineError::Game)?;
+            state.sync_zone_counts()?;
+            state.queue_pending_dies_triggers().err()
         }
         EntStep::Resolve => state.resolve_top(None).err(),
         EntStep::ResolveAll => {
@@ -2445,9 +2679,99 @@ mod tests {
         assert_eq!(springleaf_snapshot("uses-the-stack").stack_depth, 1);
     }
 
+    fn vitality() -> CardDefinition {
+        crate::generated::enduring_vitality::definition().clone()
+    }
+
+    fn vitality_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = vitality_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&vitality(), &case)
+    }
+
+    #[test]
+    fn enduring_vitality_returns_as_an_enchantment_and_grants_mana() {
+        let card = vitality();
+        card.validate().unwrap();
+        let zone = |played: &Played, index: usize| {
+            let ids: Vec<_> = played.state.definitions.keys().copied().collect();
+            played.state.game.zone_of(ids[index]).unwrap()
+        };
+        let returned = vitality_snapshot("dies-returns-as-an-enchantment");
+        assert_eq!(returned.activation_error, None);
+        assert_eq!(returned.permanent_card_types, vec![CardType::Enchantment]);
+        assert!(returned.permanent_subtypes.is_empty());
+        let played = play(&card, "dies-returns-as-an-enchantment");
+        assert_eq!(zone(&played, 0), game::Zone::Battlefield);
+        assert_eq!(
+            vitality_snapshot("dies-trigger-uses-the-stack").stack_depth,
+            1
+        );
+        let played = play(&card, "returned-enchantment-dies-for-good");
+        assert_eq!(played.error, None);
+        assert_eq!(
+            zone(&played, 0),
+            game::Zone::Graveyard(game::PlayerId::new(0))
+        );
+        assert!(played.state.stack.is_empty());
+        let played = play(&card, "exiled-from-graveyard-in-response-stays-exiled");
+        assert_eq!(played.error, None);
+        assert_eq!(zone(&played, 0), game::Zone::Exile);
+        assert_eq!(
+            vitality_snapshot("exiled-from-battlefield-does-not-trigger").stack_depth,
+            0
+        );
+        let played = play(&card, "returns-under-its-owners-control");
+        assert_eq!(played.error, None);
+        let ids: Vec<_> = played.state.definitions.keys().copied().collect();
+        assert_eq!(
+            played.state.game.object(ids[4]).unwrap().controller,
+            game::PlayerId::new(1)
+        );
+        // Impact Tremors triggers for Vitality entering as a creature, not as it returns.
+        let played = play(&card, "returned-is-not-a-creature-entering");
+        assert_eq!(played.error, None);
+        assert_eq!(played.life()[1], 39);
+        assert_eq!(
+            vitality_snapshot("has-vigilance").permanent_vigilance,
+            Some(true)
+        );
+        for (id, color) in [
+            ("taps-itself-for-blue", ColoredMana::Blue),
+            ("nontoken-creature-taps-for-red", ColoredMana::Red),
+            ("creature-token-taps-for-white", ColoredMana::White),
+            ("returned-enchantment-still-grants-mana", ColoredMana::Black),
+        ] {
+            let snapshot = vitality_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert!(
+                snapshot.mana.contains(&(color, 1)),
+                "{id}: {:?}",
+                snapshot.mana
+            );
+        }
+        for id in [
+            "noncreature-token-has-no-mana-ability",
+            "returned-enchantment-has-no-mana-ability",
+            "summoning-sick-creature-cannot-tap",
+            "opponents-vitality-grants-nothing",
+            "grant-ends-when-vitality-leaves",
+            "needs-two-green",
+        ] {
+            assert!(vitality_snapshot(id).activation_error.is_some(), "{id}");
+        }
+        assert_eq!(
+            vitality_snapshot("cast-for-one-and-two-green").permanent_card_types,
+            vec![CardType::Enchantment, CardType::Creature]
+        );
+    }
+
     #[test]
     fn every_mutation_is_killed() {
         for card in [
+            vitality(),
             procession(),
             lives(),
             tremors(),
