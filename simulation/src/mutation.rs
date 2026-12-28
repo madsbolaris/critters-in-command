@@ -508,6 +508,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(aura_shards_mutations(card));
     mutations.extend(harvestrite_host_mutations(card));
     mutations.extend(pollen_shield_hare_mutations(card));
+    mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -627,6 +628,69 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Jacked Rabbit (`ir::is_jacked_rabbit_card`), each killed by the
+/// `xcost` family's `jacked-rabbit-*` cases: Ravenous's counters and draw threshold, and the
+/// attack trigger's event and token count.
+pub fn jacked_rabbit_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Condition, ManaSymbol, TokenDefinition, TriggerEvent};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_jacked_rabbit_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "no Ravenous counters", |card| {
+        card.abilities.remove(0);
+    });
+    behavioral(&mut mutations, card, "draws at X 4 or more", |card| {
+        if let Some(trigger) = &mut card.abilities[1].trigger {
+            trigger.condition = Some(Condition::XAtLeast(4));
+        }
+    });
+    behavioral(&mut mutations, card, "draws at X 6 or more", |card| {
+        if let Some(trigger) = &mut card.abilities[1].trigger {
+            trigger.condition = Some(Condition::XAtLeast(6));
+        }
+    });
+    behavioral(&mut mutations, card, "always draws", |card| {
+        if let Some(trigger) = &mut card.abilities[1].trigger {
+            trigger.condition = None;
+        }
+    });
+    behavioral(&mut mutations, card, "draws two", |card| {
+        card.abilities[1].effects = vec![Effect::DrawCards { amount: 2 }];
+    });
+    behavioral(&mut mutations, card, "no Ravenous draw", |card| {
+        card.abilities.remove(1);
+    });
+    behavioral(&mut mutations, card, "attack creates one Rabbit", |card| {
+        card.abilities[2].effects = vec![Effect::CreateToken {
+            token: TokenDefinition::rabbit(),
+            amount: 1,
+        }];
+    });
+    behavioral(&mut mutations, card, "attack creates Warriors", |card| {
+        card.abilities[2].effects = vec![Effect::CreateTokensEqualToSourcePower {
+            token: TokenDefinition::warrior(),
+        }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers whenever you attack",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[2].trigger {
+                trigger.event = TriggerEvent::YouAttack;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "no attack trigger", |card| {
+        card.abilities.truncate(2);
+    });
+    behavioral(&mut mutations, card, "costs {X}{W}", |card| {
+        card.mana_cost = vec![ManaSymbol::X, ManaSymbol::White];
     });
     mutations
 }

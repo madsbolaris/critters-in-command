@@ -1121,6 +1121,20 @@ pub enum Effect {
     /// CreaturesYouControlCount.PLURAL)`, `Duration.EndOfTurn`, layer 7c): X is counted on
     /// resolution (CR 608.2h) and fixed. Only valid in Hare Raising (`is_hare_raising_card`).
     BoostTargetPerControlledCreatureUntilEndOfTurn,
+    /// Ravenous's "This creature enters with X +1/+1 counters on it" (XMage `RavenousAbility`
+    /// = `EntersBattlefieldAbility(new EntersBattlefieldWithXCountersEffect(P1P1))`, CR 702.156a,
+    /// 614.1c): a replacement applied as the permanent enters from its resolving spell, X the
+    /// value it was cast with (0 when it enters any other way). Only valid in Jacked Rabbit's
+    /// shape (`is_jacked_rabbit_card`).
+    EntersWithXPlusOneCounters,
+    /// "Create a number of `token`s equal to this creature's power" (XMage
+    /// `CreateTokenEffect(token, SourcePermanentPowerValue.NOT_NEGATIVE)`): the source's power on
+    /// resolution, negative counting as 0. A source that left the battlefield would be read
+    /// from its last known information, which is not modeled: that fails closed. Only valid in
+    /// Jacked Rabbit's attack trigger (`is_jacked_rabbit_card`).
+    CreateTokensEqualToSourcePower {
+        token: TokenDefinition,
+    },
     /// "If `condition`, you may [pay `cost`] rather than pay this spell's mana cost" (XMage
     /// `AlternativeCostSourceAbility`, CR 118.9): the caster of this instant may cast it for
     /// `cost` instead of its mana cost while `condition` holds as it is cast. Only valid as the
@@ -2053,7 +2067,8 @@ impl CardDefinition {
         {
             return Err("the X-token ETB trigger shape is only valid on a permanent card whose mana cost has exactly one {X}".into());
         }
-        if x_symbols > 0 && !x_spell && !x_token_spell && !x_etb_tokens && !chord {
+        let ravenous = x_symbols == 1 && is_jacked_rabbit_card(self);
+        if x_symbols > 0 && !x_spell && !x_token_spell && !x_etb_tokens && !chord && !ravenous {
             return Err("{X} mana costs require exactly Finale of Devastation's, Subterranean Tremors', the X-token spell, or the X-token ETB trigger shape".into());
         }
         let token_spell = self.abilities.iter().any(is_token_spell);
@@ -2120,6 +2135,8 @@ impl CardDefinition {
                     .effects
                     .iter()
                     .all(|effect| matches!(effect, Effect::SelfEntry { .. }))
+                && !(is_jacked_rabbit_card(self)
+                    && ability.effects == [Effect::EntersWithXPlusOneCounters])
             {
                 return Err("unmapped replacement effect".into());
             }
@@ -6237,6 +6254,12 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if is_jacked_rabbit_part(ability) && !is_jacked_rabbit_card(card) {
+        return Err(
+            "Ravenous X counters, X-at-least trigger conditions, attack triggers, and tokens equal to the source's power require exactly Jacked Rabbit's card shape"
+                .into(),
+        );
+    }
     if ability
         .effects
         .iter()
@@ -6248,6 +6271,69 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
         );
     }
     Ok(())
+}
+
+/// Jacked Rabbit: a nonlegendary {X}{1}{W} 1/2 Rabbit Warrior creature whose abilities are
+/// exactly, in XMage's order, Ravenous (`EntersWithXPlusOneCounters` replacement, then the
+/// controller-scoped "when this enters, if X is 5 or more, draw a card" trigger) and "Whenever
+/// this creature attacks, create a number of 1/1 white Rabbit creature tokens equal to its
+/// power."
+pub fn is_jacked_rabbit_card(card: &CardDefinition) -> bool {
+    let plain = |ability: &Ability| {
+        ability.activation_condition.is_none()
+            && ability.cost == Cost::None
+            && ability.targets.is_empty()
+    };
+    card.name == "Jacked Rabbit"
+        && card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Warrior]
+        && card.mana_cost == [ManaSymbol::X, ManaSymbol::Generic(1), ManaSymbol::White]
+        && card.power == 1
+        && card.toughness == 2
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [counters, draw, attack]
+                if counters.kind == AbilityKind::Replacement
+                    && counters.trigger.is_none()
+                    && plain(counters)
+                    && counters.effects == [Effect::EntersWithXPlusOneCounters]
+                    && draw.kind == AbilityKind::Triggered
+                    && plain(draw)
+                    && draw.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::EntersBattlefield,
+                            condition: Some(Condition::XAtLeast(5)),
+                            scope: TriggerScope::Controller,
+                        })
+                    && draw.effects == [Effect::DrawCards { amount: 1 }]
+                    && attack.kind == AbilityKind::Triggered
+                    && plain(attack)
+                    && attack.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::Attacks,
+                            condition: None,
+                            scope: TriggerScope::Controller,
+                        })
+                    && attack.effects
+                        == [Effect::CreateTokensEqualToSourcePower {
+                            token: TokenDefinition::rabbit(),
+                        }]
+        )
+}
+
+/// Whether the ability carries a part only Jacked Rabbit may have.
+pub fn is_jacked_rabbit_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::EntersWithXPlusOneCounters | Effect::CreateTokensEqualToSourcePower { .. }
+        )
+    }) || ability.trigger.as_ref().is_some_and(|trigger| {
+        trigger.event == TriggerEvent::Attacks
+            || matches!(trigger.condition, Some(Condition::XAtLeast(_)))
+    })
 }
 
 /// Hare Raising's spell ability (Pollen-Shield Hare's adventure): "Target creature you control

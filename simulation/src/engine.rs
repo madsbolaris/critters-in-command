@@ -887,7 +887,7 @@ impl GameState {
                             effect,
                             Effect::SelfEntry {
                                 replacement: crate::ir::EntryReplacement::WithCounters { .. }
-                            }
+                            } | Effect::EntersWithXPlusOneCounters
                         )
                     })
                 })
@@ -1388,6 +1388,26 @@ impl GameState {
         next.attacking = attackers.to_vec();
         next.events
             .push(Event::AttackersDeclared(attackers.to_vec()));
+        // "Whenever this creature attacks" (`TriggerEvent::Attacks`, Jacked Rabbit), in
+        // declaration order, before the "whenever you attack" triggers.
+        for id in attackers {
+            let Some(card) = next.registered_card_on_battlefield(*id) else {
+                continue;
+            };
+            let Some(definition) = next.definitions.get(&card).cloned() else {
+                continue;
+            };
+            if next
+                .game
+                .object(card)
+                .map_err(EngineError::Game)?
+                .abilities_removed
+            {
+                continue;
+            }
+            let active = next.active_player;
+            next.queue_source_triggers(&definition, TriggerEvent::Attacks, active, *id)?;
+        }
         if !attackers.is_empty() {
             let active = next.active_player;
             for card in next.game.cards_in(game::Zone::Battlefield).to_vec() {
@@ -1745,7 +1765,9 @@ impl GameState {
                     _ => 0,
                 };
                 for object in &mut self.stack[queued_from..] {
-                    if object.effects.iter().any(crate::ir::is_x_spell_effect) {
+                    if object.effects.iter().any(crate::ir::is_x_spell_effect)
+                        || matches!(object.intervening_if, Some(Condition::XAtLeast(_)))
+                    {
                         object.x_value = Some(x);
                     }
                 }
@@ -6142,10 +6164,26 @@ impl GameState {
                 let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
                 Ok(self.cast_permanents.get(&card) == Some(&object))
             }
+            // Ravenous's "if X is 5 or more" as its enters trigger is queued: the X the source
+            // permanent's spell was cast with, while it is still that object (0 otherwise). On
+            // resolution it is read from the trigger's stack object (`resolve_ability_object`).
+            Condition::XAtLeast(minimum) => {
+                let Some(source_id) = source_id else {
+                    return Err(EngineError::UnsupportedCondition);
+                };
+                let card = self
+                    .registered_card_on_battlefield(source_id)
+                    .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
+                let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                let x = match self.cast_x_values.get(&card) {
+                    Some((cast_object, x)) if *cast_object == object => *x,
+                    _ => 0,
+                };
+                Ok(x >= u16::from(*minimum))
+            }
             Condition::SourceOnBattlefield
             | Condition::Threshold { .. }
             | Condition::ManaValueAtLeast(_)
-            | Condition::XAtLeast(_)
             // Only read from a died permanent's last known information (dies triggers).
             | Condition::SourceIsNotToken => Err(EngineError::UnsupportedCondition),
         }
@@ -6940,6 +6978,7 @@ impl GameState {
                         if let Some(x) = object.x_value {
                             next.cast_x_values.insert(spell, (entered, x));
                         }
+                        next.enter_with_x_counters(spell, object.x_value.unwrap_or(0))?;
                     }
                 } else {
                     next.resolve_aura_spell(spell, &object, entry_choice)?;
@@ -8172,6 +8211,10 @@ impl GameState {
             (Some(Condition::SourceIsNotToken), _) => {
                 return Err(EngineError::UnsupportedDiesTrigger);
             }
+            // Ravenous: X was captured on the trigger as it was queued and cannot change.
+            (Some(Condition::XAtLeast(minimum)), _) => {
+                object.x_value.unwrap_or(0) >= u16::from(*minimum)
+            }
             (Some(condition), _) => {
                 self.intervening_if_holds(condition, object.controller, object.source_id)?
             }
@@ -9247,6 +9290,29 @@ impl GameState {
         Ok((card, *id))
     }
 
+    /// Ravenous (`Effect::EntersWithXPlusOneCounters`): the permanent that just entered from its
+    /// resolving spell gets X +1/+1 counters as part of entering (CR 614.1c), before any
+    /// trigger or state-based action looks at it. Nothing for X = 0 or another card.
+    fn enter_with_x_counters(&mut self, card: CardInstanceId, x: u16) -> Result<(), EngineError> {
+        let ravenous = self.definitions.get(&card).is_some_and(|definition| {
+            definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Replacement
+                    && ability.effects == [Effect::EntersWithXPlusOneCounters]
+            })
+        });
+        if !ravenous || x == 0 {
+            return Ok(());
+        }
+        self.game
+            .add_counter(
+                card,
+                CounterType::PlusOnePlusOne.game_counter_name(),
+                u32::from(x),
+            )
+            .map_err(EngineError::Game)?;
+        self.sync_zone_counts()
+    }
+
     /// Give the single registered target +`power`/+`toughness` until end of turn (layer 7c),
     /// then check its state-based actions: 0 or less toughness puts it into its owner's
     /// graveyard even if indestructible (CR 704.5f); marked damage at least its toughness
@@ -9909,6 +9975,7 @@ impl GameState {
                 | Effect::BoostColorlessCreaturesYouControl { .. }
                 | Effect::BoostCreaturesYouControl { .. }
                 | Effect::BoostCreatureTokensYouControl { .. }
+                | Effect::EntersWithXPlusOneCounters
                 | Effect::PlayersCantActivateLoyaltyAbilities
                 | Effect::AlternativeCost { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
@@ -9982,6 +10049,19 @@ impl GameState {
                     duration: Duration::EndOfTurn,
                 } => {
                     self.boost_target_until_end_of_turn(targets, *power, *toughness)?;
+                }
+                // Jacked Rabbit: the source's power now (negative as 0); a source that left
+                // the battlefield (its last known information) fails closed.
+                Effect::CreateTokensEqualToSourcePower { token } => {
+                    if self.registered_card_on_battlefield(source_id).is_none() {
+                        return Err(EngineError::UnsupportedSourceLastKnownInformation);
+                    }
+                    let power = self
+                        .characteristics_for(&self.registered_sources(), source_id)?
+                        .power;
+                    let amount =
+                        u16::try_from(power.max(0)).map_err(|_| EngineError::ArithmeticOverflow)?;
+                    self.create_tokens(token, amount, controller)?;
                 }
                 // Hare Raising: X is the number of creatures the controller controls now, on
                 // resolution (CR 608.2h).

@@ -659,6 +659,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::ring_carnosaur::owns_ability(ability)
             || super::etali_saga::owns_ability(ability)
             || super::xcost::owns_ability(ability)
+            || crate::ir::is_jacked_rabbit_card(card)
         {
             continue;
         }

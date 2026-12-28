@@ -60,7 +60,19 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 11] = [
+const PINNED: [Pinned; 12] = [
+    Pinned {
+        class: "JackedRabbit",
+        name: "Jacked Rabbit",
+        sha256: "d32514a166f8aafd5ea0844ee954fc22c19db96ac8874006f259357c1c693fa4",
+        constructors: &[
+            "MageInt",
+            "RavenousAbility",
+            "AttacksTriggeredAbility",
+            "CreateTokenEffect",
+            "RabbitToken",
+        ],
+    },
     Pinned {
         class: "HarvestriteHost",
         name: "Harvestrite Host",
@@ -293,6 +305,46 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "JackedRabbit" {
+        let triggered = |event, condition, effects| Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event,
+                condition,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects,
+        };
+        card.abilities = vec![
+            Ability {
+                kind: AbilityKind::Replacement,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::EntersWithXPlusOneCounters],
+            },
+            triggered(
+                TriggerEvent::EntersBattlefield,
+                Some(crate::ir::Condition::XAtLeast(5)),
+                vec![Effect::DrawCards { amount: 1 }],
+            ),
+            triggered(
+                TriggerEvent::Attacks,
+                None,
+                vec![Effect::CreateTokensEqualToSourcePower {
+                    token: crate::ir::TokenDefinition::rabbit(),
+                }],
+            ),
+        ];
+        if !crate::ir::is_jacked_rabbit_card(&card) {
+            bail!("Jacked Rabbit's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

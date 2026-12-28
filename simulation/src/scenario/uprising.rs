@@ -103,6 +103,14 @@ struct Family {
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn is_uprising_family(ability: &Ability) -> bool {
+    // Jacked Rabbit's Ravenous "if X is 5 or more" draw belongs to `xcost`.
+    if ability
+        .trigger
+        .as_ref()
+        .is_some_and(|trigger| matches!(trigger.condition, Some(Condition::XAtLeast(_))))
+    {
+        return false;
+    }
     ability.effects.iter().any(|effect| {
         matches!(effect, Effect::GrantKeywordToCreatures { .. })
             || (matches!(effect, Effect::DrawCards { .. })

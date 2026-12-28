@@ -1,0 +1,12 @@
+{
+  "name": "Jacked Rabbit",
+  "slug": "jacked-rabbit",
+  "xmage_class": "JackedRabbit",
+  "xmage_package": "mage.cards.j",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "d32514a166f8aafd5ea0844ee954fc22c19db96ac8874006f259357c1c693fa4",
+  "generated_module": "jacked_rabbit",
+  "adapter_class": "CicGeneratedJackedRabbitTest"
+}

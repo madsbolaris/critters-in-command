@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 86,
-  "unsupported_cards": 14,
+  "supported_cards": 87,
+  "unsupported_cards": 13,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -2570,9 +2570,94 @@
     {
       "name": "Jacked Rabbit",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Jacked Rabbit",
+        "mana_cost": [
+          "X",
+          {
+            "Generic": 1
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          "Warrior"
+        ],
+        "power": 1,
+        "toughness": 2,
+        "abilities": [
+          {
+            "kind": "Replacement",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "EntersWithXPlusOneCounters"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": {
+                "XAtLeast": 5
+              },
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "Attacks",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "CreateTokensEqualToSourcePower": {
+                  "token": {
+                    "name": "Rabbit Token",
+                    "card_types": [
+                      "Creature"
+                    ],
+                    "subtypes": [
+                      {
+                        "Named": "Rabbit"
+                      }
+                    ],
+                    "colors": [
+                      "White"
+                    ],
+                    "power": 1,
+                    "toughness": 1,
+                    "keywords": []
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Jetmir, Nexus of Revels",

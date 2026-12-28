@@ -1264,6 +1264,14 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             indent,
             "Effect::DealDamageToTargetPerControlledCreature,",
         ),
+        Effect::EntersWithXPlusOneCounters => {
+            line(output, indent, "Effect::EntersWithXPlusOneCounters,");
+        }
+        Effect::CreateTokensEqualToSourcePower { token } => {
+            line(output, indent, "Effect::CreateTokensEqualToSourcePower {");
+            write_token(output, token, indent + 1)?;
+            line(output, indent, "},");
+        }
         Effect::BoostTargetPerControlledCreatureUntilEndOfTurn => line(
             output,
             indent,

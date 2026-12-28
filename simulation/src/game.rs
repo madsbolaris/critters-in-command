@@ -1351,6 +1351,13 @@ impl GameState {
         let mut destination = Zone::Battlefield;
         let mut entry_counters: Vec<(&'static str, u32)> = Vec::new();
         for ability in &definition.abilities {
+            // Ravenous's X counters are put on by the engine as its spell resolves
+            // (`GameState::enter_with_x_counters`); entering any other way, X is 0.
+            if ability.kind == AbilityKind::Replacement
+                && ability.effects == [Effect::EntersWithXPlusOneCounters]
+            {
+                continue;
+            }
             if ability.kind == AbilityKind::Replacement
                 && (ability.effects.is_empty()
                     || !ability

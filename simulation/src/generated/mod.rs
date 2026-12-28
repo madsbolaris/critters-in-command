@@ -80,6 +80,7 @@ pub mod horizon_of_progress;
 pub mod impact_tremors;
 pub mod inventors_fair;
 pub mod island;
+pub mod jacked_rabbit;
 pub mod jeskas_will;
 pub mod karplusan_forest;
 pub mod krosan_grip;

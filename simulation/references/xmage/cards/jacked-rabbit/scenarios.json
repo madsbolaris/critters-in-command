@@ -1,0 +1,55 @@
+{
+  "card": "Jacked Rabbit",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "x-zero-no-counters",
+      "method": "xZeroEntersWithNoCounters",
+      "semantics": [
+        "cast with X=0, Jacked Rabbit enters as a 1/2 with no +1/+1 counters and draws nothing"
+      ]
+    },
+    {
+      "id": "x-three-three-counters",
+      "method": "xThreeEntersWithThreeCounters",
+      "semantics": [
+        "cast with X=3 it enters with three +1/+1 counters (4/5); X below 5 draws nothing"
+      ]
+    },
+    {
+      "id": "x-four-no-draw",
+      "method": "xFourDoesNotDraw",
+      "semantics": [
+        "cast with X=4 it enters with four +1/+1 counters (5/6) and draws nothing"
+      ]
+    },
+    {
+      "id": "x-five-draws",
+      "method": "xFiveDrawsACard",
+      "semantics": [
+        "cast with X=5 it enters with five +1/+1 counters (6/7) and its controller draws exactly one card"
+      ]
+    },
+    {
+      "id": "attack-creates-tokens-equal-to-power",
+      "method": "attackCreatesRabbitsEqualToPower",
+      "semantics": [
+        "cast with X=2 (power 3), when it attacks its controller creates three 1/1 white Rabbit creature tokens"
+      ]
+    },
+    {
+      "id": "attack-x-zero-one-token",
+      "method": "attackWithXZeroCreatesOneRabbit",
+      "semantics": [
+        "cast with X=0 (power 1), attacking creates exactly one Rabbit token"
+      ]
+    },
+    {
+      "id": "other-attacker-no-trigger",
+      "method": "otherCreatureAttackingDoesNotTrigger",
+      "semantics": [
+        "another creature attacking while Jacked Rabbit stays home creates no Rabbit tokens"
+      ]
+    }
+  ]
+}

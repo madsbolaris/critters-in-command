@@ -100,6 +100,11 @@ pub enum XcStep {
     SoldierBlocks { attacker: usize, soldier: usize },
     /// The given player becomes the active player.
     SetActive(usize),
+    /// Pass the turn around the table back to player 0's precombat main phase (player 0's
+    /// creatures are no longer summoning sick).
+    NextOwnTurn,
+    /// Player 0 declares world creature `index` as its only attacker.
+    Attack(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -114,6 +119,7 @@ enum Shape {
     FarmerCotton,
     March,
     Chord,
+    JackedRabbit,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -126,7 +132,9 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
 /// True if the card is one of this family's whole-card shapes (so every one of its abilities
 /// belongs to this family).
 pub(super) fn owns_card(card: &CardDefinition) -> bool {
-    crate::ir::is_x_cost_etb_tokens_card(card) || crate::ir::is_convoke_x_spell_card(card)
+    crate::ir::is_x_cost_etb_tokens_card(card)
+        || crate::ir::is_convoke_x_spell_card(card)
+        || crate::ir::is_jacked_rabbit_card(card)
 }
 
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
@@ -134,6 +142,9 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     if crate::ir::is_x_cost_etb_tokens_card(card) {
         return Some(Some(Shape::FarmerCotton));
+    }
+    if crate::ir::is_jacked_rabbit_card(card) {
+        return Some(Some(Shape::JackedRabbit));
     }
     if crate::ir::is_convoke_x_spell_card(card) {
         return Some(Some(
@@ -344,6 +355,108 @@ fn farmer_cotton_cases() -> Vec<Case> {
                 ),
             ),
             vec!["ability.food", "effect.gain-life"],
+        ),
+    ]
+}
+
+/// Jacked Rabbit: 0 the card (A's hand), 1-3 Stones (A's library, for the Ravenous draw), 4
+/// Green Bear (A's battlefield).
+fn jacked_rabbit_cases() -> Vec<Case> {
+    use ColoredMana::{Colorless, White};
+    use XcStep::*;
+    let world = || {
+        vec![
+            card(XcRole::UnderTest, 0, XcZone::Hand),
+            card(XcRole::Stone, 0, XcZone::Library),
+            card(XcRole::Stone, 0, XcZone::Library),
+            card(XcRole::Stone, 0, XcZone::Library),
+            card(XcRole::GreenBear, 0, XcZone::Battlefield),
+        ]
+    };
+    // {X}{1}{W}: {W} plus X + 1 colorless.
+    let pay = |x: u8| vec![mana(White, 1), mana(Colorless, x + 1)];
+    let cast_resolved = |x: u8| then(pay(x), vec![cast(x), ResolveAll]);
+    let attack = |x: u8| then(cast_resolved(x), vec![NextOwnTurn, Attack(0)]);
+    vec![
+        (
+            "x-zero-no-counters",
+            scenario(world(), cast_resolved(0)),
+            vec!["cost.x", "ravenous.counters", "ravenous.no-draw"],
+        ),
+        (
+            "x-three-three-counters",
+            scenario(world(), cast_resolved(3)),
+            vec!["cost.x", "ravenous.counters", "ravenous.no-draw"],
+        ),
+        (
+            "x-four-no-draw",
+            scenario(world(), cast_resolved(4)),
+            vec!["ravenous.counters", "ravenous.threshold"],
+        ),
+        (
+            "x-five-draws",
+            scenario(world(), cast_resolved(5)),
+            vec!["ravenous.counters", "ravenous.threshold", "effect.draw"],
+        ),
+        (
+            "x-five-draw-uses-stack",
+            scenario(world(), then(pay(5), vec![cast(5), Resolve])),
+            vec!["ravenous.counters", "trigger.enters", "ability.stack"],
+        ),
+        (
+            "x-five-draw-kept-when-source-leaves",
+            scenario(
+                world(),
+                then(pay(5), vec![cast(5), Resolve, Exile(0), Resolve]),
+            ),
+            vec!["ravenous.threshold", "x.last-known"],
+        ),
+        (
+            "put-onto-battlefield-x-is-zero",
+            scenario(world(), vec![Put(0), ResolveAll]),
+            vec!["ravenous.counters", "x.not-cast"],
+        ),
+        (
+            "x-unpaid-fails",
+            scenario(world(), then(pay(1), vec![cast(2)])),
+            vec!["cost.x", "cost.mana"],
+        ),
+        (
+            "attack-creates-tokens-equal-to-power",
+            scenario(world(), then(attack(2), vec![ResolveAll])),
+            vec![
+                "trigger.attacks",
+                "effect.tokens-equal-power",
+                "token.rabbit",
+            ],
+        ),
+        (
+            "attack-x-zero-one-token",
+            scenario(world(), then(attack(0), vec![ResolveAll])),
+            vec!["trigger.attacks", "effect.tokens-equal-power"],
+        ),
+        (
+            "attack-trigger-uses-stack",
+            scenario(world(), attack(1)),
+            vec!["trigger.attacks", "ability.stack"],
+        ),
+        (
+            "attack-source-gone-fails-closed",
+            scenario(world(), then(attack(1), vec![Exile(0), Resolve])),
+            vec!["effect.tokens-equal-power", "source.last-known-unmodeled"],
+        ),
+        (
+            "other-attacker-no-trigger",
+            scenario(
+                world(),
+                then(cast_resolved(1), vec![NextOwnTurn, Attack(4)]),
+            ),
+            vec!["trigger.attacks", "source.this"],
+        ),
+        (
+            "summoning-sick-cannot-attack",
+            scenario(world(), then(cast_resolved(1), vec![Attack(0)])),
+            vec!["combat.summoning-sickness"],
         ),
     ]
 }
@@ -731,6 +844,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::FarmerCotton => ("x-etb-tokens", farmer_cotton_cases()),
         Shape::March => ("convoke-x-tokens", march_cases()),
         Shape::Chord => ("convoke-x-search", chord_cases()),
+        Shape::JackedRabbit => ("jacked-rabbit", jacked_rabbit_cases()),
     };
     Some(
         cases
@@ -904,6 +1018,21 @@ fn step(
             state.deal_blocked_combat_damage(attacker, 0, &[soldier])
         })()
         .err(),
+        XcStep::NextOwnTurn => {
+            for _ in 0..state.players.len() {
+                state.end_turn();
+            }
+            state.game.turn.phase = game::Phase::PrecombatMain;
+            state.game.turn.step = game::Step::Main;
+            state.sync_zone_counts()?;
+            None
+        }
+        XcStep::Attack(index) => {
+            let attacker = state.legacy_object_id(world[*index])?;
+            state.game.turn.phase = game::Phase::Combat;
+            state.game.turn.step = game::Step::DeclareAttackers;
+            state.attackers_declared(&[attacker]).err()
+        }
         XcStep::SetActive(player) => {
             state.active_player = *player;
             state.game.turn.active_player = game::PlayerId::new(*player as u32);
@@ -1182,9 +1311,72 @@ mod tests {
         assert_eq!(played.state.players[0].life, 41);
     }
 
+    fn rabbit() -> CardDefinition {
+        crate::generated::jacked_rabbit::definition().clone()
+    }
+
+    #[test]
+    fn jacked_rabbit_ravenous_and_attack_tokens() {
+        let card = rabbit();
+        card.validate().unwrap();
+        let counters = |played: &Played| {
+            played
+                .state
+                .game
+                .object(played.world[0])
+                .map(|object| object.counters.get("+1/+1").copied().unwrap_or(0))
+                .unwrap_or(0)
+        };
+        let hand = |played: &Played| played.state.players[0].hand_cards;
+        for (id, expected_counters, expected_hand) in [
+            ("x-zero-no-counters", 0, 0),
+            ("x-three-three-counters", 3, 0),
+            ("x-four-no-draw", 4, 0),
+            ("x-five-draws", 5, 1),
+            ("put-onto-battlefield-x-is-zero", 0, 0),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(
+                (counters(&played), hand(&played)),
+                (expected_counters, expected_hand),
+                "{id}"
+            );
+            assert_eq!(played.zone(0), game::Zone::Battlefield, "{id}");
+        }
+        let played = play(&card, "x-five-draw-uses-stack");
+        assert_eq!((played.state.stack.len(), hand(&played)), (1, 0));
+        let played = play(&card, "x-five-draw-kept-when-source-leaves");
+        assert_eq!((played.error.clone(), hand(&played)), (None, 1));
+        // Power 1 + X counters.
+        for (id, tokens) in [
+            ("attack-creates-tokens-equal-to-power", 3),
+            ("attack-x-zero-one-token", 1),
+            ("attack-trigger-uses-stack", 0),
+            ("other-attacker-no-trigger", 0),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(played.tokens("Rabbit Token"), tokens, "{id}");
+        }
+        assert_eq!(
+            play(&card, "attack-trigger-uses-stack").state.stack.len(),
+            1
+        );
+        assert_eq!(
+            play(&card, "attack-source-gone-fails-closed").error,
+            Some(EngineError::UnsupportedSourceLastKnownInformation)
+        );
+        assert_eq!(
+            play(&card, "summoning-sick-cannot-attack").error,
+            Some(EngineError::InvalidAttack)
+        );
+        assert!(play(&card, "x-unpaid-fails").error.is_some());
+    }
+
     #[test]
     fn every_mutation_is_killed() {
-        for card in [cotton(), chord(), march()] {
+        for card in [cotton(), chord(), march(), rabbit()] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 10, "{}", card.name);
             for mutation in mana_permanent_mutations(&card) {
