@@ -1,0 +1,51 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "21a8c6da0782207976ba2cb6d84464cdfa550d1b6748b6e18fa0a97bedfe1726",
+  "adapter_source_sha256": "6e61645ed07d48ee33dce9e95da24b4a200c104fa47bead0cbc4bea9ac2df6a8",
+  "prompt_sha256": "b64f99a1ca866b881a85d9ef8ddeb74f53fac1693f7e7a26d849988c5b1d2e2c",
+  "scenarios": {
+    "kills-attacker": {
+      "method": "channelKillsAnAttackingCreature",
+      "status": "passed",
+      "semantics": [
+        "channel {2}{W}, discard: 4 damage to target attacking creature (an opponent's attacker, activated at instant speed during their combat); Eiganjo goes to the graveyard"
+      ]
+    },
+    "kills-blocker": {
+      "method": "channelKillsABlockingCreature",
+      "status": "passed",
+      "semantics": [
+        "a blocking creature is a legal target and dies to the 4 damage"
+      ]
+    },
+    "no-combat-no-target": {
+      "method": "creaturesNotInCombatAreNotTargets",
+      "status": "passed",
+      "semantics": [
+        "outside combat (no attacking or blocking creature) the channel ability cannot be activated"
+      ]
+    },
+    "legend-reduction": {
+      "method": "legendaryCreatureReducesTheCost",
+      "status": "passed",
+      "semantics": [
+        "the ability costs {1} less for each legendary creature you control: with one it costs {1}{W}"
+      ]
+    },
+    "four-damage": {
+      "method": "fourDamageDoesNotKillABigAttacker",
+      "status": "passed",
+      "semantics": [
+        "the damage is exactly 4: an attacker with toughness 5 or more survives"
+      ]
+    },
+    "taps-for-white": {
+      "method": "tapsForWhite",
+      "status": "passed",
+      "semantics": [
+        "on the battlefield Eiganjo taps for {W}"
+      ]
+    }
+  }
+}

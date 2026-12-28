@@ -1,0 +1,48 @@
+{
+  "card": "Eiganjo, Seat of the Empire",
+  "required_scenarios": [
+    {
+      "id": "kills-attacker",
+      "method": "channelKillsAnAttackingCreature",
+      "semantics": [
+        "channel {2}{W}, discard: 4 damage to target attacking creature (an opponent's attacker, activated at instant speed during their combat); Eiganjo goes to the graveyard"
+      ]
+    },
+    {
+      "id": "kills-blocker",
+      "method": "channelKillsABlockingCreature",
+      "semantics": [
+        "a blocking creature is a legal target and dies to the 4 damage"
+      ]
+    },
+    {
+      "id": "no-combat-no-target",
+      "method": "creaturesNotInCombatAreNotTargets",
+      "semantics": [
+        "outside combat (no attacking or blocking creature) the channel ability cannot be activated"
+      ]
+    },
+    {
+      "id": "legend-reduction",
+      "method": "legendaryCreatureReducesTheCost",
+      "semantics": [
+        "the ability costs {1} less for each legendary creature you control: with one it costs {1}{W}"
+      ]
+    },
+    {
+      "id": "four-damage",
+      "method": "fourDamageDoesNotKillABigAttacker",
+      "semantics": [
+        "the damage is exactly 4: an attacker with toughness 5 or more survives"
+      ]
+    },
+    {
+      "id": "taps-for-white",
+      "method": "tapsForWhite",
+      "semantics": [
+        "on the battlefield Eiganjo taps for {W}"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

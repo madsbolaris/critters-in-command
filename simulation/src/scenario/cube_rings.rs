@@ -1503,6 +1503,7 @@ fn single_target(card_types: Vec<CardType>) -> TargetSpec {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         },
         minimum: 1,
         maximum: 1,

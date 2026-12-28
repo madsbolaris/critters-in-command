@@ -407,7 +407,7 @@ fn object_filter(filter: &crate::ir::ObjectFilter) -> String {
     format!(
         "ObjectFilter {{ controller: {}, owner: {}, card_types: vec![{}], subtypes: vec![{}], \
                  excluded_card_types: vec![{}], excluded_subtypes: vec![{}], token: {}, basic: {}, \
-                 minimum_mana_value: {}, maximum_mana_value: {}, land_alternative_nonbasic: {}, keyword: {} }}",
+                 minimum_mana_value: {}, maximum_mana_value: {}, land_alternative_nonbasic: {}, keyword: {}, combat: {} }}",
         filter
             .controller
             .map(controller_predicate)
@@ -452,6 +452,10 @@ fn object_filter(filter: &crate::ir::ObjectFilter) -> String {
         filter.keyword.map_or_else(
             || "None".into(),
             |keyword| format!("Some({})", keyword_name(keyword))
+        ),
+        filter.combat.map_or_else(
+            || "None".into(),
+            |status| format!("Some(CombatStatus::{status:?})")
         ),
     )
 }
@@ -1975,6 +1979,7 @@ mod tests {
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
                 keyword: None,
+                combat: None,
             },
             minimum: 1,
             maximum: 1,

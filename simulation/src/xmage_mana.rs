@@ -2693,6 +2693,7 @@ fn card_filter(card_types: Vec<CardType>, owner: Option<ControllerPredicate>) ->
         maximum_mana_value: None,
         land_alternative_nonbasic: false,
         keyword: None,
+        combat: None,
     }
 }
 

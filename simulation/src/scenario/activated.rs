@@ -772,6 +772,8 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::ring_carnosaur::owns_ability(ability)
             || super::hanweir::owns_ability(ability)
             || super::etali_saga::owns_ability(ability)
+            // Eiganjo's channel (attacking-or-blocking target) belongs to `phase_channel_aura`.
+            || crate::ir::is_eiganjo_channel_ability(ability)
         {
             continue;
         }

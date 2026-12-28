@@ -1,0 +1,12 @@
+{
+  "name": "Eiganjo, Seat of the Empire",
+  "slug": "eiganjo-seat-of-the-empire",
+  "xmage_class": "EiganjoSeatOfTheEmpire",
+  "xmage_package": "mage.cards.e",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "21a8c6da0782207976ba2cb6d84464cdfa550d1b6748b6e18fa0a97bedfe1726",
+  "generated_module": "eiganjo_seat_of_the_empire",
+  "adapter_class": "CicGeneratedEiganjoSeatOfTheEmpireTest"
+}

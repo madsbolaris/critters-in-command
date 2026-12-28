@@ -119,6 +119,10 @@ pub enum PcaStep {
     Sba,
     /// Queue the answer to the next as-enters color choice.
     QueueColor(crate::ir::Color),
+    /// The active player declares these world creatures as attackers (combat phase).
+    Attack(Vec<usize>),
+    /// Blockers are declared: (attacker, blocker) world indices.
+    Block(Vec<(usize, usize)>),
 }
 
 #[derive(Clone, Debug)]
@@ -137,6 +141,7 @@ enum Shape {
     WildGrowth,
     Sokenzan,
     UtopiaSprawl,
+    Eiganjo,
 }
 
 /// True if the ability has any part of this family.
@@ -209,6 +214,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_sokenzan_card(card) {
         return Some(Some(Shape::Sokenzan));
+    }
+    if crate::ir::is_eiganjo_card(card) {
+        return Some(Some(Shape::Eiganjo));
     }
     let family: Vec<_> = card
         .abilities
@@ -1334,6 +1342,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::WildGrowth => ("wild-growth", growth_cases()),
         Shape::Sokenzan => ("sokenzan", sokenzan_cases()),
         Shape::UtopiaSprawl => ("utopia-sprawl", utopia_cases()),
+        Shape::Eiganjo => ("eiganjo", eiganjo_cases()),
     };
     Some(
         cases
@@ -1349,6 +1358,382 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             })
             .collect(),
     )
+}
+
+// ---------------------------------------------------------------------------------------
+// Eiganjo, Seat of the Empire
+// ---------------------------------------------------------------------------------------
+
+const EIGANJO: usize = 0;
+const E_OWN_BEAR: usize = 1;
+const E_OPPONENT_BEAR: usize = 2;
+const E_OPPONENT_IDLE: usize = 3;
+const E_OWN_GIANT: usize = 4;
+
+fn eiganjo_world(owner: usize, zone: WorldZone) -> Vec<(WorldCard, PcaRole)> {
+    let creature = |name: &str, owner: usize, power: i32| {
+        let mut entry = entry(
+            name,
+            vec![CardType::Creature],
+            owner,
+            WorldZone::Battlefield,
+        );
+        entry.0.power = power;
+        entry.0.toughness = power;
+        entry
+    };
+    vec![
+        under_test(owner, zone),
+        creature("Own Bear", 0, 2),
+        creature("Opponent Bear", 1, 2),
+        creature("Opponent Idler", 1, 2),
+        creature("Own Giant", 0, 5),
+    ]
+}
+
+fn eiganjo(extra: Vec<(WorldCard, PcaRole)>, steps: Vec<PcaStep>) -> PcaScenario {
+    eiganjo_owned(0, extra, steps)
+}
+
+fn eiganjo_owned(
+    owner: usize,
+    extra: Vec<(WorldCard, PcaRole)>,
+    steps: Vec<PcaStep>,
+) -> PcaScenario {
+    let mut world = eiganjo_world(owner, WorldZone::Hand);
+    world.extend(extra);
+    PcaScenario {
+        players: 2,
+        world,
+        library: 3,
+        steps,
+    }
+}
+
+/// Exactly {2}{W} for `player`.
+fn eiganjo_mana(player: usize) -> Vec<PcaStep> {
+    vec![
+        mana(player, ColoredMana::White, 1),
+        mana(player, ColoredMana::Colorless, 2),
+    ]
+}
+
+fn eiganjo_channel(player: usize, target: usize) -> PcaStep {
+    PcaStep::Channel {
+        index: EIGANJO,
+        player,
+        targets: vec![target],
+    }
+}
+
+/// Into combat: A attacks with the Own Bear and the Own Giant; the Opponent Bear blocks the
+/// Own Bear.
+fn eiganjo_combat() -> Vec<PcaStep> {
+    vec![
+        PcaStep::Phase(game::Phase::Combat, game::Step::DeclareAttackers),
+        PcaStep::Attack(vec![E_OWN_BEAR, E_OWN_GIANT]),
+        PcaStep::Phase(game::Phase::Combat, game::Step::DeclareBlockers),
+        PcaStep::Block(vec![(E_OWN_BEAR, E_OPPONENT_BEAR)]),
+    ]
+}
+
+fn eiganjo_cases() -> Vec<Case> {
+    let legend = |name: &str| legend(name, vec![CardType::Creature], 0);
+    let fire = |target: usize| {
+        with(
+            eiganjo_combat(),
+            eiganjo_mana(0).into_iter().chain([
+                eiganjo_channel(0, target),
+                PcaStep::Resolve,
+                PcaStep::Sba,
+            ]),
+        )
+    };
+    let nodes = || {
+        vec![
+            "effect.damage-target",
+            "target.attacking-or-blocking",
+            "cost.discard-source",
+        ]
+    };
+    vec![
+        (
+            "channel-kills-an-attacking-creature",
+            eiganjo(vec![], fire(E_OWN_BEAR)),
+            nodes(),
+        ),
+        (
+            "channel-kills-a-blocking-creature",
+            eiganjo(vec![], fire(E_OPPONENT_BEAR)),
+            nodes(),
+        ),
+        (
+            "four-damage-does-not-kill-a-five-five",
+            eiganjo(vec![], fire(E_OWN_GIANT)),
+            vec!["effect.damage-target", "quantity.four"],
+        ),
+        (
+            "creature-not-in-combat-is-illegal",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0)
+                        .into_iter()
+                        .chain([eiganjo_channel(0, E_OPPONENT_IDLE)]),
+                ),
+            ),
+            vec!["target.attacking-or-blocking"],
+        ),
+        (
+            "main-phase-creature-is-illegal",
+            eiganjo(
+                vec![],
+                with(eiganjo_mana(0), [eiganjo_channel(0, E_OWN_BEAR)]),
+            ),
+            vec!["target.attacking-or-blocking", "phase.combat"],
+        ),
+        (
+            "attacker-after-combat-is-illegal",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    [PcaStep::Phase(
+                        game::Phase::PostcombatMain,
+                        game::Step::Main,
+                    )]
+                    .into_iter()
+                    .chain(eiganjo_mana(0))
+                    .chain([eiganjo_channel(0, E_OWN_BEAR)]),
+                ),
+            ),
+            vec!["target.attacking-or-blocking", "phase.combat"],
+        ),
+        (
+            "blocker-after-combat-is-illegal",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    [PcaStep::Phase(
+                        game::Phase::PostcombatMain,
+                        game::Step::Main,
+                    )]
+                    .into_iter()
+                    .chain(eiganjo_mana(0))
+                    .chain([eiganjo_channel(0, E_OPPONENT_BEAR)]),
+                ),
+            ),
+            vec!["target.attacking-or-blocking", "phase.combat"],
+        ),
+        (
+            "channel-uses-the-stack-and-discards",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0)
+                        .into_iter()
+                        .chain([eiganjo_channel(0, E_OWN_BEAR)]),
+                ),
+            ),
+            vec![
+                "cost.discard-source",
+                "ability.activated-from-hand",
+                "stack",
+            ],
+        ),
+        (
+            "channel-needs-a-target",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0).into_iter().chain([PcaStep::Channel {
+                        index: EIGANJO,
+                        player: 0,
+                        targets: vec![],
+                    }]),
+                ),
+            ),
+            vec!["target.count"],
+        ),
+        (
+            "two-targets-are-illegal",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0).into_iter().chain([
+                        PcaStep::Channel {
+                            index: EIGANJO,
+                            player: 0,
+                            targets: vec![E_OWN_BEAR, E_OWN_GIANT],
+                        },
+                        PcaStep::Resolve,
+                        PcaStep::Sba,
+                    ]),
+                ),
+            ),
+            vec!["target.count"],
+        ),
+        (
+            "needs-white",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::Colorless, 3),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                    ],
+                ),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "needs-three-mana",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::White, 1),
+                        mana(0, ColoredMana::Colorless, 1),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                    ],
+                ),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "one-legend-reduces-by-one",
+            eiganjo(
+                vec![legend("Legend A")],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::White, 1),
+                        mana(0, ColoredMana::Colorless, 1),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                        PcaStep::Resolve,
+                        PcaStep::Sba,
+                    ],
+                ),
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "two-legends-reduce-to-white",
+            eiganjo(
+                vec![legend("Legend A"), legend("Legend B")],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::White, 1),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                        PcaStep::Resolve,
+                        PcaStep::Sba,
+                    ],
+                ),
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "legends-never-reduce-the-white",
+            eiganjo(
+                vec![legend("Legend A"), legend("Legend B"), legend("Legend C")],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::Colorless, 3),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                    ],
+                ),
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "opponents-legends-do-not-reduce",
+            eiganjo(
+                vec![legend_of("Opponent Legend", 1)],
+                with(
+                    eiganjo_combat(),
+                    [
+                        mana(0, ColoredMana::White, 1),
+                        mana(0, ColoredMana::Colorless, 1),
+                        eiganjo_channel(0, E_OWN_BEAR),
+                    ],
+                ),
+            ),
+            vec!["cost.legendary-reduction"],
+        ),
+        (
+            "defender-channels-at-instant-speed",
+            eiganjo_owned(
+                1,
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(1).into_iter().chain([
+                        eiganjo_channel(1, E_OWN_BEAR),
+                        PcaStep::Resolve,
+                        PcaStep::Sba,
+                    ]),
+                ),
+            ),
+            vec!["ability.instant-timing", "target.any-controller"],
+        ),
+        (
+            "target-gone-does-nothing",
+            eiganjo(
+                vec![],
+                with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0).into_iter().chain([
+                        eiganjo_channel(0, E_OWN_BEAR),
+                        PcaStep::Exile(E_OWN_BEAR),
+                        PcaStep::Resolve,
+                    ]),
+                ),
+            ),
+            vec!["target.illegal-on-resolution"],
+        ),
+        (
+            "not-from-the-battlefield",
+            PcaScenario {
+                players: 2,
+                world: eiganjo_world(0, WorldZone::Battlefield),
+                library: 3,
+                steps: with(
+                    eiganjo_combat(),
+                    eiganjo_mana(0)
+                        .into_iter()
+                        .chain([eiganjo_channel(0, E_OWN_BEAR)]),
+                ),
+            },
+            vec!["ability.activated-from-hand"],
+        ),
+        (
+            "taps-for-white",
+            PcaScenario {
+                players: 2,
+                world: eiganjo_world(0, WorldZone::Battlefield),
+                library: 3,
+                steps: vec![PcaStep::TapForMana {
+                    index: EIGANJO,
+                    player: 0,
+                }],
+            },
+            vec!["effect.mana"],
+        ),
+    ]
+}
+
+/// A legendary creature `owner` controls.
+fn legend_of(name: &str, owner: usize) -> (WorldCard, PcaRole) {
+    legend(name, vec![CardType::Creature], owner)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2348,6 +2733,25 @@ fn run(
                 None
             }
             PcaStep::Sba => state.creature_state_based_actions().err(),
+            PcaStep::Attack(indexes) => {
+                let ids = indexes
+                    .iter()
+                    .map(|index| state.legacy_object_id(world[*index]))
+                    .collect::<Result<Vec<_>, _>>()?;
+                state.attackers_declared(&ids).err()
+            }
+            PcaStep::Block(pairs) => {
+                let ids = pairs
+                    .iter()
+                    .map(|(attacker, blocker)| {
+                        Ok((
+                            state.legacy_object_id(world[*attacker])?,
+                            state.legacy_object_id(world[*blocker])?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                state.declare_blockers(&ids).err()
+            }
             PcaStep::QueueColor(color) => {
                 state.queue_color_choice(*color);
                 None
@@ -2397,14 +2801,231 @@ mod tests {
         crate::generated::utopia_sprawl::definition().clone()
     }
 
-    fn cards() -> [CardDefinition; 5] {
+    fn eiganjo_card() -> CardDefinition {
+        crate::generated::eiganjo_seat_of_the_empire::definition().clone()
+    }
+
+    fn cards() -> [CardDefinition; 6] {
         [
             assault_card(),
             boseiju_card(),
             growth_card(),
             sokenzan_card(),
             utopia_card(),
+            eiganjo_card(),
         ]
+    }
+
+    #[test]
+    fn eiganjo_deals_four_to_an_attacking_or_blocking_creature() {
+        let card = eiganjo_card();
+        let graveyard = |player: usize| format!(r#"{{"Graveyard":{player}}}"#);
+        let battlefield = r#""Battlefield""#.to_owned();
+        let hand = |player: usize| format!(r#"{{"Hand":{player}}}"#);
+        // (id, error, stack depth, Eiganjo's zone, Own Bear's, Opponent Bear's, Own Giant's)
+        type Expected = (
+            &'static str,
+            Option<&'static str>,
+            usize,
+            String,
+            String,
+            String,
+            String,
+        );
+        let cases: Vec<Expected> = vec![
+            (
+                "channel-kills-an-attacking-creature",
+                None,
+                0,
+                graveyard(0),
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "channel-kills-a-blocking-creature",
+                None,
+                0,
+                graveyard(0),
+                battlefield.clone(),
+                graveyard(1),
+                battlefield.clone(),
+            ),
+            (
+                "four-damage-does-not-kill-a-five-five",
+                None,
+                0,
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "creature-not-in-combat-is-illegal",
+                Some("IllegalSelection"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "main-phase-creature-is-illegal",
+                Some("IllegalSelection"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "attacker-after-combat-is-illegal",
+                Some("IllegalSelection"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "blocker-after-combat-is-illegal",
+                Some("IllegalSelection"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "channel-uses-the-stack-and-discards",
+                None,
+                1,
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "channel-needs-a-target",
+                Some("MissingTarget"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "two-targets-are-illegal",
+                Some("WrongSelectionCount"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "needs-white",
+                Some("CannotPayMana"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "needs-three-mana",
+                Some("CannotPayMana"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "one-legend-reduces-by-one",
+                None,
+                0,
+                graveyard(0),
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "two-legends-reduce-to-white",
+                None,
+                0,
+                graveyard(0),
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "legends-never-reduce-the-white",
+                Some("CannotPayMana"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "opponents-legends-do-not-reduce",
+                Some("CannotPayMana"),
+                0,
+                hand(0),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "defender-channels-at-instant-speed",
+                None,
+                0,
+                graveyard(1),
+                graveyard(0),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "target-gone-does-nothing",
+                None,
+                0,
+                graveyard(0),
+                r#""Exile""#.to_owned(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+            (
+                "not-from-the-battlefield",
+                Some("IllegalSelection"),
+                0,
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+                battlefield.clone(),
+            ),
+        ];
+        for (id, error, stack, eiganjo, bear, blocker, giant) in cases {
+            let done = run_case(&card, id);
+            assert_eq!(done.activation_error.as_deref(), error, "{id}");
+            assert_eq!(done.stack_depth, stack, "{id}");
+            assert_eq!(zone_of(&done, &card.name), eiganjo, "{id}");
+            assert_eq!(zone_of(&done, "Own Bear"), bear, "{id}");
+            assert_eq!(zone_of(&done, "Opponent Bear"), blocker, "{id}");
+            assert_eq!(zone_of(&done, "Own Giant"), giant, "{id}");
+        }
+        let white = run_case(&card, "taps-for-white");
+        assert_eq!(white.activation_error, None);
+        assert_eq!(mana_added(&white), vec![(0, ColoredMana::White, 1)]);
+        let giant = game_json(&run_case(&card, "four-damage-does-not-kill-a-five-five"));
+        let damage = giant[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry[1]["name"] == "Own Giant")
+            .unwrap()[3]["marked_damage"]
+            .clone();
+        assert_eq!(damage, serde_json::json!(4));
     }
 
     fn run_case(card: &CardDefinition, id: &str) -> ScenarioSnapshot {
@@ -2482,7 +3103,10 @@ mod tests {
             let others = scenarios.len() - 1 - family;
             assert_eq!(
                 others,
-                if card.name.starts_with("Boseiju") || card.name.starts_with("Sokenzan") {
+                if card.name.starts_with("Boseiju")
+                    || card.name.starts_with("Sokenzan")
+                    || card.name.starts_with("Eiganjo")
+                {
                     13
                 } else {
                     0

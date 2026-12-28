@@ -6659,11 +6659,16 @@ pub fn activated_effect_mutations(card: &CardDefinition) -> Vec<SemanticMutation
                         .filter
                         .card_types =
                         vec![CardType::Artifact]);
-                } else {
+                } else if spec.filter.combat.is_none() {
                     mutate_target!("remove target card-type restriction", |spec| spec
                         .filter
                         .card_types
                         .clear());
+                }
+                // Only creatures attack or block (and a permanent that stops being a creature
+                // leaves combat, CR 506.4), so dropping a combat filter's Creature restriction
+                // is equivalent; changing it is not.
+                if !spec.filter.card_types.is_empty() {
                     for type_index in 0..spec.filter.card_types.len() {
                         let replacement = if spec.filter.card_types[type_index] == CardType::Land {
                             CardType::Enchantment

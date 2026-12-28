@@ -39,6 +39,9 @@
 //!   Mode(new DrawCardSourceControllerEffect(1)).addEffect(new CreateTokenEffect(new
 //!   FoodToken())))` (`ir::is_pawpatch_formation_spell`).
 //!
+//! - Eiganjo, Seat of the Empire (legendary land): `WhiteManaAbility()` and `ChannelAbility(
+//!   "{2}{W}", new DamageTargetEffect(4, "it"))` + `TargetAttackingOrBlockingCreature()` +
+//!   `LegendaryCreatureCostAdjuster` (`ir::is_eiganjo_card`).
 //! - Sylvan Library ({1}{G} enchantment): `BeginningOfDrawTriggeredAbility(new
 //!   SylvanLibraryEffect(), true)` with the card-local cards-drawn-this-turn watcher
 //!   (`Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards`, `ir::is_sylvan_library_card`).
@@ -64,7 +67,19 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 15] = [
+const PINNED: [Pinned; 16] = [
+    Pinned {
+        class: "EiganjoSeatOfTheEmpire",
+        name: "Eiganjo, Seat of the Empire",
+        sha256: "21a8c6da0782207976ba2cb6d84464cdfa550d1b6748b6e18fa0a97bedfe1726",
+        constructors: &[
+            "WhiteManaAbility",
+            "ChannelAbility",
+            "DamageTargetEffect",
+            "InfoEffect",
+            "TargetAttackingOrBlockingCreature",
+        ],
+    },
     Pinned {
         class: "SylvanLibrary",
         name: "Sylvan Library",
@@ -349,6 +364,39 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "EiganjoSeatOfTheEmpire" {
+        card.abilities = vec![
+            Ability {
+                kind: AbilityKind::Mana,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::TapSource,
+                targets: vec![],
+                effects: vec![Effect::AddMana {
+                    mana: crate::ir::ManaSymbol::White,
+                    amount: 1,
+                }],
+            },
+            Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::Composite(vec![
+                    Cost::ManaReducedPerLegendaryCreature(vec![
+                        crate::ir::ManaSymbol::Generic(2),
+                        crate::ir::ManaSymbol::White,
+                    ]),
+                    Cost::DiscardSource,
+                ]),
+                targets: vec![crate::ir::attacking_or_blocking_creature_target()],
+                effects: vec![Effect::DealDamageToTarget { amount: 4 }],
+            },
+        ];
+        if !crate::ir::is_eiganjo_card(&card) {
+            bail!("Eiganjo's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

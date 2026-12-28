@@ -45,6 +45,7 @@ static DEFINITION: LazyLock<CardDefinition> = LazyLock::new(|| CardDefinition {
                     maximum_mana_value: None,
                     land_alternative_nonbasic: false,
                     keyword: None,
+                    combat: None,
                 },
                 minimum: 0,
                 maximum: 2,

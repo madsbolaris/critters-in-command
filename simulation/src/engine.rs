@@ -708,6 +708,10 @@ pub struct GameState {
     /// The attacking creatures declared this turn (`attackers_declared`), until the turn ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attacking: Vec<ObjectId>,
+    /// The blocking creatures recorded by `declare_blockers` this turn (CR 509.1). Read only
+    /// during the combat phase (`ObjectFilter::combat`); cleared as the turn ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocking: Vec<ObjectId>,
     /// Pending answers to as-enters color choices (`Effect::ChooseColorAsEnters`), consumed in
     /// order as the permanents enter.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -823,6 +827,7 @@ impl GameState {
             trigger_target_choices: Vec::new(),
             ability_resolutions_this_turn: BTreeMap::new(),
             attacking: Vec::new(),
+            blocking: Vec::new(),
             color_choices: Vec::new(),
             creature_type_choices: Vec::new(),
             chosen_creature_types: BTreeMap::new(),
@@ -4802,6 +4807,15 @@ impl GameState {
                 return Err(EngineError::IllegalSelection);
             }
             let matches = match (registered, spec.filter.keyword) {
+                // "Attacking or blocking creature" (Eiganjo): every other predicate on the
+                // card, then the combat status now.
+                (Some(card), None) if spec.filter.combat.is_some() => {
+                    let mut filter = spec.filter.clone();
+                    filter.combat = None;
+                    self.card_matches_object_filter(card, controller, &filter)?
+                        && self.in_combat(id)?
+                }
+                (None, None) if spec.filter.combat.is_some() => false,
                 // "Creature with flying": every other predicate on the card, then the keyword
                 // on its current characteristics (granted keywords included).
                 (Some(card), Some(keyword)) => {
@@ -7655,6 +7669,7 @@ impl GameState {
             }
         }
         self.attacking.clear();
+        self.blocking.clear();
         self.ability_resolutions_this_turn.clear();
         // Conditional mana empties with the pool (CR 500.4).
         for player in &mut self.players {
@@ -8135,6 +8150,40 @@ impl GameState {
                 .protection_from
                 .iter()
                 .any(|color| blocker_colors.contains(color)))
+    }
+
+    /// Declare blockers (CR 509.1): the whole declaration must be legal (`validate_blocks`);
+    /// the blocking creatures are recorded (each once) so "blocking creature" target
+    /// predicates (`ObjectFilter::combat`) see them during the combat phase. Failure leaves the
+    /// state unchanged.
+    pub fn declare_blockers(&mut self, blocks: &[(ObjectId, ObjectId)]) -> Result<(), EngineError> {
+        self.validate_blocks(blocks)?;
+        for (attacker, _) in blocks {
+            if !self.attacking.contains(attacker) {
+                return Err(EngineError::InvalidAttack);
+            }
+        }
+        for (_, blocker) in blocks {
+            if !self.blocking.contains(blocker) {
+                self.blocking.push(*blocker);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a permanent is attacking or recorded as blocking now: only during the combat
+    /// phase (attacking and blocking statuses end with it) and only while it is a creature (a
+    /// permanent that stops being a creature is removed from combat, CR 506.4).
+    fn in_combat(&self, id: ObjectId) -> Result<bool, EngineError> {
+        if self.game.turn.phase != game::Phase::Combat
+            || !(self.attacking.contains(&id) || self.blocking.contains(&id))
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .characteristics_for(&self.registered_sources(), id)?
+            .card_types
+            .contains(&CardType::Creature))
     }
 
     /// Check a whole block declaration (CR 509.1): every (attacker, blocker) pair must be a
@@ -11718,6 +11767,7 @@ impl GameState {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         };
         self.destroy_each(controller, &nonland)
     }
@@ -12650,7 +12700,7 @@ fn matches_object_filter_with_basic(
 ) -> bool {
     // A keyword predicate needs current characteristics: only `validate_target` reads them
     // (for a registered battlefield permanent); every other use fails closed.
-    if filter.keyword.is_some() {
+    if filter.keyword.is_some() || filter.combat.is_some() {
         return false;
     }
     if filter.land_alternative_nonbasic {
@@ -13950,6 +14000,7 @@ mod tests {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         }
     }
 
@@ -14859,6 +14910,7 @@ mod activated_resolution_tests {
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
                 keyword: None,
+                combat: None,
             },
             minimum: 1,
             maximum: 1,

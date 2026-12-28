@@ -323,6 +323,20 @@ pub struct ObjectFilter {
     /// Only valid in `creature_with_flying_target`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyword: Option<Keyword>,
+    /// The object must currently be in combat (XMage `TargetAttackingOrBlockingCreature`:
+    /// `AttackingPredicate` or `BlockingPredicate`): a registered battlefield permanent in the
+    /// engine's attacking or recorded blocking creatures while the combat phase lasts. Any
+    /// other object, and every non-targeting use of the filter, fails closed. Only valid in
+    /// `attacking_or_blocking_creature_target` (Eiganjo, Seat of the Empire).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat: Option<CombatStatus>,
+}
+
+/// A combat-status target predicate (`ObjectFilter::combat`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CombatStatus {
+    /// Attacking or blocking.
+    AttackingOrBlocking,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -2719,6 +2733,7 @@ pub fn creature_permanent_target() -> TargetSpec {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         },
         minimum: 1,
         maximum: 1,
@@ -2785,6 +2800,7 @@ pub fn any_permanent_target() -> TargetSpec {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         },
         minimum: 1,
         maximum: 1,
@@ -3401,6 +3417,7 @@ pub fn any_card_filter() -> ObjectFilter {
         maximum_mana_value: None,
         land_alternative_nonbasic: false,
         keyword: None,
+        combat: None,
     }
 }
 
@@ -3798,6 +3815,62 @@ pub fn is_utopia_sprawl_card(card: &CardDefinition) -> bool {
                     && is_plain_static_ability(enchant, &Effect::EnchantForest)
                     && is_plain_static_ability(choose, &Effect::ChooseColorAsEnters)
                     && is_utopia_mana_trigger(trigger)
+        )
+}
+
+/// XMage's `TargetAttackingOrBlockingCreature()`: exactly one attacking or blocking creature on
+/// the battlefield, any controller.
+pub fn attacking_or_blocking_creature_target() -> TargetSpec {
+    let mut target = creature_permanent_target();
+    target.filter.combat = Some(CombatStatus::AttackingOrBlocking);
+    target
+}
+
+/// Eiganjo, Seat of the Empire's "Channel — {2}{W}, Discard this card: It deals 4 damage to
+/// target attacking or blocking creature. This ability costs {1} less to activate for each
+/// legendary creature you control." (XMage `ChannelAbility("{2}{W}", DamageTargetEffect(4))`
+/// with `TargetAttackingOrBlockingCreature` and `LegendaryCreatureCostAdjuster`; its
+/// `InfoEffect` is text only): an unconditional activated ability from the hand (instant timing) with cost
+/// `Composite([ManaReducedPerLegendaryCreature({2}{W}), DiscardSource])`, one
+/// `attacking_or_blocking_creature_target`, and the single effect `DealDamageToTarget { 4 }`.
+pub fn is_eiganjo_channel_ability(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition.is_none()
+        && ability.targets == [attacking_or_blocking_creature_target()]
+        && ability.cost
+            == Cost::Composite(vec![
+                Cost::ManaReducedPerLegendaryCreature(vec![
+                    ManaSymbol::Generic(2),
+                    ManaSymbol::White,
+                ]),
+                Cost::DiscardSource,
+            ])
+        && ability.effects == [Effect::DealDamageToTarget { amount: 4 }]
+}
+
+/// Eiganjo, Seat of the Empire: a legendary land (no subtypes) with exactly `{T}: Add {W}`
+/// then its channel ability.
+pub fn is_eiganjo_card(card: &CardDefinition) -> bool {
+    card.name == "Eiganjo, Seat of the Empire"
+        && card.card_types == [CardType::Land]
+        && card.supertypes == [Supertype::Legendary]
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [mana, channel] if mana.kind == AbilityKind::Mana
+                && mana.trigger.is_none()
+                && mana.activation_condition.is_none()
+                && mana.cost == Cost::TapSource
+                && mana.targets.is_empty()
+                && mana.effects
+                    == [Effect::AddMana {
+                        mana: ManaSymbol::White,
+                        amount: 1,
+                    }]
+                && is_eiganjo_channel_ability(channel)
         )
 }
 
@@ -5298,6 +5371,7 @@ pub fn opponent_player_target() -> TargetSpec {
             maximum_mana_value: None,
             land_alternative_nonbasic: false,
             keyword: None,
+            combat: None,
         },
         minimum: 1,
         maximum: 1,
@@ -7378,6 +7452,20 @@ fn validate_keyword_target_parts(card: &CardDefinition, ability: &Ability) -> Re
             "keyword-predicate targets require exactly Pawpatch Formation's card shape".into(),
         );
     }
+    let combat_target = ability
+        .targets
+        .iter()
+        .chain(ability.effects.iter().flat_map(|effect| match effect {
+            Effect::Modal { modes } => modes.iter().flat_map(|mode| mode.targets.iter()).collect(),
+            _ => Vec::new(),
+        }))
+        .any(|target| target.filter.combat.is_some());
+    if combat_target && !is_eiganjo_card(card) {
+        return Err(
+            "attacking-or-blocking targets require exactly Eiganjo, Seat of the Empire's card shape"
+                .into(),
+        );
+    }
     Ok(())
 }
 
@@ -8086,6 +8174,7 @@ fn validate_phase_channel_aura_parts(
             .iter()
             .any(|target| target.filter.land_alternative_nonbasic);
     let channel_shape = is_boseiju_channel_ability(ability)
+        || (is_eiganjo_channel_ability(ability) && is_eiganjo_card(card))
         || (is_sokenzan_channel_ability(ability) && is_sokenzan_card(card))
         || (is_carnosaur_hand_damage_ability(ability) && is_trumpeting_carnosaur_card(card));
     if channel_parts && !channel_shape {
@@ -8535,6 +8624,7 @@ mod tests {
                 maximum_mana_value: None,
                 land_alternative_nonbasic: false,
                 keyword: None,
+                combat: None,
             },
             minimum: 1,
             maximum: 1,

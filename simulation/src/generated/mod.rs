@@ -46,6 +46,7 @@ pub mod deflecting_swat;
 pub mod delighted_halfling;
 pub mod demonic_tutor;
 pub mod displaced_dinosaurs;
+pub mod eiganjo_seat_of_the_empire;
 pub mod eladamris_call;
 pub mod etali_primal_conqueror;
 pub mod exploration;

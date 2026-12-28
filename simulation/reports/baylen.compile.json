@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 90,
-  "unsupported_cards": 10,
+  "supported_cards": 91,
+  "unsupported_cards": 9,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1451,9 +1451,87 @@
     {
       "name": "Eiganjo, Seat of the Empire",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped activate-as-sorcery, channel, or aura statement: Ability ability = new ChannelAbility(\n                \"{2}{W}\", new DamageTargetEffect(4, \"it\")\n        )",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Eiganjo, Seat of the Empire",
+        "mana_cost": [],
+        "supertypes": [
+          "Legendary"
+        ],
+        "card_types": [
+          "Land"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Mana",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "TapSource",
+            "targets": [],
+            "effects": [
+              {
+                "AddMana": {
+                  "mana": "White",
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": {
+              "Composite": [
+                {
+                  "ManaReducedPerLegendaryCreature": [
+                    {
+                      "Generic": 2
+                    },
+                    "White"
+                  ]
+                },
+                "DiscardSource"
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null,
+                  "combat": "AttackingOrBlocking"
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              {
+                "DealDamageToTarget": {
+                  "amount": 4
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Eladamri's Call",
