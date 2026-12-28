@@ -405,6 +405,10 @@ pub enum Event {
     AbilityFizzled,
     /// The player scried 1 and put the card on the bottom (`true`) or left it on top.
     Scried(PlayerId, bool),
+    /// Sylvan Library: the player paid 4 life to keep this card drawn this turn.
+    LifePaidToKeepCard(PlayerId, CardInstanceId),
+    /// Sylvan Library: the player put this card drawn this turn on top of their library.
+    CardPutOnTopOfLibrary(PlayerId, CardInstanceId),
     PermanentUntapped(ObjectId),
     DamageDealt(ObjectId, u16),
     PermanentDestroyed(ObjectId),
@@ -559,6 +563,18 @@ pub enum Event {
 /// when that mode is not chosen) and `exile` whether the second mode ("Exile the top three
 /// cards of your library. You may play them this turn.") is chosen. At least one mode is
 /// chosen; both only when the caster controls a commander.
+/// The controller's answers to Sylvan Library's draw-step effect
+/// (`Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards`): whether they draw the two additional
+/// cards, and, if they do, the chosen cards in their hand drawn this turn (exactly
+/// `min(2, n)` distinct ones) each with whether 4 life is paid for it (`true`) or it is put
+/// on top of the library (`false`). The put-back cards go on top one at a time in listed
+/// order, so the last listed one ends on top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SylvanLibraryChoice {
+    pub draw: bool,
+    pub chosen: Vec<(CardInstanceId, bool)>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JeskasWillChoice {
     pub opponent: Option<PlayerId>,
@@ -763,6 +779,10 @@ pub struct GameState {
     /// the bottom (`true`) or leave it (`false`). Never serialized.
     #[serde(skip)]
     scry_choice: Option<bool>,
+    /// The answer for a resolving Sylvan Library effect
+    /// (`resolve_top_with_sylvan_library_choice`). Never serialized.
+    #[serde(skip)]
+    sylvan_library_choice: Option<SylvanLibraryChoice>,
     /// Permanents that entered the battlefield as a resolving spell (CR 601, XMage
     /// `CastFromEverywhereSourceCondition`), with the battlefield object they became: "if you
     /// cast it" holds only while the card is still that object.
@@ -819,6 +839,7 @@ impl GameState {
             adventure_exile: BTreeMap::new(),
             milled_creature_choice: None,
             scry_choice: None,
+            sylvan_library_choice: None,
             cast_permanents: BTreeMap::new(),
             cast_x_values: BTreeMap::new(),
             protected_players: BTreeSet::new(),
@@ -7448,6 +7469,92 @@ impl GameState {
         Ok(())
     }
 
+    /// Resolve the top object, Sylvan Library's draw-step trigger
+    /// (`Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards`), with the controller's answers. Any
+    /// other top object is `UnexpectedSylvanLibraryChoice`. Failure leaves the state unchanged.
+    pub fn resolve_top_with_sylvan_library_choice(
+        &mut self,
+        choice: SylvanLibraryChoice,
+    ) -> Result<(), EngineError> {
+        let object = self.stack.last().ok_or(EngineError::EmptyStack)?;
+        if !object
+            .effects
+            .contains(&Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards)
+        {
+            return Err(EngineError::UnexpectedSylvanLibraryChoice);
+        }
+        let mut next = self.clone();
+        next.sylvan_library_choice = Some(choice);
+        next.resolve_top(None)?;
+        next.sylvan_library_choice = None;
+        *self = next;
+        Ok(())
+    }
+
+    /// Sylvan Library's effect for `controller` (XMage `SylvanLibraryEffect`): with a `draw`
+    /// answer, draw two, then the chosen `min(2, n)` cards among the `n` cards in their hand
+    /// drawn this turn are each kept by paying 4 life (requires at least 4 life and allowed
+    /// life payment, checked per card as XMage does) or put on top of the library in the
+    /// answer's order. A replaced draw fails closed (no supported card replaces draws here).
+    fn resolve_sylvan_library(&mut self, controller: PlayerId) -> Result<(), EngineError> {
+        let choice = self
+            .sylvan_library_choice
+            .take()
+            .ok_or(EngineError::MissingSylvanLibraryChoice)?;
+        if !choice.draw {
+            if !choice.chosen.is_empty() {
+                return Err(EngineError::IllegalSelection);
+            }
+            return Ok(());
+        }
+        if self.modifiers.replace_draw {
+            return Err(EngineError::UnsupportedCondition);
+        }
+        self.draw_cards(controller, 2)?;
+        self.sync_zone_counts()?;
+        let player = game::PlayerId::new(controller as u32);
+        let hand = self.game.cards_in(game::Zone::Hand(player)).to_vec();
+        let drawn: Vec<CardInstanceId> = hand
+            .iter()
+            .copied()
+            .filter(|card| self.game.drawn_this_turn().contains(card))
+            .collect();
+        let required = drawn.len().min(2);
+        if choice.chosen.len() != required
+            || choice.chosen.iter().any(|(card, _)| !drawn.contains(card))
+            || (required == 2 && choice.chosen[0].0 == choice.chosen[1].0)
+        {
+            return Err(EngineError::IllegalSelection);
+        }
+        let mut put_back = Vec::new();
+        for (card, pay) in &choice.chosen {
+            if *pay {
+                let prohibited = self
+                    .game
+                    .player(player)
+                    .map_err(EngineError::Game)?
+                    .life_payments_prohibited;
+                if self.players[controller].life < 4 || prohibited {
+                    return Err(EngineError::CannotPayLife);
+                }
+                self.players[controller].life -= 4;
+                self.sync_controller_life_to_game(controller)?;
+                self.events
+                    .push(Event::LifePaidToKeepCard(controller, *card));
+            } else {
+                put_back.push(*card);
+            }
+        }
+        for card in put_back {
+            self.game
+                .move_card(card, game::Zone::Library(player))
+                .map_err(EngineError::Game)?;
+            self.events
+                .push(Event::CardPutOnTopOfLibrary(controller, card));
+        }
+        self.sync_zone_counts()
+    }
+
     pub fn resolve_top_with_milled_creature_choice(
         &mut self,
         choice: CardInstanceId,
@@ -10360,6 +10467,9 @@ impl GameState {
                         .push(Event::Scried(controller, answer == Some(true)));
                 }
                 Effect::Scry { .. } => return Err(EngineError::UnsupportedTarget),
+                Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => {
+                    self.resolve_sylvan_library(controller)?;
+                }
                 // Jacked Rabbit: the source's power now (negative as 0); a source that left
                 // the battlefield (its last known information) fails closed.
                 Effect::CreateTokensEqualToSourcePower { token } => {
@@ -12661,6 +12771,11 @@ pub enum EngineError {
     MissingScryChoice,
     /// A scry answer was given for a top object that does not scry.
     UnexpectedScryChoice,
+    /// Sylvan Library's effect resolved without the controller's answers
+    /// (`resolve_top_with_sylvan_library_choice`).
+    MissingSylvanLibraryChoice,
+    /// Sylvan Library answers were given for a top object that is not its effect.
+    UnexpectedSylvanLibraryChoice,
     /// A modal triggered ability was put on the stack with no pending `ModeChoice`.
     MissingModeChoice,
     /// A declared attack names something that is not an attacking creature of the active

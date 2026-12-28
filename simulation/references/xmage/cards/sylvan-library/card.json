@@ -1,0 +1,12 @@
+{
+  "name": "Sylvan Library",
+  "slug": "sylvan-library",
+  "xmage_class": "SylvanLibrary",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "707069f016f69a358b53f0e1ac0b2b3961863f3eeec6101b31d5589733617dd7",
+  "generated_module": "sylvan_library",
+  "adapter_class": "CicGeneratedSylvanLibraryTest"
+}

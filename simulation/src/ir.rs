@@ -1163,6 +1163,15 @@ pub enum Effect {
     /// abilities and attached to a creature, that creature gets the boost (a negative
     /// toughness boost can make it die to the state-based action). Only valid in Skullclamp's
     /// static ability (`is_skullclamp_card`).
+    /// Sylvan Library's draw-step effect (card-local `SylvanLibraryEffect`, the optional
+    /// `BeginningOfDrawTriggeredAbility(effect, true)`): on resolution the controller may draw
+    /// two cards; if they do, they choose `min(2, n)` of the `n` cards in their hand drawn this
+    /// turn and, for each, pay 4 life (only with at least 4 life and life payment allowed) or
+    /// put it on top of their library. Answered with
+    /// `GameState::resolve_top_with_sylvan_library_choice`; no answer is
+    /// `MissingSylvanLibraryChoice`. Only valid in Sylvan Library's shape
+    /// (`is_sylvan_library_card`).
+    MayDrawTwoThenPayLifeOrPutBackDrawnCards,
     BoostEquippedCreature {
         power: i32,
         toughness: i32,
@@ -6300,6 +6309,12 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if is_sylvan_library_part(ability) && !is_sylvan_library_card(card) {
+        return Err(
+            "draw-two pay-life-or-put-back draw-step effects require exactly Sylvan Library's card shape"
+                .into(),
+        );
+    }
     if is_skullclamp_part(ability) && !is_skullclamp_card(card) {
         return Err(
             "equipped-creature fixed boosts and equipped-creature-dies triggers require exactly Skullclamp's card shape"
@@ -6431,6 +6446,41 @@ pub fn is_valley_questcaller_part(ability: &Ability) -> bool {
     }) || ability.trigger.as_ref().is_some_and(|trigger| {
         trigger.event == TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter
     })
+}
+
+/// Sylvan Library: a {1}{G} enchantment whose only ability is "At the beginning of your draw
+/// step, you may draw two additional cards. If you do, choose two cards in your hand drawn this
+/// turn. For each of those cards, pay 4 life or put the card on top of your library."
+pub fn is_sylvan_library_card(card: &CardDefinition) -> bool {
+    card.name == "Sylvan Library"
+        && card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [library] if library.kind == AbilityKind::Triggered
+                && library.activation_condition.is_none()
+                && library.cost == Cost::None
+                && library.targets.is_empty()
+                && library.trigger
+                    == Some(Trigger {
+                        event: TriggerEvent::Draw,
+                        condition: None,
+                        scope: TriggerScope::Controller,
+                    })
+                && library.effects == [Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards]
+        )
+}
+
+/// Whether the ability carries a part only Sylvan Library may have.
+pub fn is_sylvan_library_part(ability: &Ability) -> bool {
+    ability
+        .effects
+        .contains(&Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards)
 }
 
 /// Skullclamp's "Equip {1}" (XMage `EquipAbility(Outcome.AddAbility, new GenericManaCost(1),

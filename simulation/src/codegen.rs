@@ -1290,6 +1290,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::EntersWithXPlusOneCounters => {
             line(output, indent, "Effect::EntersWithXPlusOneCounters,");
         }
+        Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => {
+            line(
+                output,
+                indent,
+                "Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards,",
+            );
+        }
         Effect::CreateTokensEqualToSourcePower { token } => {
             line(output, indent, "Effect::CreateTokensEqualToSourcePower {");
             write_token(output, token, indent + 1)?;

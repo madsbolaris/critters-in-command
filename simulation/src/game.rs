@@ -679,6 +679,11 @@ pub struct GameState {
     /// (Skullclamp's equipped-creature-dies trigger).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     departed_tokens: Vec<(CardInstanceId, Zone)>,
+    /// Cards drawn this turn, in draw order (XMage's `DREW_CARD` watcher, Sylvan Library's
+    /// `SylvanLibraryCardsDrawnThisTurnWatcher`): card identity, as XMage's card UUIDs.
+    /// Cleared as the turn ends (`finish_turn`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    drawn_this_turn: Vec<CardInstanceId>,
 }
 
 /// Set of identifiers used by `GameState::validate_invariants`. Identifiers are allocated
@@ -1551,6 +1556,7 @@ impl GameState {
             tokens: BTreeSet::new(),
             play_from_exile: BTreeMap::new(),
             departed_tokens: Vec::new(),
+            drawn_this_turn: Vec::new(),
         })
     }
 
@@ -1880,7 +1886,13 @@ impl GameState {
             .copied()
             .ok_or(GameError::EmptyLibrary(player))?;
         self.move_card(card, Zone::Hand(player))?;
+        self.drawn_this_turn.push(card);
         Ok(card)
+    }
+
+    /// Cards drawn this turn (any player), in draw order.
+    pub fn drawn_this_turn(&self) -> &[CardInstanceId] {
+        &self.drawn_this_turn
     }
 
     pub fn draw_cards(
@@ -2484,6 +2496,7 @@ impl GameState {
         self.turn.step = Step::Cleanup;
         // "This turn" play permissions end in cleanup; the cards stay exiled.
         self.play_from_exile.clear();
+        self.drawn_this_turn.clear();
         for player in self.players.values_mut() {
             player.mana_pool.clear();
             player.restricted_colorless = 0;

@@ -511,6 +511,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(valley_questcaller_mutations(card));
     mutations.extend(skullclamp_mutations(card));
+    mutations.extend(sylvan_library_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -630,6 +631,45 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Sylvan Library (`ir::is_sylvan_library_card`), each killed by the
+/// `upkeep_draw` family's `sylvan-library-*` cases: the trigger's step and scope, and the
+/// effect replaced by plain draws or nothing.
+pub fn sylvan_library_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{TriggerEvent, TriggerScope};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_sylvan_library_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "trigger fires in upkeep", |card| {
+        if let Some(trigger) = &mut card.abilities[0].trigger {
+            trigger.event = TriggerEvent::Upkeep;
+        }
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "trigger fires in each player's draw step",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.scope = TriggerScope::EachPlayer;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "draws two without choices", |card| {
+        card.abilities[0].effects = vec![Effect::DrawCards { amount: 2 }];
+    });
+    behavioral(&mut mutations, card, "draws one without choices", |card| {
+        card.abilities[0].effects = vec![Effect::DrawCards { amount: 1 }];
+    });
+    behavioral(&mut mutations, card, "does nothing", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "no trigger", |card| {
+        card.abilities.clear();
     });
     mutations
 }

@@ -114,6 +114,17 @@ pub enum UdStep {
     Eliminate(usize),
     /// End the turn (the next player becomes active, in their precombat main phase).
     EndTurn,
+    /// Resolve the top stack object (Sylvan Library's effect) with these answers: draw or
+    /// not, then the chosen world cards each with whether 4 life is paid for it.
+    Sylvan {
+        draw: bool,
+        chosen: Vec<(usize, bool)>,
+    },
+    /// Set a player's life total.
+    SetLife {
+        player: usize,
+        life: i32,
+    },
 }
 
 /// The permanent whose characteristics are snapshotted.
@@ -137,6 +148,7 @@ enum Shape {
     Dracosaur,
     Portal,
     Sun,
+    Library,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -145,6 +157,7 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
         || crate::ir::is_dracosaur_upkeep_trigger(ability)
         || crate::ir::is_portal_vote_trigger(ability)
         || crate::ir::is_immortal_sun_draw_trigger(ability)
+        || crate::ir::is_sylvan_library_part(ability)
 }
 
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
@@ -158,6 +171,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_immortal_sun_card(card) {
         return Some(Some(Shape::Sun));
+    }
+    if crate::ir::is_sylvan_library_card(card) {
+        return Some(Some(Shape::Library));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -965,6 +981,241 @@ fn sun_cases() -> Vec<Case> {
     ]
 }
 
+/// Sylvan Library cases. World 0 is Sylvan Library on A's battlefield; A's library (bottom to
+/// top) is Rock (1), Elf (2), Bear (3), Forest (4), so the draw step's normal draw takes the
+/// Forest and the two additional draws take the Bear, then the Elf. A's hand holds Quick Study
+/// (5), not drawn this turn.
+fn library_cases() -> Vec<Case> {
+    use UdRole::*;
+    use UdStep::*;
+    use UdZone::*;
+    let world = || {
+        vec![
+            card(UnderTest, 0, Battlefield),
+            card(Rock, 0, Library),
+            card(Elf, 0, Library),
+            card(Bear, 0, Library),
+            card(Forest, 0, Library),
+            card(Instant, 0, Hand),
+        ]
+    };
+    let sylvan = |draw: bool, chosen: &[(usize, bool)]| Sylvan {
+        draw,
+        chosen: chosen.to_vec(),
+    };
+    vec![
+        (
+            "draw-step-trigger-uses-stack",
+            scenario(world(), vec![DrawStep]),
+            vec!["trigger.draw-step", "stack", "rule.normal-draw"],
+        ),
+        (
+            "declining-draws-nothing-more",
+            scenario(world(), vec![DrawStep, sylvan(false, &[])]),
+            vec!["choice.may", "effect.draw"],
+        ),
+        (
+            "declining-with-chosen-cards-is-illegal",
+            scenario(world(), vec![DrawStep, sylvan(false, &[(4, true)])]),
+            vec!["choice.may", "choice.validation"],
+        ),
+        (
+            "draw-two-put-both-back",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(3, false), (2, false)])],
+            ),
+            vec!["effect.draw", "quantity.two", "zone.library-top"],
+        ),
+        (
+            "draw-two-pay-for-both",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(3, true), (2, true)])],
+            ),
+            vec!["effect.draw", "cost.life", "quantity.four"],
+        ),
+        (
+            "pay-for-one-put-one-back",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(3, true), (2, false)])],
+            ),
+            vec!["cost.life", "zone.library-top"],
+        ),
+        (
+            "the-normal-draw-can-be-chosen",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(4, false), (3, false)])],
+            ),
+            vec!["rule.drawn-this-turn", "zone.library-top"],
+        ),
+        (
+            "put-back-order-last-ends-on-top",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(2, false), (3, false)])],
+            ),
+            vec!["zone.library-top", "choice.order"],
+        ),
+        (
+            "card-not-drawn-this-turn-cannot-be-chosen",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(5, false), (3, false)])],
+            ),
+            vec!["rule.drawn-this-turn", "choice.validation"],
+        ),
+        (
+            "choosing-one-of-three-is-illegal",
+            scenario(world(), vec![DrawStep, sylvan(true, &[(3, false)])]),
+            vec!["quantity.two", "choice.validation"],
+        ),
+        (
+            "choosing-three-is-illegal",
+            scenario(
+                world(),
+                vec![
+                    DrawStep,
+                    sylvan(true, &[(4, false), (3, false), (2, false)]),
+                ],
+            ),
+            vec!["quantity.two", "choice.validation"],
+        ),
+        (
+            "the-same-card-twice-is-illegal",
+            scenario(
+                world(),
+                vec![DrawStep, sylvan(true, &[(3, false), (3, true)])],
+            ),
+            vec!["choice.validation"],
+        ),
+        (
+            "no-answer-fails-closed",
+            scenario(world(), vec![DrawStep, Resolve]),
+            vec!["choice.missing"],
+        ),
+        (
+            "two-card-library-draws-one-more",
+            scenario(
+                vec![
+                    card(UnderTest, 0, Battlefield),
+                    card(Elf, 0, Library),
+                    card(Forest, 0, Library),
+                ],
+                vec![DrawStep, sylvan(true, &[(2, false), (1, true)])],
+            ),
+            vec!["rule.empty-library", "effect.draw"],
+        ),
+        (
+            "one-card-library-chooses-only-one",
+            scenario(
+                vec![card(UnderTest, 0, Battlefield), card(Forest, 0, Library)],
+                vec![DrawStep, sylvan(true, &[(1, false)])],
+            ),
+            vec!["rule.empty-library", "quantity.min"],
+        ),
+        (
+            "too-little-life-cannot-pay",
+            scenario(
+                world(),
+                vec![
+                    SetLife { player: 0, life: 3 },
+                    DrawStep,
+                    sylvan(true, &[(3, true), (2, false)]),
+                ],
+            ),
+            vec!["cost.life", "rule.cannot-pay"],
+        ),
+        (
+            "exactly-four-life-pays-once",
+            scenario(
+                world(),
+                vec![
+                    SetLife { player: 0, life: 4 },
+                    DrawStep,
+                    sylvan(true, &[(3, true), (2, false)]),
+                ],
+            ),
+            vec!["cost.life", "quantity.four"],
+        ),
+        (
+            "four-life-cannot-pay-twice",
+            scenario(
+                world(),
+                vec![
+                    SetLife { player: 0, life: 4 },
+                    DrawStep,
+                    sylvan(true, &[(3, true), (2, true)]),
+                ],
+            ),
+            vec!["cost.life", "rule.cannot-pay"],
+        ),
+        (
+            "cards-drawn-last-turn-are-not-drawn-this-turn",
+            scenario(
+                vec![
+                    card(UnderTest, 0, Battlefield),
+                    card(Rock, 0, Library),
+                    card(Elf, 0, Library),
+                    card(Bear, 0, Library),
+                    card(Forest, 0, Library),
+                    card(Forest, 1, Library),
+                ],
+                vec![
+                    DrawStep,
+                    sylvan(false, &[]),
+                    EndTurn,
+                    EndTurn,
+                    DrawStep,
+                    sylvan(true, &[(4, false), (3, false)]),
+                ],
+            ),
+            vec!["rule.drawn-this-turn", "rule.turn-reset"],
+        ),
+        (
+            "opponents-draw-step-does-not-trigger",
+            scenario(
+                {
+                    let mut cards = world();
+                    cards.push(card(Forest, 1, Library));
+                    cards
+                },
+                vec![EndTurn, DrawStep],
+            ),
+            vec!["trigger.your-draw-step"],
+        ),
+        (
+            "abilities-removed-does-not-trigger",
+            scenario(world(), vec![RemoveAbilities(0), DrawStep]),
+            vec!["effect.ability-removal"],
+        ),
+        (
+            "tapped-library-still-triggers",
+            scenario(world(), vec![Tap(0), DrawStep]),
+            vec!["trigger.draw-step", "state.tapped"],
+        ),
+        (
+            "library-in-hand-does-not-trigger",
+            scenario(
+                vec![
+                    card(UnderTest, 0, Hand),
+                    card(Elf, 0, Library),
+                    card(Forest, 0, Library),
+                ],
+                vec![DrawStep],
+            ),
+            vec!["zone.battlefield"],
+        ),
+        (
+            "scry-style-answer-is-unexpected-elsewhere",
+            scenario(world(), vec![sylvan(true, &[])]),
+            vec!["choice.unexpected"],
+        ),
+    ]
+}
+
 /// Scenarios for the card, `Some(vec![])` if it has no family part, or `None` if it has an
 /// unsupported shape (fail closed).
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
@@ -975,6 +1226,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Dracosaur => ("bonehoard-dracosaur", dracosaur_cases()),
         Shape::Portal => ("coercive-portal", portal_cases()),
         Shape::Sun => ("the-immortal-sun", sun_cases()),
+        Shape::Library => ("sylvan-library", library_cases()),
     };
     Some(
         cases
@@ -1158,6 +1410,24 @@ fn run(
                     .eliminated = true;
                 None
             }
+            UdStep::Sylvan { draw, chosen } => state
+                .resolve_top_with_sylvan_library_choice(crate::engine::SylvanLibraryChoice {
+                    draw: *draw,
+                    chosen: chosen
+                        .iter()
+                        .map(|(index, pay)| (world[*index], *pay))
+                        .collect(),
+                })
+                .err(),
+            UdStep::SetLife { player, life } => {
+                state.players[*player].life = *life;
+                state
+                    .game
+                    .player_mut(game::PlayerId::new(*player as u32))
+                    .map_err(EngineError::Game)?
+                    .life = *life;
+                None
+            }
             UdStep::EndTurn => {
                 state.end_turn();
                 set_step(state, game::Phase::PrecombatMain, game::Step::Main)?;
@@ -1219,6 +1489,197 @@ mod tests {
 
     fn portal() -> CardDefinition {
         crate::generated::coercive_portal::definition().clone()
+    }
+
+    fn library() -> CardDefinition {
+        crate::generated::sylvan_library::definition().clone()
+    }
+
+    #[test]
+    fn sylvan_library_draws_two_then_pays_life_or_puts_back() {
+        let card = library();
+        let scenarios = generate_scenarios(&card);
+        let family = "sylvan-library";
+        let a = gp(0);
+        // (id, error, stack depth, A's hand size, A's life, A's library top-first world indices)
+        type Expected = (
+            &'static str,
+            Option<&'static str>,
+            usize,
+            usize,
+            i32,
+            Vec<usize>,
+        );
+        let cases: Vec<Expected> = vec![
+            (
+                "draw-step-trigger-uses-stack",
+                None,
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "declining-draws-nothing-more",
+                None,
+                0,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "declining-with-chosen-cards-is-illegal",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            ("draw-two-put-both-back", None, 0, 2, 40, vec![2, 3, 1]),
+            ("draw-two-pay-for-both", None, 0, 4, 32, vec![1]),
+            ("pay-for-one-put-one-back", None, 0, 3, 36, vec![2, 1]),
+            (
+                "the-normal-draw-can-be-chosen",
+                None,
+                0,
+                2,
+                40,
+                vec![3, 4, 1],
+            ),
+            (
+                "put-back-order-last-ends-on-top",
+                None,
+                0,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "card-not-drawn-this-turn-cannot-be-chosen",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "choosing-one-of-three-is-illegal",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "choosing-three-is-illegal",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "the-same-card-twice-is-illegal",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "no-answer-fails-closed",
+                Some("MissingSylvanLibraryChoice"),
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            ("two-card-library-draws-one-more", None, 0, 1, 36, vec![2]),
+            ("one-card-library-chooses-only-one", None, 0, 0, 40, vec![1]),
+            (
+                "too-little-life-cannot-pay",
+                Some("CannotPayLife"),
+                1,
+                2,
+                3,
+                vec![3, 2, 1],
+            ),
+            ("exactly-four-life-pays-once", None, 0, 3, 0, vec![2, 1]),
+            (
+                "four-life-cannot-pay-twice",
+                Some("CannotPayLife"),
+                1,
+                2,
+                4,
+                vec![3, 2, 1],
+            ),
+            (
+                "cards-drawn-last-turn-are-not-drawn-this-turn",
+                Some("IllegalSelection"),
+                1,
+                2,
+                40,
+                vec![2, 1],
+            ),
+            (
+                "opponents-draw-step-does-not-trigger",
+                None,
+                0,
+                1,
+                40,
+                vec![4, 3, 2, 1],
+            ),
+            (
+                "abilities-removed-does-not-trigger",
+                None,
+                0,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            (
+                "tapped-library-still-triggers",
+                None,
+                1,
+                2,
+                40,
+                vec![3, 2, 1],
+            ),
+            ("library-in-hand-does-not-trigger", None, 0, 2, 40, vec![1]),
+            (
+                "scry-style-answer-is-unexpected-elsewhere",
+                Some("EmptyStack"),
+                0,
+                1,
+                40,
+                vec![4, 3, 2, 1],
+            ),
+        ];
+        assert_eq!(cases.len(), 24);
+        for (id, error, stack, hand, life, library) in cases {
+            let played = play_case(&card, case_of(&scenarios, family, id));
+            assert_eq!(
+                played.error.as_ref().map(|error| format!("{error:?}")),
+                error.map(str::to_owned),
+                "{id}"
+            );
+            assert_eq!(played.state.stack.len(), stack, "{id}");
+            assert_eq!(
+                played.state.game.cards_in(game::Zone::Hand(a)).len(),
+                hand,
+                "{id}"
+            );
+            assert_eq!(played.state.players[0].life, life, "{id}");
+            let top_first: Vec<usize> = played
+                .state
+                .game
+                .cards_in(game::Zone::Library(a))
+                .iter()
+                .rev()
+                .map(|card| played.world.iter().position(|id| id == card).unwrap())
+                .collect();
+            assert_eq!(top_first, library, "{id}");
+        }
     }
 
     fn sun() -> CardDefinition {
@@ -1694,9 +2155,12 @@ mod tests {
 
     #[test]
     fn upkeep_draw_scenarios_verify_and_kill_every_mutation() {
-        for (card, minimum_scenarios, minimum_mutations) in
-            [(dracosaur(), 26, 12), (portal(), 23, 8), (sun(), 22, 12)]
-        {
+        for (card, minimum_scenarios, minimum_mutations) in [
+            (dracosaur(), 26, 12),
+            (portal(), 23, 8),
+            (sun(), 22, 12),
+            (library(), 24, 6),
+        ] {
             let scenarios = generate_scenarios(&card);
             assert!(
                 scenarios.len() >= minimum_scenarios,
@@ -1732,7 +2196,7 @@ mod tests {
     #[test]
     fn unsupported_shapes_fail_closed_to_the_definition_only() {
         let mut cards = Vec::new();
-        for base in [dracosaur(), portal(), sun()] {
+        for base in [dracosaur(), portal(), sun(), library()] {
             let mut extra = base.clone();
             extra.abilities.push(base.abilities[0].clone());
             cards.push(extra);

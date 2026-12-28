@@ -1,0 +1,55 @@
+{
+  "card": "Sylvan Library",
+  "required_scenarios": [
+    {
+      "id": "decline",
+      "method": "decliningDrawsOnlyTheNormalCard",
+      "semantics": [
+        "the draw-step trigger is optional: declining draws no additional cards and asks nothing else"
+      ]
+    },
+    {
+      "id": "put-both-back",
+      "method": "drawTwoPutBothBack",
+      "semantics": [
+        "accepting draws two additional cards; the two chosen cards drawn this turn are put on top of the library when 4 life is not paid for them"
+      ]
+    },
+    {
+      "id": "pay-for-both",
+      "method": "drawTwoPayForBoth",
+      "semantics": [
+        "paying 4 life for each of the two chosen cards keeps both in hand (8 life in total)"
+      ]
+    },
+    {
+      "id": "pay-one-put-one",
+      "method": "payForOnePutOneBack",
+      "semantics": [
+        "the pay-or-put-back answer is made per chosen card"
+      ]
+    },
+    {
+      "id": "normal-draw-choosable",
+      "method": "theNormalDrawCanBePutBack",
+      "semantics": [
+        "the card from the draw step's normal draw was drawn this turn and can be one of the chosen cards; the unchosen additional card stays in hand"
+      ]
+    },
+    {
+      "id": "too-little-life",
+      "method": "withLessThanFourLifeBothGoBack",
+      "semantics": [
+        "with less than 4 life no life can be paid, so both chosen cards are put back"
+      ]
+    },
+    {
+      "id": "opponent-turn",
+      "method": "opponentsDrawStepDoesNotTrigger",
+      "semantics": [
+        "Sylvan Library triggers only in its controller's draw step"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

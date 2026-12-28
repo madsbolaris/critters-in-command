@@ -39,6 +39,10 @@
 //!   Mode(new DrawCardSourceControllerEffect(1)).addEffect(new CreateTokenEffect(new
 //!   FoodToken())))` (`ir::is_pawpatch_formation_spell`).
 //!
+//! - Sylvan Library ({1}{G} enchantment): `BeginningOfDrawTriggeredAbility(new
+//!   SylvanLibraryEffect(), true)` with the card-local cards-drawn-this-turn watcher
+//!   (`Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards`, `ir::is_sylvan_library_card`).
+//!
 //! Each class is claimed only with its canonical name and its exact pinned source (SHA-256),
 //! so any change at the pinned commit fails closed. Sources of any other class are not claimed
 //! (`Ok(None)`).
@@ -60,7 +64,21 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 14] = [
+const PINNED: [Pinned; 15] = [
+    Pinned {
+        class: "SylvanLibrary",
+        name: "Sylvan Library",
+        sha256: "707069f016f69a358b53f0e1ac0b2b3961863f3eeec6101b31d5589733617dd7",
+        constructors: &[
+            "BeginningOfDrawTriggeredAbility",
+            "SylvanLibraryEffect",
+            "SylvanLibraryCardsDrawnThisTurnWatcher",
+            "CardsImpl",
+            "FilterCard",
+            "CardIdPredicate",
+            "TargetCardInHand",
+        ],
+    },
     Pinned {
         class: "Skullclamp",
         name: "Skullclamp",
@@ -331,6 +349,24 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "SylvanLibrary" {
+        card.abilities = vec![Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::Draw,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards],
+        }];
+        if !crate::ir::is_sylvan_library_card(&card) {
+            bail!("Sylvan Library's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

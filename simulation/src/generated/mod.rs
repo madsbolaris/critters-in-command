@@ -138,6 +138,7 @@ pub mod subterranean_tremors;
 pub mod sungrass_prairie;
 pub mod swamp;
 pub mod swords_to_plowshares;
+pub mod sylvan_library;
 pub mod taiga;
 pub mod talisman_of_dominance;
 pub mod temple_garden;

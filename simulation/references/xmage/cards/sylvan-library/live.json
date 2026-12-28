@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "707069f016f69a358b53f0e1ac0b2b3961863f3eeec6101b31d5589733617dd7",
+  "adapter_source_sha256": "791da6986dd4dc2fc3976b412ccad4a62fea8b30c77087e30c72e238e03e0177",
+  "prompt_sha256": "bbbd978c4947e3709e1465bad50522ac7b16ba7abebee086378221cd6723952e",
+  "scenarios": {
+    "decline": {
+      "method": "decliningDrawsOnlyTheNormalCard",
+      "status": "passed",
+      "semantics": [
+        "the draw-step trigger is optional: declining draws no additional cards and asks nothing else"
+      ]
+    },
+    "put-both-back": {
+      "method": "drawTwoPutBothBack",
+      "status": "passed",
+      "semantics": [
+        "accepting draws two additional cards; the two chosen cards drawn this turn are put on top of the library when 4 life is not paid for them"
+      ]
+    },
+    "pay-for-both": {
+      "method": "drawTwoPayForBoth",
+      "status": "passed",
+      "semantics": [
+        "paying 4 life for each of the two chosen cards keeps both in hand (8 life in total)"
+      ]
+    },
+    "pay-one-put-one": {
+      "method": "payForOnePutOneBack",
+      "status": "passed",
+      "semantics": [
+        "the pay-or-put-back answer is made per chosen card"
+      ]
+    },
+    "normal-draw-choosable": {
+      "method": "theNormalDrawCanBePutBack",
+      "status": "passed",
+      "semantics": [
+        "the card from the draw step's normal draw was drawn this turn and can be one of the chosen cards; the unchosen additional card stays in hand"
+      ]
+    },
+    "too-little-life": {
+      "method": "withLessThanFourLifeBothGoBack",
+      "status": "passed",
+      "semantics": [
+        "with less than 4 life no life can be paid, so both chosen cards are put back"
+      ]
+    },
+    "opponent-turn": {
+      "method": "opponentsDrawStepDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "Sylvan Library triggers only in its controller's draw step"
+      ]
+    }
+  }
+}
