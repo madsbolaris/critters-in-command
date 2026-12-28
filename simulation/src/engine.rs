@@ -4969,6 +4969,22 @@ impl GameState {
                         }
                         continue;
                     }
+                    if *effect == Effect::ControlledCreatureTokensHaveAnyColorMana {
+                        // Springleaf Parade: creature tokens its controller controls (layer 6,
+                        // after type-changing effects).
+                        if permanent.controller == source.controller
+                            && self
+                                .registered_card_for(permanent_id)
+                                .is_some_and(|card| self.game.is_token(card))
+                            && self
+                                .characteristics_for(&sources, permanent_id)?
+                                .card_types
+                                .contains(&CardType::Creature)
+                        {
+                            granted.push(crate::ir::any_color_mana_ability());
+                        }
+                        continue;
+                    }
                     let Effect::GrantAbilityToControlledLands { ability } = effect else {
                         continue;
                     };
@@ -10663,7 +10679,9 @@ impl GameState {
                 // (`resolve_for_the_common_good`); anywhere else they fail closed.
                 Effect::CreateXTokenCopiesOfTarget
                 | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
-                | Effect::GainLifePerControlledToken => {
+                | Effect::GainLifePerControlledToken
+                // A static grant (`granted_abilities`), never resolved.
+                | Effect::ControlledCreatureTokensHaveAnyColorMana => {
                     return Err(EngineError::StaticEffectCannotResolve);
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {

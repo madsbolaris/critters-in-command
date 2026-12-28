@@ -1,0 +1,48 @@
+{
+  "card": "Springleaf Parade",
+  "required_scenarios": [
+    {
+      "id": "creates-x-changelings",
+      "method": "createsXChangelingShapeshifters",
+      "semantics": [
+        "the ETB trigger creates X 1/1 colorless Shapeshifter creature tokens; with changeling each is every creature type (e.g. Rabbit, Elf)"
+      ]
+    },
+    {
+      "id": "changelings-are-rabbits",
+      "method": "changelingsAreRabbitsForQuestcaller",
+      "semantics": [
+        "a changeling Shapeshifter is a Rabbit for Valley Questcaller: its enter trigger scries and its anthem boosts the token to 2/2"
+      ]
+    },
+    {
+      "id": "shapeshifter-taps-for-red",
+      "method": "shapeshifterTapsForAnyColor",
+      "semantics": [
+        "on a later turn a Shapeshifter token taps for mana of any color (red, with no other red source)"
+      ]
+    },
+    {
+      "id": "rabbit-tokens-tap-for-red",
+      "method": "otherCreatureTokensTapForAnyColor",
+      "semantics": [
+        "other creature tokens A controls (Head of the Homestead's Rabbits) have the mana ability too"
+      ]
+    },
+    {
+      "id": "nontoken-creature-no-mana",
+      "method": "nontokenCreatureHasNoManaAbility",
+      "semantics": [
+        "a nontoken creature A controls does not gain the mana ability"
+      ]
+    },
+    {
+      "id": "opponents-parade-grants-nothing",
+      "method": "opponentsParadeGrantsNothing",
+      "semantics": [
+        "the opponent's Springleaf Parade does not grant A's creature tokens the mana ability"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

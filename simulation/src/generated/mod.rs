@@ -134,6 +134,7 @@ pub mod sokenzan_crucible_of_defiance;
 pub mod sol_ring;
 pub mod spectator_seating;
 pub mod spire_garden;
+pub mod springleaf_parade;
 pub mod steam_vents;
 pub mod stomping_ground;
 pub mod stone_calendar;

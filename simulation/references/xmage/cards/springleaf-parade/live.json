@@ -1,0 +1,51 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "990fe8285771627569fdc850996660e93933d445308eb6e0c907f0dcc8b4d9c9",
+  "adapter_source_sha256": "ff87f7fc3b73a3992055189dfe8f7b794e213698c7dc00c1489828dd913f4eb7",
+  "prompt_sha256": "dd7b2b161f6d359e4bc6d9cb5078ee9cdd053efdeec76f4d6fc117b8bca798b8",
+  "scenarios": {
+    "creates-x-changelings": {
+      "method": "createsXChangelingShapeshifters",
+      "status": "passed",
+      "semantics": [
+        "the ETB trigger creates X 1/1 colorless Shapeshifter creature tokens; with changeling each is every creature type (e.g. Rabbit, Elf)"
+      ]
+    },
+    "changelings-are-rabbits": {
+      "method": "changelingsAreRabbitsForQuestcaller",
+      "status": "passed",
+      "semantics": [
+        "a changeling Shapeshifter is a Rabbit for Valley Questcaller: its enter trigger scries and its anthem boosts the token to 2/2"
+      ]
+    },
+    "shapeshifter-taps-for-red": {
+      "method": "shapeshifterTapsForAnyColor",
+      "status": "passed",
+      "semantics": [
+        "on a later turn a Shapeshifter token taps for mana of any color (red, with no other red source)"
+      ]
+    },
+    "rabbit-tokens-tap-for-red": {
+      "method": "otherCreatureTokensTapForAnyColor",
+      "status": "passed",
+      "semantics": [
+        "other creature tokens A controls (Head of the Homestead's Rabbits) have the mana ability too"
+      ]
+    },
+    "nontoken-creature-no-mana": {
+      "method": "nontokenCreatureHasNoManaAbility",
+      "status": "passed",
+      "semantics": [
+        "a nontoken creature A controls does not gain the mana ability"
+      ]
+    },
+    "opponents-parade-grants-nothing": {
+      "method": "opponentsParadeGrantsNothing",
+      "status": "passed",
+      "semantics": [
+        "the opponent's Springleaf Parade does not grant A's creature tokens the mana ability"
+      ]
+    }
+  }
+}

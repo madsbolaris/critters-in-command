@@ -1294,6 +1294,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::EntersWithXPlusOneCounters => {
             line(output, indent, "Effect::EntersWithXPlusOneCounters,");
         }
+        Effect::ControlledCreatureTokensHaveAnyColorMana => {
+            line(
+                output,
+                indent,
+                "Effect::ControlledCreatureTokensHaveAnyColorMana,",
+            );
+        }
         Effect::CreateXTokenCopiesOfTarget => {
             line(output, indent, "Effect::CreateXTokenCopiesOfTarget,");
         }

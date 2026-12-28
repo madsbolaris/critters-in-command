@@ -2460,6 +2460,7 @@ pub(crate) fn xmage_token(class: &str) -> Result<crate::ir::TokenDefinition> {
         "CitizenGreenWhiteToken" => TokenDefinition::citizen_green_white(),
         "HalflingToken" => TokenDefinition::halfling(),
         "FoodToken" => TokenDefinition::food(),
+        "ShapeshifterColorlessToken" => TokenDefinition::shapeshifter_changeling(),
         "SoldierLifelinkToken" => TokenDefinition::soldier_lifelink(),
         other => bail!("unmapped XMage token class {other}"),
     })

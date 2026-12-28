@@ -140,6 +140,10 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
 /// unsupported shape.
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
+    // Springleaf Parade's X-token trigger belongs to `statics` with its mana grant.
+    if crate::ir::is_springleaf_parade_card(card) {
+        return Some(None);
+    }
     if crate::ir::is_x_cost_etb_tokens_card(card) {
         return Some(Some(Shape::FarmerCotton));
     }

@@ -59,6 +59,9 @@ pub enum EntRole {
     ParallelLives,
     /// Anointed Procession (generated): doubles every token its controller creates.
     AnointedProcession,
+    /// Valley Questcaller (generated): other Rabbits, Bats, Birds, and Mice its controller
+    /// controls get +1/+1.
+    ValleyQuestcaller,
 }
 
 /// One world card.
@@ -108,6 +111,18 @@ pub enum EntStep {
     /// Player 0 casts world instant or sorcery `index` announcing X, targeting the `token`th
     /// battlefield token (creation order), paying from the pool.
     CastSpellTargetingToken { index: usize, x: u8, token: usize },
+    /// World permanent `index` becomes tapped (as if by an effect; nothing triggers).
+    Tap(usize),
+    /// Pass the turn around the table back to player 0's precombat main phase (player 0's
+    /// permanents are no longer summoning sick).
+    NextOwnTurn,
+    /// Player 0 activates the first granted ability (`GameState::effective_definition`, the
+    /// index after its own abilities) of the `token`th battlefield token (creation order),
+    /// choosing `color`.
+    TapTokenForMana { token: usize, color: ColoredMana },
+    /// Player 0 activates the first granted ability of world permanent `index`, choosing
+    /// `color`.
+    TapWorldForMana { index: usize, color: ColoredMana },
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +142,7 @@ enum Shape {
     Questcaller,
     SecondHarvest,
     CommonGood,
+    Springleaf,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -163,6 +179,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_for_the_common_good_card(card) {
         return Some(Some(Shape::CommonGood));
+    }
+    if crate::ir::is_springleaf_parade_card(card) {
+        return Some(Some(Shape::Springleaf));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -223,6 +242,7 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
             crate::generated::head_of_the_homestead::definition().clone()
         }
         EntRole::ParallelLives => crate::generated::parallel_lives::definition().clone(),
+        EntRole::ValleyQuestcaller => crate::generated::valley_questcaller::definition().clone(),
         EntRole::AnointedProcession => crate::generated::anointed_procession::definition().clone(),
         EntRole::BirdScout | EntRole::MouseScout | EntRole::BatScout => {
             let (name, kind) = match role {
@@ -1330,6 +1350,191 @@ fn common_good_cases() -> Vec<Case> {
     ]
 }
 
+/// Springleaf Parade cases. World 0 is Springleaf Parade in A's hand, 1 Head of the Homestead in
+/// A's hand (put onto the battlefield: two Rabbit tokens), 2 Valley Questcaller in A's hand, 3
+/// Farmer Cotton in A's hand (cast for X: X Halflings and X Food).
+fn springleaf_cases() -> Vec<Case> {
+    use EntRole::{FarmerCotton, HeadOfTheHomestead, UnderTest, ValleyQuestcaller};
+    use EntStep::{Exile, Observe, ObserveToken, ResolveAll};
+    use EntZone::Hand;
+    let world = || {
+        vec![
+            card(UnderTest, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+            card(ValleyQuestcaller, 0, Hand),
+            card(FarmerCotton, 0, Hand),
+        ]
+    };
+    let pay = |green: u8, colorless: u8, x: u8| {
+        vec![
+            EntStep::AddMana {
+                color: ColoredMana::Green,
+                amount: green,
+            },
+            EntStep::AddMana {
+                color: ColoredMana::Colorless,
+                amount: colorless,
+            },
+            EntStep::Cast { index: 0, x },
+        ]
+    };
+    let parade = |x: u8| {
+        let mut steps = pay(2, x, x);
+        steps.push(ResolveAll);
+        steps
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    let tap = |token: usize, color: ColoredMana| EntStep::TapTokenForMana { token, color };
+    let later = |rest: Vec<EntStep>| then(vec![EntStep::NextOwnTurn], rest);
+    vec![
+        (
+            "x-two-creates-two-shapeshifters",
+            scenario(2, world(), parade(2)),
+            vec!["effect.token", "quantity.x"],
+        ),
+        (
+            "tapped-parade-still-creates",
+            scenario(
+                2,
+                world(),
+                then(
+                    pay(2, 1, 1),
+                    vec![EntStep::Resolve, EntStep::Tap(0), ResolveAll],
+                ),
+            ),
+            vec!["trigger.no-condition"],
+        ),
+        (
+            "x-zero-creates-none",
+            scenario(2, world(), parade(0)),
+            vec!["quantity.x"],
+        ),
+        (
+            "shapeshifter-is-every-creature-type",
+            scenario(2, world(), then(parade(1), vec![ObserveToken(0)])),
+            vec!["token.changeling", "copy.characteristics"],
+        ),
+        (
+            "questcaller-boosts-changelings",
+            scenario(
+                2,
+                world(),
+                then(vec![put(2, 0)], then(parade(1), vec![ObserveToken(0)])),
+            ),
+            vec!["token.changeling", "filter.subtype"],
+        ),
+        (
+            "new-tokens-are-summoning-sick",
+            scenario(2, world(), then(parade(1), vec![tap(0, ColoredMana::Red)])),
+            vec!["cost.tap", "summoning-sickness"],
+        ),
+        (
+            "shapeshifter-taps-for-blue",
+            scenario(
+                2,
+                world(),
+                then(parade(1), later(vec![tap(0, ColoredMana::Blue)])),
+            ),
+            vec!["grant.mana-ability", "mana.any-color"],
+        ),
+        (
+            "rabbit-tokens-tap-for-white",
+            scenario(
+                2,
+                world(),
+                then(
+                    vec![put(0, 0), put(1, 0), ResolveAll],
+                    later(vec![tap(1, ColoredMana::White)]),
+                ),
+            ),
+            vec!["grant.mana-ability", "filter.token"],
+        ),
+        (
+            "nontoken-creature-has-no-mana-ability",
+            scenario(
+                2,
+                world(),
+                then(
+                    vec![put(0, 0), put(1, 0), ResolveAll],
+                    later(vec![EntStep::TapWorldForMana {
+                        index: 1,
+                        color: ColoredMana::Green,
+                    }]),
+                ),
+            ),
+            vec!["filter.token"],
+        ),
+        (
+            "noncreature-token-has-no-mana-ability",
+            scenario(
+                2,
+                world(),
+                then(
+                    then(vec![put(0, 0)], cotton(3, 1)),
+                    later(vec![tap(1, ColoredMana::Green)]),
+                ),
+            ),
+            vec!["filter.creature"],
+        ),
+        (
+            "creature-token-of-cotton-taps",
+            scenario(
+                2,
+                world(),
+                then(
+                    then(vec![put(0, 0)], cotton(3, 1)),
+                    later(vec![tap(0, ColoredMana::Black)]),
+                ),
+            ),
+            vec!["grant.mana-ability"],
+        ),
+        (
+            "opponents-parade-grants-nothing",
+            scenario(
+                2,
+                world(),
+                then(
+                    vec![put(0, 1), put(1, 0), ResolveAll],
+                    later(vec![tap(0, ColoredMana::White)]),
+                ),
+            ),
+            vec!["controller.you"],
+        ),
+        (
+            "grant-ends-when-parade-leaves",
+            scenario(
+                2,
+                world(),
+                then(parade(1), later(vec![Exile(0), tap(0, ColoredMana::Blue)])),
+            ),
+            vec!["duration.while-on-battlefield"],
+        ),
+        (
+            "parade-itself-is-not-a-creature",
+            scenario(2, world(), then(parade(1), vec![Observe(0)])),
+            vec!["definition"],
+        ),
+        (
+            "uses-the-stack",
+            scenario(2, world(), pay(2, 1, 1)),
+            vec!["stack"],
+        ),
+        (
+            "needs-two-green",
+            scenario(2, world(), pay(1, 2, 1)),
+            vec!["cost.mana"],
+        ),
+        (
+            "each-x-is-paid",
+            scenario(2, world(), pay(2, 1, 2)),
+            vec!["cost.mana", "quantity.x"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -1343,6 +1548,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Questcaller => ("valley-questcaller", questcaller_cases()),
         Shape::SecondHarvest => ("second-harvest", harvest_cases()),
         Shape::CommonGood => ("for-the-common-good", common_good_cases()),
+        Shape::Springleaf => ("springleaf-parade", springleaf_cases()),
     };
     Some(
         cases
@@ -1376,6 +1582,24 @@ fn add_mana(state: &mut GameState, color: ColoredMana, amount: u8) -> Result<(),
         .map_err(EngineError::Game)?
         .add_mana(shared, u32::from(amount))
         .map_err(EngineError::Game)
+}
+
+/// Player 0 activates `card`'s first granted ability (the index after its own abilities in its
+/// effective definition) choosing `color`; no granted ability is `UnknownAbility`.
+fn tap_for_granted_mana(
+    state: &mut GameState,
+    card: game::CardInstanceId,
+    color: ColoredMana,
+) -> Result<(), EngineError> {
+    let own = state
+        .definitions
+        .get(&card)
+        .ok_or(EngineError::MissingDefinition)?
+        .abilities
+        .len();
+    let effective = state.effective_definition(card)?;
+    let source = state.legacy_object_id(card)?;
+    state.activate(&effective, own, 0, source, &[], &[], Some(color))
 }
 
 /// Upper bound on stack objects resolved per `ResolveAll`, so a mutated card cannot loop.
@@ -1446,6 +1670,39 @@ fn step(
                 &[],
             )
             .err(),
+        EntStep::TapTokenForMana { token, color } => {
+            let Some(card) = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .nth(*token)
+            else {
+                return Ok(Some(EngineError::IllegalSelection));
+            };
+            tap_for_granted_mana(state, card, *color).err()
+        }
+        EntStep::Tap(index) => {
+            state
+                .game
+                .object_mut(world[*index])
+                .map_err(EngineError::Game)?
+                .tapped = true;
+            state.sync_zone_counts()?;
+            None
+        }
+        EntStep::NextOwnTurn => {
+            for _ in 0..state.players.len() {
+                state.end_turn();
+            }
+            state.game.turn.phase = game::Phase::PrecombatMain;
+            state.game.turn.step = game::Step::Main;
+            state.sync_zone_counts()?;
+            None
+        }
+        EntStep::TapWorldForMana { index, color } => {
+            tap_for_granted_mana(state, world[*index], *color).err()
+        }
         EntStep::CastSpellTargetingToken { index, x, token } => {
             let Some(target) = state
                 .token_definitions
@@ -2108,6 +2365,86 @@ mod tests {
         }
     }
 
+    fn springleaf() -> CardDefinition {
+        crate::generated::springleaf_parade::definition().clone()
+    }
+
+    fn springleaf_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = springleaf_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&springleaf(), &case)
+    }
+
+    #[test]
+    fn springleaf_parade_makes_changelings_and_grants_mana() {
+        let card = springleaf();
+        card.validate().unwrap();
+        for (id, count) in [
+            ("x-two-creates-two-shapeshifters", 2),
+            ("x-zero-creates-none", 0),
+            ("tapped-parade-still-creates", 1),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(played.tokens("Shapeshifter Token", 0), count, "{id}");
+        }
+        let changeling = springleaf_snapshot("shapeshifter-is-every-creature-type");
+        for key in [
+            "SHAPESHIFTER",
+            "RABBIT",
+            "BAT",
+            "BIRD",
+            "MOUSE",
+            "ELF",
+            "HALFLING",
+        ] {
+            assert!(
+                changeling
+                    .permanent_subtypes
+                    .iter()
+                    .any(|subtype| crate::ir::creature_type_key(subtype) == Some(key)),
+                "{key}"
+            );
+        }
+        assert_eq!(changeling.permanent_card_types, vec![CardType::Creature]);
+        let boosted = springleaf_snapshot("questcaller-boosts-changelings");
+        assert_eq!(
+            boosted.permanent_power.zip(boosted.permanent_toughness),
+            Some((2, 2))
+        );
+        for (id, color) in [
+            ("shapeshifter-taps-for-blue", ColoredMana::Blue),
+            ("rabbit-tokens-tap-for-white", ColoredMana::White),
+            ("creature-token-of-cotton-taps", ColoredMana::Black),
+        ] {
+            let snapshot = springleaf_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert!(
+                snapshot.mana.contains(&(color, 1)),
+                "{id}: {:?}",
+                snapshot.mana
+            );
+        }
+        for id in [
+            "new-tokens-are-summoning-sick",
+            "nontoken-creature-has-no-mana-ability",
+            "noncreature-token-has-no-mana-ability",
+            "opponents-parade-grants-nothing",
+            "grant-ends-when-parade-leaves",
+            "needs-two-green",
+            "each-x-is-paid",
+        ] {
+            assert!(springleaf_snapshot(id).activation_error.is_some(), "{id}");
+        }
+        assert_eq!(
+            springleaf_snapshot("parade-itself-is-not-a-creature").permanent_card_types,
+            vec![CardType::Enchantment]
+        );
+        assert_eq!(springleaf_snapshot("uses-the-stack").stack_depth, 1);
+    }
+
     #[test]
     fn every_mutation_is_killed() {
         for card in [
@@ -2118,6 +2455,7 @@ mod tests {
             questcaller(),
             second_harvest(),
             common_good(),
+            springleaf(),
         ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 6, "{}", card.name);

@@ -2891,6 +2891,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards
         | Effect::CreateTokenCopyOfEachControlledToken
         | Effect::CreateXTokenCopiesOfTarget
+        | Effect::ControlledCreatureTokensHaveAnyColorMana
         | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
         | Effect::GainLifePerControlledToken
         | Effect::CreateTokensEqualToSourcePower { .. }

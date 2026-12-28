@@ -1200,6 +1200,12 @@ pub enum Effect {
     /// nothing. Copiable values as for `CreateTokenCopyOfEachControlledToken`. Only valid in
     /// For the Common Good's shape (`is_for_the_common_good_card`).
     CreateXTokenCopiesOfTarget,
+    /// "Creature tokens you control have '{T}: Add one mana of any color.'" (Springleaf
+    /// Parade's `GainAbilityControlledEffect(new AnyColorManaAbility(), WhileOnBattlefield,
+    /// FILTER_CREATURE_TOKENS)`, layer 6): every creature token its controller controls has
+    /// `any_color_mana_ability` (granted after its own abilities; summoning sickness applies to
+    /// the {T} cost). Only valid in Springleaf Parade's shape (`is_springleaf_parade_card`).
+    ControlledCreatureTokensHaveAnyColorMana,
     /// "Then tokens you control gain indestructible until your next turn."
     /// (`GainAbilityControlledEffect(IndestructibleAbility, Duration.UntilYourNextTurn,
     /// FILTER_PERMANENT_TOKENS)`): the affected tokens are fixed on resolution (CR 611.2c), and
@@ -1802,6 +1808,35 @@ impl TokenDefinition {
     /// XMage's `HalflingToken`: "Halfling Token", a 1/1 white Halfling creature token.
     pub fn halfling() -> Self {
         Self::plain_creature("Halfling Token", "Halfling", vec![Color::White], 1)
+    }
+
+    /// XMage's `ShapeshifterColorlessToken`: "Shapeshifter Token", a 1/1 colorless Shapeshifter
+    /// creature token with changeling. Changeling is a characteristic-defining ability (CR
+    /// 702.73a, 604.3): the token is every creature type, applied in layer 4 before any
+    /// ability-removing effect, so it is represented by giving the token every creature type
+    /// XMage knows (`CREATURE_TYPES`, Shapeshifter first) as printed subtypes. Every subtype
+    /// check in the IR then sees each type exactly as XMage's `isAllCreatureTypes` does; no IR
+    /// effect asks whether a permanent has the changeling ability itself.
+    pub fn shapeshifter_changeling() -> Self {
+        let mut subtypes = vec![Subtype::Named("Shapeshifter".into())];
+        subtypes.extend(
+            CREATURE_TYPES
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .filter_map(|line| line.split_once('\t'))
+                .filter(|(constant, _)| *constant != "SHAPESHIFTER")
+                .map(|(_, description)| Subtype::Named(description.into())),
+        );
+        Self {
+            name: "Shapeshifter Token".into(),
+            card_types: vec![CardType::Creature],
+            subtypes,
+            colors: vec![],
+            power: 1,
+            toughness: 1,
+            keywords: vec![],
+            abilities: vec![],
+        }
     }
 
     /// XMage's `FoodToken`: "Food Token", a colorless Food artifact token with `FoodAbility` =
@@ -4014,6 +4049,46 @@ pub fn is_yavimaya_card(card: &CardDefinition) -> bool {
 
 /// The intrinsic mana ability of a Forest (CR 305.6): "{T}: Add {G}." — what
 /// `AllLandsHaveBasicLandType { subtype: Forest }` gives every land.
+/// XMage's `AnyColorManaAbility`: "{T}: Add one mana of any color."
+pub fn any_color_mana_ability() -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::AddManaAnyColor { amount: 1 }],
+    }
+}
+
+/// Springleaf Parade: a {X}{G}{G} enchantment whose abilities are exactly "When this enchantment
+/// enters, create X 1/1 colorless Shapeshifter creature tokens with changeling." and "Creature
+/// tokens you control have '{T}: Add one mana of any color.'"
+pub fn is_springleaf_parade_card(card: &CardDefinition) -> bool {
+    card.name == "Springleaf Parade"
+        && card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::X, ManaSymbol::Green, ManaSymbol::Green]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [etb, grant] if is_plain_etb_trigger_with(etb, |effects| {
+                    effects == [Effect::CreateTokensByX {
+                        token: TokenDefinition::shapeshifter_changeling(),
+                    }]
+                })
+                && grant.kind == AbilityKind::Static
+                && grant.trigger.is_none()
+                && grant.activation_condition.is_none()
+                && grant.cost == Cost::None
+                && grant.targets.is_empty()
+                && grant.effects == [Effect::ControlledCreatureTokensHaveAnyColorMana]
+        )
+}
+
 pub fn forest_mana_ability() -> Ability {
     Ability {
         kind: AbilityKind::Mana,
@@ -6436,6 +6511,13 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
     }) && !is_for_the_common_good_card(card)
     {
         return Err("For the Common Good's effects require exactly its card shape".into());
+    }
+    if ability
+        .effects
+        .contains(&Effect::ControlledCreatureTokensHaveAnyColorMana)
+        && !is_springleaf_parade_card(card)
+    {
+        return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
     }
     if is_sylvan_library_part(ability) && !is_sylvan_library_card(card) {
         return Err(

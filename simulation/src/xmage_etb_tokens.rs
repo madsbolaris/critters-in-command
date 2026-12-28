@@ -15,6 +15,9 @@
 //! - Farmer Cotton ({X}{G}{W}): "When Farmer Cotton enters, create X 1/1 white Halfling
 //!   creature tokens and X Food tokens." X is the value announced when it was cast (XMage
 //!   `GetXValue` reads the source's cost tag; 0 when it was not cast, CR 107.3m).
+//! - Springleaf Parade ({X}{G}{G} enchantment): "When this enchantment enters, create X 1/1
+//!   colorless Shapeshifter creature tokens with changeling." and "Creature tokens you control
+//!   have '{T}: Add one mana of any color.'" (`ir::is_springleaf_parade_card`).
 //!
 //! Every statement of the primary constructor and every class member before it must match the
 //! pinned text token for token, the semantic imports must be present, and the card must
@@ -166,7 +169,46 @@ const FARMER_COTTON: Shape = Shape {
     ],
 };
 
-const SHAPES: &[Shape] = &[HARE_APPARENT, CRATERHOOF_BEHEMOTH, FARMER_COTTON];
+const SPRINGLEAF_PARADE: Shape = Shape {
+    class: "SpringleafParade",
+    name: "Springleaf Parade",
+    members: "",
+    statements: &[
+        r#"super(ownerId, setInfo, new CardType[]{CardType.ENCHANTMENT}, "{X}{G}{G}")"#,
+        r#"this.addAbility(new EntersBattlefieldTriggeredAbility(new CreateTokenEffect(new ShapeshifterColorlessToken(), GetXValue.instance)
+            .setText("create X 1/1 colorless Shapeshifter creature tokens with changeling.")
+        ))"#,
+        r#"this.addAbility(new SimpleStaticAbility(new GainAbilityControlledEffect(
+            new AnyColorManaAbility(), Duration.WhileOnBattlefield, StaticFilters.FILTER_CREATURE_TOKENS)
+        ))"#,
+    ],
+    imports: &[
+        "mage.abilities.common.EntersBattlefieldTriggeredAbility",
+        "mage.abilities.common.SimpleStaticAbility",
+        "mage.abilities.dynamicvalue.common.GetXValue",
+        "mage.abilities.effects.common.CreateTokenEffect",
+        "mage.abilities.effects.common.continuous.GainAbilityControlledEffect",
+        "mage.abilities.mana.AnyColorManaAbility",
+        "mage.constants.Duration",
+        "mage.filter.StaticFilters",
+        "mage.game.permanent.token.ShapeshifterColorlessToken",
+    ],
+    constructors: &[
+        "EntersBattlefieldTriggeredAbility",
+        "CreateTokenEffect",
+        "ShapeshifterColorlessToken",
+        "SimpleStaticAbility",
+        "GainAbilityControlledEffect",
+        "AnyColorManaAbility",
+    ],
+};
+
+const SHAPES: &[Shape] = &[
+    HARE_APPARENT,
+    CRATERHOOF_BEHEMOTH,
+    FARMER_COTTON,
+    SPRINGLEAF_PARADE,
+];
 
 fn same_tokens(left: &str, right: &str) -> Result<bool> {
     Ok(java_tokens(left)? == java_tokens(right)?)
@@ -223,6 +265,21 @@ fn abilities(shape: &Shape) -> Result<Vec<Ability>> {
                 token: xmage_token("FoodToken")?,
             },
         ])],
+        // Changeling Shapeshifters (`TokenDefinition::shapeshifter_changeling`), and the
+        // layer-6 grant to creature tokens its controller controls.
+        "SpringleafParade" => vec![
+            plain_etb_trigger(vec![Effect::CreateTokensByX {
+                token: xmage_token("ShapeshifterColorlessToken")?,
+            }]),
+            Ability {
+                kind: AbilityKind::Static,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::ControlledCreatureTokensHaveAnyColorMana],
+            },
+        ],
         other => bail!("unmapped ETB family class {other}"),
     })
 }
