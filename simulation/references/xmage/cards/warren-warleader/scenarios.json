@@ -1,0 +1,76 @@
+{
+  "card": "Warren Warleader",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "cast-without-offspring-makes-no-copy",
+      "method": "castWithoutOffspringMakesNoCopy",
+      "semantics": [
+        "cast without paying offspring: Warren Warleader is a 4/4 and no token copy is created"
+      ]
+    },
+    {
+      "id": "cast-with-offspring-makes-a-one-one-copy",
+      "method": "castWithOffspringMakesOneOneCopy",
+      "semantics": [
+        "cast paying offspring {2} (six mana total): a 1/1 token copy of Warren Warleader is created and the original stays 4/4"
+      ]
+    },
+    {
+      "id": "put-onto-battlefield-makes-no-copy",
+      "method": "putOntoBattlefieldMakesNoCopy",
+      "semantics": [
+        "Warren Warleader that was not cast (put onto the battlefield by an effect) creates no token copy"
+      ]
+    },
+    {
+      "id": "rabbit-mode-creates-tapped-attacking-rabbit",
+      "method": "rabbitModeCreatesTappedAttackingRabbit",
+      "semantics": [
+        "whenever you attack, mode 1: a 1/1 white Rabbit token enters tapped and attacking and deals 1 combat damage"
+      ]
+    },
+    {
+      "id": "boost-mode-boosts-attacking-creatures",
+      "method": "boostModeBoostsAttackingCreatures",
+      "semantics": [
+        "mode 2: attacking creatures you control get +1/+1 until end of turn; a non-attacking creature is not boosted"
+      ]
+    },
+    {
+      "id": "boost-ends-at-end-of-turn",
+      "method": "boostEndsAtEndOfTurn",
+      "semantics": [
+        "the mode-2 boost ends at end of turn"
+      ]
+    },
+    {
+      "id": "triggers-once-per-combat",
+      "method": "triggersOncePerCombat",
+      "semantics": [
+        "attacking with two creatures triggers once: one Rabbit token"
+      ]
+    },
+    {
+      "id": "offspring-copy-has-attack-trigger",
+      "method": "offspringCopyHasAttackTrigger",
+      "semantics": [
+        "the offspring token copy also has the attack trigger: attacking makes two Rabbit tokens"
+      ]
+    },
+    {
+      "id": "parallel-lives-doubles-attacking-rabbit",
+      "method": "parallelLivesDoublesAttackingRabbit",
+      "semantics": [
+        "with Parallel Lives mode 1 creates two Rabbit tokens, both tapped and attacking"
+      ]
+    },
+    {
+      "id": "opponent-attack-does-not-trigger",
+      "method": "opponentAttackDoesNotTrigger",
+      "semantics": [
+        "an opponent attacking does not trigger Warren Warleader"
+      ]
+    }
+  ]
+}

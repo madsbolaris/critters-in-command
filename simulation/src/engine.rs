@@ -817,6 +817,15 @@ pub struct GameState {
     /// 0 otherwise (CR 107.3m; XMage `GetXValue` reads the source's cost tag).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     cast_x_values: BTreeMap<CardInstanceId, (game::ObjectId, u16)>,
+    /// Permanent spells cast with their offspring cost paid
+    /// (`cast_permanent_paying_mana_with_offspring`), with the stack object each became.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    offspring_spells: BTreeMap<CardInstanceId, game::ObjectId>,
+    /// Permanents that entered from a resolving spell whose offspring cost was paid, with the
+    /// battlefield object each became: `Condition::OffspringPaid` holds only while the card is
+    /// still that object (XMage `OffspringCondition` reads the source's cost tag).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    offspring_paid: BTreeMap<CardInstanceId, game::ObjectId>,
     /// Players with protection from everything until their next turn begins (The One Ring,
     /// `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -866,6 +875,8 @@ impl GameState {
             sylvan_library_choice: None,
             cast_permanents: BTreeMap::new(),
             cast_x_values: BTreeMap::new(),
+            offspring_spells: BTreeMap::new(),
+            offspring_paid: BTreeMap::new(),
             protected_players: BTreeSet::new(),
         }
     }
@@ -2170,6 +2181,29 @@ impl GameState {
         card: CardInstanceId,
         controller: PlayerId,
     ) -> Result<(), EngineError> {
+        self.cast_permanent_paying_mana_inner(card, controller, false)
+    }
+
+    /// `cast_permanent_paying_mana`, also paying the card's offspring cost (XMage
+    /// `OffspringAbility`'s optional additional cost, CR 702.175a, 601.2b/f): the offspring
+    /// symbols are added to the total cost and paid with it, and the payment is recorded so the
+    /// permanent the spell becomes satisfies `Condition::OffspringPaid`. A card without
+    /// `Effect::OffspringCost` is `IllegalSelection`. Whether to pay is the caller's policy.
+    /// Failure leaves the state unchanged.
+    pub fn cast_permanent_paying_mana_with_offspring(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+    ) -> Result<(), EngineError> {
+        self.cast_permanent_paying_mana_inner(card, controller, true)
+    }
+
+    fn cast_permanent_paying_mana_inner(
+        &mut self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        offspring: bool,
+    ) -> Result<(), EngineError> {
         if controller >= self.players.len() {
             return Err(EngineError::UnknownPlayer);
         }
@@ -2199,6 +2233,24 @@ impl GameState {
                     .map_err(|_| EngineError::ArithmeticOverflow)?,
             ));
         }
+        if offspring {
+            let definition = self
+                .definitions
+                .get(&card)
+                .ok_or(EngineError::MissingDefinition)?;
+            let mut costs = definition.abilities.iter().flat_map(|ability| {
+                ability.effects.iter().filter_map(|effect| match effect {
+                    Effect::OffspringCost { cost } if ability.kind == AbilityKind::Static => {
+                        Some(cost)
+                    }
+                    _ => None,
+                })
+            });
+            let (Some(cost), None) = (costs.next(), costs.next()) else {
+                return Err(EngineError::IllegalSelection);
+            };
+            symbols.extend(cost.iter().copied());
+        }
         symbols.retain(|symbol| *symbol != ManaSymbol::Generic(0));
         if symbols.contains(&ManaSymbol::X) {
             return Err(EngineError::UnsupportedCost);
@@ -2217,6 +2269,10 @@ impl GameState {
                 .push(Event::CastFromAdventureExile(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller, None)?;
+        if offspring {
+            let stack_object = next.game.card(card).map_err(EngineError::Game)?.object_id;
+            next.offspring_spells.insert(card, stack_object);
+        }
         if uncounterable {
             next.mark_spell_uncounterable(card)?;
         }
@@ -6528,6 +6584,18 @@ impl GameState {
                 let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
                 Ok(self.cast_permanents.get(&card) == Some(&object))
             }
+            // "If its offspring cost was paid": the source is still the battlefield object a
+            // resolving spell cast with its offspring cost became.
+            Condition::OffspringPaid => {
+                let Some(source_id) = source_id else {
+                    return Err(EngineError::UnsupportedCondition);
+                };
+                let card = self
+                    .registered_card_on_battlefield(source_id)
+                    .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
+                let object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+                Ok(self.offspring_paid.get(&card) == Some(&object))
+            }
             // Ravenous's "if X is 5 or more" as its enters trigger is queued: the X the source
             // permanent's spell was cast with, while it is still that object (0 otherwise). On
             // resolution it is read from the trigger's stack object (`resolve_ability_object`).
@@ -7329,6 +7397,8 @@ impl GameState {
         {
             if next.game.zone_of(spell).map_err(EngineError::Game)? == game::Zone::Stack {
                 if object.targets.is_empty() {
+                    let stack_object = next.game.card(spell).map_err(EngineError::Game)?.object_id;
+                    let offspring = next.offspring_spells.remove(&spell) == Some(stack_object);
                     next.enter_battlefield_without_triggers(
                         spell,
                         object.controller,
@@ -7340,6 +7410,9 @@ impl GameState {
                     {
                         let entered = next.game.card(spell).map_err(EngineError::Game)?.object_id;
                         next.cast_permanents.insert(spell, entered);
+                        if offspring {
+                            next.offspring_paid.insert(spell, entered);
+                        }
                         if let Some(x) = object.x_value {
                             next.cast_x_values.insert(spell, (entered, x));
                         }
@@ -8980,6 +9053,9 @@ impl GameState {
             (Some(Condition::SourceWasCreature), _) => {
                 return Err(EngineError::UnsupportedDiesTrigger);
             }
+            // Offspring: the trigger was queued only if the cost was paid, a past event that
+            // cannot change (XMage's cost tag outlives the source).
+            (Some(Condition::OffspringPaid), _) => true,
             // Ravenous: X was captured on the trigger as it was queued and cannot change.
             (Some(Condition::XAtLeast(minimum)), _) => {
                 object.x_value.unwrap_or(0) >= u16::from(*minimum)
@@ -10868,6 +10944,7 @@ impl GameState {
                 | Effect::BoostCreaturesYouControl { .. }
                 | Effect::BoostCreatureTokensYouControl { .. }
                 | Effect::EntersWithXPlusOneCounters
+                | Effect::OffspringCost { .. }
                 | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
                 | Effect::BoostEquippedCreature { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
@@ -10992,6 +11069,58 @@ impl GameState {
                 }
                 Effect::CreateTokenCopyOfEachControlledToken => {
                     self.copy_each_controlled_token(controller)?;
+                }
+                // Offspring: a 1/1 token copy of the source permanent's copiable values. A source
+                // that left the battlefield (its last known information) fails closed.
+                Effect::CreateOneOneTokenCopyOfSource => {
+                    let card = self
+                        .registered_card_on_battlefield(source_id)
+                        .ok_or(EngineError::UnsupportedSourceLastKnownInformation)?;
+                    if self.face_restore.contains_key(&card)
+                        || self.gained_restore.contains_key(&card)
+                        || self.game.is_token(card)
+                    {
+                        return Err(EngineError::UnsupportedTokenCopy);
+                    }
+                    let mut definition = self
+                        .definitions
+                        .get(&card)
+                        .ok_or(EngineError::MissingDefinition)?
+                        .clone();
+                    definition.power = 1;
+                    definition.toughness = 1;
+                    let colors = self.color_overrides.get(&card).cloned();
+                    self.create_token_copy(card, definition, colors, controller)?;
+                }
+                // Warren Warleader: the tokens enter tapped and attacking (CR 508.4); they
+                // were never declared as attackers.
+                Effect::CreateTokensTappedAndAttacking { token, amount } => {
+                    for created in self.create_tokens_returning(token, *amount, controller)? {
+                        self.game.tap(created).map_err(EngineError::Game)?;
+                        let id = *self
+                            .registered_permanents
+                            .get(&created)
+                            .ok_or(EngineError::UnknownPermanent)?;
+                        if let Some(permanent) = self.permanents.get_mut(&id) {
+                            permanent.tapped = true;
+                        }
+                        self.attacking.push(id);
+                    }
+                    self.sync_zone_counts()?;
+                }
+                // The affected set (attacking creatures the controller controls) is fixed now
+                // (CR 611.2c).
+                Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn { power, toughness } => {
+                    for (card, id) in self.controlled_creatures(controller)? {
+                        if !self.attacking.contains(&id) {
+                            continue;
+                        }
+                        self.game
+                            .boost_until_end_of_turn(card, *power, *toughness)
+                            .map_err(EngineError::Game)?;
+                        self.events
+                            .push(Event::PermanentBoosted(id, *power, *toughness));
+                    }
                 }
                 // Jacked Rabbit: the source's power now (negative as 0); a source that left
                 // the battlefield (its last known information) fails closed.

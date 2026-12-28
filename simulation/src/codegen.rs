@@ -502,6 +502,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
         }
         Condition::YourTurn => "Condition::YourTurn".into(),
         Condition::SourceWasCast => "Condition::SourceWasCast".into(),
+        Condition::OffspringPaid => "Condition::OffspringPaid".into(),
         Condition::OpponentControlsMoreLands => "Condition::OpponentControlsMoreLands".into(),
         Condition::SourceOnBattlefield => "Condition::SourceOnBattlefield".into(),
         Condition::CommanderControlled => "Condition::CommanderControlled".into(),
@@ -1322,6 +1323,27 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 "Effect::ReduceSourceSpellCostByGreatestControlledPower,",
             );
         }
+        Effect::OffspringCost { cost } => {
+            line(output, indent, "Effect::OffspringCost {");
+            write_vec(output, indent + 1, "cost", cost, mana_symbol);
+            line(output, indent, "},");
+        }
+        Effect::CreateOneOneTokenCopyOfSource => {
+            line(output, indent, "Effect::CreateOneOneTokenCopyOfSource,");
+        }
+        Effect::CreateTokensTappedAndAttacking { token, amount } => {
+            line(output, indent, "Effect::CreateTokensTappedAndAttacking {");
+            write_token(output, token, indent + 1)?;
+            line(output, indent + 1, &format!("amount: {amount},"));
+            line(output, indent, "},");
+        }
+        Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn { power, toughness } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn {{ power: {power}, toughness: {toughness} }},"
+            ),
+        ),
         Effect::TieredControlledCreatureAnthem { step } => {
             line(
                 output,

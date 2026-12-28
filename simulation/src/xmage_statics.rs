@@ -49,6 +49,11 @@
 //!   `EnduringGlimmerTriggeredAbility` (dies, if it was a creature, return it as an enchantment:
 //!   `Condition::SourceWasCreature`, `Effect::ReturnDiedSourceAsEnchantment`;
 //!   `ir::is_enduring_vitality_card`).
+//! - Warren Warleader ({2}{W}{W} 4/4 Rabbit Knight): `OffspringAbility("{2}")` (optional
+//!   additional cost, `Effect::OffspringCost`; ETB if paid, `Condition::OffspringPaid`,
+//!   `Effect::CreateOneOneTokenCopyOfSource`) and `AttacksWithCreaturesTriggeredAbility(
+//!   CreateTokenEffect(RabbitToken, 1, true, true), 1)` with `addMode(BoostControlledEffect(1,
+//!   1, EndOfTurn, FILTER_ATTACKING_CREATURES))` (`ir::is_warren_warleader_card`).
 //! - Jetmir, Nexus of Revels ({1}{R}{G}{W} legendary 5/4 Cat Demon): the card-local
 //!   `JetmirNexusOfRevelsEffect` (`Effect::TieredControlledCreatureAnthem { step: 3 }`,
 //!   `ir::is_jetmir_card`).
@@ -89,7 +94,21 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 21] = [
+const PINNED: [Pinned; 22] = [
+    Pinned {
+        class: "WarrenWarleader",
+        name: "Warren Warleader",
+        sha256: "2db41bd54f5c1117b1e6980e3f03d965860d1c41dff521e2bd1d590d70e76776",
+        constructors: &[
+            "MageInt",
+            "OffspringAbility",
+            "AttacksWithCreaturesTriggeredAbility",
+            "CreateTokenEffect",
+            "RabbitToken",
+            "Mode",
+            "BoostControlledEffect",
+        ],
+    },
     Pinned {
         class: "JetmirNexusOfRevels",
         name: "Jetmir, Nexus of Revels",
@@ -467,6 +486,39 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "WarrenWarleader" {
+        let triggered = |event, condition, effects| Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event,
+                condition,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects,
+        };
+        card.abilities = vec![
+            plain_static(Effect::OffspringCost {
+                cost: vec![crate::ir::ManaSymbol::Generic(2)],
+            }),
+            triggered(
+                TriggerEvent::EntersBattlefield,
+                Some(crate::ir::Condition::OffspringPaid),
+                vec![Effect::CreateOneOneTokenCopyOfSource],
+            ),
+            triggered(
+                TriggerEvent::YouAttack,
+                None,
+                vec![crate::ir::warren_warleader_attack_modes()],
+            ),
+        ];
+        if !crate::ir::is_warren_warleader_card(&card) {
+            bail!("Warren Warleader's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

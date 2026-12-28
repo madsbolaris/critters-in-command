@@ -131,6 +131,7 @@ pub(super) fn is_etb_draw_family(ability: &Ability) -> bool {
     // Harvestrite Host's targeted boost-and-draw trigger belongs to `statics`.
     ability.kind != AbilityKind::Spell
         && !crate::ir::is_harvestrite_host_trigger(ability)
+        && !crate::ir::is_warren_warleader_part(ability)
         && is_etb_draw_family_shape(ability)
 }
 

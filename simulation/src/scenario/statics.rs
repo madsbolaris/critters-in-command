@@ -11,6 +11,9 @@
 //! - Panharmonicon (`ir::is_panharmonicon_card`): an artifact or creature entering makes its
 //!   controller's triggers of permanents (Farmer Cotton's own enters trigger, Impact Tremors)
 //!   trigger an additional time per Panharmonicon.
+//! - Warren Warleader (`ir::is_warren_warleader_card`): offspring {2} paid as it is cast makes
+//!   a 1/1 token copy (not when unpaid or put onto the battlefield); "whenever you attack"
+//!   creates a tapped and attacking Rabbit or gives attacking creatures +1/+1 until end of turn.
 //!
 //! The whole shared game, every engine event, life totals, the stack, and mana pools are
 //! snapshotted, so each mutation is killed by executed behavior. Unsupported shapes fail
@@ -138,6 +141,21 @@ pub enum EntStep {
     /// World permanent `index` (player 0's) deals its combat damage unblocked to player 1 in a
     /// single step (`GameState::deal_unblocked_combat_damage`).
     UnblockedDamage(usize),
+    /// Player 0 casts world permanent card `index` paying its offspring cost too
+    /// (`GameState::cast_permanent_paying_mana_with_offspring`), paying from the pool.
+    CastOffspring(usize),
+    /// Queue a mode choice (mode index, no targets) for the next modal trigger put on the stack
+    /// (`GameState::mode_choices`).
+    ChooseMode(usize),
+    /// The active player declares world permanents `indexes` as attackers
+    /// (`GameState::attackers_declared`).
+    Attack(Vec<usize>),
+    /// The `ordinal`th battlefield token (creation order, player 0's) deals its combat damage
+    /// unblocked to player 1 in a single step (`GameState::deal_unblocked_combat_damage`).
+    TokenUnblockedDamage(usize),
+    /// Record the `ordinal`th battlefield token copy's characteristics (a token copied from a
+    /// card's definition, not created from a `TokenDefinition`; creation order).
+    ObserveTokenCopy(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -161,6 +179,7 @@ enum Shape {
     EnduringVitality,
     GreatHenge,
     Jetmir,
+    WarrenWarleader,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -168,6 +187,7 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
     crate::ir::is_entry_statics_part(ability)
         || crate::ir::is_the_great_henge_part(ability)
         || crate::ir::is_jetmir_part(ability)
+        || crate::ir::is_warren_warleader_part(ability)
 }
 
 /// True if the card is one of this family's whole-card shapes.
@@ -176,6 +196,7 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
         || crate::ir::is_enduring_vitality_card(card)
         || crate::ir::is_the_great_henge_card(card)
         || crate::ir::is_jetmir_card(card)
+        || crate::ir::is_warren_warleader_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -214,6 +235,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_jetmir_card(card) {
         return Some(Some(Shape::Jetmir));
+    }
+    if crate::ir::is_warren_warleader_card(card) {
+        return Some(Some(Shape::WarrenWarleader));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1574,6 +1598,227 @@ fn springleaf_cases() -> Vec<Case> {
     ]
 }
 
+/// Warren Warleader: "Offspring {2}. Whenever you attack, choose one -- Create a 1/1 white
+/// Rabbit creature token that's tapped and attacking; or Attacking creatures you control get
+/// +1/+1 until end of turn." World: 0 Warren Warleader (A's hand), 1 and 3 Green Bears (A's
+/// hand), 2 Parallel Lives (A's hand), 4 Green Bear owned by B (B's hand).
+fn warren_cases() -> Vec<Case> {
+    use EntRole::{GreenBear, ParallelLives, UnderTest};
+    use EntStep::{
+        Attack, CastOffspring, CastPermanent, ChooseMode, EndTurn, NextOwnTurn, Observe,
+        ObserveToken, ObserveTokenCopy, Resolve, ResolveAll, TokenUnblockedDamage,
+    };
+    use EntZone::Hand;
+    let world = || {
+        vec![
+            card(UnderTest, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(ParallelLives, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(GreenBear, 1, Hand),
+        ]
+    };
+    let white = |amount: u8| EntStep::AddMana {
+        color: ColoredMana::White,
+        amount,
+    };
+    let then = |mut first: Vec<EntStep>, rest: Vec<EntStep>| {
+        first.extend(rest);
+        first
+    };
+    // Warleader and both of A's Bears on the battlefield, no longer summoning sick.
+    let ready = || vec![put(0, 0), put(1, 0), put(3, 0), NextOwnTurn];
+    vec![
+        (
+            "cast-without-offspring-makes-no-copy",
+            scenario(
+                2,
+                world(),
+                vec![white(4), CastPermanent(0), ResolveAll, Observe(0)],
+            ),
+            vec![
+                "cost.optional-additional",
+                "condition.offspring-paid",
+                "definition",
+            ],
+        ),
+        (
+            "cast-with-offspring-makes-a-one-one-copy",
+            scenario(
+                2,
+                world(),
+                vec![white(6), CastOffspring(0), ResolveAll, ObserveTokenCopy(0)],
+            ),
+            vec!["cost.optional-additional", "effect.token-copy", "layer.7b"],
+        ),
+        (
+            "offspring-adds-two-to-the-cost",
+            scenario(2, world(), vec![white(5), CastOffspring(0)]),
+            vec!["cost.optional-additional"],
+        ),
+        (
+            "offspring-trigger-uses-the-stack",
+            scenario(2, world(), vec![white(6), CastOffspring(0), Resolve]),
+            vec!["trigger.enters", "stack"],
+        ),
+        (
+            "put-onto-battlefield-makes-no-copy",
+            scenario(2, world(), vec![put(0, 0), ResolveAll, Observe(0)]),
+            vec!["condition.offspring-paid"],
+        ),
+        (
+            "offspring-copy-under-a-doubler-fails-closed",
+            scenario(
+                2,
+                world(),
+                vec![put(2, 0), white(6), CastOffspring(0), ResolveAll],
+            ),
+            vec!["fail-closed"],
+        ),
+        (
+            "rabbit-mode-creates-a-tapped-attacking-rabbit",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![
+                        ChooseMode(0),
+                        Attack(vec![1]),
+                        ResolveAll,
+                        TokenUnblockedDamage(0),
+                        ObserveToken(0),
+                    ],
+                ),
+            ),
+            vec![
+                "mode.choice",
+                "effect.token-tapped-attacking",
+                "combat.damage",
+            ],
+        ),
+        (
+            "boost-mode-boosts-attacking-creatures",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![ChooseMode(1), Attack(vec![0, 1]), ResolveAll, Observe(1)],
+                ),
+            ),
+            vec!["mode.choice", "filter.attacking", "duration.end-of-turn"],
+        ),
+        (
+            "boost-mode-skips-nonattacking-creatures",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![ChooseMode(1), Attack(vec![1]), ResolveAll, Observe(3)],
+                ),
+            ),
+            vec!["filter.attacking"],
+        ),
+        (
+            "boost-mode-boosts-the-warleader-when-it-attacks",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![ChooseMode(1), Attack(vec![0]), ResolveAll, Observe(0)],
+                ),
+            ),
+            vec!["filter.attacking", "filter.self-included"],
+        ),
+        (
+            "boost-ends-at-end-of-turn",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![
+                        ChooseMode(1),
+                        Attack(vec![1]),
+                        ResolveAll,
+                        EndTurn,
+                        Observe(1),
+                    ],
+                ),
+            ),
+            vec!["duration.end-of-turn"],
+        ),
+        (
+            "triggers-once-per-combat",
+            scenario(
+                2,
+                world(),
+                then(
+                    ready(),
+                    vec![ChooseMode(0), Attack(vec![0, 1, 3]), ResolveAll],
+                ),
+            ),
+            vec!["trigger.you-attack"],
+        ),
+        (
+            "no-attackers-no-trigger",
+            scenario(2, world(), then(ready(), vec![Attack(vec![])])),
+            vec!["trigger.you-attack"],
+        ),
+        (
+            "missing-mode-choice-fails-closed",
+            scenario(2, world(), then(ready(), vec![Attack(vec![1])])),
+            vec!["fail-closed"],
+        ),
+        (
+            "opponents-attack-does-not-trigger",
+            scenario(
+                2,
+                world(),
+                vec![put(0, 0), put(4, 1), NextOwnTurn, EndTurn, Attack(vec![4])],
+            ),
+            vec!["trigger.controller"],
+        ),
+        (
+            "parallel-lives-doubles-the-attacking-rabbit",
+            scenario(
+                2,
+                world(),
+                then(
+                    vec![put(2, 0)],
+                    then(ready(), vec![ChooseMode(0), Attack(vec![1]), ResolveAll]),
+                ),
+            ),
+            vec![
+                "replacement.token-doubling",
+                "effect.token-tapped-attacking",
+            ],
+        ),
+        (
+            "offspring-copy-has-the-attack-trigger",
+            scenario(
+                2,
+                world(),
+                vec![
+                    white(6),
+                    CastOffspring(0),
+                    ResolveAll,
+                    put(1, 0),
+                    NextOwnTurn,
+                    ChooseMode(0),
+                    ChooseMode(0),
+                    Attack(vec![1]),
+                    ResolveAll,
+                ],
+            ),
+            vec!["effect.token-copy", "trigger.you-attack"],
+        ),
+    ]
+}
+
 /// Jetmir, Nexus of Revels: "Creatures you control get +1/+0 and have vigilance as long as you
 /// control three or more creatures. Creatures you control also get +1/+0 and have trample as
 /// long as you control six or more creatures. Creatures you control also get +1/+0 and have
@@ -2129,6 +2374,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::EnduringVitality => ("enduring-vitality", vitality_cases()),
         Shape::GreatHenge => ("the-great-henge", henge_cases()),
         Shape::Jetmir => ("jetmir", jetmir_cases()),
+        Shape::WarrenWarleader => ("warren-warleader", warren_cases()),
     };
     Some(
         cases
@@ -2375,6 +2621,51 @@ fn step(
         }
         EntStep::UnblockedDamage(index) => {
             let id = state.legacy_object_id(world[*index])?;
+            state.deal_unblocked_combat_damage(id, 1).err()
+        }
+        EntStep::CastOffspring(index) => state
+            .cast_permanent_paying_mana_with_offspring(world[*index], 0)
+            .err(),
+        EntStep::ChooseMode(mode) => {
+            state.mode_choices.push(crate::engine::ModeChoice {
+                mode: *mode,
+                targets: vec![],
+            });
+            None
+        }
+        EntStep::Attack(indexes) => {
+            let mut attackers = Vec::with_capacity(indexes.len());
+            for index in indexes {
+                attackers.push(state.legacy_object_id(world[*index])?);
+            }
+            state.attackers_declared(&attackers).err()
+        }
+        EntStep::ObserveTokenCopy(ordinal) => {
+            let card = state
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .copied()
+                .filter(|card| {
+                    state.game.is_token(*card) && !state.token_definitions.contains_key(card)
+                })
+                .nth(*ordinal)
+                .ok_or(EngineError::IllegalSelection)?;
+            let id = state.legacy_object_id(card)?;
+            *observed = Some(state.characteristics_for(&state.registered_sources(), id)?);
+            None
+        }
+        EntStep::TokenUnblockedDamage(ordinal) => {
+            let Some(card) = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .nth(*ordinal)
+            else {
+                return Ok(Some(EngineError::IllegalSelection));
+            };
+            let id = state.legacy_object_id(card)?;
             state.deal_unblocked_combat_damage(id, 1).err()
         }
         EntStep::ActivateOwn { index, ability } => {
@@ -3064,6 +3355,115 @@ mod tests {
         assert_eq!(springleaf_snapshot("uses-the-stack").stack_depth, 1);
     }
 
+    fn warren() -> CardDefinition {
+        crate::generated::warren_warleader::definition().clone()
+    }
+
+    fn warren_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = warren_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(&warren(), &case)
+    }
+
+    #[test]
+    fn warren_warleader_offspring_and_attack_modes() {
+        let card = warren();
+        card.validate().unwrap();
+        assert!(crate::ir::is_warren_warleader_card(&card));
+        let copies = |played: &Played| {
+            played
+                .state
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .filter(|card| {
+                    played.state.game.is_token(**card)
+                        && played.state.definitions[*card].name == "Warren Warleader"
+                })
+                .count()
+        };
+        // Offspring.
+        let played = play(&card, "cast-without-offspring-makes-no-copy");
+        assert_eq!((played.error.clone(), copies(&played)), (None, 0));
+        let played = play(&card, "cast-with-offspring-makes-a-one-one-copy");
+        assert_eq!((played.error.clone(), copies(&played)), (None, 1));
+        let copy = warren_snapshot("cast-with-offspring-makes-a-one-one-copy");
+        assert_eq!(
+            (copy.permanent_power, copy.permanent_toughness),
+            (Some(1), Some(1))
+        );
+        assert_eq!(
+            copy.permanent_subtypes,
+            vec![Subtype::Rabbit, Subtype::Named("KNIGHT".into())]
+        );
+        let original = warren_snapshot("cast-without-offspring-makes-no-copy");
+        assert_eq!(
+            (original.permanent_power, original.permanent_toughness),
+            (Some(4), Some(4))
+        );
+        let short = warren_snapshot("offspring-adds-two-to-the-cost");
+        assert!(short.activation_error.is_some());
+        assert_eq!(short.stack_depth, 0);
+        assert_eq!(
+            warren_snapshot("offspring-trigger-uses-the-stack").stack_depth,
+            1
+        );
+        let played = play(&card, "put-onto-battlefield-makes-no-copy");
+        assert_eq!((played.error.clone(), copies(&played)), (None, 0));
+        assert_eq!(
+            play(&card, "offspring-copy-under-a-doubler-fails-closed").error,
+            Some(EngineError::UnsupportedTokenCopy)
+        );
+        // Whenever you attack.
+        let played = play(&card, "rabbit-mode-creates-a-tapped-attacking-rabbit");
+        assert_eq!(played.error, None);
+        assert_eq!(played.tokens("Rabbit Token", 0), 1);
+        assert_eq!(played.life()[1], 39);
+        assert_eq!(played.state.attacking.len(), 2);
+        let rabbit = warren_snapshot("rabbit-mode-creates-a-tapped-attacking-rabbit");
+        assert_eq!(rabbit.tapped_count, 2);
+        for (id, power, toughness) in [
+            ("boost-mode-boosts-attacking-creatures", 3, 3),
+            ("boost-mode-skips-nonattacking-creatures", 2, 2),
+            ("boost-mode-boosts-the-warleader-when-it-attacks", 5, 5),
+            ("boost-ends-at-end-of-turn", 2, 2),
+        ] {
+            let snapshot = warren_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(
+                (snapshot.permanent_power, snapshot.permanent_toughness),
+                (Some(power), Some(toughness)),
+                "{id}"
+            );
+        }
+        let played = play(&card, "triggers-once-per-combat");
+        assert_eq!(
+            (played.error.clone(), played.tokens("Rabbit Token", 0)),
+            (None, 1)
+        );
+        let quiet = warren_snapshot("no-attackers-no-trigger");
+        assert_eq!((quiet.activation_error, quiet.stack_depth), (None, 0));
+        assert_eq!(
+            play(&card, "missing-mode-choice-fails-closed").error,
+            Some(EngineError::MissingModeChoice)
+        );
+        let opposing = warren_snapshot("opponents-attack-does-not-trigger");
+        assert_eq!((opposing.activation_error, opposing.stack_depth), (None, 0));
+        let played = play(&card, "parallel-lives-doubles-the-attacking-rabbit");
+        assert_eq!(
+            (played.error.clone(), played.tokens("Rabbit Token", 0)),
+            (None, 2)
+        );
+        assert_eq!(played.state.attacking.len(), 3);
+        let played = play(&card, "offspring-copy-has-the-attack-trigger");
+        assert_eq!(
+            (played.error.clone(), played.tokens("Rabbit Token", 0)),
+            (None, 2)
+        );
+    }
+
     fn jetmir() -> CardDefinition {
         crate::generated::jetmir_nexus_of_revels::definition().clone()
     }
@@ -3368,6 +3768,7 @@ mod tests {
     #[test]
     fn every_mutation_is_killed() {
         for card in [
+            warren(),
             jetmir(),
             henge(),
             vitality(),

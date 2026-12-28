@@ -207,7 +207,8 @@ pub enum TriggerEvent {
     /// "Whenever you attack" (XMage `AttacksWithCreaturesTriggeredAbility(effect, 1)`,
     /// `DECLARED_ATTACKERS`): the source's controller is the attacking player and declared at
     /// least one attacking creature. Triggers once per combat, no matter how many creatures
-    /// attack. Only valid in Cosmic Cube's shape (`is_cosmic_cube_card`).
+    /// attack. Only valid in Cosmic Cube's, Tyrranax Rex's, and Warren Warleader's shapes
+    /// (`is_cosmic_cube_card`, `is_tyrranax_rex_card`, `is_warren_warleader_card`).
     YouAttack,
     /// Ward's trigger (XMage `WardAbility`, `TARGETED`): the source permanent becomes the
     /// target of a spell or ability an opponent of its controller controls. Only valid in
@@ -487,6 +488,12 @@ pub enum Condition {
     /// is still that object. Only valid as the intervening-if of The One Ring's ETB trigger
     /// (`is_one_ring_protection_trigger`).
     SourceWasCast,
+    /// "If its offspring cost was paid" (XMage `OffspringCondition`: the source's spell carried
+    /// the offspring cost tag): the source permanent entered from a resolving spell whose
+    /// offspring cost was paid, and it is still that object. Paying a cost is a past event, so
+    /// once true as the trigger is queued it stays true on resolution. Only valid as the
+    /// intervening-if of Warren Warleader's offspring trigger (`is_warren_warleader_card`).
+    OffspringPaid,
     /// "If an opponent controls more lands than you" (XMage `OpponentControlsMoreCondition(
     /// StaticFilters.FILTER_LANDS)`): some opponent of the controller controls more permanents
     /// whose current card types include land than the controller does, counted at check time.
@@ -1252,6 +1259,39 @@ pub enum Effect {
     /// (`is_jetmir_card`).
     TieredControlledCreatureAnthem {
         step: u8,
+    },
+    /// Offspring `cost` (XMage `OffspringAbility(cost)`, CR 702.175a): an optional additional
+    /// cost of the source creature spell (`OptionalAdditionalCostImpl`, not repeatable). Paying
+    /// it as the spell is cast is recorded for the permanent it becomes; its "when this creature
+    /// enters, if its offspring cost was paid" trigger is the separate `Condition::OffspringPaid`
+    /// ability. A static marker that never resolves. Only valid in Warren Warleader's shape
+    /// (`is_warren_warleader_card`).
+    OffspringCost {
+        cost: Vec<ManaSymbol>,
+    },
+    /// Offspring's "create a 1/1 token copy of it" (XMage `OffspringEffect`:
+    /// `CreateTokenCopyTargetEffect` with base power and toughness 1/1 of the source permanent):
+    /// the trigger's controller creates one token copy of the source's copiable values (its
+    /// definition) whose base power and toughness are 1/1. A source that left the battlefield
+    /// would be read from its last known information, which is not modeled: that fails closed.
+    /// Only valid in Warren Warleader's shape (`is_warren_warleader_card`).
+    CreateOneOneTokenCopyOfSource,
+    /// "Create `amount` `token`s that are tapped and attacking" (XMage `CreateTokenEffect(token,
+    /// amount, true, true)`, CR 508.4): the tokens enter tapped and attacking (they were never
+    /// declared as attackers, so "whenever ... attacks" abilities don't trigger). Only valid in
+    /// Warren Warleader's "whenever you attack" first mode (`is_warren_warleader_card`).
+    CreateTokensTappedAndAttacking {
+        token: TokenDefinition,
+        amount: u16,
+    },
+    /// "Attacking creatures you control get +`power`/+`toughness` until end of turn" (XMage
+    /// `BoostControlledEffect(power, toughness, Duration.EndOfTurn,
+    /// StaticFilters.FILTER_ATTACKING_CREATURES)`): the affected set (creatures the controller
+    /// controls that are attacking) is fixed on resolution (CR 611.2c). Only valid in Warren
+    /// Warleader's "whenever you attack" second mode (`is_warren_warleader_card`).
+    BoostAttackingCreaturesYouControlUntilEndOfTurn {
+        power: i32,
+        toughness: i32,
     },
     /// "Put a +1/+1 counter on it" (The Great Henge: `AddCountersTargetEffect(P1P1)` with the
     /// target pointer set to the entered permanent): one +1/+1 counter on the permanent whose
@@ -2566,6 +2606,8 @@ impl CardDefinition {
                 && !jeskas_will_spell
                 && !modal_charm_spell
                 && !(is_harvestrite_host_trigger(ability) && is_harvestrite_host_card(self))
+                && !(ability.effects == [warren_warleader_attack_modes()]
+                    && is_warren_warleader_card(self))
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -4252,6 +4294,97 @@ pub fn is_jetmir_card(card: &CardDefinition) -> bool {
             anthem,
             &Effect::TieredControlledCreatureAnthem { step: 3 }
         ))
+}
+
+/// Warren Warleader: a nonlegendary {2}{W}{W} 4/4 Rabbit Knight creature whose abilities are
+/// exactly, in XMage's order, Offspring {2} (the static `OffspringCost` marker, then its
+/// controller-scoped "when this enters, if its offspring cost was paid, create a 1/1 token copy
+/// of it" trigger) and "Whenever you attack, choose one -- create a 1/1 white Rabbit creature
+/// token that's tapped and attacking; or attacking creatures you control get +1/+1 until end
+/// of turn."
+pub fn is_warren_warleader_card(card: &CardDefinition) -> bool {
+    let plain = |ability: &Ability| {
+        ability.activation_condition.is_none()
+            && ability.cost == Cost::None
+            && ability.targets.is_empty()
+    };
+    card.name == "Warren Warleader"
+        && card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Named("KNIGHT".into())]
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::White, ManaSymbol::White]
+        && card.power == 4
+        && card.toughness == 4
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [offspring, copy, attack]
+                if is_plain_static_ability(
+                    offspring,
+                    &Effect::OffspringCost {
+                        cost: vec![ManaSymbol::Generic(2)],
+                    },
+                )
+                    && copy.kind == AbilityKind::Triggered
+                    && plain(copy)
+                    && copy.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::EntersBattlefield,
+                            condition: Some(Condition::OffspringPaid),
+                            scope: TriggerScope::Controller,
+                        })
+                    && copy.effects == [Effect::CreateOneOneTokenCopyOfSource]
+                    && attack.kind == AbilityKind::Triggered
+                    && plain(attack)
+                    && attack.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::YouAttack,
+                            condition: None,
+                            scope: TriggerScope::Controller,
+                        })
+                    && attack.effects == [warren_warleader_attack_modes()]
+        )
+}
+
+/// Warren Warleader's "whenever you attack" modes, in XMage's order.
+pub fn warren_warleader_attack_modes() -> Effect {
+    Effect::Modal {
+        modes: vec![
+            AbilityMode {
+                targets: vec![],
+                effects: vec![Effect::CreateTokensTappedAndAttacking {
+                    token: TokenDefinition::rabbit(),
+                    amount: 1,
+                }],
+            },
+            AbilityMode {
+                targets: vec![],
+                effects: vec![Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn {
+                    power: 1,
+                    toughness: 1,
+                }],
+            },
+        ],
+    }
+}
+
+/// Whether the ability carries a part only Warren Warleader may have.
+pub fn is_warren_warleader_part(ability: &Ability) -> bool {
+    fn part(effect: &Effect) -> bool {
+        match effect {
+            Effect::OffspringCost { .. }
+            | Effect::CreateOneOneTokenCopyOfSource
+            | Effect::CreateTokensTappedAndAttacking { .. }
+            | Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn { .. } => true,
+            Effect::Modal { modes } => modes.iter().any(|mode| mode.effects.iter().any(part)),
+            _ => false,
+        }
+    }
+    ability.effects.iter().any(part)
+        || ability
+            .trigger
+            .as_ref()
+            .is_some_and(|trigger| trigger.condition == Some(Condition::OffspringPaid))
 }
 
 /// Whether the ability carries a part only Jetmir may have: its tiered anthem or any double
@@ -6773,6 +6906,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
     }
+    if is_warren_warleader_part(ability) && !is_warren_warleader_card(card) {
+        return Err("offspring costs and triggers, tapped-and-attacking tokens, and attacking-creature boosts require exactly Warren Warleader's card shape".into());
+    }
     if is_jetmir_part(ability) && !is_jetmir_card(card) {
         return Err("tiered controlled-creature anthems and double strike require exactly Jetmir, Nexus of Revels' card shape".into());
     }
@@ -8562,7 +8698,8 @@ fn validate_cube_rings_parts(card: &CardDefinition, ability: &Ability) -> Result
                 | Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. }
         )
     });
-    if cube_part && !is_cosmic_cube_card(card) && !is_tyrranax_rex_card(card) {
+    let warren_attack = event == Some(TriggerEvent::YouAttack) && is_warren_warleader_card(card);
+    if cube_part && !is_cosmic_cube_card(card) && !is_tyrranax_rex_card(card) && !warren_attack {
         return Err("ward, whenever-you-attack triggers, and look-and-cast-free require exactly Cosmic Cube's shape: an artifact with ward {N} and the look-at-six attack trigger".into());
     }
     let rings_part = event == Some(TriggerEvent::YouActivateNonManaAbility)

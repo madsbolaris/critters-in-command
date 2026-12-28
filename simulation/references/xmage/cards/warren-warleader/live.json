@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2db41bd54f5c1117b1e6980e3f03d965860d1c41dff521e2bd1d590d70e76776",
+  "adapter_source_sha256": "6b0a76fec094e40f52f77f8666812bbcc08125a9d1422af75d954b6507038828",
+  "prompt_sha256": "2d193b7f0edf03daeac4bc2873dc15ffec193878ec4ce53bdd365a5e28313e82",
+  "scenarios": {
+    "cast-without-offspring-makes-no-copy": {
+      "method": "castWithoutOffspringMakesNoCopy",
+      "status": "passed",
+      "semantics": [
+        "cast without paying offspring: Warren Warleader is a 4/4 and no token copy is created"
+      ]
+    },
+    "cast-with-offspring-makes-a-one-one-copy": {
+      "method": "castWithOffspringMakesOneOneCopy",
+      "status": "passed",
+      "semantics": [
+        "cast paying offspring {2} (six mana total): a 1/1 token copy of Warren Warleader is created and the original stays 4/4"
+      ]
+    },
+    "put-onto-battlefield-makes-no-copy": {
+      "method": "putOntoBattlefieldMakesNoCopy",
+      "status": "passed",
+      "semantics": [
+        "Warren Warleader that was not cast (put onto the battlefield by an effect) creates no token copy"
+      ]
+    },
+    "rabbit-mode-creates-tapped-attacking-rabbit": {
+      "method": "rabbitModeCreatesTappedAttackingRabbit",
+      "status": "passed",
+      "semantics": [
+        "whenever you attack, mode 1: a 1/1 white Rabbit token enters tapped and attacking and deals 1 combat damage"
+      ]
+    },
+    "boost-mode-boosts-attacking-creatures": {
+      "method": "boostModeBoostsAttackingCreatures",
+      "status": "passed",
+      "semantics": [
+        "mode 2: attacking creatures you control get +1/+1 until end of turn; a non-attacking creature is not boosted"
+      ]
+    },
+    "boost-ends-at-end-of-turn": {
+      "method": "boostEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the mode-2 boost ends at end of turn"
+      ]
+    },
+    "triggers-once-per-combat": {
+      "method": "triggersOncePerCombat",
+      "status": "passed",
+      "semantics": [
+        "attacking with two creatures triggers once: one Rabbit token"
+      ]
+    },
+    "offspring-copy-has-attack-trigger": {
+      "method": "offspringCopyHasAttackTrigger",
+      "status": "passed",
+      "semantics": [
+        "the offspring token copy also has the attack trigger: attacking makes two Rabbit tokens"
+      ]
+    },
+    "parallel-lives-doubles-attacking-rabbit": {
+      "method": "parallelLivesDoublesAttackingRabbit",
+      "status": "passed",
+      "semantics": [
+        "with Parallel Lives mode 1 creates two Rabbit tokens, both tapped and attacking"
+      ]
+    },
+    "opponent-attack-does-not-trigger": {
+      "method": "opponentAttackDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "an opponent attacking does not trigger Warren Warleader"
+      ]
+    }
+  }
+}

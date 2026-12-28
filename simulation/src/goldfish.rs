@@ -2693,6 +2693,7 @@ fn validate_runtime_condition(condition: &Condition, path: &str) -> Result<()> {
         | Condition::SourceIsNotToken
         | Condition::SourceWasCreature
         | Condition::SourceWasCast
+        | Condition::OffspringPaid
         | Condition::OpponentControlsMoreLands => {
             bail!("{path}: condition {condition:?} is unsupported")
         }
@@ -2901,6 +2902,10 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
         | Effect::GainLifePerControlledToken
         | Effect::CreateTokensEqualToSourcePower { .. }
+        | Effect::OffspringCost { .. }
+        | Effect::CreateOneOneTokenCopyOfSource
+        | Effect::CreateTokensTappedAndAttacking { .. }
+        | Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn { .. }
         | Effect::DealDamageToTargetPerControlledCreature => {
             bail!("{path}: effect {effect:?} is unsupported")
         }
@@ -8786,6 +8791,7 @@ fn activation_condition_holds(
         | Condition::SourceIsNotToken
         | Condition::SourceWasCreature
         | Condition::SourceWasCast
+        | Condition::OffspringPaid
         | Condition::OpponentControlsMoreLands => {
             bail!("unsupported activation condition reached runtime: {condition:?}")
         }

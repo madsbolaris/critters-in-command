@@ -660,6 +660,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
             || super::etali_saga::owns_ability(ability)
             || super::xcost::owns_ability(ability)
             || crate::ir::is_jacked_rabbit_card(card)
+            || crate::ir::is_warren_warleader_card(card)
         {
             continue;
         }

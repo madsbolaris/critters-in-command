@@ -243,3 +243,29 @@ real rule, count the card toward the compile, no waiver needed.
   - Removal cost: medium - split blocked combat damage into first-strike and
     regular steps (first strike is currently also fail-closed there), then wire
     the runtime combat loop to call both steps.
+
+- **Warren Warleader** (`references/xmage/cards/warren-warleader/`). Offspring
+  (CR 702.175) is modeled as an explicit cast entry point
+  `GameState::cast_permanent_paying_mana_with_offspring` (whether to pay is the
+  caller's policy) plus a per-object "offspring paid" record read by the ETB
+  trigger's intervening-if. Not an approximation; three paths fail closed:
+  the 1/1 token copy when the Warleader left the battlefield before the
+  trigger resolves (XMage copies its last known information;
+  `UnsupportedSourceLastKnownInformation`), the copy under a creature-token
+  doubler (Parallel Lives / Anointed Procession would make two copies; `create_token_copy` refuses multiplied card copies,
+  `UnsupportedTokenCopy`, shared with Second Harvest / For the Common Good),
+  and a Warleader whose definition is temporarily rewritten.
+  "Tapped and attacking" Rabbit tokens join `GameState::attacking`; which
+  defender they attack is chosen with the other attackers at block time.
+  - Location: `engine.rs` (`Effect::CreateOneOneTokenCopyOfSource`,
+    `Condition::OffspringPaid`); statics case
+    `warren-warleader-offspring-copy-under-a-doubler-fails-closed`. The
+    goldfish runtime fails closed on all four Warleader effects
+    (validate_runtime_effect) and on `Condition::OffspringPaid`.
+  - Skew: none silently; a game paying offspring with a doubler out stops
+    with an error.
+  - Size: Baylen runs two token doublers, so offspring + doubler is a
+    realistic line once the goldfish runtime supports this card.
+  - Removal cost: small-medium - let `create_token_copy` create
+    `token_multiplier` copies (one creation event, CR 111.1/614.1) and
+    re-verify Second Harvest / For the Common Good live cases under doublers.

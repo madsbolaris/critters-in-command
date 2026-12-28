@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 97,
-  "unsupported_cards": 3,
+  "supported_cards": 98,
+  "unsupported_cards": 2,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -6293,9 +6293,121 @@
     {
       "name": "Warren Warleader",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addMode is only mapped on a pending EntersBattlefieldTriggeredAbility draw variable: ability.addMode(new Mode(new BoostControlledEffect(\n                1, 1, Duration.EndOfTurn, StaticFilters.FILTER_ATTACKING_CREATURES\n        )))",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Warren Warleader",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          {
+            "Named": "KNIGHT"
+          }
+        ],
+        "power": 4,
+        "toughness": 4,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "OffspringCost": {
+                  "cost": [
+                    {
+                      "Generic": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EntersBattlefield",
+              "condition": "OffspringPaid",
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "CreateOneOneTokenCopyOfSource"
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "YouAttack",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Modal": {
+                  "modes": [
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "CreateTokensTappedAndAttacking": {
+                            "token": {
+                              "name": "Rabbit Token",
+                              "card_types": [
+                                "Creature"
+                              ],
+                              "subtypes": [
+                                {
+                                  "Named": "Rabbit"
+                                }
+                              ],
+                              "colors": [
+                                "White"
+                              ],
+                              "power": 1,
+                              "toughness": 1,
+                              "keywords": []
+                            },
+                            "amount": 1
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "targets": [],
+                      "effects": [
+                        {
+                          "BoostAttackingCreaturesYouControlUntilEndOfTurn": {
+                            "power": 1,
+                            "toughness": 1
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Windswept Heath",

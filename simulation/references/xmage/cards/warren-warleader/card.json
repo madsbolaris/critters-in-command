@@ -1,0 +1,12 @@
+{
+  "name": "Warren Warleader",
+  "slug": "warren-warleader",
+  "xmage_class": "WarrenWarleader",
+  "xmage_package": "mage.cards.w",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "2db41bd54f5c1117b1e6980e3f03d965860d1c41dff521e2bd1d590d70e76776",
+  "generated_module": "warren_warleader",
+  "adapter_class": "CicGeneratedWarrenWarleaderTest"
+}

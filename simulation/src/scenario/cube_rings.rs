@@ -170,7 +170,8 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
 
 /// True if a sibling scenario family must leave this card to `generate` here.
 pub(super) fn owns_card(card: &CardDefinition) -> bool {
-    card.abilities.iter().any(is_family_ability)
+    // Warren Warleader's "whenever you attack" modes belong to `statics`.
+    card.abilities.iter().any(is_family_ability) && !crate::ir::is_warren_warleader_card(card)
 }
 
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an

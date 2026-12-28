@@ -173,6 +173,7 @@ pub mod verdant_catacombs;
 pub mod vitalize;
 pub mod volcanic_island;
 pub mod voltaic_key;
+pub mod warren_warleader;
 pub mod watery_grave;
 pub mod wild_growth;
 pub mod windswept_heath;

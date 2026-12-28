@@ -514,6 +514,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(enduring_vitality_mutations(card));
     mutations.extend(the_great_henge_mutations(card));
     mutations.extend(jetmir_mutations(card));
+    mutations.extend(warren_warleader_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -807,6 +808,92 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     mutations
 }
 
+/// Behavioral mutations of Warren Warleader (`ir::is_warren_warleader_card`), each killed by the
+/// `statics` family's `warren-warleader-*` cases: the offspring cost and condition, the token
+/// copy, and the attack modes.
+pub fn warren_warleader_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_warren_warleader_card(card) {
+        return mutations;
+    }
+    let modes = |card: &mut CardDefinition| -> Vec<crate::ir::AbilityMode> {
+        match &card.abilities[2].effects[0] {
+            Effect::Modal { modes } => modes.clone(),
+            _ => unreachable!(),
+        }
+    };
+    behavioral(&mut mutations, card, "offspring {1}", |card| {
+        card.abilities[0].effects = vec![Effect::OffspringCost {
+            cost: vec![ManaSymbol::Generic(1)],
+        }];
+    });
+    behavioral(&mut mutations, card, "offspring {3}", |card| {
+        card.abilities[0].effects = vec![Effect::OffspringCost {
+            cost: vec![ManaSymbol::Generic(3)],
+        }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "copy without offspring paid",
+        |card| {
+            if let Some(trigger) = card.abilities[1].trigger.as_mut() {
+                trigger.condition = None;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "no offspring copy", |card| {
+        card.abilities[1].effects.clear();
+    });
+    behavioral(&mut mutations, card, "offspring makes a Rabbit", |card| {
+        card.abilities[1].effects = vec![Effect::CreateToken {
+            token: crate::ir::TokenDefinition::rabbit(),
+            amount: 1,
+        }];
+    });
+    behavioral(&mut mutations, card, "modes swapped", |card| {
+        let mut swapped = modes(card);
+        swapped.reverse();
+        card.abilities[2].effects = vec![Effect::Modal { modes: swapped }];
+    });
+    behavioral(&mut mutations, card, "rabbit not attacking", |card| {
+        let mut changed = modes(card);
+        changed[0].effects = vec![Effect::CreateToken {
+            token: crate::ir::TokenDefinition::rabbit(),
+            amount: 1,
+        }];
+        card.abilities[2].effects = vec![Effect::Modal { modes: changed }];
+    });
+    behavioral(&mut mutations, card, "two attacking rabbits", |card| {
+        let mut changed = modes(card);
+        changed[0].effects = vec![Effect::CreateTokensTappedAndAttacking {
+            token: crate::ir::TokenDefinition::rabbit(),
+            amount: 2,
+        }];
+        card.abilities[2].effects = vec![Effect::Modal { modes: changed }];
+    });
+    behavioral(&mut mutations, card, "boost +2/+2", |card| {
+        let mut changed = modes(card);
+        changed[1].effects = vec![Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn {
+            power: 2,
+            toughness: 2,
+        }];
+        card.abilities[2].effects = vec![Effect::Modal { modes: changed }];
+    });
+    behavioral(&mut mutations, card, "boost every creature", |card| {
+        let mut changed = modes(card);
+        changed[1].effects = vec![Effect::BoostControlledCreaturesUntilEndOfTurn {
+            power: 1,
+            toughness: 1,
+        }];
+        card.abilities[2].effects = vec![Effect::Modal { modes: changed }];
+    });
+    behavioral(&mut mutations, card, "no attack trigger", |card| {
+        card.abilities.truncate(2);
+    });
+    mutations
+}
+
 /// Behavioral mutations of Jetmir, Nexus of Revels (`ir::is_jetmir_card`), each killed by the
 /// `statics` family's `jetmir-*` cases: the tier size, the anthem removed, or replaced by a flat
 /// +1/+0.
@@ -1049,7 +1136,7 @@ pub fn jacked_rabbit_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "attack creates one Rabbit", |card| {
         card.abilities[2].effects = vec![Effect::CreateToken {
-            token: TokenDefinition::rabbit(),
+            token: crate::ir::TokenDefinition::rabbit(),
             amount: 1,
         }];
     });
