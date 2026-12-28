@@ -180,3 +180,29 @@ They do not change any policy decision or result hash. Their approximations are 
 - M8: columns marked "alive" average only the games still running.
 
 Open follow-up: a board-wipe recovery scenario mode for resilience.
+
+## Baylen compile: XMage oracle discrepancies (Dec 28, 2026)
+
+Not a simulator shortcut: the simulator follows the card's oracle text where the
+pinned XMage engine diverges. Mads's decision (Dec 27, 2026 18:35 GMT): keep the
+real rule, count the card toward the compile, no waiver needed.
+
+- **Parallel Lives** (`references/xmage/cards/parallel-lives/`). Oracle: "If an
+  effect would create one or more *creature* tokens under your control, it creates
+  twice that many of those tokens instead." Pinned XMage 9baa6fdd
+  `ParallelLives` adds `new CreateTwiceThatManyTokensEffect()`, whose
+  `applies` checks only `event.getPlayerId().equals(source.getControllerId())`
+  on `CREATE_TOKEN` and calls `multiplyTokens(2)` with no creature filter, so it
+  also doubles Food (Farmer Cotton) and other noncreature tokens.
+  - Location: simulator doubles creature tokens only (engine token-doubling
+    replacement); the live adapter (`adapter-guidance.md` "Scope") asserts only
+    creature-token counts and never a Food count, so the divergence is not
+    tested against XMage.
+  - Skew: XMage would create more noncreature tokens (Food, Treasure, Clue) than
+    the simulator under Parallel Lives. The simulator is rules-correct; versus
+    XMage it is lower by the noncreature tokens created while Parallel Lives is
+    out (Baylen: Farmer Cotton's X Food, any Food/Treasure maker).
+  - Size: small; Parallel Lives is one card and noncreature tokens feed only
+    Baylen's mana/food lines.
+  - Removal cost: none needed (simulator is correct). If upstream XMage adds the
+    creature filter, the adapter could add a Food-count assertion.

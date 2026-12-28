@@ -669,6 +669,10 @@ pub struct GameState {
     /// Pending mode choices for modal triggered abilities, consumed in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mode_choices: Vec<ModeChoice>,
+    /// Queued answers for repeated searches (`Effect::RepeatPreviousSearchIf`) while one
+    /// object resolves (`resolve_top_with_search_choices`); empty otherwise. Never serialized.
+    #[serde(skip)]
+    pub repeat_search_choices: Vec<LibrarySearchChoice>,
     /// The attacking creatures declared this turn (`attackers_declared`), until the turn ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attacking: Vec<ObjectId>,
@@ -767,6 +771,7 @@ impl GameState {
             registered_permanents: BTreeMap::new(),
             token_definitions: BTreeMap::new(),
             mode_choices: Vec::new(),
+            repeat_search_choices: Vec::new(),
             attacking: Vec::new(),
             color_choices: Vec::new(),
             creature_type_choices: Vec::new(),
@@ -5935,6 +5940,27 @@ impl GameState {
             // Metalcraft (XMage `MetalcraftCondition`, `containsControlled`): artifact
             // permanents the controller controls right now, read from current characteristics
             // (animation keeps the artifact type); the source counts only if it is one.
+            // XMage `OpponentControlsMoreCondition(FILTER_LANDS)`: lands each player controls
+            // now, from current characteristics; any opponent with more than the controller.
+            Condition::OpponentControlsMoreLands => {
+                let sources = self.registered_sources();
+                let mut lands = vec![0usize; self.players.len()];
+                for permanent in self.permanents.values() {
+                    if self
+                        .characteristics_for(&sources, permanent.id)?
+                        .card_types
+                        .contains(&CardType::Land)
+                        && let Some(count) = lands.get_mut(permanent.controller)
+                    {
+                        *count += 1;
+                    }
+                }
+                let own = lands.get(controller).copied().unwrap_or(0);
+                Ok(lands
+                    .iter()
+                    .enumerate()
+                    .any(|(player, count)| player != controller && *count > own))
+            }
             Condition::ControlsArtifactsAtLeast(count) => {
                 let sources = self.registered_sources();
                 let mut artifacts = 0usize;
@@ -6651,6 +6677,28 @@ impl GameState {
             None,
             None,
         )
+    }
+
+    /// Resolve the top object answering each of its library searches in order: the first
+    /// choice answers its first `SearchLibraryPut`, the rest answer each repeated search
+    /// (`Effect::RepeatPreviousSearchIf`, Claim Jumper). An empty list, or a choice left
+    /// unused, is `WrongSelectionCount`. Failure leaves the state unchanged.
+    pub fn resolve_top_with_search_choices(
+        &mut self,
+        mut choices: Vec<LibrarySearchChoice>,
+    ) -> Result<(), EngineError> {
+        if choices.is_empty() {
+            return Err(EngineError::WrongSelectionCount);
+        }
+        let first = choices.remove(0);
+        let mut next = self.clone();
+        next.repeat_search_choices = choices;
+        next.resolve_top_with_search_choice(None, first)?;
+        if !next.repeat_search_choices.is_empty() {
+            return Err(EngineError::WrongSelectionCount);
+        }
+        *self = next;
+        Ok(())
     }
 
     /// Resolve the top object, answering Commune with Dinosaurs' look-and-pick with `choice`.
@@ -9085,6 +9133,40 @@ impl GameState {
         Ok(())
     }
 
+    /// Resolve one `SearchLibraryPut` for `controller` answered by `choice` (the shared game
+    /// performs the search, entry, and shuffle; life and zone counts are synced back).
+    fn resolve_search_library_put(
+        &mut self,
+        controller: PlayerId,
+        effect: &Effect,
+        choice: LibrarySearchChoice,
+    ) -> Result<(), EngineError> {
+        if self.definitions.is_empty() && self.players.iter().any(|player| player.library_cards > 0)
+        {
+            return Err(EngineError::MissingDefinition);
+        }
+        self.game.turn.active_player = game::PlayerId::new(self.active_player as u32);
+        self.game.turn.number = u64::from(self.turn);
+        let player_id = game::PlayerId::new(controller as u32);
+        self.game
+            .player_mut(player_id)
+            .map_err(EngineError::Game)?
+            .life = self.players[controller].life;
+        let result = self
+            .game
+            .resolve_library_search(player_id, effect, &self.definitions, choice)
+            .map_err(EngineError::Game)?;
+        self.players[controller].life =
+            self.game.player(player_id).map_err(EngineError::Game)?.life;
+        self.sync_zone_counts()?;
+        self.events.push(Event::LibrarySearchResolved {
+            selected: result.selected,
+            revealed: result.revealed,
+            shuffled: result.shuffled,
+        });
+        Ok(())
+    }
+
     // Seven parameters: targets and each resolution choice are independent.
     #[allow(clippy::too_many_arguments)]
     fn apply_effects_inner(
@@ -9114,9 +9196,35 @@ impl GameState {
             },
             _ => None,
         };
+        // The latest `SearchLibraryPut` of this resolution and whether it was declined
+        // (`Effect::RepeatPreviousSearchIf`).
+        let mut previous_search: Option<(&Effect, bool)> = None;
         for effect in effects {
             match effect {
                 Effect::WinGame => self.win_game(controller)?,
+                Effect::RepeatPreviousSearchIf { condition } => {
+                    let Some((search, declined)) = previous_search else {
+                        return Err(EngineError::RepeatWithoutSearch);
+                    };
+                    if declined
+                        || !self.activation_condition_matches(
+                            condition,
+                            controller,
+                            Some(source_id),
+                        )?
+                    {
+                        continue;
+                    }
+                    let choice = if !self.repeat_search_choices.is_empty() {
+                        self.repeat_search_choices.remove(0)
+                    } else if search_choice == LibrarySearchChoice::FirstLegal {
+                        LibrarySearchChoice::FirstLegal
+                    } else {
+                        return Err(EngineError::MissingSearchChoice);
+                    };
+                    previous_search = Some((search, choice == LibrarySearchChoice::Decline));
+                    self.resolve_search_library_put(controller, search, choice)?;
+                }
                 Effect::UntapAllControlledCreatures => {
                     self.untap_all_controlled_creatures(controller)?
                 }
@@ -9310,35 +9418,8 @@ impl GameState {
                     }
                 }
                 Effect::SearchLibraryPut { .. } => {
-                    if self.definitions.is_empty()
-                        && self.players.iter().any(|player| player.library_cards > 0)
-                    {
-                        return Err(EngineError::MissingDefinition);
-                    }
-                    self.game.turn.active_player = game::PlayerId::new(self.active_player as u32);
-                    self.game.turn.number = u64::from(self.turn);
-                    let player_id = game::PlayerId::new(controller as u32);
-                    self.game
-                        .player_mut(player_id)
-                        .map_err(EngineError::Game)?
-                        .life = self.players[controller].life;
-                    let result = self
-                        .game
-                        .resolve_library_search(
-                            game::PlayerId::new(controller as u32),
-                            effect,
-                            &self.definitions,
-                            search_choice.clone(),
-                        )
-                        .map_err(EngineError::Game)?;
-                    self.players[controller].life =
-                        self.game.player(player_id).map_err(EngineError::Game)?.life;
-                    self.sync_zone_counts()?;
-                    self.events.push(Event::LibrarySearchResolved {
-                        selected: result.selected,
-                        revealed: result.revealed,
-                        shuffled: result.shuffled,
-                    });
+                    previous_search = Some((effect, search_choice == LibrarySearchChoice::Decline));
+                    self.resolve_search_library_put(controller, effect, search_choice.clone())?;
                 }
                 Effect::AddManaAnyColor { amount } => {
                     let color = mana_choice.ok_or(EngineError::MissingManaChoice)?;
@@ -11884,6 +11965,8 @@ fn turn_condition_matches(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
+    /// `Effect::RepeatPreviousSearchIf` with no earlier search in the same resolution.
+    RepeatWithoutSearch,
     /// A spell with an additional sacrifice cost was cast without choosing what to sacrifice
     /// (`cast_spell_sacrificing`).
     MissingSacrificeChoice,

@@ -160,6 +160,18 @@ const PRAIRIE_IMPORTS: &[&str] = &[
 /// colorless)`, so `Mana(1, 0, 0, 0, 1, 0, 0, 0)` is {W}{G}, for a `{1}` activation cost.
 const PRAIRIE_MARKER: &str = r#"new SimpleManaAbility(Zone.BATTLEFIELD, new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>("{1}"))"#;
 
+const BASTION_IMPORTS: &[&str] = &[
+    "mage.Mana",
+    "mage.abilities.costs.common.TapSourceCost",
+    "mage.abilities.costs.mana.ManaCostsImpl",
+    "mage.abilities.mana.ColorlessManaAbility",
+    "mage.abilities.mana.SimpleManaAbility",
+    "mage.constants.Zone",
+];
+
+/// Wooded Bastion's marker: a `{G/W}` hybrid mana-ability cost.
+const BASTION_MARKER: &str = r#"new ManaCostsImpl<>("{G/W}")"#;
+
 const MONUMENT_IMPORTS: &[&str] = &[
     "mage.abilities.common.SimpleStaticAbility",
     "mage.abilities.common.SpellCastControllerTriggeredAbility",
@@ -208,6 +220,20 @@ const PRAIRIE_STATEMENTS: &[&str] = &[
     "this.addAbility($V)",
 ];
 
+const BASTION_STATEMENTS: &[&str] = &[
+    r#"super(ownerId, setInfo, new CardType[]{CardType.LAND}, "")"#,
+    "this.addAbility(new ColorlessManaAbility())",
+    r#"SimpleManaAbility $V = new SimpleManaAbility(Zone.BATTLEFIELD, Mana.GreenMana(2), new ManaCostsImpl<>("{G/W}"))"#,
+    "$V.addCost(new TapSourceCost())",
+    "this.addAbility($V)",
+    r#"$V = new SimpleManaAbility(Zone.BATTLEFIELD, new Mana(1, 0, 0, 0, 1, 0, 0, 0), new ManaCostsImpl<>("{G/W}"))"#,
+    "$V.addCost(new TapSourceCost())",
+    "this.addAbility($V)",
+    r#"$V = new SimpleManaAbility(Zone.BATTLEFIELD, Mana.WhiteMana(2), new ManaCostsImpl<>("{G/W}"))"#,
+    "$V.addCost(new TapSourceCost())",
+    "this.addAbility($V)",
+];
+
 const MONUMENT_STATEMENTS: &[&str] = &[
     r#"super(ownerId, setInfo, new CardType[]{CardType.ARTIFACT}, "{5}")"#,
     "this.supertype.add(SuperType.LEGENDARY)",
@@ -222,6 +248,7 @@ enum Shape {
     Horizon,
     Pool,
     Prairie,
+    Bastion,
     Monument,
 }
 
@@ -263,6 +290,7 @@ pub fn extract_lands_family(
         ("AnyColorLandsProduceManaAbility", Shape::Horizon),
         (FORSAKEN_MONUMENT_TRIGGER_NAME, Shape::Monument),
         (PRAIRIE_MARKER, Shape::Prairie),
+        (BASTION_MARKER, Shape::Bastion),
     ];
     let claimed: Vec<Shape> = markers
         .iter()
@@ -284,6 +312,7 @@ pub fn extract_lands_family(
         Shape::Horizon => HORIZON_STATEMENTS,
         Shape::Pool => POOL_STATEMENTS,
         Shape::Prairie => PRAIRIE_STATEMENTS,
+        Shape::Bastion => BASTION_STATEMENTS,
         Shape::Monument => MONUMENT_STATEMENTS,
     };
     let statements = split_statements(&body)?;
@@ -317,6 +346,7 @@ pub fn extract_lands_family(
         Shape::Horizon => (HORIZON_IMPORTS, 1),
         Shape::Pool => (POOL_IMPORTS, 1),
         Shape::Prairie => (PRAIRIE_IMPORTS, 1),
+        Shape::Bastion => (BASTION_IMPORTS, 1),
         Shape::Monument => (MONUMENT_IMPORTS, 2),
     };
     for import in imports {
@@ -467,6 +497,34 @@ pub fn extract_lands_family(
                 bail!("unmapped Sungrass Prairie card shape");
             }
         }
+        Shape::Bastion => {
+            if !members.is_empty() {
+                bail!("unmapped Wooded Bastion class members before its constructor");
+            }
+            let mut abilities = vec![ability(
+                AbilityKind::Mana,
+                Cost::TapSource,
+                vec![Effect::AddMana {
+                    mana: ManaSymbol::Colorless,
+                    amount: 1,
+                }],
+            )];
+            abilities.extend(crate::ir::wooded_bastion_filter_abilities());
+            card.abilities = abilities;
+            mapped.extend(
+                [
+                    "ColorlessManaAbility",
+                    "SimpleManaAbility",
+                    "Mana",
+                    "ManaCostsImpl",
+                    "TapSourceCost",
+                ]
+                .map(str::to_owned),
+            );
+            if !crate::ir::is_wooded_bastion_card(&card) {
+                bail!("unmapped Wooded Bastion card shape");
+            }
+        }
         Shape::Monument => {
             if members != java_tokens(MONUMENT_MEMBERS)? {
                 bail!(
@@ -537,6 +595,35 @@ mod tests {
 
     fn prairie(source: &str) -> Result<crate::xmage::Extraction> {
         crate::xmage::extract_card(source, "Sungrass Prairie", "SungrassPrairie")
+    }
+
+    #[test]
+    fn wooded_bastion_extracts_exactly_and_near_misses_fail_closed() {
+        let source = include_str!("../references/xmage/cards/wooded-bastion/source.java");
+        let card = crate::xmage::extract_card(source, "Wooded Bastion", "WoodedBastion")
+            .expect("extracts")
+            .card;
+        assert!(crate::ir::is_wooded_bastion_card(&card));
+        assert_eq!(card, *crate::generated::wooded_bastion::definition());
+        for (from, to) in [
+            ("Mana.GreenMana(2)", "Mana.GreenMana(3)"),
+            (
+                "Mana.WhiteMana(2), new ManaCostsImpl<>(\"{G/W}\")",
+                "Mana.WhiteMana(2), new ManaCostsImpl<>(\"{G/U}\")",
+            ),
+            (
+                "new Mana(1, 0, 0, 0, 1, 0, 0, 0)",
+                "new Mana(0, 0, 0, 0, 2, 0, 0, 0)",
+            ),
+            ("this.addAbility(new ColorlessManaAbility());", ""),
+        ] {
+            assert!(source.contains(from), "{from}");
+            let mutated = source.replacen(from, to, 1);
+            assert!(
+                crate::xmage::extract_card(&mutated, "Wooded Bastion", "WoodedBastion").is_err(),
+                "{from} -> {to} must fail closed"
+            );
+        }
     }
 
     #[test]

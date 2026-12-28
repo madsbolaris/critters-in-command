@@ -504,6 +504,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(cabaretti_charm_mutations(card));
     mutations.extend(pawpatch_formation_mutations(card));
     mutations.extend(crop_rotation_mutations(card));
+    mutations.extend(claim_jumper_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -623,6 +624,121 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Claim Jumper (`ir::is_claim_jumper_card`), each killed by the
+/// `entered` family's `jumper-*` cases: the intervening-if or the repeat's condition dropped or
+/// swapped, the repeat dropped or doubled, the first search no longer optional, and the
+/// search's subtype, tapped state, destination, or maximum changed.
+pub fn claim_jumper_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_claim_jumper_card(card) {
+        return mutations;
+    }
+    fn search(card: &mut CardDefinition) -> &mut Effect {
+        &mut card.abilities[1].effects[0]
+    }
+    let repeat = |condition: crate::ir::Condition| Effect::RepeatPreviousSearchIf { condition };
+    behavioral(&mut mutations, card, "no intervening-if", |card| {
+        if let Some(trigger) = &mut card.abilities[1].trigger {
+            trigger.condition = None;
+        }
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "intervening-if is your turn instead",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[1].trigger {
+                trigger.condition = Some(crate::ir::Condition::YourTurn);
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "no repeat", |card| {
+        card.abilities[1].effects.truncate(1);
+    });
+    behavioral(&mut mutations, card, "unconditional repeat", |card| {
+        card.abilities[1].effects[1] = repeat(crate::ir::Condition::YourTurn);
+    });
+    behavioral(&mut mutations, card, "repeats twice", |card| {
+        card.abilities[1]
+            .effects
+            .push(repeat(crate::ir::Condition::OpponentControlsMoreLands));
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "second search is a plain copy",
+        |card| {
+            let first = search(card).clone();
+            card.abilities[1].effects[1] = first;
+        },
+    );
+    behavioral(&mut mutations, card, "no search", |card| {
+        card.abilities[1].effects.clear();
+    });
+    behavioral(&mut mutations, card, "search not optional", |card| {
+        if let Effect::SearchLibraryPut { optional, .. } = search(card) {
+            *optional = false;
+        }
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "fetched Plains enters untapped",
+        |card| {
+            if let Effect::SearchLibraryPut { tapped, .. } = search(card) {
+                *tapped = false;
+            }
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "fetched Plains goes to hand",
+        |card| {
+            if let Effect::SearchLibraryPut { destination, .. } = search(card) {
+                *destination = crate::ir::Zone::Hand;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "searches for a Forest", |card| {
+        if let Effect::SearchLibraryPut { filter, .. } = search(card) {
+            filter.subtypes_any = vec![crate::ir::Subtype::Forest];
+        }
+    });
+    behavioral(&mut mutations, card, "searches for any land", |card| {
+        if let Effect::SearchLibraryPut { filter, .. } = search(card) {
+            filter.subtypes_any.clear();
+            filter.card_types = vec![CardType::Land];
+        }
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "searches for a basic Plains",
+        |card| {
+            if let Effect::SearchLibraryPut { filter, .. } = search(card) {
+                filter.basic = Some(true);
+            }
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "fetches two Plains each time",
+        |card| {
+            if let Effect::SearchLibraryPut { maximum, .. } = search(card) {
+                *maximum = 2;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "triggers on dying instead", |card| {
+        if let Some(trigger) = &mut card.abilities[1].trigger {
+            trigger.event = crate::ir::TriggerEvent::Dies;
+        }
     });
     mutations
 }
@@ -3164,6 +3280,60 @@ pub fn lands_family_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
         edits
     } else if crate::ir::is_horizon_canopy_card(card) {
         draw_edits()
+    } else if crate::ir::is_wooded_bastion_card(card) {
+        fn filter_cost(card: &mut CardDefinition, index: usize, mana: Vec<ManaSymbol>) {
+            card.abilities[index].cost = Cost::Composite(vec![Cost::Mana(mana), Cost::TapSource]);
+        }
+        vec![
+            ("the colorless ability is gone", |card| {
+                card.abilities.remove(0);
+            }),
+            ("the colorless ability makes green", |card| {
+                card.abilities[0].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 1,
+                }];
+            }),
+            ("the green-green filter costs {G}", |card| {
+                filter_cost(card, 1, vec![ManaSymbol::Green])
+            }),
+            ("the green-white filter costs {W}", |card| {
+                filter_cost(card, 2, vec![ManaSymbol::White])
+            }),
+            ("the white-white filter costs {1}", |card| {
+                filter_cost(card, 3, vec![ManaSymbol::Generic(1)])
+            }),
+            ("the green-green filter costs nothing but {T}", |card| {
+                card.abilities[1].cost = Cost::TapSource;
+            }),
+            ("the green-white filter doesn't tap", |card| {
+                card.abilities[2].cost = Cost::Mana(vec![ManaSymbol::HybridGreenWhite]);
+            }),
+            ("the green-green filter makes three", |card| {
+                card.abilities[1].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 3,
+                }];
+            }),
+            ("the green-white filter makes green-green", |card| {
+                card.abilities[2].effects = vec![E::AddMana {
+                    mana: ManaSymbol::Green,
+                    amount: 2,
+                }];
+            }),
+            ("the white-white filter makes one white", |card| {
+                card.abilities[3].effects = vec![E::AddMana {
+                    mana: ManaSymbol::White,
+                    amount: 1,
+                }];
+            }),
+            ("the white-white filter is gone", |card| {
+                card.abilities.remove(3);
+            }),
+            ("the filters are reordered", |card| {
+                card.abilities.swap(1, 3);
+            }),
+        ]
     } else if crate::ir::is_sungrass_prairie_card(card) {
         vec![
             ("the mana ability costs {2}", |card| {

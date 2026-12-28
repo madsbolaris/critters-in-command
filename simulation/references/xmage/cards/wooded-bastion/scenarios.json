@@ -1,0 +1,80 @@
+{
+  "card": "Wooded Bastion",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "colorless",
+      "method": "tapsForColorless",
+      "semantics": [
+        "{T}: Add {C}: one activation adds exactly one colorless mana"
+      ]
+    },
+    {
+      "id": "white-pays-green-green",
+      "method": "whitePaysForGreenGreen",
+      "semantics": [
+        "{G/W}, {T}: Add {G}{G}: the hybrid cost is paid by white mana from a Plains",
+        "exactly two green remain and no white"
+      ]
+    },
+    {
+      "id": "green-pays-green-white",
+      "method": "greenPaysForGreenWhite",
+      "semantics": [
+        "{G/W}, {T}: Add {G}{W}: the hybrid cost is paid by green mana from a Forest",
+        "exactly one green and one white remain"
+      ]
+    },
+    {
+      "id": "green-pays-white-white",
+      "method": "greenPaysForWhiteWhite",
+      "semantics": [
+        "{G/W}, {T}: Add {W}{W}: the hybrid cost is paid by green mana",
+        "exactly two white remain and no green"
+      ]
+    },
+    {
+      "id": "red-cannot-pay",
+      "method": "redCannotPayHybrid",
+      "semantics": [
+        "with only a Mountain as another source, a {G}{G} creature spell is not castable: red cannot pay {G/W}, so the Bastion adds only {C}"
+      ]
+    },
+    {
+      "id": "colorless-cannot-pay",
+      "method": "colorlessCannotPayHybrid",
+      "semantics": [
+        "with only Wastes as another source, a {G}{G} creature spell is not castable: colorless cannot pay {G/W}"
+      ]
+    },
+    {
+      "id": "no-mana",
+      "method": "cannotFilterWithoutMana",
+      "semantics": [
+        "with no other mana source a {G}{G} creature spell is not castable: the Bastion cannot pay its own {G/W} and tap"
+      ]
+    },
+    {
+      "id": "tapped",
+      "method": "filterTapsTheBastion",
+      "semantics": [
+        "the {T} cost: activating a filter ability taps the Bastion (and the Forest that paid {G/W})"
+      ]
+    },
+    {
+      "id": "cast-spell",
+      "method": "filteredManaCastsWhiteWhiteSpell",
+      "semantics": [
+        "a Forest's green pays {G/W} and the {W}{W} pays a {W}{W} spell",
+        "mana abilities do not use the stack"
+      ]
+    },
+    {
+      "id": "opponent",
+      "method": "opponentsBastionNotPlayable",
+      "semantics": [
+        "only the controller can activate it: A, with one Forest, cannot cast a {G}{G} spell using B's Bastion"
+      ]
+    }
+  ]
+}

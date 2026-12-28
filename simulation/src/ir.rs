@@ -438,6 +438,11 @@ pub enum Condition {
     /// is still that object. Only valid as the intervening-if of The One Ring's ETB trigger
     /// (`is_one_ring_protection_trigger`).
     SourceWasCast,
+    /// "If an opponent controls more lands than you" (XMage `OpponentControlsMoreCondition(
+    /// StaticFilters.FILTER_LANDS)`): some opponent of the controller controls more permanents
+    /// whose current card types include land than the controller does, counted at check time.
+    /// Only valid in Claim Jumper's ETB trigger (`is_claim_jumper_trigger`).
+    OpponentControlsMoreLands,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -472,6 +477,17 @@ pub enum Effect {
     DestroyAll {
         filter: PermanentFilter,
         no_regen: bool,
+    },
+    /// "Then if <condition>, repeat this process once." (Claim Jumper: XMage
+    /// `ConditionalOneShotEffect(SearchLibraryPutInPlayEffect(target, true, false, true),
+    /// condition)`): if the ability's preceding `SearchLibraryPut` was not declined (an optional
+    /// search declined, or the whole optional trigger declined, does nothing more) and
+    /// `condition` holds now, perform that same search again, which may itself be declined.
+    /// The repeat is answered by the next queued search choice
+    /// (`GameState::resolve_top_with_search_choices`), or by first-legal when the whole
+    /// resolution is first-legal. Only valid in Claim Jumper's ETB trigger.
+    RepeatPreviousSearchIf {
+        condition: Condition,
     },
     SearchLibraryPut {
         filter: SearchLibraryFilter,
@@ -2024,8 +2040,15 @@ impl CardDefinition {
             if mentions_x {
                 return Err("{X} and X-dependent effects are only valid inside Finale of Devastation's, Subterranean Tremors', or the X-token spell shape".into());
             }
-            if ability_mentions_hybrid(ability) {
-                return Err("hybrid {G/W} mana is only valid in a card's printed mana cost".into());
+            if ability_mentions_hybrid(ability)
+                && !(is_wooded_bastion_filter_ability(ability) && is_wooded_bastion_card(self))
+            {
+                return Err("hybrid {G/W} mana is only valid in a card's printed mana cost or Wooded Bastion's filter mana abilities".into());
+            }
+            if ability_mentions_claim_jumper_parts(ability)
+                && !(is_claim_jumper_trigger(ability) && is_claim_jumper_card(self))
+            {
+                return Err("the opponent-controls-more-lands condition and the repeated search are only valid in Claim Jumper's ETB trigger".into());
             }
         }
         for ability in &self.abilities {
@@ -4386,6 +4409,61 @@ pub fn is_sungrass_prairie_mana_ability(ability: &Ability) -> bool {
                     amount: 1,
                 },
             ]
+}
+
+/// Wooded Bastion's filter mana abilities, in printed order: `{G/W}, {T}: Add {G}{G}`,
+/// `{G}{W}`, or `{W}{W}` (XMage three `SimpleManaAbility(Zone.BATTLEFIELD, <mana>, new
+/// ManaCostsImpl<>("{G/W}"))`, each with an added `TapSourceCost`): the hybrid activation cost
+/// is paid from the pool with green or white mana as the ability is activated.
+pub fn wooded_bastion_filter_abilities() -> [Ability; 3] {
+    let filter = |effects: Vec<Effect>| Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::Composite(vec![
+            Cost::Mana(vec![ManaSymbol::HybridGreenWhite]),
+            Cost::TapSource,
+        ]),
+        targets: vec![],
+        effects,
+    };
+    let add = |mana: ManaSymbol, amount: u8| Effect::AddMana { mana, amount };
+    [
+        filter(vec![add(ManaSymbol::Green, 2)]),
+        filter(vec![add(ManaSymbol::Green, 1), add(ManaSymbol::White, 1)]),
+        filter(vec![add(ManaSymbol::White, 2)]),
+    ]
+}
+
+/// One of `wooded_bastion_filter_abilities`.
+pub fn is_wooded_bastion_filter_ability(ability: &Ability) -> bool {
+    wooded_bastion_filter_abilities().contains(ability)
+}
+
+/// Wooded Bastion: a supertype-less, subtype-less land whose abilities are `{T}: Add {C}.`
+/// then `wooded_bastion_filter_abilities` in order.
+pub fn is_wooded_bastion_card(card: &CardDefinition) -> bool {
+    let [colorless, filters @ ..] = card.abilities.as_slice() else {
+        return false;
+    };
+    card.card_types == [CardType::Land]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost.is_empty()
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && colorless.kind == AbilityKind::Mana
+        && colorless.trigger.is_none()
+        && colorless.activation_condition.is_none()
+        && colorless.cost == Cost::TapSource
+        && colorless.targets.is_empty()
+        && colorless.effects
+            == [Effect::AddMana {
+                mana: ManaSymbol::Colorless,
+                amount: 1,
+            }]
+        && filters == wooded_bastion_filter_abilities()
 }
 
 /// Sungrass Prairie: a supertype-less, subtype-less land whose only ability is
@@ -6867,6 +6945,80 @@ pub fn is_etb_tokens_creature_card(card: &CardDefinition) -> bool {
     card.card_types == [CardType::Creature]
         && card.other_face.is_none()
         && matches!(card.abilities.as_slice(), [ability] if is_etb_creature_tokens_trigger(ability))
+}
+
+/// The ability mentions `Condition::OpponentControlsMoreLands` or
+/// `Effect::RepeatPreviousSearchIf` anywhere (scanned from the whole ability so every nested
+/// condition, cost, and effect shape is covered).
+fn ability_mentions_claim_jumper_parts(ability: &Ability) -> bool {
+    let text = format!("{ability:?}");
+    text.contains("OpponentControlsMoreLands") || text.contains("RepeatPreviousSearchIf")
+}
+
+/// Claim Jumper's Plains search: XMage `SearchLibraryPutInPlayEffect(new
+/// TargetCardInLibrary(filter), true)` with `filter = new FilterCard("Plains card")` +
+/// `SubType.PLAINS.getPredicate()` (any card with the Plains subtype): one card, failing to find
+/// is legal, onto the battlefield tapped under its controller's control, not revealed, then
+/// shuffle. `optional` is the optional trigger's "you may" for the first search (declining it
+/// declines the whole ability, so nothing is shuffled) and the repeat's own optional flag.
+pub fn claim_jumper_plains_search() -> Effect {
+    Effect::SearchLibraryPut {
+        filter: SearchLibraryFilter {
+            card_types: vec![],
+            subtypes_any: vec![Subtype::Named("Plains".into())],
+            basic: None,
+        },
+        minimum: 1,
+        maximum: 1,
+        optional: true,
+        fail_to_find: true,
+        tapped: true,
+        reveal: false,
+        shuffle: true,
+        library_owner: AffectedPlayer::Controller,
+        destination: Zone::Battlefield,
+        destination_controller: AffectedPlayer::Controller,
+    }
+}
+
+/// Claim Jumper's "When Claim Jumper enters, if an opponent controls more lands than you, you
+/// may search your library for a Plains card and put it onto the battlefield tapped. Then if
+/// an opponent controls more lands than you, repeat this process once. If you search your
+/// library this way, shuffle.": a controller-scoped ETB trigger with that intervening-if, no
+/// cost or targets, whose effects are the optional Plains search then
+/// `RepeatPreviousSearchIf` with the same condition.
+pub fn is_claim_jumper_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::EntersBattlefield,
+                condition: Some(Condition::OpponentControlsMoreLands),
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets.is_empty()
+        && ability.effects
+            == [
+                claim_jumper_plains_search(),
+                Effect::RepeatPreviousSearchIf {
+                    condition: Condition::OpponentControlsMoreLands,
+                },
+            ]
+}
+
+/// Claim Jumper: a creature whose abilities are vigilance then `is_claim_jumper_trigger`.
+pub fn is_claim_jumper_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [vigilance, trigger]
+                if is_plain_static_ability(
+                    vigilance,
+                    &Effect::StaticSourceKeyword { keyword: Keyword::Vigilance },
+                ) && is_claim_jumper_trigger(trigger)
+        )
 }
 
 /// One of Belbe's Portal, Moonsilver Key, or Mystic Forge.

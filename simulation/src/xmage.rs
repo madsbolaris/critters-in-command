@@ -849,12 +849,85 @@ fn extract_shockland(
     Ok(Some((card, mapped)))
 }
 
+/// Claim Jumper ({2}{W} 3/3 Rabbit Mercenary) at the pinned commit, claimed only with its
+/// exact source (SHA-256): `VigilanceAbility.getInstance()` and
+/// `EntersBattlefieldTriggeredAbility(new SearchLibraryPutInPlayEffect(new
+/// TargetCardInLibrary(filter), true), true).withInterveningIf(condition)` plus
+/// `addEffect(new ConditionalOneShotEffect(new SearchLibraryPutInPlayEffect(new
+/// TargetCardInLibrary(filter), true, false, true), condition, ...))`, where `filter` is
+/// `FilterCard("Plains card")` + `SubType.PLAINS.getPredicate()` and `condition` is
+/// `OpponentControlsMoreCondition(StaticFilters.FILTER_LANDS)` (`ir::is_claim_jumper_card`).
+/// XMage shuffles after each search; so does the IR (the shuffle is part of each search).
+fn extract_claim_jumper(
+    source: &str,
+    canonical_name: &str,
+    characteristics: &CardDefinition,
+) -> Result<(CardDefinition, BTreeSet<String>)> {
+    if canonical_name != "Claim Jumper" {
+        bail!("ClaimJumper class claimed for {canonical_name}");
+    }
+    verify_pinned_source(
+        source,
+        "6e799748d3b943ac2548cd8e943238e37db935aa6c0302b57b3b0b20efa0e4ce",
+    )?;
+    let mut card = characteristics.clone();
+    card.abilities = vec![
+        Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::StaticSourceKeyword {
+                keyword: crate::ir::Keyword::Vigilance,
+            }],
+        },
+        Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(crate::ir::Trigger {
+                event: crate::ir::TriggerEvent::EntersBattlefield,
+                condition: Some(crate::ir::Condition::OpponentControlsMoreLands),
+                scope: crate::ir::TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![
+                crate::ir::claim_jumper_plains_search(),
+                Effect::RepeatPreviousSearchIf {
+                    condition: crate::ir::Condition::OpponentControlsMoreLands,
+                },
+            ],
+        },
+    ];
+    if !crate::ir::is_claim_jumper_card(&card) {
+        bail!("Claim Jumper's characteristics differ from its pinned shape");
+    }
+    let mapped = [
+        "MageInt",
+        "VigilanceAbility",
+        "EntersBattlefieldTriggeredAbility",
+        "SearchLibraryPutInPlayEffect",
+        "TargetCardInLibrary",
+        "FilterCard",
+        "OpponentControlsMoreCondition",
+        "ConditionalOneShotEffect",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    Ok((card, mapped))
+}
+
 fn extract_library_search(
     source: &str,
     canonical_name: &str,
     class: &str,
     characteristics: &CardDefinition,
 ) -> Result<Option<(CardDefinition, BTreeSet<String>)>> {
+    if class == "ClaimJumper" {
+        return extract_claim_jumper(source, canonical_name, characteristics).map(Some);
+    }
     let (name, template, hash, filter, tapped, filter_constructor) = match class {
         "NaturesLore" => (
             "Nature's Lore",

@@ -1,0 +1,56 @@
+{
+  "card": "Claim Jumper",
+  "required_scenarios": [
+    {
+      "id": "fetches-two-plains-when-far-behind",
+      "method": "fetchesTwoPlainsWhenFarBehind",
+      "semantics": [
+        "Claim Jumper is cast with A's three Plains while B controls five Forests: the intervening-if holds",
+        "A accepts: a Plains from A's library enters tapped (A now 4 lands)",
+        "B still controls more lands, so A searches again: a second Plains enters tapped (A now 5)",
+        "all five of A's Plains are tapped; one Plains is left in A's library"
+      ]
+    },
+    {
+      "id": "fetches-one-plains-when-one-behind",
+      "method": "fetchesOnePlainsWhenOneBehind",
+      "semantics": [
+        "A controls 3 lands, B controls 4 when Claim Jumper enters",
+        "the first search puts a Plains onto the battlefield tapped (A now 4 lands)",
+        "B no longer controls more lands: there is no second search",
+        "exactly one Plains left A's library"
+      ]
+    },
+    {
+      "id": "no-trigger-when-not-behind",
+      "method": "noTriggerWhenEqualLands",
+      "semantics": [
+        "A and B control the same number of lands (3 each): the intervening-if is false and the ability does not trigger",
+        "no Plains leaves A's library"
+      ]
+    },
+    {
+      "id": "decline-first-search",
+      "method": "declineDoesNothing",
+      "semantics": [
+        "A declines the optional ability while B controls five Forests: no Plains is searched for at all"
+      ]
+    },
+    {
+      "id": "decline-second-search",
+      "method": "declineSecondSearch",
+      "semantics": [
+        "B controls five Forests: A accepts the first search (one Plains enters tapped) and declines the optional second search",
+        "exactly one Plains left A's library"
+      ]
+    },
+    {
+      "id": "vigilance",
+      "method": "hasVigilance",
+      "semantics": [
+        "Claim Jumper has vigilance: it attacks without tapping and deals 3 combat damage"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

@@ -141,6 +141,7 @@ enum Shape {
     Canopy,
     Pool,
     Prairie,
+    Bastion,
     Monument,
 }
 
@@ -148,6 +149,7 @@ enum Shape {
 pub(super) fn owns_ability(ability: &Ability) -> bool {
     crate::ir::is_lands_family_part(ability)
         || crate::ir::is_sungrass_prairie_mana_ability(ability)
+        || crate::ir::is_wooded_bastion_filter_ability(ability)
         || crate::ir::is_horizon_put_land_ability(ability)
         || crate::ir::is_horizon_draw_ability(ability)
 }
@@ -172,6 +174,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_sungrass_prairie_card(card) {
         return Some(Some(Shape::Prairie));
+    }
+    if crate::ir::is_wooded_bastion_card(card) {
+        return Some(Some(Shape::Bastion));
     }
     if crate::ir::is_forsaken_monument_card(card) {
         return Some(Some(Shape::Monument));
@@ -1146,6 +1151,164 @@ fn prairie_cases() -> Vec<Case> {
     ]
 }
 
+/// Wooded Bastion: `{T}: Add {C}.` (ability 0) and `{G/W}, {T}: Add {G}{G}` / `{G}{W}` /
+/// `{W}{W}` (abilities 1-3; mana abilities: no stack; the hybrid cost is paid from the pool
+/// with green or white mana as it is activated, never with another color or colorless).
+fn bastion_cases() -> Vec<Case> {
+    use LdRole::*;
+    use LdStep::*;
+    use LdZone::*;
+    let bastion = || card(UnderTest, 0, Battlefield);
+    let mut cases = vec![(
+        "taps-for-colorless",
+        scenario(vec![bastion()], vec![activate(0, 0)]),
+        vec!["ability.mana", "cost.tap", "effect.mana-color"],
+    )];
+    for (ability, white, green) in [
+        (
+            1,
+            "white-pays-for-green-green",
+            "green-pays-for-green-green",
+        ),
+        (
+            2,
+            "white-pays-for-green-white",
+            "green-pays-for-green-white",
+        ),
+        (
+            3,
+            "white-pays-for-white-white",
+            "green-pays-for-white-white",
+        ),
+    ] {
+        cases.push((
+            white,
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::White, 1), activate(0, ability)],
+            ),
+            vec![
+                "ability.mana",
+                "cost.mana",
+                "cost.hybrid",
+                "effect.mana-color",
+            ],
+        ));
+        cases.push((
+            green,
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Green, 1), activate(0, ability)],
+            ),
+            vec!["cost.mana", "cost.hybrid", "effect.mana-amount"],
+        ));
+    }
+    cases.extend([
+        (
+            "red-cannot-pay-hybrid",
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Red, 1), activate(0, 1)],
+            ),
+            vec!["cost.hybrid"],
+        ),
+        (
+            "colorless-cannot-pay-hybrid",
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Colorless, 1), activate(0, 3)],
+            ),
+            vec!["cost.hybrid"],
+        ),
+        (
+            "cannot-filter-without-mana",
+            scenario(vec![bastion()], vec![activate(0, 2)]),
+            vec!["cost.mana"],
+        ),
+        (
+            "forest-funds-the-filter",
+            scenario(
+                vec![bastion(), card(Forest, 0, Battlefield)],
+                vec![activate(1, 0), activate(0, 3)],
+            ),
+            vec!["cost.mana", "cost.tap"],
+        ),
+        (
+            "two-green-keeps-one",
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Green, 2), activate(0, 2)],
+            ),
+            vec!["cost.mana", "effect.mana-amount"],
+        ),
+        (
+            "mixed-pool-pays-one",
+            scenario(
+                vec![bastion()],
+                vec![
+                    mana(ColoredMana::Green, 1),
+                    mana(ColoredMana::White, 1),
+                    mana(ColoredMana::Red, 1),
+                    activate(0, 1),
+                ],
+            ),
+            vec!["cost.hybrid", "effect.mana-amount"],
+        ),
+        (
+            "tapped-bastion-cannot-filter",
+            scenario(
+                vec![tapped(bastion())],
+                vec![mana(ColoredMana::Green, 1), activate(0, 1)],
+            ),
+            vec!["cost.tap"],
+        ),
+        (
+            "colorless-then-filter-taps-once",
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Green, 1), activate(0, 0), activate(0, 2)],
+            ),
+            vec!["cost.tap"],
+        ),
+        (
+            "filters-once-per-turn",
+            scenario(
+                vec![bastion()],
+                vec![mana(ColoredMana::Green, 2), activate(0, 1), activate(0, 3)],
+            ),
+            vec!["cost.tap"],
+        ),
+        (
+            "opponent-cannot-use-bastion",
+            scenario(
+                vec![bastion()],
+                vec![
+                    AddMana {
+                        player: 1,
+                        color: ColoredMana::Green,
+                        amount: 1,
+                    },
+                    activate_as(0, 1, 1),
+                ],
+            ),
+            vec!["cost.controller"],
+        ),
+        (
+            "abilities-removed-bastion-cannot-filter",
+            scenario(
+                vec![bastion()],
+                vec![
+                    mana(ColoredMana::Green, 1),
+                    RemoveAbilities(0),
+                    activate(0, 1),
+                ],
+            ),
+            vec!["effect.ability-removal"],
+        ),
+    ]);
+    cases
+}
+
 /// `{1}, {T}, Sacrifice this: Draw a card.` as ability 2 of the card under test (Horizon of
 /// Progress and Horizon Canopy share it).
 fn draw_cases() -> Vec<Case> {
@@ -1588,6 +1751,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Canopy => ("horizon-canopy", draw_cases()),
         Shape::Pool => ("reflecting-pool", pool_cases()),
         Shape::Prairie => ("sungrass-prairie", prairie_cases()),
+        Shape::Bastion => ("wooded-bastion", bastion_cases()),
         Shape::Monument => ("forsaken-monument", monument_cases()),
     };
     Some(
@@ -1843,6 +2007,51 @@ mod tests {
             .nth(index)
             .expect("world card");
         state.game.zone_of(id).unwrap()
+    }
+
+    #[test]
+    fn wooded_bastion_filters_hybrid_from_green_or_white_only() {
+        let card = crate::generated::wooded_bastion::definition().clone();
+        assert!(crate::ir::is_wooded_bastion_card(&card));
+        assert!(card.validate().is_ok());
+        let scenarios = generate_scenarios(&card);
+        let pool = |id: &str| {
+            let (state, error) = play(&card, case_of(&scenarios, "wooded-bastion", id));
+            let mut pool: Vec<_> = state.players[0]
+                .mana
+                .iter()
+                .filter(|(_, amount)| **amount > 0)
+                .map(|(color, amount)| (*color, *amount))
+                .collect();
+            pool.sort();
+            (pool, error.is_some())
+        };
+        use ColoredMana::{Colorless as C, Green as G, Red as R, White as W};
+        assert_eq!(pool("taps-for-colorless"), (vec![(C, 1)], false));
+        assert_eq!(pool("white-pays-for-green-green"), (vec![(G, 2)], false));
+        assert_eq!(pool("green-pays-for-green-green"), (vec![(G, 2)], false));
+        let mut mixed = vec![(G, 1), (W, 1)];
+        mixed.sort();
+        assert_eq!(pool("white-pays-for-green-white"), (mixed.clone(), false));
+        assert_eq!(pool("green-pays-for-green-white"), (mixed, false));
+        assert_eq!(pool("green-pays-for-white-white"), (vec![(W, 2)], false));
+        assert_eq!(pool("red-cannot-pay-hybrid"), (vec![(R, 1)], true));
+        assert_eq!(pool("colorless-cannot-pay-hybrid"), (vec![(C, 1)], true));
+        assert!(pool("cannot-filter-without-mana").1);
+        assert_eq!(pool("forest-funds-the-filter"), (vec![(W, 2)], false));
+        assert_eq!(
+            pool("two-green-keeps-one")
+                .0
+                .iter()
+                .map(|(_, n)| n)
+                .sum::<u8>(),
+            3
+        );
+        assert!(pool("tapped-bastion-cannot-filter").1);
+        assert!(pool("colorless-then-filter-taps-once").1);
+        assert!(pool("filters-once-per-turn").1);
+        assert!(pool("opponent-cannot-use-bastion").1);
+        assert!(pool("abilities-removed-bastion-cannot-filter").1);
     }
 
     #[test]

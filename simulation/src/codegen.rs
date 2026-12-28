@@ -498,6 +498,7 @@ fn condition_expression(condition: &crate::ir::Condition) -> String {
         }
         Condition::YourTurn => "Condition::YourTurn".into(),
         Condition::SourceWasCast => "Condition::SourceWasCast".into(),
+        Condition::OpponentControlsMoreLands => "Condition::OpponentControlsMoreLands".into(),
         Condition::SourceOnBattlefield => "Condition::SourceOnBattlefield".into(),
         Condition::CommanderControlled => "Condition::CommanderControlled".into(),
         Condition::OpponentPresent => "Condition::OpponentPresent".into(),
@@ -676,6 +677,14 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
                 &format!("Effect::SelfEntry {{ replacement: {expression} }},"),
             );
         }
+        Effect::RepeatPreviousSearchIf { condition } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::RepeatPreviousSearchIf {{ condition: {} }},",
+                condition_expression(condition)
+            ),
+        ),
         Effect::SearchLibraryPut {
             filter,
             minimum,

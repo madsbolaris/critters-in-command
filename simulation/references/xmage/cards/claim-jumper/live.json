@@ -1,0 +1,59 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6e799748d3b943ac2548cd8e943238e37db935aa6c0302b57b3b0b20efa0e4ce",
+  "adapter_source_sha256": "514ea81e97669af56a888e6667f0f88dedb9ca4891244fa1e948ae9fc26bff4e",
+  "prompt_sha256": "3ea67df0e4c4cf1f97534fb485b8e7c162fdae964245cbc9be83412665a228c0",
+  "scenarios": {
+    "fetches-two-plains-when-far-behind": {
+      "method": "fetchesTwoPlainsWhenFarBehind",
+      "status": "passed",
+      "semantics": [
+        "Claim Jumper is cast with A's three Plains while B controls five Forests: the intervening-if holds",
+        "A accepts: a Plains from A's library enters tapped (A now 4 lands)",
+        "B still controls more lands, so A searches again: a second Plains enters tapped (A now 5)",
+        "all five of A's Plains are tapped; one Plains is left in A's library"
+      ]
+    },
+    "fetches-one-plains-when-one-behind": {
+      "method": "fetchesOnePlainsWhenOneBehind",
+      "status": "passed",
+      "semantics": [
+        "A controls 3 lands, B controls 4 when Claim Jumper enters",
+        "the first search puts a Plains onto the battlefield tapped (A now 4 lands)",
+        "B no longer controls more lands: there is no second search",
+        "exactly one Plains left A's library"
+      ]
+    },
+    "no-trigger-when-not-behind": {
+      "method": "noTriggerWhenEqualLands",
+      "status": "passed",
+      "semantics": [
+        "A and B control the same number of lands (3 each): the intervening-if is false and the ability does not trigger",
+        "no Plains leaves A's library"
+      ]
+    },
+    "decline-first-search": {
+      "method": "declineDoesNothing",
+      "status": "passed",
+      "semantics": [
+        "A declines the optional ability while B controls five Forests: no Plains is searched for at all"
+      ]
+    },
+    "decline-second-search": {
+      "method": "declineSecondSearch",
+      "status": "passed",
+      "semantics": [
+        "B controls five Forests: A accepts the first search (one Plains enters tapped) and declines the optional second search",
+        "exactly one Plains left A's library"
+      ]
+    },
+    "vigilance": {
+      "method": "hasVigilance",
+      "status": "passed",
+      "semantics": [
+        "Claim Jumper has vigilance: it attacks without tapping and deals 3 combat damage"
+      ]
+    }
+  }
+}

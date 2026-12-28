@@ -2926,6 +2926,10 @@ fn generate_library_search_scenarios(card: &CardDefinition) -> Vec<Scenario> {
             if crate::ir::is_crop_rotation_spell(ability) {
                 continue;
             }
+            // Claim Jumper's conditional, repeated ETB search: `entered` owns it.
+            if crate::ir::is_claim_jumper_trigger(ability) {
+                continue;
+            }
             let legal = search_card(
                 "Eligible library card",
                 if filter.card_types.is_empty() {

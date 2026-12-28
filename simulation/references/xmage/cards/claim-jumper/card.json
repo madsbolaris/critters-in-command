@@ -1,0 +1,12 @@
+{
+  "name": "Claim Jumper",
+  "slug": "claim-jumper",
+  "xmage_class": "ClaimJumper",
+  "xmage_package": "mage.cards.c",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "6e799748d3b943ac2548cd8e943238e37db935aa6c0302b57b3b0b20efa0e4ce",
+  "generated_module": "claim_jumper",
+  "adapter_class": "CicGeneratedClaimJumperTest"
+}
