@@ -595,6 +595,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::CreatureEntersUnderYourControl => {
             "TriggerEvent::CreatureEntersUnderYourControl"
         }
+        TriggerEvent::ThisOrAnotherControlledRabbitEnters => {
+            "TriggerEvent::ThisOrAnotherControlledRabbitEnters"
+        }
     }
     .into()
 }
@@ -1072,6 +1075,13 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         Effect::WinGame => line(output, indent, "Effect::WinGame,"),
         Effect::DestroyTarget => line(output, indent, "Effect::DestroyTarget,"),
         Effect::MayDestroyTarget => line(output, indent, "Effect::MayDestroyTarget,"),
+        Effect::DrawCardsIfAbilityResolvedTimesThisTurn { times, amount } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::DrawCardsIfAbilityResolvedTimesThisTurn {{ times: {times}, amount: {amount} }},"
+            ),
+        ),
         Effect::ShuffleTargetIntoOwnersLibrary => {
             line(output, indent, "Effect::ShuffleTargetIntoOwnersLibrary,");
         }

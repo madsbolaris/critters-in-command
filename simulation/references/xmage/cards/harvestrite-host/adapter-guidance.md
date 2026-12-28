@@ -1,0 +1,17 @@
+# Harvestrite Host: {2}{W} 3/3 Rabbit Citizen. "Whenever this creature or another Rabbit you control enters, target creature you control gets +1/+0 until end of turn. Then draw a card if this is the second time this ability has resolved this turn."
+
+Use `org.mage.test.serverside.base.CardTestPlayerBase`, package `org.mage.test.cards.cic`, JUnit 4, class `CicGeneratedHarvestriteHostTest`. Implement all 6 manifest methods. Every method calls `setStrictChooseMode(true)`, `setStopAt(...)`, and `execute()`; never edit game objects directly after setup, never tap or untap directly, never draw directly.
+
+Pinned source facts: `EntersBattlefieldThisOrAnotherTriggeredAbility(new BoostTargetEffect(1, 0), filter, false, true)` (filter `FilterPermanent(SubType.RABBIT, "Rabbit")`, not optional, only permanents A controls) with `addTarget(new TargetControlledCreaturePermanent())`, plus `IfAbilityHasResolvedXTimesEffect(2, new DrawCardSourceControllerEffect(1))` and `AbilityResolvedWatcher`. Choose each trigger's target with `addTarget(playerA, "<name>")` right after the command that makes the Rabbit enter.
+
+Rabbit used: "Warren Elder" ({1}{W} 2/2 Rabbit; never activate its ability). Non-Rabbit: "Grizzly Bears" ({1}{G} 2/2). The usual target is a "Silvercoat Lion" (2/2 white Cat, no abilities) on A's battlefield. Count draws with `assertHandCount(playerA, n)` only in methods where A's hand is fully known: do not add library cards with `addCard(Zone.LIBRARY, ...)` unless stated, and remember A draws normally on turn 3 but not on turn 1. Cast A's spells with `castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "<name>")` and `waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA)` after each cast so each Rabbit and its trigger resolve before the next.
+
+Setup unless stated: A has "Harvestrite Host", "Silvercoat Lion", and 6 "Plains" on the battlefield; A's library has 5 "Plains" (`addCard(Zone.LIBRARY, playerA, "Plains", 5)`).
+
+Methods:
+1. `hostEntersBoostsTarget`: Host is in A's hand instead (A has 3 Plains). Cast Host; target "Silvercoat Lion". Stop at `setStopAt(1, PhaseStep.POSTCOMBAT_MAIN)`. `assertPowerToughness(playerA, "Silvercoat Lion", 3, 2)`, `assertHandCount(playerA, 0)`.
+2. `secondResolutionDrawsACard`: A's hand: 2 "Warren Elder". Cast one (target Lion), wait, cast the other (target Lion), wait. Stop at `PhaseStep.POSTCOMBAT_MAIN` of turn 1. Lion 4/2; `assertHandCount(playerA, 1)` (the drawn card).
+3. `thirdResolutionDoesNotDraw`: A's hand: 3 "Warren Elder" (A has 6 Plains). Cast all three in turn 1, each targeting Lion with a wait after each. Lion 5/2; `assertHandCount(playerA, 1)`.
+4. `nonRabbitCreatureDoesNotTrigger`: A's hand: "Grizzly Bears", A also has 2 "Forest". Cast it; no target. Lion 2/2; `assertHandCount(playerA, 0)`; `assertPermanentCount(playerA, "Grizzly Bears", 1)`.
+5. `boostEndsAtEndOfTurn`: A's hand: 1 "Warren Elder". Cast it (target Lion). Stop at `setStopAt(2, PhaseStep.UPKEEP)`. `assertPowerToughness(playerA, "Silvercoat Lion", 2, 2)`.
+6. `resolutionCountResetsEachTurn`: A's hand: 2 "Warren Elder". Cast one on turn 1 (target Lion, wait), the other with `castSpell(3, PhaseStep.PRECOMBAT_MAIN, ...)` (target Lion, wait on turn 3). Stop at `setStopAt(3, PhaseStep.POSTCOMBAT_MAIN)`. `assertPowerToughness(playerA, "Silvercoat Lion", 3, 2)` (only turn 3's boost), `assertHandCount(playerA, 1)` (turn 3's normal draw only; no Host draw).

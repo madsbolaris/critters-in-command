@@ -23,6 +23,7 @@ use super::*;
 pub enum EntZone {
     Battlefield,
     Hand,
+    Library,
 }
 
 /// A world card's definition.
@@ -43,6 +44,11 @@ pub enum EntRole {
     Glyph,
     /// "Field": a land with no abilities.
     Field,
+    /// "Rabbit Scout": a {W} 1/1 Rabbit creature.
+    RabbitScout,
+    /// Head of the Homestead (generated): a Rabbit Citizen whose ETB creates two 1/1 Rabbit
+    /// tokens.
+    HeadOfTheHomestead,
 }
 
 /// One world card.
@@ -69,6 +75,10 @@ pub enum EntStep {
     ResolveChoosing(bool),
     /// Resolve the whole stack, answering every "you may" with `bool`.
     ResolveAllChoosing(bool),
+    /// End the turn (cleanup ends "until end of turn" effects and per-turn counts).
+    EndTurn,
+    /// Exile world card `index` (from wherever it is).
+    Exile(usize),
     /// Resolve the top stack object with no choices.
     Resolve,
     /// Resolve the whole stack with no choices.
@@ -88,6 +98,7 @@ enum Shape {
     Tremors,
     Panharmonicon,
     AuraShards,
+    Harvestrite,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -112,6 +123,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_aura_shards_card(card) {
         return Some(Some(Shape::AuraShards));
+    }
+    if crate::ir::is_harvestrite_host_card(card) {
+        return Some(Some(Shape::Harvestrite));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -157,6 +171,20 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
             0,
         ),
         EntRole::Field => plain("Field", vec![], vec![CardType::Land], 0, 0),
+        EntRole::RabbitScout => {
+            let mut scout = plain(
+                "Rabbit Scout",
+                vec![ManaSymbol::White],
+                vec![CardType::Creature],
+                1,
+                1,
+            );
+            scout.subtypes = vec![crate::ir::Subtype::Rabbit];
+            scout
+        }
+        EntRole::HeadOfTheHomestead => {
+            crate::generated::head_of_the_homestead::definition().clone()
+        }
     }
 }
 
@@ -618,6 +646,170 @@ fn aura_shards_cases() -> Vec<Case> {
     ]
 }
 
+/// Harvestrite Host: "Whenever this or another Rabbit you control enters, target creature you
+/// control gets +1/+0 until end of turn. Then draw a card if this is the second time this
+/// ability has resolved this turn." World: 0 Harvestrite Host (A's battlefield unless
+/// stated), 1-3 Rabbit Scout (A's hand), 4 Green Bear (A's battlefield, the usual target), 5
+/// Green Bear (A's hand), 6 Rabbit Scout (B's hand), 7 Green Bear (B's battlefield), 8 Head of
+/// the Homestead (A's hand), 9-13 five Fields in A's library. Each Rabbit entering resolves
+/// fully before the next.
+fn harvestrite_cases() -> Vec<Case> {
+    use EntRole::{Field, GreenBear, HeadOfTheHomestead, RabbitScout, UnderTest};
+    use EntStep::{EndTurn, Exile, ResolveAll, TriggerTargets};
+    use EntZone::{Battlefield, Hand, Library};
+    let world = |host: EntZone, extra: &[(usize, EntZone)]| {
+        let mut world = vec![
+            card(UnderTest, 0, host),
+            card(RabbitScout, 0, Hand),
+            card(RabbitScout, 0, Hand),
+            card(RabbitScout, 0, Hand),
+            card(GreenBear, 0, Battlefield),
+            card(GreenBear, 0, Hand),
+            card(RabbitScout, 1, Hand),
+            card(GreenBear, 1, Battlefield),
+            card(HeadOfTheHomestead, 0, Hand),
+        ];
+        world.extend((0..5).map(|_| card(Field, 0, Library)));
+        world.extend(
+            extra
+                .iter()
+                .map(|(owner, zone)| card(UnderTest, *owner, *zone)),
+        );
+        world
+    };
+    let bear = || TriggerTargets(vec![4]);
+    let rabbit = |index: usize| vec![bear(), put(index, 0), ResolveAll];
+    let steps = |parts: Vec<Vec<EntStep>>| parts.into_iter().flatten().collect::<Vec<_>>();
+    vec![
+        (
+            "host-enters-boosts-target",
+            scenario(2, world(Hand, &[]), rabbit(0)),
+            vec![
+                "trigger.this-enters",
+                "effect.boost-target",
+                "target.controlled-creature",
+            ],
+        ),
+        (
+            "trigger-uses-stack",
+            scenario(2, world(Battlefield, &[]), vec![bear(), put(1, 0)]),
+            vec!["trigger.another-rabbit", "ability.stack"],
+        ),
+        (
+            "second-resolution-draws",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                steps(vec![rabbit(1), rabbit(2)]),
+            ),
+            vec!["effect.draw-second-time", "effect.boost-target"],
+        ),
+        (
+            "third-resolution-does-not-draw",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                steps(vec![rabbit(1), rabbit(2), rabbit(3)]),
+            ),
+            vec!["effect.draw-second-time"],
+        ),
+        (
+            "non-rabbit-creature-no-trigger",
+            scenario(2, world(Battlefield, &[]), vec![put(5, 0), ResolveAll]),
+            vec!["filter.rabbit"],
+        ),
+        (
+            "opponents-rabbit-no-trigger",
+            scenario(2, world(Battlefield, &[]), vec![put(6, 1), ResolveAll]),
+            vec!["controller.you"],
+        ),
+        (
+            "count-resets-at-end-of-turn",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                steps(vec![rabbit(1), vec![EndTurn], rabbit(2)]),
+            ),
+            vec!["effect.draw-second-time", "duration.turn"],
+        ),
+        (
+            "boost-ends-at-end-of-turn",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                steps(vec![rabbit(1), vec![EndTurn]]),
+            ),
+            vec!["effect.boost-target", "duration.end-of-turn"],
+        ),
+        (
+            "fizzled-resolution-does-not-count",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                steps(vec![
+                    vec![bear(), put(1, 0), Exile(4), ResolveAll],
+                    vec![TriggerTargets(vec![0]), put(2, 0), ResolveAll],
+                    vec![TriggerTargets(vec![0]), put(3, 0), ResolveAll],
+                ]),
+            ),
+            vec!["target.recheck", "effect.draw-second-time"],
+        ),
+        (
+            "opponents-creature-target-rejected",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                vec![TriggerTargets(vec![7]), put(1, 0)],
+            ),
+            vec!["target.controlled-creature"],
+        ),
+        (
+            "noncreature-target-rejected",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                vec![TriggerTargets(vec![9]), put(1, 0)],
+            ),
+            vec!["target.controlled-creature"],
+        ),
+        (
+            "missing-target-choice-fails-closed",
+            scenario(2, world(Battlefield, &[]), vec![put(1, 0)]),
+            vec!["target.on-trigger"],
+        ),
+        (
+            "head-and-its-rabbit-tokens-each-trigger",
+            scenario(
+                2,
+                world(Battlefield, &[]),
+                vec![bear(), bear(), bear(), put(8, 0), ResolveAll],
+            ),
+            vec![
+                "trigger.another-rabbit",
+                "trigger.tokens",
+                "effect.draw-second-time",
+            ],
+        ),
+        (
+            "host-in-hand-no-trigger",
+            scenario(2, world(Hand, &[]), vec![put(1, 0), ResolveAll]),
+            vec!["duration.battlefield"],
+        ),
+        (
+            "two-hosts-count-separately",
+            scenario(
+                2,
+                world(Battlefield, &[(0, Battlefield)]),
+                steps(vec![
+                    vec![bear(), bear(), put(1, 0), ResolveAll],
+                    vec![bear(), bear(), put(2, 0), ResolveAll],
+                ]),
+            ),
+            vec!["effect.draw-second-time", "trigger.per-source"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -627,6 +819,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Tremors => ("impact-tremors", tremors_cases()),
         Shape::Panharmonicon => ("panharmonicon", panharmonicon_cases()),
         Shape::AuraShards => ("aura-shards", aura_shards_cases()),
+        Shape::Harvestrite => ("harvestrite-host", harvestrite_cases()),
     };
     Some(
         cases
@@ -705,6 +898,18 @@ fn step(
                 "entry-statics scenario exceeded its resolution bound".into(),
             )));
         }
+        EntStep::EndTurn => {
+            state.end_turn();
+            None
+        }
+        EntStep::Exile(index) => {
+            state
+                .game
+                .move_card(world[*index], game::Zone::Exile)
+                .map_err(EngineError::Game)?;
+            state.sync_zone_counts()?;
+            None
+        }
         EntStep::Resolve => state.resolve_top(None).err(),
         EntStep::ResolveAll => {
             for _ in 0..MAX_RESOLUTIONS {
@@ -733,6 +938,7 @@ fn run(
         let zone = match entry.zone {
             EntZone::Battlefield => game::Zone::Battlefield,
             EntZone::Hand => game::Zone::Hand(player(entry.owner)),
+            EntZone::Library => game::Zone::Library(player(entry.owner)),
         };
         let definition = role_definition(under_test, entry.role);
         let id = state.register_card_with_commander(definition, entry.owner, zone, false)?;
@@ -896,6 +1102,96 @@ mod tests {
             (played.error.clone(), on_battlefield(&played, "Stone")),
             (None, 0)
         );
+    }
+
+    #[test]
+    fn harvestrite_host_boosts_and_draws_on_the_second_resolution() {
+        let card = crate::generated::harvestrite_host::definition().clone();
+        assert!(crate::ir::is_harvestrite_host_card(&card));
+        assert!(card.validate().is_ok());
+        let hand = |played: &Played| {
+            played
+                .state
+                .game
+                .cards_in(game::Zone::Hand(game::PlayerId::new(0)))
+                .len()
+        };
+        let bear_power = |played: &Played| {
+            let card = played
+                .state
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .copied()
+                .find(|card| {
+                    played.state.definitions[card].name == "Green Bear"
+                        && played
+                            .state
+                            .game
+                            .object(*card)
+                            .is_ok_and(|object| object.controller == game::PlayerId::new(0))
+                })
+                .expect("A's bear");
+            let id = played.state.legacy_object_id(card).unwrap();
+            played
+                .state
+                .characteristics_for(&played.state.registered_sources(), id)
+                .unwrap()
+                .power
+        };
+        // Hand sizes: the world starts A with 3 Rabbit Scouts, a Green Bear, and Head (plus the
+        // Host when it starts in hand); every put removes one card from hand.
+        let played = play(&card, "host-enters-boosts-target");
+        assert_eq!(
+            (played.error.clone(), bear_power(&played), hand(&played)),
+            (None, 3, 5)
+        );
+        let played = play(&card, "second-resolution-draws");
+        assert_eq!(
+            (played.error.clone(), bear_power(&played), hand(&played)),
+            (None, 4, 4)
+        );
+        let played = play(&card, "third-resolution-does-not-draw");
+        assert_eq!(
+            (played.error.clone(), bear_power(&played), hand(&played)),
+            (None, 5, 3)
+        );
+        let played = play(&card, "count-resets-at-end-of-turn");
+        assert_eq!((played.error.clone(), hand(&played)), (None, 3));
+        let played = play(&card, "boost-ends-at-end-of-turn");
+        assert_eq!((played.error.clone(), bear_power(&played)), (None, 2));
+        let played = play(&card, "fizzled-resolution-does-not-count");
+        assert_eq!((played.error.clone(), hand(&played)), (None, 3));
+        let played = play(&card, "head-and-its-rabbit-tokens-each-trigger");
+        assert_eq!(
+            (played.error.clone(), bear_power(&played), hand(&played)),
+            (None, 5, 5)
+        );
+        let played = play(&card, "two-hosts-count-separately");
+        assert_eq!(
+            (played.error.clone(), bear_power(&played), hand(&played)),
+            (None, 6, 5)
+        );
+        for id in [
+            "non-rabbit-creature-no-trigger",
+            "opponents-rabbit-no-trigger",
+            "host-in-hand-no-trigger",
+        ] {
+            let played = play(&card, id);
+            assert_eq!(
+                (played.error.clone(), played.state.stack.len()),
+                (None, 0),
+                "{id}"
+            );
+            assert_eq!(bear_power(&played), 2, "{id}");
+        }
+        for id in [
+            "opponents-creature-target-rejected",
+            "noncreature-target-rejected",
+            "missing-target-choice-fails-closed",
+        ] {
+            assert!(play(&card, id).error.is_some(), "{id}");
+        }
     }
 
     fn procession() -> CardDefinition {

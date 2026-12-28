@@ -679,6 +679,10 @@ pub struct GameState {
     /// legal only when no legal target exists (the trigger is then removed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trigger_target_choices: Vec<Vec<ObjectId>>,
+    /// How many times each source object's counted ability (Harvestrite Host's) has started
+    /// resolving this turn; cleared at end of turn.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ability_resolutions_this_turn: BTreeMap<ObjectId, u8>,
     /// Queued answers for repeated searches (`Effect::RepeatPreviousSearchIf`) while one
     /// object resolves (`resolve_top_with_search_choices`); empty otherwise. Never serialized.
     #[serde(skip)]
@@ -783,6 +787,7 @@ impl GameState {
             mode_choices: Vec::new(),
             repeat_search_choices: Vec::new(),
             trigger_target_choices: Vec::new(),
+            ability_resolutions_this_turn: BTreeMap::new(),
             attacking: Vec::new(),
             color_choices: Vec::new(),
             creature_type_choices: Vec::new(),
@@ -1744,6 +1749,20 @@ impl GameState {
                         object.x_value = Some(x);
                     }
                 }
+                // Harvestrite Host's "whenever this ... enters": the source itself.
+                if has_trigger_event(
+                    &definition,
+                    TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                ) {
+                    for _ in 0..times {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                            controller,
+                            entered_id,
+                        )?;
+                    }
+                }
                 // Vaultborn Tyrant's "whenever this ... enters": the source itself, whatever
                 // its power.
                 for minimum_power in this_or_another_enters_thresholds(&definition) {
@@ -1793,6 +1812,28 @@ impl GameState {
                                 )?;
                             }
                         }
+                    }
+                }
+                // Harvestrite Host's "... or another Rabbit you control enters": any permanent
+                // whose subtypes right after it entered include Rabbit.
+                if *watcher != card
+                    && has_trigger_event(
+                        &definition,
+                        TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                    )
+                    && self
+                        .characteristics_for(&self.registered_sources(), entered_id)?
+                        .subtypes
+                        .iter()
+                        .any(|subtype| crate::ir::creature_type_key(subtype) == Some("RABBIT"))
+                {
+                    for _ in 0..times {
+                        self.queue_source_triggers(
+                            &definition,
+                            TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                            controller,
+                            watcher_id,
+                        )?;
                     }
                 }
                 // Impact Tremors: "whenever a creature you control enters", whatever its power.
@@ -5716,7 +5757,9 @@ impl GameState {
                 continue;
             }
             if !ability.targets.is_empty() {
-                if !crate::ir::is_aura_shards_trigger(ability) {
+                if !crate::ir::is_aura_shards_trigger(ability)
+                    && !crate::ir::is_harvestrite_host_trigger(ability)
+                {
                     return Err(EngineError::UnsupportedTarget);
                 }
                 if self.push_targeted_trigger(ability, controller, source_id)? {
@@ -7202,6 +7245,7 @@ impl GameState {
             }
         }
         self.attacking.clear();
+        self.ability_resolutions_this_turn.clear();
         // Conditional mana empties with the pool (CR 500.4).
         for player in &mut self.players {
             player.conditional_mana.clear();
@@ -8158,6 +8202,22 @@ impl GameState {
                 }
                 Err(error) => return Err(error),
             }
+        }
+        // Harvestrite Host's ability has started resolving (its target is legal): count it
+        // (XMage `AbilityResolvedWatcher`, per source object, reset at end of turn).
+        if object.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::DrawCardsIfAbilityResolvedTimesThisTurn { .. }
+            )
+        }) {
+            let count = self
+                .ability_resolutions_this_turn
+                .entry(object.source_id)
+                .or_default();
+            *count = count
+                .checked_add(1)
+                .ok_or(EngineError::ArithmeticOverflow)?;
         }
         // Aura Shards' "you may destroy target artifact or enchantment": the target is legal
         // (checked above); the controller now chooses whether to destroy it.
@@ -9428,6 +9488,18 @@ impl GameState {
                 }
                 // Only `resolve_ability_object` answers the "you may" (Aura Shards).
                 Effect::MayDestroyTarget => return Err(EngineError::MissingCostChoice),
+                // Harvestrite Host: the resolution count was recorded as the ability started
+                // resolving (`resolve_ability_object`).
+                Effect::DrawCardsIfAbilityResolvedTimesThisTurn { times, amount } => {
+                    let count = self
+                        .ability_resolutions_this_turn
+                        .get(&source_id)
+                        .copied()
+                        .unwrap_or(0);
+                    if count == *times {
+                        self.draw_cards(controller, *amount)?;
+                    }
+                }
                 Effect::DestroyTarget => {
                     let (card, id) = self.registered_target(targets)?;
                     if self.game.card(card).map_err(EngineError::Game)?.commander {
@@ -11634,6 +11706,13 @@ impl GameState {
 
 /// The distinct power thresholds of `card`'s "whenever this or another creature with power N
 /// or greater you control enters" triggers (Vaultborn Tyrant).
+/// Whether any of the card's abilities triggers on `event`.
+fn has_trigger_event(card: &CardDefinition, event: TriggerEvent) -> bool {
+    card.abilities
+        .iter()
+        .any(|ability| ability.trigger.as_ref().map(|trigger| trigger.event) == Some(event))
+}
+
 fn this_or_another_enters_thresholds(card: &CardDefinition) -> Vec<u8> {
     let mut thresholds = Vec::new();
     for ability in &card.abilities {

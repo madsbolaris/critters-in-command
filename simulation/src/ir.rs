@@ -242,6 +242,13 @@ pub enum TriggerEvent {
     ThisOrAnotherControlledCreatureEnters {
         minimum_power: u8,
     },
+    /// "Whenever this or another Rabbit you control enters" (Harvestrite Host: XMage
+    /// `EntersBattlefieldThisOrAnotherTriggeredAbility(effect, new FilterPermanent(SubType.RABBIT,
+    /// "Rabbit"), false, true)`): triggers once when the source itself enters, and once per other
+    /// permanent entering under the source's controller's control whose subtypes right after it
+    /// entered include Rabbit. Only valid in Harvestrite Host's shape
+    /// (`is_harvestrite_host_card`).
+    ThisOrAnotherControlledRabbitEnters,
     /// A Saga's chapter ability (CR 714.2b, XMage `ChapterTriggeredAbility`): triggers when
     /// lore counters are put on the source and their number goes from below `chapter` to
     /// `chapter` or more. Only valid in Urza's Saga's shape (`is_urzas_saga_card`).
@@ -721,6 +728,16 @@ pub enum Effect {
     /// it (`GameState::resolve_top_with_cost_choice`; no answer fails closed). Only valid in
     /// Aura Shards' trigger (`is_aura_shards_trigger`).
     MayDestroyTarget,
+    /// "Then draw `amount` cards if this is the `times`th time this ability has resolved this
+    /// turn" (XMage `IfAbilityHasResolvedXTimesEffect(times, DrawCardSourceControllerEffect)`
+    /// with `AbilityResolvedWatcher`): the source object's resolutions of this ability this turn
+    /// are counted as it starts resolving (after the target recheck: a fizzled one does not
+    /// count; a new object starts over; the count resets at end of turn), and the controller
+    /// draws only on exactly the `times`th. Only valid in Harvestrite Host's trigger.
+    DrawCardsIfAbilityResolvedTimesThisTurn {
+        times: u8,
+        amount: u8,
+    },
     /// "Its controller creates <token>" (XMage `CreateTokenControllerTargetEffect(token)`):
     /// the controller of the single target permanent creates `amount` tokens, read from the
     /// permanent if it is still on the battlefield, otherwise from its last known information
@@ -2323,6 +2340,7 @@ impl CardDefinition {
                 && !untimely_malfunction_spell
                 && !jeskas_will_spell
                 && !modal_charm_spell
+                && !(is_harvestrite_host_trigger(ability) && is_harvestrite_host_card(self))
             {
                 return Err("modal effects and target boosts require exactly The Mightstone and Weakstone's shape: an unconditional controller-scoped targetless ETB trigger whose single effect chooses between drawing at least one card and target creature getting +X/+Y until end of turn".into());
             }
@@ -6498,6 +6516,57 @@ pub fn is_aura_shards_trigger(ability: &Ability) -> bool {
         && ability.effects == [Effect::MayDestroyTarget]
 }
 
+/// XMage's `TargetControlledCreaturePermanent()`: exactly one creature permanent the
+/// ability's controller controls.
+pub fn creature_you_control_target() -> TargetSpec {
+    let mut target = creature_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::You);
+    target
+}
+
+/// Harvestrite Host's "Whenever this or another Rabbit you control enters, target creature you
+/// control gets +1/+0 until end of turn. Then draw a card if this is the second time this
+/// ability has resolved this turn.": an unconditional, controller-scoped, cost-free trigger on
+/// `ThisOrAnotherControlledRabbitEnters` with one `creature_you_control_target`, whose effects
+/// are +1/+0 until end of turn to the target then the second-resolution draw.
+pub fn is_harvestrite_host_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets == [creature_you_control_target()]
+        && ability.effects
+            == [
+                Effect::BoostTarget {
+                    power: 1,
+                    toughness: 0,
+                    duration: Duration::EndOfTurn,
+                },
+                Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+                    times: 2,
+                    amount: 1,
+                },
+            ]
+}
+
+/// Harvestrite Host: a nonlegendary {2}{W} 3/3 Rabbit Citizen creature whose only ability is
+/// `is_harvestrite_host_trigger`.
+pub fn is_harvestrite_host_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Named("CITIZEN".into())]
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::White]
+        && card.power == 3
+        && card.toughness == 3
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [ability] if is_harvestrite_host_trigger(ability))
+}
+
 /// Aura Shards: a nonlegendary {1}{G}{W} enchantment with no subtypes whose only ability is
 /// `is_aura_shards_trigger`.
 pub fn is_aura_shards_card(card: &CardDefinition) -> bool {
@@ -6520,11 +6589,15 @@ pub fn is_entry_statics_part(ability: &Ability) -> bool {
             Effect::CreateTwiceThatManyTokens { .. }
                 | Effect::EntersTriggersTriggerAdditionalTime
                 | Effect::MayDestroyTarget
+                | Effect::DrawCardsIfAbilityResolvedTimesThisTurn { .. }
         )
-    }) || ability
-        .trigger
-        .as_ref()
-        .is_some_and(|trigger| trigger.event == TriggerEvent::CreatureEntersUnderYourControl)
+    }) || ability.trigger.as_ref().is_some_and(|trigger| {
+        matches!(
+            trigger.event,
+            TriggerEvent::CreatureEntersUnderYourControl
+                | TriggerEvent::ThisOrAnotherControlledRabbitEnters
+        )
+    })
 }
 
 /// One of the token doublers, Panharmonicon, or Impact Tremors.
@@ -6533,6 +6606,7 @@ pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
         || is_panharmonicon_card(card)
         || is_impact_tremors_card(card)
         || is_aura_shards_card(card)
+        || is_harvestrite_host_card(card)
 }
 
 /// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell

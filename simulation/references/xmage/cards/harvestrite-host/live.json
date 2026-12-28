@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "724c5798e36cca1c572ca6b87eb5278a189078887eb47621d000bcf8390f0d67",
+  "adapter_source_sha256": "b99d956d7ce3407347ec64ef6d3cf7a89b48ffd2423bfe06a525e6f3bd40d56e",
+  "prompt_sha256": "8c0f65e75a6c92e63ca56f0cac94e1536374a8d89c701052305a3908ac226f8f",
+  "scenarios": {
+    "host-enters-boosts": {
+      "method": "hostEntersBoostsTarget",
+      "status": "passed",
+      "semantics": [
+        "Harvestrite Host entering triggers its own ability: target creature A controls gets +1/+0 until end of turn",
+        "it is the first resolution this turn: no card is drawn"
+      ]
+    },
+    "second-resolution-draws": {
+      "method": "secondResolutionDrawsACard",
+      "status": "passed",
+      "semantics": [
+        "with Host on the battlefield, two other Rabbits enter one after another: each trigger gives +1/+0",
+        "the second resolution this turn draws exactly one card"
+      ]
+    },
+    "third-resolution-no-draw": {
+      "method": "thirdResolutionDoesNotDraw",
+      "status": "passed",
+      "semantics": [
+        "a third Rabbit entering the same turn gives +1/+0 but draws nothing more (one card in total)"
+      ]
+    },
+    "non-rabbit-no-trigger": {
+      "method": "nonRabbitCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a non-Rabbit creature entering under A's control does not trigger Host (no target asked)"
+      ]
+    },
+    "boost-until-end-of-turn": {
+      "method": "boostEndsAtEndOfTurn",
+      "status": "passed",
+      "semantics": [
+        "the +1/+0 lasts until end of turn: the target is back to its printed power on the next turn"
+      ]
+    },
+    "count-resets-next-turn": {
+      "method": "resolutionCountResetsEachTurn",
+      "status": "passed",
+      "semantics": [
+        "one Rabbit enters on turn 1 and one on turn 3: each is the first resolution of its turn, so no card is drawn"
+      ]
+    }
+  }
+}

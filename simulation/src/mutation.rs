@@ -506,6 +506,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(crop_rotation_mutations(card));
     mutations.extend(claim_jumper_mutations(card));
     mutations.extend(aura_shards_mutations(card));
+    mutations.extend(harvestrite_host_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -626,6 +627,103 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
     });
+    mutations
+}
+
+/// Behavioral mutations of Harvestrite Host (`ir::is_harvestrite_host_card`), each killed by
+/// the `statics` family's `harvestrite-host-*` cases: the boost's size or duration, the target's
+/// controller or type, the trigger's event, and the draw's count or resolution number.
+pub fn harvestrite_host_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{Duration, TriggerEvent};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_harvestrite_host_card(card) {
+        return mutations;
+    }
+    fn effects(card: &mut CardDefinition) -> &mut Vec<Effect> {
+        &mut card.abilities[0].effects
+    }
+    behavioral(&mut mutations, card, "boost is +2/+0", |card| {
+        effects(card)[0] = Effect::BoostTarget {
+            power: 2,
+            toughness: 0,
+            duration: Duration::EndOfTurn,
+        };
+    });
+    behavioral(&mut mutations, card, "boost is +1/+1", |card| {
+        effects(card)[0] = Effect::BoostTarget {
+            power: 1,
+            toughness: 1,
+            duration: Duration::EndOfTurn,
+        };
+    });
+    behavioral(&mut mutations, card, "no boost", |card| {
+        effects(card).remove(0);
+    });
+    behavioral(&mut mutations, card, "no draw", |card| {
+        effects(card).truncate(1);
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "draws on the first resolution",
+        |card| {
+            effects(card)[1] = Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+                times: 1,
+                amount: 1,
+            };
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "draws on the third resolution",
+        |card| {
+            effects(card)[1] = Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+                times: 3,
+                amount: 1,
+            };
+        },
+    );
+    behavioral(&mut mutations, card, "draws two", |card| {
+        effects(card)[1] = Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+            times: 2,
+            amount: 2,
+        };
+    });
+    behavioral(&mut mutations, card, "draws every resolution", |card| {
+        effects(card)[1] = Effect::DrawCards { amount: 1 };
+    });
+    behavioral(&mut mutations, card, "targets any creature", |card| {
+        card.abilities[0].targets[0].filter.controller = None;
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "targets any permanent you control",
+        |card| {
+            card.abilities[0].targets[0].filter.card_types.clear();
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers on its own entry only",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.event = TriggerEvent::EntersBattlefield;
+            }
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers on any creature you control",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.event = TriggerEvent::CreatureEntersUnderYourControl;
+            }
+        },
+    );
     mutations
 }
 

@@ -60,7 +60,22 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 10] = [
+const PINNED: [Pinned; 11] = [
+    Pinned {
+        class: "HarvestriteHost",
+        name: "Harvestrite Host",
+        sha256: "724c5798e36cca1c572ca6b87eb5278a189078887eb47621d000bcf8390f0d67",
+        constructors: &[
+            "MageInt",
+            "FilterPermanent",
+            "EntersBattlefieldThisOrAnotherTriggeredAbility",
+            "BoostTargetEffect",
+            "IfAbilityHasResolvedXTimesEffect",
+            "DrawCardSourceControllerEffect",
+            "TargetControlledCreaturePermanent",
+            "AbilityResolvedWatcher",
+        ],
+    },
     Pinned {
         class: "AuraShards",
         name: "Aura Shards",
@@ -319,6 +334,28 @@ pub fn extract_statics(
             targets: vec![crate::ir::artifact_or_enchantment_target()],
             effects: vec![Effect::MayDestroyTarget],
         },
+        "HarvestriteHost" => Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::ThisOrAnotherControlledRabbitEnters,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![crate::ir::creature_you_control_target()],
+            effects: vec![
+                Effect::BoostTarget {
+                    power: 1,
+                    toughness: 0,
+                    duration: crate::ir::Duration::EndOfTurn,
+                },
+                Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+                    times: 2,
+                    amount: 1,
+                },
+            ],
+        },
         "Panharmonicon" => plain_static(Effect::EntersTriggersTriggerAdditionalTime),
         "SeedbornMuse" => plain_static(Effect::UntapDuringUntapStep {
             condition: TurnCondition::OtherPlayersTurn,
@@ -328,6 +365,9 @@ pub fn extract_statics(
         _ => unreachable!("every pinned class is mapped"),
     };
     card.abilities = vec![ability];
+    if pinned.class == "HarvestriteHost" && !crate::ir::is_harvestrite_host_card(&card) {
+        bail!("Harvestrite Host's characteristics differ from its pinned shape");
+    }
     Ok(Some((card, constructors(pinned))))
 }
 

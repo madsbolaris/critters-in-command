@@ -1,0 +1,12 @@
+{
+  "name": "Harvestrite Host",
+  "slug": "harvestrite-host",
+  "xmage_class": "HarvestriteHost",
+  "xmage_package": "mage.cards.h",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "724c5798e36cca1c572ca6b87eb5278a189078887eb47621d000bcf8390f0d67",
+  "generated_module": "harvestrite_host",
+  "adapter_class": "CicGeneratedHarvestriteHostTest"
+}

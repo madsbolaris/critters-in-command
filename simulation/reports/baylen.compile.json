@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 84,
-  "unsupported_cards": 16,
+  "supported_cards": 85,
+  "unsupported_cards": 15,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -2198,9 +2198,79 @@
     {
       "name": "Harvestrite Host",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "malformed addEffect constructor expression",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Harvestrite Host",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          {
+            "Named": "CITIZEN"
+          }
+        ],
+        "power": 3,
+        "toughness": 3,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "ThisOrAnotherControlledRabbitEnters",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              {
+                "BoostTarget": {
+                  "power": 1,
+                  "toughness": 0,
+                  "duration": "EndOfTurn"
+                }
+              },
+              {
+                "DrawCardsIfAbilityResolvedTimesThisTurn": {
+                  "times": 2,
+                  "amount": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Head of the Homestead",

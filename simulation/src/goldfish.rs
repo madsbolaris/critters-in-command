@@ -2801,6 +2801,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::WinGame
         | Effect::DestroyTarget
         | Effect::MayDestroyTarget
+        | Effect::DrawCardsIfAbilityResolvedTimesThisTurn { .. }
         | Effect::CreateTokenForTargetController { .. }
         | Effect::ShuffleTargetIntoOwnersLibrary
         | Effect::OwnerRevealsTopPermanentOntoBattlefield

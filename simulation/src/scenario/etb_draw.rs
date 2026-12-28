@@ -128,7 +128,10 @@ struct Family {
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn is_etb_draw_family(ability: &Ability) -> bool {
     // Modal spells belong to the spell family (`spells`).
-    ability.kind != AbilityKind::Spell && is_etb_draw_family_shape(ability)
+    // Harvestrite Host's targeted boost-and-draw trigger belongs to `statics`.
+    ability.kind != AbilityKind::Spell
+        && !crate::ir::is_harvestrite_host_trigger(ability)
+        && is_etb_draw_family_shape(ability)
 }
 
 fn is_etb_draw_family_shape(ability: &Ability) -> bool {
