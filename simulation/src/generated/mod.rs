@@ -4,6 +4,7 @@ pub mod akromas_memorial;
 pub mod anointed_procession;
 pub mod arcane_signet;
 pub mod arid_mesa;
+pub mod aura_shards;
 pub mod awaken_the_woods;
 pub mod badlands;
 pub mod baylen_the_haymaker;

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 83,
-  "unsupported_cards": 17,
+  "supported_cards": 84,
+  "unsupported_cards": 16,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -255,9 +255,64 @@
     {
       "name": "Aura Shards",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "addTarget called on unknown ability variable ability",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Aura Shards",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "Green",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Enchantment"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "CreatureEntersUnderYourControl",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": null,
+                  "owner": null,
+                  "card_types": [
+                    "Artifact",
+                    "Enchantment"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "MayDestroyTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Awaken the Woods",

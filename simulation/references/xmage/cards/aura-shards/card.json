@@ -1,0 +1,12 @@
+{
+  "name": "Aura Shards",
+  "slug": "aura-shards",
+  "xmage_class": "AuraShards",
+  "xmage_package": "mage.cards.a",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "356e95f59551c32dd61b7ff7b282d1d6e9c939d6696a51d900536714c0793b4e",
+  "generated_module": "aura_shards",
+  "adapter_class": "CicGeneratedAuraShardsTest"
+}

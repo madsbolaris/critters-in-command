@@ -326,6 +326,11 @@ pub struct DiedPermanent {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// The controller declined an optional effect of this source's resolving ability (Aura
+    /// Shards' "you may destroy").
+    OptionalEffectDeclined(ObjectId),
+    /// A targeted trigger of this source had no legal target and was removed (CR 603.3d).
+    TriggerRemovedWithoutTargets(ObjectId),
     /// This permanent gained an ability for as long as it stays this object (Urza's Saga's
     /// chapter I and II).
     AbilityGained(ObjectId),
@@ -669,6 +674,11 @@ pub struct GameState {
     /// Pending mode choices for modal triggered abilities, consumed in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mode_choices: Vec<ModeChoice>,
+    /// Queued target choices for targeted triggered abilities (Aura Shards), consumed in order
+    /// as each trigger is put on the stack (CR 603.3d); an empty choice means "no target",
+    /// legal only when no legal target exists (the trigger is then removed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trigger_target_choices: Vec<Vec<ObjectId>>,
     /// Queued answers for repeated searches (`Effect::RepeatPreviousSearchIf`) while one
     /// object resolves (`resolve_top_with_search_choices`); empty otherwise. Never serialized.
     #[serde(skip)]
@@ -772,6 +782,7 @@ impl GameState {
             token_definitions: BTreeMap::new(),
             mode_choices: Vec::new(),
             repeat_search_choices: Vec::new(),
+            trigger_target_choices: Vec::new(),
             attacking: Vec::new(),
             color_choices: Vec::new(),
             creature_type_choices: Vec::new(),
@@ -5704,6 +5715,15 @@ impl GameState {
                 self.events.push(Event::AbilityPutOnStack(ability_index));
                 continue;
             }
+            if !ability.targets.is_empty() {
+                if !crate::ir::is_aura_shards_trigger(ability) {
+                    return Err(EngineError::UnsupportedTarget);
+                }
+                if self.push_targeted_trigger(ability, controller, source_id)? {
+                    self.events.push(Event::AbilityPutOnStack(ability_index));
+                }
+                continue;
+            }
             self.stack.push(StackObject {
                 controller,
                 source_id,
@@ -5728,6 +5748,59 @@ impl GameState {
     /// zone, hexproof/shroud, and protection from the source's colors), otherwise the choice
     /// is illegal. Only the chosen mode's effects, targets, and target specifications go on
     /// the stack.
+    /// Put a targeted trigger (Aura Shards) on the stack with the next queued target choice
+    /// (`trigger_target_choices`, CR 603.3d). An empty choice is legal only if no permanent is
+    /// a legal target; the trigger is then removed from the stack (returns `false`). A missing
+    /// choice, or no target while one is legal, fails closed with `MissingTarget`.
+    fn push_targeted_trigger(
+        &mut self,
+        ability: &Ability,
+        controller: PlayerId,
+        source_id: ObjectId,
+    ) -> Result<bool, EngineError> {
+        if self.trigger_target_choices.is_empty() {
+            return Err(EngineError::MissingTarget);
+        }
+        let targets = self.trigger_target_choices.remove(0);
+        let source_colors = self.object_colors(source_id);
+        if targets.is_empty() {
+            let [spec] = ability.targets.as_slice() else {
+                return Err(EngineError::UnsupportedTarget);
+            };
+            let candidates: Vec<ObjectId> = self.permanents.keys().copied().collect();
+            for candidate in candidates {
+                if self.validate_target(spec, controller, candidate).is_ok()
+                    && self
+                        .validate_target_protection(&source_colors, &[candidate])
+                        .is_ok()
+                {
+                    return Err(EngineError::MissingTarget);
+                }
+            }
+            self.events
+                .push(Event::TriggerRemovedWithoutTargets(source_id));
+            return Ok(false);
+        }
+        self.validate_targets(&ability.targets, controller, &targets)?;
+        self.validate_target_protection(&source_colors, &targets)?;
+        self.stack.push(StackObject {
+            controller,
+            source_id,
+            effects: ability.effects.clone(),
+            spell_card: None,
+            targets,
+            target_specs: ability.targets.clone(),
+            intervening_if: None,
+            source_colors,
+            x_value: None,
+            reference: None,
+            target_player: None,
+            cant_be_countered: false,
+        });
+        self.queue_ward_triggers(self.stack.len() - 1)?;
+        Ok(true)
+    }
+
     fn push_modal_trigger(
         &mut self,
         modes: &[crate::ir::AbilityMode],
@@ -8086,6 +8159,24 @@ impl GameState {
                 Err(error) => return Err(error),
             }
         }
+        // Aura Shards' "you may destroy target artifact or enchantment": the target is legal
+        // (checked above); the controller now chooses whether to destroy it.
+        if let [Effect::MayDestroyTarget] = object.effects.as_slice() {
+            if !cost_choice.ok_or(EngineError::MissingCostChoice)? {
+                self.events
+                    .push(Event::OptionalEffectDeclined(object.source_id));
+                return Ok(());
+            }
+            return self.apply_effects_inner(
+                object.controller,
+                object.source_id,
+                &[Effect::DestroyTarget],
+                &object.targets,
+                None,
+                LibrarySearchChoice::FirstLegal,
+                game::EntryChoice::FirstLegal,
+            );
+        }
         if let Some(index) = object.effects.iter().position(|effect| {
             matches!(
                 effect,
@@ -9335,6 +9426,8 @@ impl GameState {
                         None => self.events.push(Event::AbilityFizzled),
                     }
                 }
+                // Only `resolve_ability_object` answers the "you may" (Aura Shards).
+                Effect::MayDestroyTarget => return Err(EngineError::MissingCostChoice),
                 Effect::DestroyTarget => {
                     let (card, id) = self.registered_target(targets)?;
                     if self.game.card(card).map_err(EngineError::Game)?.commander {
@@ -11667,6 +11760,7 @@ fn effect_uses_target(effect: &Effect) -> bool {
             | Effect::ReturnFromGraveyardToHandTarget
             | Effect::BoostTarget { .. }
             | Effect::DestroyTarget
+            | Effect::MayDestroyTarget
             | Effect::CreateTokenForTargetController { .. }
             | Effect::ShuffleTargetIntoOwnersLibrary
             | Effect::OwnerRevealsTopPermanentOntoBattlefield

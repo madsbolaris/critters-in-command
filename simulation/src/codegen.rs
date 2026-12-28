@@ -1071,6 +1071,7 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
         ),
         Effect::WinGame => line(output, indent, "Effect::WinGame,"),
         Effect::DestroyTarget => line(output, indent, "Effect::DestroyTarget,"),
+        Effect::MayDestroyTarget => line(output, indent, "Effect::MayDestroyTarget,"),
         Effect::ShuffleTargetIntoOwnersLibrary => {
             line(output, indent, "Effect::ShuffleTargetIntoOwnersLibrary,");
         }

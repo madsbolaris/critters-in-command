@@ -505,6 +505,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(pawpatch_formation_mutations(card));
     mutations.extend(crop_rotation_mutations(card));
     mutations.extend(claim_jumper_mutations(card));
+    mutations.extend(aura_shards_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -625,6 +626,70 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
     });
+    mutations
+}
+
+/// Behavioral mutations of Aura Shards (`ir::is_aura_shards_card`), each killed by the
+/// `statics` family's `aura-shards-*` cases: the trigger's event, controller scope, or creature
+/// filter changed, the target widened, narrowed, or dropped, and the "you may" made mandatory.
+pub fn aura_shards_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{TargetSpec, TriggerEvent, TriggerScope};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_aura_shards_card(card) {
+        return mutations;
+    }
+    fn target(card: &mut CardDefinition) -> &mut TargetSpec {
+        &mut card.abilities[0].targets[0]
+    }
+    behavioral(&mut mutations, card, "destroy is mandatory", |card| {
+        card.abilities[0].effects = vec![Effect::DestroyTarget];
+    });
+    behavioral(&mut mutations, card, "no effect", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "targets artifacts only", |card| {
+        target(card).filter.card_types = vec![CardType::Artifact];
+    });
+    behavioral(&mut mutations, card, "targets enchantments only", |card| {
+        target(card).filter.card_types = vec![CardType::Enchantment];
+    });
+    behavioral(&mut mutations, card, "targets any permanent", |card| {
+        target(card).filter.card_types.clear();
+    });
+    behavioral(&mut mutations, card, "targets two permanents", |card| {
+        target(card).maximum = 2;
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "targets only opponents' permanents",
+        |card| {
+            target(card).filter.controller = Some(crate::ir::ControllerPredicate::Opponent);
+        },
+    );
+    behavioral(&mut mutations, card, "untargeted", |card| {
+        card.abilities[0].targets.clear();
+    });
+    behavioral(&mut mutations, card, "triggers on its own entry", |card| {
+        if let Some(trigger) = &mut card.abilities[0].trigger {
+            trigger.event = TriggerEvent::EntersBattlefield;
+        }
+    });
+    behavioral(&mut mutations, card, "triggers for each player", |card| {
+        if let Some(trigger) = &mut card.abilities[0].trigger {
+            trigger.scope = TriggerScope::EachPlayer;
+        }
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers on power 3 or more only",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.event = TriggerEvent::ControlledCreatureEnters { minimum_power: 3 };
+            }
+        },
+    );
     mutations
 }
 

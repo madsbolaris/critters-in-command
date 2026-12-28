@@ -39,6 +39,10 @@ pub enum EntRole {
     GreenBear,
     /// "Stone": a {1} noncreature artifact.
     Stone,
+    /// "Glyph": a {1}{W} enchantment.
+    Glyph,
+    /// "Field": a land with no abilities.
+    Field,
 }
 
 /// One world card.
@@ -58,6 +62,13 @@ pub enum EntStep {
     Cast { index: usize, x: u8 },
     /// World card `index` is put onto the battlefield under `controller`'s control (not cast).
     Put { index: usize, controller: usize },
+    /// Queue the target choice (world indexes; empty for "no target") for the next targeted
+    /// trigger put on the stack (`GameState::trigger_target_choices`).
+    TriggerTargets(Vec<usize>),
+    /// Resolve the top stack object answering its "you may" with `bool`.
+    ResolveChoosing(bool),
+    /// Resolve the whole stack, answering every "you may" with `bool`.
+    ResolveAllChoosing(bool),
     /// Resolve the top stack object with no choices.
     Resolve,
     /// Resolve the whole stack with no choices.
@@ -76,6 +87,7 @@ enum Shape {
     Doubler,
     Tremors,
     Panharmonicon,
+    AuraShards,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -97,6 +109,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_panharmonicon_card(card) {
         return Some(Some(Shape::Panharmonicon));
+    }
+    if crate::ir::is_aura_shards_card(card) {
+        return Some(Some(Shape::AuraShards));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -134,6 +149,14 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
             0,
             0,
         ),
+        EntRole::Glyph => plain(
+            "Glyph",
+            vec![ManaSymbol::Generic(1), ManaSymbol::White],
+            vec![CardType::Enchantment],
+            0,
+            0,
+        ),
+        EntRole::Field => plain("Field", vec![], vec![CardType::Land], 0, 0),
     }
 }
 
@@ -420,6 +443,181 @@ fn panharmonicon_cases() -> Vec<Case> {
     ]
 }
 
+/// Aura Shards: "Whenever a creature you control enters, you may destroy target artifact or
+/// enchantment." World: 0 Aura Shards (A's battlefield unless stated), 1 Green Bear (A's
+/// hand), 2 Stone and 3 Glyph (B's battlefield), 4 Stone (A's hand), 5 Farmer Cotton (A's
+/// hand), 6 Green Bear (B's hand), 7 Field and 8 Green Bear (B's battlefield). Targets are
+/// chosen as the trigger is put on the stack; the "you may" as it resolves.
+fn aura_shards_cases() -> Vec<Case> {
+    use EntRole::{FarmerCotton, Field, Glyph, GreenBear, Stone, UnderTest};
+    use EntStep::{Resolve, ResolveAllChoosing, ResolveChoosing, TriggerTargets};
+    use EntZone::{Battlefield, Hand};
+    let world = |shards: &[(usize, EntZone)]| {
+        let mut world = vec![
+            card(UnderTest, 0, Battlefield),
+            card(GreenBear, 0, Hand),
+            card(Stone, 1, Battlefield),
+            card(Glyph, 1, Battlefield),
+            card(Stone, 0, Hand),
+            card(FarmerCotton, 0, Hand),
+            card(GreenBear, 1, Hand),
+            card(Field, 1, Battlefield),
+            card(GreenBear, 1, Battlefield),
+        ];
+        world.extend(
+            shards
+                .iter()
+                .map(|(owner, zone)| card(UnderTest, *owner, *zone)),
+        );
+        world
+    };
+    let only = |owner: usize, zone: EntZone| {
+        let mut world = world(&[]);
+        world[0] = card(UnderTest, owner, zone);
+        world
+    };
+    let targets = |indexes: &[usize]| TriggerTargets(indexes.to_vec());
+    let mut cotton_steps = vec![targets(&[2]), targets(&[3])];
+    cotton_steps.extend(cotton(5, 1));
+    cotton_steps.pop();
+    cotton_steps.push(ResolveAllChoosing(true));
+    vec![
+        (
+            "creature-enters-destroys-artifact",
+            scenario(
+                2,
+                world(&[]),
+                vec![targets(&[2]), put(1, 0), ResolveChoosing(true)],
+            ),
+            vec![
+                "trigger.creature-enters",
+                "effect.destroy",
+                "target.artifact",
+            ],
+        ),
+        (
+            "destroys-enchantment",
+            scenario(
+                2,
+                world(&[]),
+                vec![targets(&[3]), put(1, 0), ResolveChoosing(true)],
+            ),
+            vec!["effect.destroy", "target.enchantment"],
+        ),
+        (
+            "may-decline",
+            scenario(
+                2,
+                world(&[]),
+                vec![targets(&[2]), put(1, 0), ResolveChoosing(false)],
+            ),
+            vec!["effect.optional"],
+        ),
+        (
+            "resolve-without-answer-fails-closed",
+            scenario(2, world(&[]), vec![targets(&[2]), put(1, 0), Resolve]),
+            vec!["effect.optional"],
+        ),
+        (
+            "trigger-uses-stack",
+            scenario(2, world(&[]), vec![targets(&[3]), put(1, 0)]),
+            vec![
+                "trigger.creature-enters",
+                "ability.stack",
+                "target.on-trigger",
+            ],
+        ),
+        (
+            "missing-target-choice-fails-closed",
+            scenario(2, world(&[]), vec![put(1, 0)]),
+            vec!["target.on-trigger"],
+        ),
+        (
+            "land-target-rejected",
+            scenario(2, world(&[]), vec![targets(&[7]), put(1, 0)]),
+            vec!["target.artifact", "target.enchantment"],
+        ),
+        (
+            "creature-target-rejected",
+            scenario(2, world(&[]), vec![targets(&[8]), put(1, 0)]),
+            vec!["target.artifact", "target.enchantment"],
+        ),
+        (
+            "two-targets-rejected",
+            scenario(2, world(&[]), vec![targets(&[2, 3]), put(1, 0)]),
+            vec!["target.count"],
+        ),
+        (
+            "can-destroy-itself",
+            scenario(
+                2,
+                world(&[]),
+                vec![targets(&[0]), put(1, 0), ResolveChoosing(true)],
+            ),
+            vec!["effect.destroy", "target.any-controller"],
+        ),
+        // Aura Shards is itself a legal target, so "no target" is never legal while it is on
+        // the battlefield (CR 603.3d).
+        (
+            "no-target-while-one-is-legal-rejected",
+            scenario(2, world(&[]), vec![targets(&[]), put(1, 0)]),
+            vec!["target.on-trigger"],
+        ),
+        (
+            "opponents-creature-no-trigger",
+            scenario(2, world(&[]), vec![put(6, 1)]),
+            vec!["trigger.creature-enters", "controller.you"],
+        ),
+        (
+            "noncreature-no-trigger",
+            scenario(2, world(&[]), vec![put(4, 0)]),
+            vec!["trigger.creature-enters", "filter.creature"],
+        ),
+        (
+            "creature-and-token-each-trigger",
+            scenario(2, world(&[]), cotton_steps),
+            vec![
+                "trigger.creature-enters",
+                "trigger.tokens",
+                "effect.destroy",
+            ],
+        ),
+        (
+            "two-shards-same-target-second-fizzles",
+            scenario(
+                2,
+                world(&[(0, Battlefield)]),
+                vec![
+                    targets(&[2]),
+                    targets(&[2]),
+                    put(1, 0),
+                    ResolveAllChoosing(true),
+                ],
+            ),
+            vec!["effect.destroy", "target.recheck"],
+        ),
+        (
+            "opponents-shards-not-for-you",
+            scenario(2, only(1, Battlefield), vec![put(1, 0)]),
+            vec!["controller.you"],
+        ),
+        (
+            "opponents-shards-triggers-for-opponent",
+            scenario(
+                2,
+                only(1, Battlefield),
+                vec![targets(&[2]), put(6, 1), ResolveChoosing(true)],
+            ),
+            vec!["controller.you", "effect.destroy"],
+        ),
+        (
+            "shards-in-hand-no-trigger",
+            scenario(2, only(0, Hand), vec![put(1, 0)]),
+            vec!["duration.battlefield"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -428,6 +626,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Doubler => ("token-doubler", doubler_cases()),
         Shape::Tremors => ("impact-tremors", tremors_cases()),
         Shape::Panharmonicon => ("panharmonicon", panharmonicon_cases()),
+        Shape::AuraShards => ("aura-shards", aura_shards_cases()),
     };
     Some(
         cases
@@ -484,6 +683,28 @@ fn step(
                 false,
             )
             .err(),
+        EntStep::TriggerTargets(indexes) => {
+            let mut targets = Vec::with_capacity(indexes.len());
+            for index in indexes {
+                targets.push(state.legacy_object_id(world[*index])?);
+            }
+            state.trigger_target_choices.push(targets);
+            None
+        }
+        EntStep::ResolveChoosing(choice) => state.resolve_top_with_cost_choice(*choice).err(),
+        EntStep::ResolveAllChoosing(choice) => {
+            for _ in 0..MAX_RESOLUTIONS {
+                if state.stack.is_empty() {
+                    return Ok(None);
+                }
+                if let Err(error) = state.resolve_top_with_cost_choice(*choice) {
+                    return Ok(Some(error));
+                }
+            }
+            return Err(EngineError::Game(game::GameError::InvariantViolation(
+                "entry-statics scenario exceeded its resolution bound".into(),
+            )));
+        }
         EntStep::Resolve => state.resolve_top(None).err(),
         EntStep::ResolveAll => {
             for _ in 0..MAX_RESOLUTIONS {
@@ -592,6 +813,89 @@ mod tests {
         let mut world = Vec::new();
         let error = run(&mut state, card, case, &mut world).expect("setup");
         Played { state, error }
+    }
+
+    #[test]
+    fn aura_shards_may_destroy_a_targeted_artifact_or_enchantment() {
+        let card = crate::generated::aura_shards::definition().clone();
+        assert!(crate::ir::is_aura_shards_card(&card));
+        assert!(card.validate().is_ok());
+        let on_battlefield = |played: &Played, name: &str| {
+            played
+                .state
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .filter(|card| played.state.definitions[*card].name == name)
+                .count()
+        };
+        let played = play(&card, "creature-enters-destroys-artifact");
+        assert_eq!(played.error, None);
+        assert_eq!(on_battlefield(&played, "Stone"), 0);
+        assert_eq!(on_battlefield(&played, "Glyph"), 1);
+        let played = play(&card, "destroys-enchantment");
+        assert_eq!(
+            (played.error.clone(), on_battlefield(&played, "Glyph")),
+            (None, 0)
+        );
+        let played = play(&card, "may-decline");
+        assert_eq!(
+            (played.error.clone(), on_battlefield(&played, "Stone")),
+            (None, 1)
+        );
+        assert_eq!(
+            play(&card, "resolve-without-answer-fails-closed").error,
+            Some(EngineError::MissingCostChoice)
+        );
+        let played = play(&card, "trigger-uses-stack");
+        assert_eq!((played.error, played.state.stack.len()), (None, 1));
+        for id in [
+            "missing-target-choice-fails-closed",
+            "land-target-rejected",
+            "creature-target-rejected",
+            "two-targets-rejected",
+            "no-target-while-one-is-legal-rejected",
+        ] {
+            assert!(play(&card, id).error.is_some(), "{id}");
+        }
+        let played = play(&card, "can-destroy-itself");
+        assert_eq!(
+            (played.error.clone(), on_battlefield(&played, "Aura Shards")),
+            (None, 0)
+        );
+        for id in [
+            "opponents-creature-no-trigger",
+            "noncreature-no-trigger",
+            "opponents-shards-not-for-you",
+            "shards-in-hand-no-trigger",
+        ] {
+            let played = play(&card, id);
+            assert_eq!(
+                (played.error.clone(), played.state.stack.len()),
+                (None, 0),
+                "{id}"
+            );
+        }
+        let played = play(&card, "creature-and-token-each-trigger");
+        assert_eq!(played.error, None);
+        assert_eq!(
+            (
+                on_battlefield(&played, "Stone"),
+                on_battlefield(&played, "Glyph")
+            ),
+            (0, 0)
+        );
+        let played = play(&card, "two-shards-same-target-second-fizzles");
+        assert_eq!(
+            (played.error.clone(), on_battlefield(&played, "Stone")),
+            (None, 0)
+        );
+        assert!(played.state.events.contains(&Event::AbilityFizzled));
+        let played = play(&card, "opponents-shards-triggers-for-opponent");
+        assert_eq!(
+            (played.error.clone(), on_battlefield(&played, "Stone")),
+            (None, 0)
+        );
     }
 
     fn procession() -> CardDefinition {

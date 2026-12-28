@@ -715,6 +715,12 @@ pub enum Effect {
     /// channel (`is_boseiju_channel_ability`), and Vandalblast's normal spell ability
     /// (`is_vandalblast_spell`).
     DestroyTarget,
+    /// "You may destroy target <permanent>" (Aura Shards: the trigger's XMage `optional` flag
+    /// with `DestroyTargetEffect()`): the target is chosen as the trigger is put on the stack;
+    /// as it resolves, if the target is still legal, the controller chooses whether to destroy
+    /// it (`GameState::resolve_top_with_cost_choice`; no answer fails closed). Only valid in
+    /// Aura Shards' trigger (`is_aura_shards_trigger`).
+    MayDestroyTarget,
     /// "Its controller creates <token>" (XMage `CreateTokenControllerTargetEffect(token)`):
     /// the controller of the single target permanent creates `amount` tokens, read from the
     /// permanent if it is still on the battlefield, otherwise from its last known information
@@ -6472,13 +6478,48 @@ pub fn is_impact_tremors_card(card: &CardDefinition) -> bool {
         && matches!(card.abilities.as_slice(), [ability] if is_impact_tremors_trigger(ability))
 }
 
-/// Whether the ability carries a part only a token doubler, Panharmonicon, or Impact Tremors
-/// may have.
+/// Aura Shards' "Whenever a creature you control enters, you may destroy target artifact or
+/// enchantment." (XMage `EntersBattlefieldControlledTriggeredAbility(Zone.BATTLEFIELD, new
+/// DestroyTargetEffect(), StaticFilters.FILTER_PERMANENT_CREATURE, true)` +
+/// `TargetPermanent(FILTER_PERMANENT_ARTIFACT_OR_ENCHANTMENT)`): an unconditional,
+/// controller-scoped, cost-free trigger on `CreatureEntersUnderYourControl` with exactly one
+/// `artifact_or_enchantment_target` whose single effect is `MayDestroyTarget`.
+pub fn is_aura_shards_trigger(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Triggered
+        && ability.trigger
+            == Some(Trigger {
+                event: TriggerEvent::CreatureEntersUnderYourControl,
+                condition: None,
+                scope: TriggerScope::Controller,
+            })
+        && ability.activation_condition.is_none()
+        && ability.cost == Cost::None
+        && ability.targets == [artifact_or_enchantment_target()]
+        && ability.effects == [Effect::MayDestroyTarget]
+}
+
+/// Aura Shards: a nonlegendary {1}{G}{W} enchantment with no subtypes whose only ability is
+/// `is_aura_shards_trigger`.
+pub fn is_aura_shards_card(card: &CardDefinition) -> bool {
+    card.card_types == [CardType::Enchantment]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::Green, ManaSymbol::White]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(card.abilities.as_slice(), [ability] if is_aura_shards_trigger(ability))
+}
+
+/// Whether the ability carries a part only a token doubler, Panharmonicon, Impact Tremors, or
+/// Aura Shards may have.
 pub fn is_entry_statics_part(ability: &Ability) -> bool {
     ability.effects.iter().any(|effect| {
         matches!(
             effect,
-            Effect::CreateTwiceThatManyTokens { .. } | Effect::EntersTriggersTriggerAdditionalTime
+            Effect::CreateTwiceThatManyTokens { .. }
+                | Effect::EntersTriggersTriggerAdditionalTime
+                | Effect::MayDestroyTarget
         )
     }) || ability
         .trigger
@@ -6488,7 +6529,10 @@ pub fn is_entry_statics_part(ability: &Ability) -> bool {
 
 /// One of the token doublers, Panharmonicon, or Impact Tremors.
 pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
-    is_token_doubler_card(card) || is_panharmonicon_card(card) || is_impact_tremors_card(card)
+    is_token_doubler_card(card)
+        || is_panharmonicon_card(card)
+        || is_impact_tremors_card(card)
+        || is_aura_shards_card(card)
 }
 
 /// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell

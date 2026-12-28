@@ -1,0 +1,56 @@
+{
+  "card": "Aura Shards",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "destroys-artifact",
+      "method": "creatureEntersDestroysArtifact",
+      "semantics": [
+        "a creature entering under A's control triggers Aura Shards",
+        "A targets B's noncreature artifact and chooses to destroy it; B's enchantment stays"
+      ]
+    },
+    {
+      "id": "destroys-enchantment",
+      "method": "creatureEntersDestroysEnchantment",
+      "semantics": [
+        "the target may be an enchantment: B's enchantment is destroyed, B's artifact stays"
+      ]
+    },
+    {
+      "id": "may-decline",
+      "method": "mayDeclineToDestroy",
+      "semantics": [
+        "the destroy is optional: A declines and the targeted artifact stays"
+      ]
+    },
+    {
+      "id": "noncreature-no-trigger",
+      "method": "noncreatureDoesNotTrigger",
+      "semantics": [
+        "a noncreature permanent entering under A's control does not trigger Aura Shards (no choice asked)"
+      ]
+    },
+    {
+      "id": "opponent-creature-no-trigger",
+      "method": "opponentsCreatureDoesNotTrigger",
+      "semantics": [
+        "a creature entering under B's control does not trigger A's Aura Shards"
+      ]
+    },
+    {
+      "id": "tokens-trigger",
+      "method": "eachCreatureTokenTriggers",
+      "semantics": [
+        "each creature token created under A's control triggers separately: two tokens destroy two targets"
+      ]
+    },
+    {
+      "id": "can-target-itself",
+      "method": "canDestroyItself",
+      "semantics": [
+        "Aura Shards may target and destroy itself (an enchantment, any controller)"
+      ]
+    }
+  ]
+}

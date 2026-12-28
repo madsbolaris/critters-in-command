@@ -60,7 +60,17 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 9] = [
+const PINNED: [Pinned; 10] = [
+    Pinned {
+        class: "AuraShards",
+        name: "Aura Shards",
+        sha256: "356e95f59551c32dd61b7ff7b282d1d6e9c939d6696a51d900536714c0793b4e",
+        constructors: &[
+            "EntersBattlefieldControlledTriggeredAbility",
+            "DestroyTargetEffect",
+            "TargetPermanent",
+        ],
+    },
     Pinned {
         class: "AnointedProcession",
         name: "Anointed Procession",
@@ -296,6 +306,18 @@ pub fn extract_statics(
                 player: AffectedPlayer::EachOpponent,
                 amount: 1,
             }],
+        },
+        "AuraShards" => Ability {
+            kind: AbilityKind::Triggered,
+            trigger: Some(Trigger {
+                event: TriggerEvent::CreatureEntersUnderYourControl,
+                condition: None,
+                scope: TriggerScope::Controller,
+            }),
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![crate::ir::artifact_or_enchantment_target()],
+            effects: vec![Effect::MayDestroyTarget],
         },
         "Panharmonicon" => plain_static(Effect::EntersTriggersTriggerAdditionalTime),
         "SeedbornMuse" => plain_static(Effect::UntapDuringUntapStep {

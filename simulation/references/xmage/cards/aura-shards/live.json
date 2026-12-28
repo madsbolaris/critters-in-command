@@ -1,0 +1,59 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "356e95f59551c32dd61b7ff7b282d1d6e9c939d6696a51d900536714c0793b4e",
+  "adapter_source_sha256": "5ea42032b9ee7d262c840591a5c32f36f6a977cc4170b8a82a2f705915c9c047",
+  "prompt_sha256": "ed1d11f974e197b00b86bd2476676584109fc062ea0ab69ba4e42ab1e477cf3d",
+  "scenarios": {
+    "destroys-artifact": {
+      "method": "creatureEntersDestroysArtifact",
+      "status": "passed",
+      "semantics": [
+        "a creature entering under A's control triggers Aura Shards",
+        "A targets B's noncreature artifact and chooses to destroy it; B's enchantment stays"
+      ]
+    },
+    "destroys-enchantment": {
+      "method": "creatureEntersDestroysEnchantment",
+      "status": "passed",
+      "semantics": [
+        "the target may be an enchantment: B's enchantment is destroyed, B's artifact stays"
+      ]
+    },
+    "may-decline": {
+      "method": "mayDeclineToDestroy",
+      "status": "passed",
+      "semantics": [
+        "the destroy is optional: A declines and the targeted artifact stays"
+      ]
+    },
+    "noncreature-no-trigger": {
+      "method": "noncreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a noncreature permanent entering under A's control does not trigger Aura Shards (no choice asked)"
+      ]
+    },
+    "opponent-creature-no-trigger": {
+      "method": "opponentsCreatureDoesNotTrigger",
+      "status": "passed",
+      "semantics": [
+        "a creature entering under B's control does not trigger A's Aura Shards"
+      ]
+    },
+    "tokens-trigger": {
+      "method": "eachCreatureTokenTriggers",
+      "status": "passed",
+      "semantics": [
+        "each creature token created under A's control triggers separately: two tokens destroy two targets"
+      ]
+    },
+    "can-target-itself": {
+      "method": "canDestroyItself",
+      "status": "passed",
+      "semantics": [
+        "Aura Shards may target and destroy itself (an enchantment, any controller)"
+      ]
+    }
+  }
+}

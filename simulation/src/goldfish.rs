@@ -2800,6 +2800,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
         | Effect::WinGame
         | Effect::DestroyTarget
+        | Effect::MayDestroyTarget
         | Effect::CreateTokenForTargetController { .. }
         | Effect::ShuffleTargetIntoOwnersLibrary
         | Effect::OwnerRevealsTopPermanentOntoBattlefield
