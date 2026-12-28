@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 99,
-  "unsupported_cards": 1,
+  "supported_cards": 100,
+  "unsupported_cards": 0,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -1300,9 +1300,69 @@
     {
       "name": "Clever Concealment",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "unmapped spell effect PhaseOutTargetEffect()",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Clever Concealment",
+        "mana_cost": [
+          {
+            "Generic": 2
+          },
+          "White",
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Instant"
+        ],
+        "subtypes": [],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              "Convoke"
+            ]
+          },
+          {
+            "kind": "Spell",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [],
+                  "subtypes": [],
+                  "excluded_card_types": [
+                    "Land"
+                  ],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              }
+            ],
+            "effects": [
+              "PhaseOutTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Command Tower",

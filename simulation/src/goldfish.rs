@@ -2848,6 +2848,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::ChooseNewTargetsForTargetStackObject
         | Effect::ChangeTargetOfTargetSingleTargetStackObject
         | Effect::CantBlockTargetThisTurn
+        | Effect::PhaseOutTarget
         | Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
         | Effect::CounterTargetSpell
         | Effect::ExileTarget

@@ -59,6 +59,10 @@
 //!   2, 2, WhileOnBattlefield, FILTER_CREATURE_TOKENS), 3)`
 //!   (`Effect::BoostCreatureTokensYouControlAtClassLevel`; `ir::is_caretakers_talent_card`). The
 //!   `ClassReminderAbility` is reminder text only.
+//! - Clever Concealment ({2}{W}{W} instant): `ConvokeAbility` (`Effect::Convoke`) and
+//!   `PhaseOutTargetEffect()` with `TargetPermanent(0, Integer.MAX_VALUE, filter)`, `filter` a
+//!   `FilterControlledPermanent` excluding lands (`Effect::PhaseOutTarget`;
+//!   `ir::is_clever_concealment_card`).
 //! - Warren Warleader ({2}{W}{W} 4/4 Rabbit Knight): `OffspringAbility("{2}")` (optional
 //!   additional cost, `Effect::OffspringCost`; ETB if paid, `Condition::OffspringPaid`,
 //!   `Effect::CreateOneOneTokenCopyOfSource`) and `AttacksWithCreaturesTriggeredAbility(
@@ -104,7 +108,18 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 23] = [
+const PINNED: [Pinned; 24] = [
+    Pinned {
+        class: "CleverConcealment",
+        name: "Clever Concealment",
+        sha256: "4de98535e0c7c818ee3b41421f1159db603def34be2a01381471fb8ce9553127",
+        constructors: &[
+            "FilterControlledPermanent",
+            "ConvokeAbility",
+            "PhaseOutTargetEffect",
+            "TargetPermanent",
+        ],
+    },
     Pinned {
         class: "CaretakersTalent",
         name: "Caretaker's Talent",
@@ -514,6 +529,23 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_for_the_common_good_card(&card) {
             bail!("For the Common Good's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "CleverConcealment" {
+        card.abilities = vec![
+            plain_static(Effect::Convoke),
+            Ability {
+                kind: AbilityKind::Spell,
+                trigger: None,
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![crate::ir::any_number_of_nonland_permanents_you_control_target()],
+                effects: vec![Effect::PhaseOutTarget],
+            },
+        ];
+        if !crate::ir::is_clever_concealment_card(&card) {
+            bail!("Clever Concealment's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

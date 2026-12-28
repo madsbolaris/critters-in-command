@@ -144,6 +144,10 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     if crate::ir::is_springleaf_parade_card(card) {
         return Some(None);
     }
+    // Clever Concealment's convoke belongs to `statics` with its phase-out spell.
+    if crate::ir::is_clever_concealment_card(card) {
+        return Some(None);
+    }
     if crate::ir::is_x_cost_etb_tokens_card(card) {
         return Some(Some(Shape::FarmerCotton));
     }

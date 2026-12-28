@@ -18,6 +18,10 @@
 //!   controls entering draws a card at most once each turn; {W} and {3}{W} level-ups at sorcery
 //!   speed; becoming level 2 copies a target token its controller controls; level 3 gives its
 //!   controller's creature tokens +2/+2.
+//! - Clever Concealment (`ir::is_clever_concealment_card`): any number of target nonland
+//!   permanents its controller controls phase out (convoke may pay); phased-out permanents are
+//!   treated as though they do not exist and phase in, untapping, during their controller's
+//!   next untap step without entering the battlefield.
 //!
 //! The whole shared game, every engine event, life totals, the stack, and mana pools are
 //! snapshotted, so each mutation is killed by executed behavior. Unsupported shapes fail
@@ -164,6 +168,17 @@ pub enum EntStep {
     /// `ordinal`th battlefield tokens (creation order among tokens made from a
     /// `TokenDefinition`, any controller); empty for "no target".
     TriggerTargetTokens(Vec<usize>),
+    /// Player 0 casts the world instant `index` paying its mana from the pool, targeting the
+    /// world cards `targets` then the `tokens`th battlefield tokens (creation order), tapping
+    /// the world creatures `convoke` for convoke (each pays one generic mana).
+    CastTargeting {
+        index: usize,
+        targets: Vec<usize>,
+        tokens: Vec<usize>,
+        convoke: Vec<usize>,
+    },
+    /// The engine's untap step for the active player (after `EndTurn`, CR 502).
+    UntapStep,
 }
 
 #[derive(Clone, Debug)]
@@ -189,6 +204,7 @@ enum Shape {
     Jetmir,
     WarrenWarleader,
     CaretakersTalent,
+    CleverConcealment,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -198,6 +214,7 @@ pub(super) fn owns_ability(ability: &Ability) -> bool {
         || crate::ir::is_jetmir_part(ability)
         || crate::ir::is_warren_warleader_part(ability)
         || crate::ir::is_caretakers_talent_part(ability)
+        || crate::ir::is_clever_concealment_part(ability)
 }
 
 /// True if the card is one of this family's whole-card shapes.
@@ -208,6 +225,7 @@ pub(super) fn owns_card(card: &CardDefinition) -> bool {
         || crate::ir::is_jetmir_card(card)
         || crate::ir::is_warren_warleader_card(card)
         || crate::ir::is_caretakers_talent_card(card)
+        || crate::ir::is_clever_concealment_card(card)
 }
 
 fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
@@ -252,6 +270,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_caretakers_talent_card(card) {
         return Some(Some(Shape::CaretakersTalent));
+    }
+    if crate::ir::is_clever_concealment_card(card) {
+        return Some(Some(Shape::CleverConcealment));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -1833,6 +1854,272 @@ fn warren_cases() -> Vec<Case> {
     ]
 }
 
+/// Clever Concealment cases. World (all in hand, put onto the battlefield as needed): 0 and 1
+/// Clever Concealment (A), 2 Green Bear (A), 3 Glyph (A), 4 Field (A), 5 Green Bear (B), 6
+/// Valley Questcaller (A), 7 Rabbit Scout (A), 8 Head of the Homestead (A; its enters trigger
+/// creates two 1/1 Rabbit tokens), 9 Big Wurm (A).
+fn concealment_cases() -> Vec<Case> {
+    use EntRole::{
+        BigWurm, Field, Glyph, GreenBear, HeadOfTheHomestead, RabbitScout, UnderTest,
+        ValleyQuestcaller,
+    };
+    use EntStep::{EndTurn, Exile, Observe, Resolve, ResolveAll, Tap, UntapStep};
+    use EntZone::Hand;
+    let world = || {
+        vec![
+            card(UnderTest, 0, Hand),
+            card(UnderTest, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(Glyph, 0, Hand),
+            card(Field, 0, Hand),
+            card(GreenBear, 1, Hand),
+            card(ValleyQuestcaller, 0, Hand),
+            card(RabbitScout, 0, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+            card(BigWurm, 0, Hand),
+        ]
+    };
+    let mana = |color: ColoredMana, amount: u8| EntStep::AddMana { color, amount };
+    let steps = |parts: Vec<Vec<EntStep>>| parts.into_iter().flatten().collect::<Vec<_>>();
+    let pay = || vec![mana(ColoredMana::White, 2), mana(ColoredMana::Colorless, 2)];
+    let cast = |index: usize, targets: Vec<usize>, tokens: Vec<usize>| EntStep::CastTargeting {
+        index,
+        targets,
+        tokens,
+        convoke: vec![],
+    };
+    // Cast the first copy targeting `targets` and resolve it.
+    let conceal =
+        |targets: Vec<usize>| steps(vec![pay(), vec![cast(0, targets, vec![]), ResolveAll]]);
+    // Opponent's turn, then A's next turn, each with its untap step.
+    let round = || vec![EndTurn, UntapStep, EndTurn, UntapStep];
+    let puts = |indexes: &[usize]| {
+        indexes
+            .iter()
+            .map(|index| put(*index, 0))
+            .collect::<Vec<_>>()
+    };
+    vec![
+        (
+            "cast-for-two-and-two-white",
+            scenario(
+                2,
+                world(),
+                steps(vec![pay(), vec![cast(0, vec![], vec![]), ResolveAll]]),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "needs-two-white",
+            scenario(
+                2,
+                world(),
+                vec![
+                    mana(ColoredMana::White, 1),
+                    mana(ColoredMana::Colorless, 3),
+                    cast(0, vec![], vec![]),
+                ],
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "convoke-pays-generic",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[2, 9]),
+                    vec![
+                        mana(ColoredMana::White, 2),
+                        EntStep::CastTargeting {
+                            index: 0,
+                            targets: vec![2],
+                            tokens: vec![],
+                            convoke: vec![2, 9],
+                        },
+                        ResolveAll,
+                    ],
+                ]),
+            ),
+            vec!["cost.convoke"],
+        ),
+        (
+            "phases-out-target-creature",
+            scenario(2, world(), steps(vec![puts(&[2]), conceal(vec![2])])),
+            vec!["effect.phase-out", "target.permanent"],
+        ),
+        (
+            "any-number-of-targets",
+            scenario(
+                2,
+                world(),
+                steps(vec![puts(&[2, 3, 9]), conceal(vec![2, 3, 9])]),
+            ),
+            vec!["target.any-number"],
+        ),
+        (
+            "untargeted-permanents-stay",
+            scenario(2, world(), steps(vec![puts(&[2, 3, 9]), conceal(vec![3])])),
+            vec!["target.any-number"],
+        ),
+        (
+            "no-targets-does-nothing",
+            scenario(2, world(), steps(vec![puts(&[2]), conceal(vec![])])),
+            vec!["target.any-number"],
+        ),
+        (
+            "uses-the-stack",
+            scenario(
+                2,
+                world(),
+                steps(vec![puts(&[2]), pay(), vec![cast(0, vec![2], vec![])]]),
+            ),
+            vec!["stack"],
+        ),
+        (
+            "land-is-not-a-legal-target",
+            scenario(
+                2,
+                world(),
+                steps(vec![puts(&[4]), pay(), vec![cast(0, vec![4], vec![])]]),
+            ),
+            vec!["filter.nonland"],
+        ),
+        (
+            "opponents-permanent-is-not-a-legal-target",
+            scenario(
+                2,
+                world(),
+                steps(vec![vec![put(5, 1)], pay(), vec![cast(0, vec![5], vec![])]]),
+            ),
+            vec!["controller.you"],
+        ),
+        (
+            "fizzles-without-legal-targets",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[2, 9]),
+                    pay(),
+                    vec![cast(0, vec![2], vec![]), Exile(2), ResolveAll],
+                ]),
+            ),
+            vec!["target.legality-on-resolution"],
+        ),
+        (
+            "phased-out-is-not-a-legal-target",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[2]),
+                    conceal(vec![2]),
+                    pay(),
+                    vec![cast(1, vec![2], vec![])],
+                ]),
+            ),
+            vec!["phasing.treated-as-nonexistent"],
+        ),
+        (
+            "phased-out-static-stops-applying",
+            scenario(
+                2,
+                world(),
+                steps(vec![puts(&[6, 7]), conceal(vec![6]), vec![Observe(7)]]),
+            ),
+            vec!["phasing.treated-as-nonexistent"],
+        ),
+        (
+            "static-applies-while-phased-in",
+            scenario(2, world(), steps(vec![puts(&[6, 7]), vec![Observe(7)]])),
+            vec!["phasing.treated-as-nonexistent"],
+        ),
+        (
+            "stays-out-during-opponents-untap",
+            scenario(
+                2,
+                world(),
+                steps(vec![puts(&[2]), conceal(vec![2]), vec![EndTurn, UntapStep]]),
+            ),
+            vec!["phasing.phase-in"],
+        ),
+        (
+            "phases-in-on-controllers-untap",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[2]),
+                    vec![Tap(2)],
+                    conceal(vec![2]),
+                    round(),
+                    vec![Observe(2)],
+                ]),
+            ),
+            vec!["phasing.phase-in", "untap"],
+        ),
+        (
+            "static-applies-again-after-phase-in",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[6, 7]),
+                    conceal(vec![6]),
+                    round(),
+                    vec![Observe(7)],
+                ]),
+            ),
+            vec!["phasing.phase-in"],
+        ),
+        (
+            "phase-in-does-not-trigger-enters",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[8]),
+                    vec![ResolveAll],
+                    conceal(vec![8]),
+                    round(),
+                    vec![ResolveAll],
+                ]),
+            ),
+            vec!["phasing.not-entering"],
+        ),
+        (
+            "token-phases-out-and-back",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[8]),
+                    vec![ResolveAll],
+                    pay(),
+                    vec![cast(0, vec![], vec![0]), ResolveAll],
+                    round(),
+                ]),
+            ),
+            vec!["phasing.token"],
+        ),
+        (
+            "token-stays-phased-out-until-untap",
+            scenario(
+                2,
+                world(),
+                steps(vec![
+                    puts(&[8]),
+                    vec![ResolveAll],
+                    pay(),
+                    vec![cast(0, vec![], vec![0]), Resolve],
+                ]),
+            ),
+            vec!["phasing.token"],
+        ),
+    ]
+}
+
 /// Caretaker's Talent cases. World: 0 Caretaker's Talent (A's hand), 1 and 2 Head of the
 /// Homestead (A's hand; put onto the battlefield, its enters trigger creates two 1/1 Rabbit
 /// tokens), 3 Green Bear (A's hand), 4 Head of the Homestead (B's hand), 5 Parallel Lives (A's
@@ -2754,6 +3041,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Jetmir => ("jetmir", jetmir_cases()),
         Shape::WarrenWarleader => ("warren-warleader", warren_cases()),
         Shape::CaretakersTalent => ("caretakers-talent", caretaker_cases()),
+        Shape::CleverConcealment => ("clever-concealment", concealment_cases()),
     };
     Some(
         cases
@@ -3005,6 +3293,49 @@ fn step(
             state.sync_zone_counts()?;
             state.queue_pending_dies_triggers().err()
         }
+        EntStep::CastTargeting {
+            index,
+            targets,
+            tokens,
+            convoke,
+        } => {
+            let mut chosen = Vec::with_capacity(targets.len() + tokens.len());
+            for target in targets {
+                chosen.push(state.legacy_object_id(world[*target])?);
+            }
+            let battlefield_tokens = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .collect::<Vec<_>>();
+            for ordinal in tokens {
+                let Some(card) = battlefield_tokens.get(*ordinal) else {
+                    return Ok(Some(EngineError::IllegalSelection));
+                };
+                chosen.push(state.legacy_object_id(*card)?);
+            }
+            let mut taps = Vec::with_capacity(convoke.len());
+            for creature in convoke {
+                taps.push(crate::engine::ConvokeTap {
+                    creature: state.legacy_object_id(world[*creature])?,
+                    color: None,
+                });
+            }
+            state
+                .cast_spell_paying_mana(
+                    world[*index],
+                    0,
+                    crate::engine::ModeChoice {
+                        mode: 0,
+                        targets: chosen,
+                    },
+                    None,
+                    &taps,
+                )
+                .err()
+        }
+        EntStep::UntapStep => state.perform_untap_step().err(),
         EntStep::Resolve => state.resolve_top(None).err(),
         EntStep::UnblockedDamageStep {
             index,
@@ -3858,6 +4189,120 @@ mod tests {
             (played.error.clone(), played.tokens("Rabbit Token", 0)),
             (None, 2)
         );
+    }
+
+    #[test]
+    fn clever_concealment_phases_out_and_back_in() {
+        let card = crate::generated::clever_concealment::definition().clone();
+        card.validate().unwrap();
+        assert!(crate::ir::is_clever_concealment_card(&card));
+        let zone = |played: &Played, name: &str| {
+            let mut zones = played
+                .state
+                .definitions
+                .iter()
+                .filter(|(_, definition)| definition.name == name)
+                .map(|(card, _)| played.state.game.zone_of(*card).unwrap())
+                // Cards still in a hand (the opponent's Green Bear, an unplayed Big Wurm) are
+                // not part of the expectation.
+                .filter(|zone| !matches!(zone, game::Zone::Hand(_)))
+                .collect::<Vec<_>>();
+            zones.sort();
+            zones
+        };
+        let out = game::Zone::PhasedOut;
+        let bf = game::Zone::Battlefield;
+        for (id, bears, wurm) in [
+            ("phases-out-target-creature", vec![out], vec![]),
+            ("any-number-of-targets", vec![out], vec![out]),
+            ("untargeted-permanents-stay", vec![bf], vec![bf]),
+            ("no-targets-does-nothing", vec![bf], vec![]),
+            ("uses-the-stack", vec![bf], vec![]),
+            (
+                "fizzles-without-legal-targets",
+                vec![game::Zone::Exile],
+                vec![bf],
+            ),
+            ("stays-out-during-opponents-untap", vec![out], vec![]),
+            ("phases-in-on-controllers-untap", vec![bf], vec![]),
+            ("convoke-pays-generic", vec![out], vec![bf]),
+        ] {
+            let played = play(&card, id);
+            assert_eq!(played.error, None, "{id}");
+            assert_eq!(zone(&played, "Green Bear"), bears, "{id}");
+            assert_eq!(zone(&played, "Big Wurm"), wurm, "{id}");
+        }
+        assert_eq!(
+            zone(&play(&card, "any-number-of-targets"), "Glyph"),
+            vec![out]
+        );
+        assert_eq!(
+            zone(&play(&card, "untargeted-permanents-stay"), "Glyph"),
+            vec![out]
+        );
+        for (id, error) in [
+            ("needs-two-white", EngineError::CannotPayMana),
+            ("land-is-not-a-legal-target", EngineError::IllegalSelection),
+            (
+                "opponents-permanent-is-not-a-legal-target",
+                EngineError::IllegalSelection,
+            ),
+            (
+                "phased-out-is-not-a-legal-target",
+                EngineError::IllegalSelection,
+            ),
+        ] {
+            assert_eq!(play(&card, id).error, Some(error), "{id}");
+        }
+        // Phased in: untapped and not summoning sick on its controller's turn.
+        let back = play(&card, "phases-in-on-controllers-untap");
+        let bear = back
+            .state
+            .definitions
+            .iter()
+            .find(|(_, definition)| definition.name == "Green Bear")
+            .map(|(card, _)| *card)
+            .unwrap();
+        let object = back.state.game.object(bear).unwrap();
+        assert!(!object.tapped && !object.summoning_sick);
+        // Valley Questcaller's anthem: off while phased out, on again after phasing in.
+        for (id, size) in [
+            ("static-applies-while-phased-in", 2),
+            ("phased-out-static-stops-applying", 1),
+            ("static-applies-again-after-phase-in", 2),
+        ] {
+            let snapshot = concealment_snapshot(id);
+            assert_eq!(snapshot.activation_error, None, "{id}");
+            assert_eq!(
+                (snapshot.permanent_power, snapshot.permanent_toughness),
+                (Some(size), Some(size)),
+                "{id}"
+            );
+        }
+        // Phasing in is not entering: still only the two Rabbits; a phased-out token persists.
+        assert_eq!(
+            play(&card, "phase-in-does-not-trigger-enters").tokens("Rabbit Token", 0),
+            2
+        );
+        assert_eq!(
+            play(&card, "token-stays-phased-out-until-untap").tokens("Rabbit Token", 0),
+            1
+        );
+        assert_eq!(
+            play(&card, "token-phases-out-and-back").tokens("Rabbit Token", 0),
+            2
+        );
+    }
+
+    fn concealment_snapshot(id: &str) -> ScenarioSnapshot {
+        let (_, case, _) = concealment_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        execute(
+            &crate::generated::clever_concealment::definition().clone(),
+            &case,
+        )
     }
 
     fn caretaker() -> CardDefinition {

@@ -516,6 +516,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(jetmir_mutations(card));
     mutations.extend(warren_warleader_mutations(card));
     mutations.extend(caretakers_talent_mutations(card));
+    mutations.extend(clever_concealment_mutations(card));
     mutations.extend(for_the_common_good_mutations(card));
     mutations.extend(skullclamp_mutations(card));
     mutations.extend(sylvan_library_mutations(card));
@@ -805,6 +806,53 @@ pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutati
     });
     behavioral(&mut mutations, card, "no anthem", |card| {
         card.abilities.truncate(1);
+    });
+    mutations
+}
+
+/// Behavioral mutations of Clever Concealment (`ir::is_clever_concealment_card`), each killed by
+/// the `statics` family's `clever-concealment-*` cases: the cost, convoke, the target count,
+/// filter, and controller, and the phase-out effect.
+pub fn clever_concealment_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    let mut mutations = Vec::new();
+    if !crate::ir::is_clever_concealment_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "costs {1}{W}{W}", |card| {
+        card.mana_cost = vec![ManaSymbol::Generic(1), ManaSymbol::White, ManaSymbol::White];
+    });
+    behavioral(&mut mutations, card, "costs {3}{W}", |card| {
+        card.mana_cost = vec![ManaSymbol::Generic(3), ManaSymbol::White];
+    });
+    behavioral(&mut mutations, card, "no convoke", |card| {
+        card.abilities.remove(0);
+    });
+    behavioral(&mut mutations, card, "at most one target", |card| {
+        card.abilities[1].targets[0].maximum = 1;
+    });
+    behavioral(&mut mutations, card, "at least one target", |card| {
+        card.abilities[1].targets[0].minimum = 1;
+    });
+    behavioral(&mut mutations, card, "lands are legal targets", |card| {
+        card.abilities[1].targets[0]
+            .filter
+            .excluded_card_types
+            .clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "any controller's permanents",
+        |card| {
+            card.abilities[1].targets[0].filter.controller =
+                Some(crate::ir::ControllerPredicate::Any);
+        },
+    );
+    behavioral(&mut mutations, card, "no phase out", |card| {
+        card.abilities[1].effects.clear();
+    });
+    behavioral(&mut mutations, card, "destroys instead", |card| {
+        card.abilities[1].effects = vec![Effect::DestroyTarget];
     });
     mutations
 }

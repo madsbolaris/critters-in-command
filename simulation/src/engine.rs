@@ -536,6 +536,10 @@ pub enum Event {
     StackTargetsChanged(CardInstanceId, Vec<ObjectId>),
     /// This creature can't block this turn (Untimely Malfunction's third mode).
     CantBlockThisTurn(ObjectId),
+    /// These permanents phased out (Clever Concealment, CR 702.26b).
+    PermanentsPhasedOut(Vec<ObjectId>),
+    /// These permanents phased in during the untap step (CR 502.1).
+    PermanentsPhasedIn(Vec<ObjectId>),
     /// The explicit random number of Tibalt's Trickery ("choose 1, 2, or 3 at random").
     RandomNumberChosen(u8),
     /// This spell was countered by a resolving spell's effect (Tibalt's Trickery) and put into
@@ -2164,10 +2168,20 @@ impl GameState {
             )));
         }
         let mut next = self.clone();
+        let phased_out = next.game.cards_in(game::Zone::PhasedOut).to_vec();
         let untapped = next
             .game
             .perform_untap_step(&next.definitions)
             .map_err(EngineError::Game)?;
+        let mut phased_in = Vec::new();
+        for card in phased_out {
+            if next.game.zone_of(card) == Ok(game::Zone::Battlefield) {
+                phased_in.push(next.legacy_object_id(card)?);
+            }
+        }
+        if !phased_in.is_empty() {
+            next.events.push(Event::PermanentsPhasedIn(phased_in));
+        }
         next.sync_zone_counts()?;
         *self = next;
         Ok(untapped)
@@ -3531,6 +3545,7 @@ impl GameState {
         object.spell_card.is_some()
             && match (object.effects.as_slice(), object.target_specs.as_slice()) {
                 ([Effect::CantBlockTargetThisTurn], [_]) => true,
+                ([Effect::PhaseOutTarget], [_]) => true,
                 ([Effect::DestroyTarget], [spec]) => spec.minimum == 0 || spec.maximum > 1,
                 _ => false,
             }
@@ -3568,6 +3583,11 @@ impl GameState {
             self.events.push(Event::AbilityFizzled);
             return Ok(());
         }
+        if object.effects == [Effect::PhaseOutTarget] {
+            // "Any number of target nonland permanents you control phase out": every
+            // still-legal target phases out at once (CR 702.26b).
+            return self.phase_out_permanents(&legal);
+        }
         for id in legal {
             match object.effects.as_slice() {
                 [Effect::DestroyTarget] => self.apply_effects_inner(
@@ -3593,6 +3613,59 @@ impl GameState {
             }
         }
         Ok(())
+    }
+
+    /// Phase out the battlefield permanents `ids` at once (Clever Concealment, CR 702.26b-d,
+    /// XMage `PhaseOutTargetEffect`): each is treated as though it does not exist until it
+    /// phases in during its controller's next untap step (`GameState::phase_out`). Phasing out
+    /// is not leaving the battlefield: nothing triggers, the object, its status, counters, and
+    /// class level are kept. Fails closed (`UnsupportedPhasing`, nothing changes) on state not
+    /// modeled across phasing: an attachment either way (indirect phasing, CR 702.26g), an
+    /// attacking or blocking creature (removal from combat, CR 506.4), marked damage, or an
+    /// until-end-of-turn / until-your-next-turn effect on it.
+    fn phase_out_permanents(&mut self, ids: &[ObjectId]) -> Result<(), EngineError> {
+        let mut cards = Vec::new();
+        for id in ids {
+            let card = self
+                .registered_card_on_battlefield(*id)
+                .ok_or(EngineError::UnsupportedTarget)?;
+            let object = self.game.object(card).map_err(EngineError::Game)?;
+            let game_object = self.game.card(card).map_err(EngineError::Game)?.object_id;
+            let has_attachment = self
+                .game
+                .cards_in(game::Zone::Battlefield)
+                .iter()
+                .any(|other| {
+                    self.game
+                        .object(*other)
+                        .is_ok_and(|other| other.attached_to == Some(game_object))
+                });
+            let legacy_duration = self
+                .permanents
+                .get(id)
+                .is_some_and(|permanent| permanent.trample_until_turn.is_some());
+            if object.attached_to.is_some()
+                || has_attachment
+                || self.attacking.contains(id)
+                || self.blocking.contains(id)
+                || object.marked_damage > 0
+                || !object.granted_keywords.is_empty()
+                || !object.keywords_until_next_turn_of.is_empty()
+                || object.boost_until_end_of_turn.is_some()
+                || object.crewed
+                || object.cant_block_this_turn
+                || legacy_duration
+            {
+                return Err(EngineError::UnsupportedPhasing);
+            }
+            cards.push(card);
+        }
+        if cards.is_empty() {
+            return Ok(());
+        }
+        self.game.phase_out(&cards).map_err(EngineError::Game)?;
+        self.events.push(Event::PermanentsPhasedOut(ids.to_vec()));
+        self.sync_zone_counts()
     }
 
     /// Resolve the top object, a Tibalt's Trickery (`Effect::
@@ -4280,7 +4353,7 @@ impl GameState {
             } else {
                 None
             };
-            if zone == Some(game::Zone::Battlefield)
+            if matches!(zone, Some(game::Zone::Battlefield | game::Zone::PhasedOut))
                 && self.legacy_object_id(*card).ok() == Some(*old_id)
             {
                 continue;
@@ -5077,6 +5150,8 @@ impl GameState {
             game::Zone::Exile => Zone::Exile,
             game::Zone::Stack => Zone::Stack,
             game::Zone::Command(_) => Zone::Command,
+            // Treated as though it does not exist (CR 702.26b).
+            game::Zone::PhasedOut => return Err(EngineError::IllegalSelection),
             // A battlefield card always has a `permanents` entry once synced.
             game::Zone::Battlefield => return Err(EngineError::UnknownPermanent),
         };
@@ -7572,7 +7647,7 @@ impl GameState {
         let on_stack_or_battlefield = |state: &Self, card: CardInstanceId| {
             matches!(
                 state.game.zone_of(card),
-                Ok(game::Zone::Stack | game::Zone::Battlefield)
+                Ok(game::Zone::Stack | game::Zone::Battlefield | game::Zone::PhasedOut)
             )
         };
         let stashed: Vec<_> = self.face_restore.keys().copied().collect();
@@ -11122,7 +11197,9 @@ impl GameState {
                 }
                 // Resolved target by target (`resolve_each_legal_target`); any other path fails
                 // closed.
-                Effect::CantBlockTargetThisTurn => return Err(EngineError::UnsupportedTarget),
+                Effect::CantBlockTargetThisTurn | Effect::PhaseOutTarget => {
+                    return Err(EngineError::UnsupportedTarget);
+                }
                 // Resolved only with explicit random answers (`resolve_top_with_trickery_choice`,
                 // `resolve_top_with_random_discard`); any other path fails closed.
                 Effect::CounterTargetSpellMillRandomExileUntilMayCastFree
@@ -12098,9 +12175,11 @@ impl GameState {
     fn sync_gained_abilities(&mut self) -> Result<(), EngineError> {
         let stashed: Vec<_> = self.gained_restore.keys().copied().collect();
         for card in stashed {
-            let still = self.game.zone_of(card) == Ok(game::Zone::Battlefield)
-                && self.game.card(card).map(|data| data.object_id).ok()
-                    == self.gained_restore.get(&card).map(|(object, _)| *object);
+            let still = matches!(
+                self.game.zone_of(card),
+                Ok(game::Zone::Battlefield | game::Zone::PhasedOut)
+            ) && self.game.card(card).map(|data| data.object_id).ok()
+                == self.gained_restore.get(&card).map(|(object, _)| *object);
             if !still && let Some((_, original)) = self.gained_restore.remove(&card) {
                 self.definitions.insert(card, original);
             }
@@ -13268,6 +13347,7 @@ fn effect_uses_target(effect: &Effect) -> bool {
     matches!(
         effect,
         Effect::UntapTarget
+            | Effect::PhaseOutTarget
             | Effect::CreateXTokenCopiesOfTarget
             | Effect::CreateTokenCopyOfTarget
             | Effect::GainAbilityTarget { .. }
@@ -13750,6 +13830,10 @@ pub enum EngineError {
     /// A once-each-turn trigger would trigger an additional time (Panharmonicon); how the
     /// limit counts the additional instance is not modeled.
     UnsupportedTriggerLimit,
+    /// A permanent would phase out with state phasing does not model here (Clever
+    /// Concealment, `Effect::PhaseOutTarget`): an attachment either way (indirect phasing, CR
+    /// 702.26g), combat status, marked damage, or a duration effect on it.
+    UnsupportedPhasing,
     /// An effect or intervening-if reads its source permanent (its counters, or whether it was
     /// cast), but the source left the battlefield: its last known information is not modeled.
     UnsupportedSourceLastKnownInformation,

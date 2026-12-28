@@ -32,6 +32,7 @@ pub mod chaos_warp;
 pub mod chord_of_calling;
 pub mod city_of_brass;
 pub mod claim_jumper;
+pub mod clever_concealment;
 pub mod coercive_portal;
 pub mod command_beacon;
 pub mod command_tower;

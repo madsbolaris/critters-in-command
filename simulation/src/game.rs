@@ -103,6 +103,11 @@ pub enum Zone {
     Exile,
     Stack,
     Command(PlayerId),
+    /// Phased-out permanents (CR 702.26): treated as though they do not exist, but not a zone
+    /// change. A card here keeps its battlefield object (`ObjectId`), status, counters, and
+    /// controller; only `GameState::phase_out` and the untap step's phase-in move cards here
+    /// and back.
+    PhasedOut,
 }
 
 impl Zone {
@@ -112,7 +117,7 @@ impl Zone {
             | Self::Hand(player)
             | Self::Graveyard(player)
             | Self::Command(player) => Some(player),
-            Self::Battlefield | Self::Exile | Self::Stack => None,
+            Self::Battlefield | Self::Exile | Self::Stack | Self::PhasedOut => None,
         }
     }
 }
@@ -697,6 +702,12 @@ pub struct GameState {
     /// Cleared as the turn ends (`finish_turn`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     drawn_this_turn: Vec<CardInstanceId>,
+    /// Each phased-out card (`Zone::PhasedOut`) with the battlefield cards that followed it
+    /// when it phased out, in order: as it phases in it returns before the first of them still
+    /// on the battlefield (else last), keeping its battlefield order like XMage, whose
+    /// phased-out permanents stay in the battlefield's ordered map.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    phased_out: BTreeMap<CardInstanceId, Vec<CardInstanceId>>,
 }
 
 /// Set of identifiers used by `GameState::validate_invariants`. Identifiers are allocated
@@ -890,6 +901,8 @@ impl GameState {
         if self.last_untap_step == Some(stamp) {
             return Ok(vec![]);
         }
+        // CR 502.1: phasing happens first, so permanents that phase in then untap normally.
+        self.phase_in_controlled_by(active)?;
         let mut grants = vec![];
         for source in self.cards_in(Zone::Battlefield) {
             let object = self.object(*source)?;
@@ -1570,6 +1583,7 @@ impl GameState {
             play_from_exile: BTreeMap::new(),
             departed_tokens: Vec::new(),
             drawn_this_turn: Vec::new(),
+            phased_out: BTreeMap::new(),
         })
     }
 
@@ -2570,6 +2584,77 @@ impl GameState {
         self.validate_invariants()
     }
 
+    /// Phase out `cards` (distinct battlefield permanents) at once (CR 702.26b-d): each is then
+    /// treated as though it does not exist until it phases in during the untap step of the
+    /// player who controlled it as it phased out. Not a zone change: no new object, and its
+    /// status, counters, marked damage, and controller are kept. Indirect phasing (CR
+    /// 702.26g) is not modeled here: the engine refuses permanents with attachments.
+    pub fn phase_out(&mut self, cards: &[CardInstanceId]) -> Result<(), GameError> {
+        let mut distinct = cards.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() != cards.len() {
+            return Err(GameError::InvariantViolation(
+                "a permanent phases out once".into(),
+            ));
+        }
+        for card in cards {
+            self.require_battlefield(*card)?;
+        }
+        for card in cards {
+            let battlefield = self
+                .zones
+                .get_mut(&Zone::Battlefield)
+                .ok_or_else(|| GameError::InvariantViolation("battlefield is absent".into()))?;
+            let index = battlefield
+                .iter()
+                .position(|candidate| candidate == card)
+                .ok_or_else(|| {
+                    GameError::InvariantViolation("phasing card is not on the battlefield".into())
+                })?;
+            battlefield.remove(index);
+            let successors = battlefield[index..].to_vec();
+            self.zones.entry(Zone::PhasedOut).or_default().push(*card);
+            self.locations.insert(*card, Zone::PhasedOut);
+            self.phased_out.insert(*card, successors);
+        }
+        self.validate_invariants()
+    }
+
+    /// Phase in every phased-out permanent `player` controls (CR 502.1, 702.26a), in the
+    /// order they phased out, each back at its battlefield position. Phasing in is not
+    /// entering the battlefield, and the permanent has been under its controller's control
+    /// continuously, so it is not summoning sick on that player's turn (CR 302.6).
+    fn phase_in_controlled_by(
+        &mut self,
+        player: PlayerId,
+    ) -> Result<Vec<CardInstanceId>, GameError> {
+        let mut phasing = vec![];
+        for card in self.cards_in(Zone::PhasedOut) {
+            if self.object(*card)?.controller == player {
+                phasing.push(*card);
+            }
+        }
+        for card in &phasing {
+            if let Some(cards) = self.zones.get_mut(&Zone::PhasedOut) {
+                cards.retain(|candidate| candidate != card);
+            }
+            let successors = self.phased_out.remove(card).unwrap_or_default();
+            let battlefield = self.zones.entry(Zone::Battlefield).or_default();
+            let index = battlefield
+                .iter()
+                .position(|candidate| successors.contains(candidate))
+                .unwrap_or(battlefield.len());
+            battlefield.insert(index, *card);
+            self.locations.insert(*card, Zone::Battlefield);
+            self.object_mut(*card)?.summoning_sick = false;
+        }
+        if !phasing.is_empty() {
+            self.validate_invariants()?;
+        }
+        Ok(phasing)
+    }
+
     pub fn validate_invariants(&self) -> Result<(), GameError> {
         if self.players.is_empty() {
             return Err(GameError::InvariantViolation(
@@ -2633,8 +2718,22 @@ impl GameState {
                 "an object is not referenced by a card".into(),
             ));
         }
+        if self.phased_out.len() != self.cards_in(Zone::PhasedOut).len()
+            || self
+                .cards_in(Zone::PhasedOut)
+                .iter()
+                .any(|card| !self.phased_out.contains_key(card))
+        {
+            return Err(GameError::InvariantViolation(
+                "phased-out record disagrees with the phased-out cards".into(),
+            ));
+        }
         for token in &self.tokens {
-            if self.locations.get(token) != Some(&Zone::Battlefield) {
+            // A phased-out token still exists (CR 702.26d: phasing is not a zone change).
+            if !matches!(
+                self.locations.get(token),
+                Some(&Zone::Battlefield | &Zone::PhasedOut)
+            ) {
                 return Err(GameError::InvariantViolation(format!(
                     "token {} exists outside the battlefield",
                     token.get()

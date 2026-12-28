@@ -1,0 +1,76 @@
+{
+  "card": "Clever Concealment",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "required_scenarios": [
+    {
+      "id": "phased-out-survives-wrath",
+      "method": "phasedOutSurvivesWrath",
+      "semantics": [
+        "a creature phased out in response to Day of Judgment is not destroyed"
+      ]
+    },
+    {
+      "id": "untargeted-creature-dies",
+      "method": "untargetedCreatureDies",
+      "semantics": [
+        "an untargeted creature you control is destroyed while the targeted one is phased out"
+      ]
+    },
+    {
+      "id": "any-number-of-targets",
+      "method": "anyNumberOfTargets",
+      "semantics": [
+        "two target creatures you control phase out and both survive"
+      ]
+    },
+    {
+      "id": "phases-in-on-controllers-untap",
+      "method": "phasesInOnControllersUntap",
+      "semantics": [
+        "the phased-out creature is back, untapped, on its controller's next turn"
+      ]
+    },
+    {
+      "id": "phased-in-creature-can-attack",
+      "method": "phasedInCanAttack",
+      "semantics": [
+        "the creature that phased in is not summoning sick: it attacks for 2"
+      ]
+    },
+    {
+      "id": "phased-out-anthem-stops-applying",
+      "method": "phasedOutAnthemStops",
+      "semantics": [
+        "a phased-out Glorious Anthem no longer boosts creatures"
+      ]
+    },
+    {
+      "id": "anthem-applies-again-after-phase-in",
+      "method": "anthemAppliesAgainAfterPhaseIn",
+      "semantics": [
+        "after phasing in on the next turn Glorious Anthem boosts again"
+      ]
+    },
+    {
+      "id": "phase-in-does-not-trigger-enters",
+      "method": "phaseInDoesNotTriggerEnters",
+      "semantics": [
+        "Elvish Visionary phasing in does not trigger its enters ability"
+      ]
+    },
+    {
+      "id": "token-survives-phased-out",
+      "method": "tokenSurvivesPhasedOut",
+      "semantics": [
+        "a phased-out token survives Day of Judgment and is back on its controller's turn"
+      ]
+    },
+    {
+      "id": "convoke-pays",
+      "method": "convokePays",
+      "semantics": [
+        "Clever Concealment is cast with convoke by tapping four white creatures"
+      ]
+    }
+  ]
+}

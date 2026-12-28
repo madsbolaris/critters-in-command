@@ -1,0 +1,79 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "4de98535e0c7c818ee3b41421f1159db603def34be2a01381471fb8ce9553127",
+  "adapter_source_sha256": "d8e07c688d80e0123682fa203ee9fa996bdceda26e84b5d162fe430eb556a303",
+  "prompt_sha256": "ee4aeafa633ad25426262e9acb0ef6e7847665ddede178d3f435a8c343b96d93",
+  "scenarios": {
+    "phased-out-survives-wrath": {
+      "method": "phasedOutSurvivesWrath",
+      "status": "passed",
+      "semantics": [
+        "a creature phased out in response to Day of Judgment is not destroyed"
+      ]
+    },
+    "untargeted-creature-dies": {
+      "method": "untargetedCreatureDies",
+      "status": "passed",
+      "semantics": [
+        "an untargeted creature you control is destroyed while the targeted one is phased out"
+      ]
+    },
+    "any-number-of-targets": {
+      "method": "anyNumberOfTargets",
+      "status": "passed",
+      "semantics": [
+        "two target creatures you control phase out and both survive"
+      ]
+    },
+    "phases-in-on-controllers-untap": {
+      "method": "phasesInOnControllersUntap",
+      "status": "passed",
+      "semantics": [
+        "the phased-out creature is back, untapped, on its controller's next turn"
+      ]
+    },
+    "phased-in-creature-can-attack": {
+      "method": "phasedInCanAttack",
+      "status": "passed",
+      "semantics": [
+        "the creature that phased in is not summoning sick: it attacks for 2"
+      ]
+    },
+    "phased-out-anthem-stops-applying": {
+      "method": "phasedOutAnthemStops",
+      "status": "passed",
+      "semantics": [
+        "a phased-out Glorious Anthem no longer boosts creatures"
+      ]
+    },
+    "anthem-applies-again-after-phase-in": {
+      "method": "anthemAppliesAgainAfterPhaseIn",
+      "status": "passed",
+      "semantics": [
+        "after phasing in on the next turn Glorious Anthem boosts again"
+      ]
+    },
+    "phase-in-does-not-trigger-enters": {
+      "method": "phaseInDoesNotTriggerEnters",
+      "status": "passed",
+      "semantics": [
+        "Elvish Visionary phasing in does not trigger its enters ability"
+      ]
+    },
+    "token-survives-phased-out": {
+      "method": "tokenSurvivesPhasedOut",
+      "status": "passed",
+      "semantics": [
+        "a phased-out token survives Day of Judgment and is back on its controller's turn"
+      ]
+    },
+    "convoke-pays": {
+      "method": "convokePays",
+      "status": "passed",
+      "semantics": [
+        "Clever Concealment is cast with convoke by tapping four white creatures"
+      ]
+    }
+  }
+}

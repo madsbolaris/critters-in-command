@@ -1389,6 +1389,11 @@ pub enum Effect {
     /// each target creature that is still legal can't be declared as a blocker until the end
     /// of this turn. Only valid as Untimely Malfunction's third mode.
     CantBlockTargetThisTurn,
+    /// "Any number of target nonland permanents you control phase out" (XMage
+    /// `PhaseOutTargetEffect()`, CR 702.26): each still-legal target phases out at once; it is
+    /// treated as though it does not exist until it phases in during its controller's next
+    /// untap step. Only valid in Clever Concealment's shape (`is_clever_concealment_card`).
+    PhaseOutTarget,
     /// "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many
     /// cards, then exiles cards from the top of their library until they exile a nonland card
     /// with a different name than that spell. They may cast that card without paying its mana
@@ -2301,9 +2306,10 @@ impl CardDefinition {
                     [CardType::Instant] | [CardType::Sorcery]
                 )
                 && (is_x_token_spell(&self.abilities[1])
-                    || is_chord_of_calling_spell(&self.abilities[1])))
+                    || is_chord_of_calling_spell(&self.abilities[1])
+                    || is_clever_concealment_card(self)))
         {
-            return Err("convoke is only valid as the first ability of an instant or sorcery whose spell ability is the X-token or the X creature-search shape".into());
+            return Err("convoke is only valid as the first ability of an instant or sorcery whose spell ability is the X-token or the X creature-search shape, or Clever Concealment's phase-out".into());
         }
         let spell_abilities = self.abilities.len() - usize::from(convoke);
         if x_token_spell
@@ -2607,6 +2613,7 @@ impl CardDefinition {
                 && !is_boseiju_channel_ability(ability)
                 && !is_vandalblast_card_spell(self, ability)
                 && !is_for_the_common_good_card(self)
+                && !is_clever_concealment_card(self)
             {
                 return Err("targeted and modal spells require exactly one of Beast Within's, Abrade's, or Chaos Warp's shapes: destroy target permanent and its controller creates a token; choose one of damage to target creature or destroy target artifact; or shuffle target permanent into its owner's library and reveal the top card".into());
             }
@@ -4425,6 +4432,44 @@ pub fn is_warren_warleader_part(ability: &Ability) -> bool {
             .trigger
             .as_ref()
             .is_some_and(|trigger| trigger.condition == Some(Condition::OffspringPaid))
+}
+
+/// Clever Concealment's target: any number (XMage `TargetPermanent(0, Integer.MAX_VALUE,
+/// filter)`) of nonland permanents you control.
+pub fn any_number_of_nonland_permanents_you_control_target() -> TargetSpec {
+    let mut target = any_permanent_target();
+    target.filter.controller = Some(ControllerPredicate::You);
+    target.filter.excluded_card_types = vec![CardType::Land];
+    target.minimum = 0;
+    target.maximum = usize::MAX;
+    target
+}
+
+/// Clever Concealment: a {2}{W}{W} instant with convoke whose spell ability is exactly "Any
+/// number of target nonland permanents you control phase out."
+pub fn is_clever_concealment_card(card: &CardDefinition) -> bool {
+    card.name == "Clever Concealment"
+        && card.card_types == [CardType::Instant]
+        && card.supertypes.is_empty()
+        && card.subtypes.is_empty()
+        && card.mana_cost == [ManaSymbol::Generic(2), ManaSymbol::White, ManaSymbol::White]
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [convoke, spell]
+                if is_plain_static_ability(convoke, &Effect::Convoke)
+                    && spell.kind == AbilityKind::Spell
+                    && spell.trigger.is_none()
+                    && spell.activation_condition.is_none()
+                    && spell.cost == Cost::None
+                    && spell.targets == [any_number_of_nonland_permanents_you_control_target()]
+                    && spell.effects == [Effect::PhaseOutTarget]
+        )
+}
+
+/// Whether the ability carries a part only Clever Concealment may have (phasing).
+pub fn is_clever_concealment_part(ability: &Ability) -> bool {
+    ability.effects.contains(&Effect::PhaseOutTarget)
 }
 
 /// Caretaker's Talent's "token you control" target (XMage `FilterControlledPermanent` +
@@ -7046,6 +7091,9 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
         && !is_springleaf_parade_card(card)
     {
         return Err("granting creature tokens an any-color mana ability requires exactly Springleaf Parade's card shape".into());
+    }
+    if is_clever_concealment_part(ability) && !is_clever_concealment_card(card) {
+        return Err("phasing out targets requires exactly Clever Concealment's card shape".into());
     }
     if is_caretakers_talent_part(ability) && !is_caretakers_talent_card(card) {
         return Err("class levels, level-gated token anthems, once-each-turn token-entry draws, and token copies of a target token require exactly Caretaker's Talent's card shape".into());

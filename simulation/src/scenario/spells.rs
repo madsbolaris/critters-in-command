@@ -201,6 +201,8 @@ pub(super) fn is_spell_family(ability: &Ability) -> bool {
         || super::random_spells::owns_ability(ability)
         // For the Common Good belongs to `statics` (with the token copy effects).
         || ability.effects.contains(&Effect::CreateXTokenCopiesOfTarget)
+        // Clever Concealment belongs to `statics` (with phasing).
+        || crate::ir::is_clever_concealment_part(ability)
     {
         return false;
     }

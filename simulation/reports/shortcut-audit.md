@@ -300,3 +300,25 @@ real rule, count the card toward the compile, no waiver needed.
     counts a Panharmonicon additional instance (live case: Panharmonicon +
     Caretaker's Talent + a token entering, count draws), model exactly that,
     and keep the live case.
+
+- **Clever Concealment** (`references/xmage/cards/clever-concealment/`).
+  Phasing (CR 702.26) is a pseudo-zone `game::Zone::PhasedOut`: the card keeps
+  its battlefield object (`ObjectId`), status, counters, and controller, drops
+  out of every battlefield query (statics, targets, wraths, mana), and phases
+  in at its battlefield position during its controller's next untap step,
+  before untapping, without entering (no ETB, not summoning sick). Not an
+  approximation; these paths fail closed (`UnsupportedPhasing`, nothing
+  phases out): a target with an attachment either way (indirect phasing, CR
+  702.26g), an attacking or blocking target (removal from combat), marked
+  damage, crewed status, or an until-end-of-turn / until-your-next-turn effect
+  on it (keyword grants, boosts, can't-block, legacy trample).
+  - Location: `game.rs` (`phase_out`, `phase_in_controlled_by`), `engine.rs`
+    (`phase_out_permanents`, `Effect::PhaseOutTarget`). The goldfish runtime
+    fails closed on `Effect::PhaseOutTarget` (validate_runtime_effect).
+  - Skew: none silently; such a cast stops with an error.
+  - Size: in Baylen the realistic use is protecting the board from a wrath;
+    enchanted/equipped targets (Skullclamp) and pumped creatures are the
+    common fail-closed lines once the goldfish runtime supports the card.
+  - Removal cost: medium - phase attachments with their host (indirect
+    phasing), keep duration effects keyed by object across phasing, and
+    remove phased-out creatures from combat; each needs live cases.
