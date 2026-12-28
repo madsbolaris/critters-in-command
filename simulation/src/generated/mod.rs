@@ -157,6 +157,7 @@ pub mod untimely_malfunction;
 pub mod unwinding_clock;
 pub mod urzas_saga;
 pub mod utopia_sprawl;
+pub mod valley_questcaller;
 pub mod vandalblast;
 pub mod vaultborn_tyrant;
 pub mod verdant_catacombs;

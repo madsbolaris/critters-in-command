@@ -249,6 +249,14 @@ pub enum TriggerEvent {
     /// entered include Rabbit. Only valid in Harvestrite Host's shape
     /// (`is_harvestrite_host_card`).
     ThisOrAnotherControlledRabbitEnters,
+    /// "Whenever one or more other Rabbits, Bats, Birds, and/or Mice you control enter"
+    /// (Valley Questcaller: XMage `EntersBattlefieldOneOrMoreTriggeredAbility(effect, filter,
+    /// TargetController.YOU)`, a zone-change batch trigger): triggers once per batch of
+    /// permanents that entered together (while one stack object resolved, or one action) if
+    /// at least one of them is another permanent the source's controller controls whose
+    /// subtypes include Rabbit, Bat, Bird, or Mouse. Only valid in Valley Questcaller's shape
+    /// (`is_valley_questcaller_card`).
+    OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
     /// A Saga's chapter ability (CR 714.2b, XMage `ChapterTriggeredAbility`): triggers when
     /// lore counters are put on the source and their number goes from below `chapter` to
     /// `chapter` or more. Only valid in Urza's Saga's shape (`is_urzas_saga_card`).
@@ -1127,6 +1135,23 @@ pub enum Effect {
     /// value it was cast with (0 when it enters any other way). Only valid in Jacked Rabbit's
     /// shape (`is_jacked_rabbit_card`).
     EntersWithXPlusOneCounters,
+    /// "Scry `amount`" (CR 701.22, XMage `ScryEffect(amount, false)`): only `amount` 1 is
+    /// modeled: the controller looks at the top card of their library and leaves it or puts
+    /// it on the bottom (`GameState::resolve_top_with_scry_choice`; no answer fails closed
+    /// with `MissingScryChoice`); an empty library needs no answer. Only valid in Valley
+    /// Questcaller's trigger.
+    Scry {
+        amount: u8,
+    },
+    /// "Other Rabbits, Bats, Birds, and Mice you control get +`power`/+`toughness`" (XMage
+    /// `BoostControlledEffect(power, toughness, WhileOnBattlefield, filter, true)`, layer 7c):
+    /// every other creature the source's controller controls whose subtypes (after
+    /// type-changing effects) include Rabbit, Bat, Bird, or Mouse. Only valid in Valley
+    /// Questcaller's static ability.
+    BoostOtherControlledRabbitsBatsBirdsMice {
+        power: i32,
+        toughness: i32,
+    },
     /// "Create a number of `token`s equal to this creature's power" (XMage
     /// `CreateTokenEffect(token, SourcePermanentPowerValue.NOT_NEGATIVE)`): the source's power on
     /// resolution, negative counting as 0. A source that left the battlefield would be read
@@ -6254,6 +6279,12 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if is_valley_questcaller_part(ability) && !is_valley_questcaller_card(card) {
+        return Err(
+            "batched Rabbit/Bat/Bird/Mouse enter triggers, scry, and their anthem require exactly Valley Questcaller's card shape"
+                .into(),
+        );
+    }
     if is_jacked_rabbit_part(ability) && !is_jacked_rabbit_card(card) {
         return Err(
             "Ravenous X counters, X-at-least trigger conditions, attack triggers, and tokens equal to the source's power require exactly Jacked Rabbit's card shape"
@@ -6321,6 +6352,64 @@ pub fn is_jacked_rabbit_card(card: &CardDefinition) -> bool {
                             token: TokenDefinition::rabbit(),
                         }]
         )
+}
+
+/// The creature types Valley Questcaller's trigger and anthem look for.
+pub const QUESTCALLER_TYPES: [&str; 4] = ["RABBIT", "BAT", "BIRD", "MOUSE"];
+
+/// Whether `subtypes` include a Rabbit, Bat, Bird, or Mouse (`QUESTCALLER_TYPES`).
+pub fn has_questcaller_type(subtypes: &[Subtype]) -> bool {
+    subtypes.iter().any(|subtype| {
+        creature_type_key(subtype).is_some_and(|key| QUESTCALLER_TYPES.contains(&key))
+    })
+}
+
+/// Valley Questcaller: a nonlegendary {1}{W} 2/3 Rabbit Warrior whose abilities are exactly
+/// "Whenever one or more other Rabbits, Bats, Birds, and/or Mice you control enter, scry 1."
+/// and "Other Rabbits, Bats, Birds, and Mice you control get +1/+1."
+pub fn is_valley_questcaller_card(card: &CardDefinition) -> bool {
+    card.name == "Valley Questcaller"
+        && card.card_types == [CardType::Creature]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Rabbit, Subtype::Warrior]
+        && card.mana_cost == [ManaSymbol::Generic(1), ManaSymbol::White]
+        && card.power == 2
+        && card.toughness == 3
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [scry, anthem]
+                if scry.kind == AbilityKind::Triggered
+                    && scry.activation_condition.is_none()
+                    && scry.cost == Cost::None
+                    && scry.targets.is_empty()
+                    && scry.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+                            condition: None,
+                            scope: TriggerScope::Controller,
+                        })
+                    && scry.effects == [Effect::Scry { amount: 1 }]
+                    && is_plain_static_ability(
+                        anthem,
+                        &Effect::BoostOtherControlledRabbitsBatsBirdsMice {
+                            power: 1,
+                            toughness: 1,
+                        },
+                    )
+        )
+}
+
+/// Whether the ability carries a part only Valley Questcaller may have.
+pub fn is_valley_questcaller_part(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Scry { .. } | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
+        )
+    }) || ability.trigger.as_ref().is_some_and(|trigger| {
+        trigger.event == TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter
+    })
 }
 
 /// Whether the ability carries a part only Jacked Rabbit may have.
@@ -6786,7 +6875,7 @@ pub fn is_entry_statics_part(ability: &Ability) -> bool {
             TriggerEvent::CreatureEntersUnderYourControl
                 | TriggerEvent::ThisOrAnotherControlledRabbitEnters
         )
-    })
+    }) || is_valley_questcaller_part(ability)
 }
 
 /// One of the token doublers, Panharmonicon, or Impact Tremors.
@@ -6796,6 +6885,7 @@ pub fn is_entry_statics_card(card: &CardDefinition) -> bool {
         || is_impact_tremors_card(card)
         || is_aura_shards_card(card)
         || is_harvestrite_host_card(card)
+        || is_valley_questcaller_card(card)
 }
 
 /// "{T}: Add one mana of any color. Spend this mana only to cast <condition>, and that spell

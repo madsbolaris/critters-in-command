@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 87,
-  "unsupported_cards": 13,
+  "supported_cards": 88,
+  "unsupported_cards": 12,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -4509,9 +4509,62 @@
     {
       "name": "Valley Questcaller",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Valley Questcaller",
+        "mana_cost": [
+          {
+            "Generic": 1
+          },
+          "White"
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Creature"
+        ],
+        "subtypes": [
+          "Rabbit",
+          "Warrior"
+        ],
+        "power": 2,
+        "toughness": 3,
+        "abilities": [
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "Scry": {
+                  "amount": 1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostOtherControlledRabbitsBatsBirdsMice": {
+                  "power": 1,
+                  "toughness": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Vitalize",

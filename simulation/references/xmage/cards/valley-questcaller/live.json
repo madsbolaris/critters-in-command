@@ -1,0 +1,53 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5154709aa077fd57c149285422157e2e449f5ac3e16872d833e6ec3b907357c9",
+  "adapter_source_sha256": "356a6c5a8bee1daf2070af63d107a3faee71c1fb7be8b31534c81a8328c4d237",
+  "prompt_sha256": "63ecd3a8d66632a4740f1ad388cc3a0dcd50ab5a87a1d4b4bcdcb2debc9b7607",
+  "scenarios": {
+    "rabbit-enters-scry": {
+      "method": "otherRabbitEnteringScriesOne",
+      "status": "passed",
+      "semantics": [
+        "another Rabbit entering under A's control triggers scry 1",
+        "putting the looked-at top card on the bottom makes the next card A draws the one below it"
+      ]
+    },
+    "other-creature-no-scry": {
+      "method": "nonMatchingCreatureDoesNotScry",
+      "status": "passed",
+      "semantics": [
+        "a creature that is not a Rabbit, Bat, Bird, or Mouse entering does not trigger (no scry choice is asked)"
+      ]
+    },
+    "batch-one-scry": {
+      "method": "tokensEnteringTogetherScryOnce",
+      "status": "passed",
+      "semantics": [
+        "Head of the Homestead (a Rabbit) entering scries once; its two Rabbit tokens entering together trigger only one more scry (two scries in total)"
+      ]
+    },
+    "anthem-types": {
+      "method": "anthemBoostsOtherRabbitsBatsBirdsMice",
+      "status": "passed",
+      "semantics": [
+        "other Rabbits, Bats, Birds, and Mice A controls get +1/+1",
+        "a creature of another type is not boosted, and Valley Questcaller does not boost itself"
+      ]
+    },
+    "anthem-opponent": {
+      "method": "opponentsRabbitIsNotBoosted",
+      "status": "passed",
+      "semantics": [
+        "a Rabbit B controls is not boosted by A's Valley Questcaller"
+      ]
+    },
+    "two-questcallers": {
+      "method": "twoQuestcallersBoostEachOther",
+      "status": "passed",
+      "semantics": [
+        "two Valley Questcallers A controls each get +1/+1 from the other (3/4 each)"
+      ]
+    }
+  }
+}

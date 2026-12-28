@@ -60,7 +60,20 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 12] = [
+const PINNED: [Pinned; 13] = [
+    Pinned {
+        class: "ValleyQuestcaller",
+        name: "Valley Questcaller",
+        sha256: "5154709aa077fd57c149285422157e2e449f5ac3e16872d833e6ec3b907357c9",
+        constructors: &[
+            "FilterControlledPermanent",
+            "MageInt",
+            "EntersBattlefieldOneOrMoreTriggeredAbility",
+            "ScryEffect",
+            "SimpleStaticAbility",
+            "BoostControlledEffect",
+        ],
+    },
     Pinned {
         class: "JackedRabbit",
         name: "Jacked Rabbit",
@@ -305,6 +318,30 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "ValleyQuestcaller" {
+        card.abilities = vec![
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(Trigger {
+                    event: TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+                    condition: None,
+                    scope: TriggerScope::Controller,
+                }),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::Scry { amount: 1 }],
+            },
+            plain_static(Effect::BoostOtherControlledRabbitsBatsBirdsMice {
+                power: 1,
+                toughness: 1,
+            }),
+        ];
+        if !crate::ir::is_valley_questcaller_card(&card) {
+            bail!("Valley Questcaller's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

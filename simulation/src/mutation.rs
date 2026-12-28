@@ -509,6 +509,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(harvestrite_host_mutations(card));
     mutations.extend(pollen_shield_hare_mutations(card));
     mutations.extend(jacked_rabbit_mutations(card));
+    mutations.extend(valley_questcaller_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -628,6 +629,76 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Valley Questcaller (`ir::is_valley_questcaller_card`), each killed
+/// by the `statics` family's `valley-questcaller-*` cases: the trigger's event and the scry,
+/// and the anthem's size and filter.
+pub fn valley_questcaller_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::TriggerEvent;
+    let mut mutations = Vec::new();
+    if !crate::ir::is_valley_questcaller_card(card) {
+        return mutations;
+    }
+    behavioral(&mut mutations, card, "scry is a draw", |card| {
+        card.abilities[0].effects = vec![Effect::DrawCards { amount: 1 }];
+    });
+    behavioral(&mut mutations, card, "no scry", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers per Rabbit (Harvestrite-style)",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.event = TriggerEvent::ThisOrAnotherControlledRabbitEnters;
+            }
+        },
+    );
+    behavioral(
+        &mut mutations,
+        card,
+        "triggers on any creature you control",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[0].trigger {
+                trigger.event = TriggerEvent::CreatureEntersUnderYourControl;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "anthem is +2/+2", |card| {
+        card.abilities[1].effects = vec![Effect::BoostOtherControlledRabbitsBatsBirdsMice {
+            power: 2,
+            toughness: 2,
+        }];
+    });
+    behavioral(&mut mutations, card, "anthem is +1/+0", |card| {
+        card.abilities[1].effects = vec![Effect::BoostOtherControlledRabbitsBatsBirdsMice {
+            power: 1,
+            toughness: 0,
+        }];
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "anthem boosts every creature you control",
+        |card| {
+            card.abilities[1].effects = vec![Effect::BoostCreaturesYouControl {
+                power: 1,
+                toughness: 1,
+            }];
+        },
+    );
+    behavioral(&mut mutations, card, "anthem boosts only tokens", |card| {
+        card.abilities[1].effects = vec![Effect::BoostCreatureTokensYouControl {
+            power: 1,
+            toughness: 1,
+        }];
+    });
+    behavioral(&mut mutations, card, "no anthem", |card| {
+        card.abilities.truncate(1);
     });
     mutations
 }

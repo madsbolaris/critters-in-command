@@ -403,6 +403,8 @@ pub enum Event {
     },
     /// Every target was illegal on resolution, so the object did nothing (CR 608.2b).
     AbilityFizzled,
+    /// The player scried 1 and put the card on the bottom (`true`) or left it on top.
+    Scried(PlayerId, bool),
     PermanentUntapped(ObjectId),
     DamageDealt(ObjectId, u16),
     PermanentDestroyed(ObjectId),
@@ -749,6 +751,10 @@ pub struct GameState {
     /// the milled creature card to return. Only set while it resolves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     milled_creature_choice: Option<CardInstanceId>,
+    /// The answer for a resolving scry 1 (`resolve_top_with_scry_choice`): put the top card on
+    /// the bottom (`true`) or leave it (`false`). Never serialized.
+    #[serde(skip)]
+    scry_choice: Option<bool>,
     /// Permanents that entered the battlefield as a resolving spell (CR 601, XMage
     /// `CastFromEverywhereSourceCondition`), with the battlefield object they became: "if you
     /// cast it" holds only while the card is still that object.
@@ -802,6 +808,7 @@ impl GameState {
             adventure_spells: BTreeSet::new(),
             adventure_exile: BTreeMap::new(),
             milled_creature_choice: None,
+            scry_choice: None,
             cast_permanents: BTreeMap::new(),
             cast_x_values: BTreeMap::new(),
             protected_players: BTreeSet::new(),
@@ -1727,7 +1734,7 @@ impl GameState {
             .copied()
             .filter(|card| before.get(card) != self.registered_permanents.get(card))
             .collect();
-        for card in entered {
+        for card in entered.iter().copied() {
             let object = self.game.object(card).map_err(EngineError::Game)?;
             let controller = object.controller.get() as usize;
             let abilities_removed = object.abilities_removed;
@@ -1873,6 +1880,54 @@ impl GameState {
                         )?;
                     }
                 }
+            }
+        }
+        // Valley Questcaller's "whenever one or more other Rabbits, Bats, Birds, and/or Mice
+        // you control enter": once per batch (everything that entered since `before`), if any
+        // other entered permanent its controller controls has one of those types right after
+        // entering (permanents that entered together see each other, CR 603.6a). Panharmonicon
+        // adds its additional triggers once for the batch.
+        for watcher in &battlefield {
+            let Some(definition) = self.definitions.get(watcher).cloned() else {
+                continue;
+            };
+            if !has_trigger_event(
+                &definition,
+                TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+            ) {
+                continue;
+            }
+            let object = self.game.object(*watcher).map_err(EngineError::Game)?;
+            if object.abilities_removed {
+                continue;
+            }
+            let controller = object.controller.get() as usize;
+            let watcher_id = self.legacy_object_id(*watcher)?;
+            let mut times = 0;
+            for card in &entered {
+                if card == watcher {
+                    continue;
+                }
+                let entered_object = self.game.object(*card).map_err(EngineError::Game)?;
+                if entered_object.controller.get() as usize != controller {
+                    continue;
+                }
+                let entered_id = self.legacy_object_id(*card)?;
+                if crate::ir::has_questcaller_type(
+                    &self
+                        .characteristics_for(&self.registered_sources(), entered_id)?
+                        .subtypes,
+                ) {
+                    times = times.max(1 + self.additional_entry_triggers(controller, entered_id)?);
+                }
+            }
+            for _ in 0..times {
+                self.queue_source_triggers(
+                    &definition,
+                    TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+                    controller,
+                    watcher_id,
+                )?;
             }
         }
         Ok(())
@@ -7233,6 +7288,26 @@ impl GameState {
     /// and must be one of them; with exactly one, it may be given and must be that card; with
     /// none, no choice may be given. Any other top object is `UnexpectedMilledCreatureChoice`.
     /// Failure leaves the state unchanged.
+    /// Resolve the top object, a scry 1 (`Effect::Scry`, Valley Questcaller), putting the
+    /// looked-at card on the bottom of the library (`to_bottom`) or leaving it on top. Any
+    /// other top object is `UnexpectedScryChoice`. Failure leaves the state unchanged.
+    pub fn resolve_top_with_scry_choice(&mut self, to_bottom: bool) -> Result<(), EngineError> {
+        let object = self.stack.last().ok_or(EngineError::EmptyStack)?;
+        if !object
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Scry { .. }))
+        {
+            return Err(EngineError::UnexpectedScryChoice);
+        }
+        let mut next = self.clone();
+        next.scry_choice = Some(to_bottom);
+        next.resolve_top(None)?;
+        next.scry_choice = None;
+        *self = next;
+        Ok(())
+    }
+
     pub fn resolve_top_with_milled_creature_choice(
         &mut self,
         choice: CardInstanceId,
@@ -7484,6 +7559,8 @@ impl GameState {
         let mut colorless_boosts: Vec<(i32, i32)> = Vec::new();
         // Creature anthems of this permanent's controller (layer 7c, The Immortal Sun).
         let mut creature_boosts: Vec<(i32, i32)> = Vec::new();
+        // Rabbit/Bat/Bird/Mouse anthems of this permanent's controller (Valley Questcaller).
+        let mut tribal_boosts: Vec<(i32, i32)> = Vec::new();
         for (source_id, card) in sources {
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
@@ -7563,6 +7640,19 @@ impl GameState {
                             && permanent.controller == source.controller
                         {
                             creature_boosts.push((*power, *toughness));
+                        }
+                        continue;
+                    }
+                    // Valley Questcaller (layer 7c): other Rabbits, Bats, Birds, and Mice its
+                    // controller controls, checked after type-changing effects.
+                    if let Effect::BoostOtherControlledRabbitsBatsBirdsMice { power, toughness } =
+                        effect
+                    {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && permanent.controller == source.controller
+                            && *source_id != permanent_id
+                        {
+                            tribal_boosts.push((*power, *toughness));
                         }
                         continue;
                     }
@@ -7652,6 +7742,11 @@ impl GameState {
             for keyword in creature_grants {
                 result.add_keyword(keyword);
             }
+        }
+        if result.card_types.contains(&CardType::Creature)
+            && crate::ir::has_questcaller_type(&result.subtypes)
+        {
+            creature_boosts.extend(tribal_boosts);
         }
         if result.card_types.contains(&CardType::Creature) {
             for (power, toughness) in creature_boosts {
@@ -9976,6 +10071,7 @@ impl GameState {
                 | Effect::BoostCreaturesYouControl { .. }
                 | Effect::BoostCreatureTokensYouControl { .. }
                 | Effect::EntersWithXPlusOneCounters
+                | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
                 | Effect::AlternativeCost { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);
@@ -10050,6 +10146,31 @@ impl GameState {
                 } => {
                     self.boost_target_until_end_of_turn(targets, *power, *toughness)?;
                 }
+                // Scry 1 (CR 701.22): the controller's answer puts the top card on the bottom or
+                // leaves it; an empty library needs (and takes) no answer.
+                Effect::Scry { amount: 1 } => {
+                    let answer = self.scry_choice.take();
+                    let player = game::PlayerId::new(controller as u32);
+                    let top = self
+                        .game
+                        .cards_in(game::Zone::Library(player))
+                        .last()
+                        .copied();
+                    match (top, answer) {
+                        (None, None) => {}
+                        (None, Some(_)) => return Err(EngineError::UnexpectedScryChoice),
+                        (Some(_), None) => return Err(EngineError::MissingScryChoice),
+                        (Some(_), Some(false)) => {}
+                        (Some(card), Some(true)) => {
+                            self.game
+                                .move_within_library_to_bottom(player, card)
+                                .map_err(EngineError::Game)?;
+                        }
+                    }
+                    self.events
+                        .push(Event::Scried(controller, answer == Some(true)));
+                }
+                Effect::Scry { .. } => return Err(EngineError::UnsupportedTarget),
                 // Jacked Rabbit: the source's power now (negative as 0); a source that left
                 // the battlefield (its last known information) fails closed.
                 Effect::CreateTokensEqualToSourcePower { token } => {
@@ -12346,6 +12467,11 @@ pub enum EngineError {
     UnsupportedTarget,
     /// Resolution reached an optional cost but no pay/decline answer was supplied.
     MissingCostChoice,
+    /// A resolving scry looked at a card but no top-or-bottom answer was given
+    /// (`resolve_top_with_scry_choice`).
+    MissingScryChoice,
+    /// A scry answer was given for a top object that does not scry.
+    UnexpectedScryChoice,
     /// A modal triggered ability was put on the stack with no pending `ModeChoice`.
     MissingModeChoice,
     /// A declared attack names something that is not an attacking creature of the active

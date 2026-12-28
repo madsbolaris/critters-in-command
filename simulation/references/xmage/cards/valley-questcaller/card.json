@@ -1,0 +1,12 @@
+{
+  "name": "Valley Questcaller",
+  "slug": "valley-questcaller",
+  "xmage_class": "ValleyQuestcaller",
+  "xmage_package": "mage.cards.v",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "5154709aa077fd57c149285422157e2e449f5ac3e16872d833e6ec3b907357c9",
+  "generated_module": "valley_questcaller",
+  "adapter_class": "CicGeneratedValleyQuestcallerTest"
+}

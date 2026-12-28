@@ -598,6 +598,9 @@ fn trigger_event(event: crate::ir::TriggerEvent) -> String {
         TriggerEvent::ThisOrAnotherControlledRabbitEnters => {
             "TriggerEvent::ThisOrAnotherControlledRabbitEnters"
         }
+        TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter => {
+            "TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter"
+        }
     }
     .into()
 }
@@ -1263,6 +1266,20 @@ fn write_effect(output: &mut String, effect: &Effect, indent: usize) -> Result<(
             output,
             indent,
             "Effect::DealDamageToTargetPerControlledCreature,",
+        ),
+        Effect::Scry { amount } => {
+            line(
+                output,
+                indent,
+                &format!("Effect::Scry {{ amount: {amount} }},"),
+            );
+        }
+        Effect::BoostOtherControlledRabbitsBatsBirdsMice { power, toughness } => line(
+            output,
+            indent,
+            &format!(
+                "Effect::BoostOtherControlledRabbitsBatsBirdsMice {{ power: {power}, toughness: {toughness} }},"
+            ),
         ),
         Effect::EntersWithXPlusOneCounters => {
             line(output, indent, "Effect::EntersWithXPlusOneCounters,");

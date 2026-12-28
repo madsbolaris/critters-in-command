@@ -49,6 +49,12 @@ pub enum EntRole {
     /// Head of the Homestead (generated): a Rabbit Citizen whose ETB creates two 1/1 Rabbit
     /// tokens.
     HeadOfTheHomestead,
+    /// "Bird Scout": a {W} 1/1 Bird creature.
+    BirdScout,
+    /// "Mouse Scout": a {W} 1/1 Mouse creature.
+    MouseScout,
+    /// "Bat Scout": a {W} 1/1 Bat creature.
+    BatScout,
 }
 
 /// One world card.
@@ -83,6 +89,16 @@ pub enum EntStep {
     Resolve,
     /// Resolve the whole stack with no choices.
     ResolveAll,
+    /// Resolve the top stack object answering its scry 1: bottom (`true`) or top.
+    ResolveScry(bool),
+    /// Resolve the whole stack, answering every scry with `bool` (other objects resolve with no
+    /// choices).
+    ResolveAllScrying(bool),
+    /// Record world permanent `index`'s current characteristics in the snapshot (the last
+    /// observation wins).
+    Observe(usize),
+    /// Record the `ordinal`th battlefield token's characteristics (creation order).
+    ObserveToken(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +115,7 @@ enum Shape {
     Panharmonicon,
     AuraShards,
     Harvestrite,
+    Questcaller,
 }
 
 /// True if the ability belongs to this family (in any shape).
@@ -126,6 +143,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_harvestrite_host_card(card) {
         return Some(Some(Shape::Harvestrite));
+    }
+    if crate::ir::is_valley_questcaller_card(card) {
+        return Some(Some(Shape::Questcaller));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -184,6 +204,22 @@ fn role_definition(card: &CardDefinition, role: EntRole) -> CardDefinition {
         }
         EntRole::HeadOfTheHomestead => {
             crate::generated::head_of_the_homestead::definition().clone()
+        }
+        EntRole::BirdScout | EntRole::MouseScout | EntRole::BatScout => {
+            let (name, kind) = match role {
+                EntRole::BirdScout => ("Bird Scout", "BIRD"),
+                EntRole::MouseScout => ("Mouse Scout", "MOUSE"),
+                _ => ("Bat Scout", "BAT"),
+            };
+            let mut scout = plain(
+                name,
+                vec![ManaSymbol::White],
+                vec![CardType::Creature],
+                1,
+                1,
+            );
+            scout.subtypes = vec![crate::ir::Subtype::Named(kind.into())];
+            scout
         }
     }
 }
@@ -810,6 +846,192 @@ fn harvestrite_cases() -> Vec<Case> {
     ]
 }
 
+/// Valley Questcaller: "Whenever one or more other Rabbits, Bats, Birds, and/or Mice you control
+/// enter, scry 1. Other Rabbits, Bats, Birds, and Mice you control get +1/+1." World: 0 Valley
+/// Questcaller (A's battlefield unless stated), 1 Rabbit Scout, 2 Bird Scout, 3 Mouse Scout, 4
+/// Bat Scout, 5 Green Bear (all A's hand), 6 Rabbit Scout (B's hand), 7 Head of the Homestead
+/// (A's hand), 8 Green Bear (A's battlefield), 9 Rabbit Scout (A's battlefield), 10 Stone, 11
+/// Field (A's library, Field on top), 12 a second Questcaller (A's hand).
+fn questcaller_cases() -> Vec<Case> {
+    use EntRole::*;
+    use EntStep::{Exile, Observe, ObserveToken, ResolveAll, ResolveAllScrying};
+    use EntZone::{Battlefield, Hand, Library};
+    let world = |questcaller: EntZone| {
+        vec![
+            card(UnderTest, 0, questcaller),
+            card(RabbitScout, 0, Hand),
+            card(BirdScout, 0, Hand),
+            card(MouseScout, 0, Hand),
+            card(BatScout, 0, Hand),
+            card(GreenBear, 0, Hand),
+            card(RabbitScout, 1, Hand),
+            card(HeadOfTheHomestead, 0, Hand),
+            card(GreenBear, 0, Battlefield),
+            card(RabbitScout, 0, Battlefield),
+            card(Stone, 0, Library),
+            card(Field, 0, Library),
+            card(UnderTest, 0, Hand),
+        ]
+    };
+    let field = || world(Battlefield);
+    vec![
+        (
+            "rabbit-enters-scry-bottom",
+            scenario(2, field(), vec![put(1, 0), ResolveAllScrying(true)]),
+            vec!["trigger.one-or-more", "filter.rabbit", "effect.scry-bottom"],
+        ),
+        (
+            "rabbit-enters-scry-top",
+            scenario(2, field(), vec![put(1, 0), ResolveAllScrying(false)]),
+            vec!["trigger.one-or-more", "effect.scry-top"],
+        ),
+        (
+            "scry-needs-an-answer",
+            scenario(2, field(), vec![put(1, 0), ResolveAll]),
+            vec!["effect.scry-choice"],
+        ),
+        (
+            "scry-uses-stack",
+            scenario(2, field(), vec![put(1, 0)]),
+            vec!["ability.stack"],
+        ),
+        (
+            "bird-triggers",
+            scenario(2, field(), vec![put(2, 0), ResolveAllScrying(true)]),
+            vec!["filter.bird"],
+        ),
+        (
+            "mouse-triggers",
+            scenario(2, field(), vec![put(3, 0), ResolveAllScrying(true)]),
+            vec!["filter.mouse"],
+        ),
+        (
+            "bat-triggers",
+            scenario(2, field(), vec![put(4, 0), ResolveAllScrying(true)]),
+            vec!["filter.bat"],
+        ),
+        (
+            "other-creature-no-trigger",
+            scenario(2, field(), vec![put(5, 0), ResolveAll]),
+            vec!["filter.types"],
+        ),
+        (
+            "opponents-rabbit-no-trigger",
+            scenario(2, field(), vec![put(6, 1), ResolveAll]),
+            vec!["controller.you"],
+        ),
+        (
+            "itself-entering-no-trigger",
+            scenario(2, world(Hand), vec![put(0, 0), ResolveAll]),
+            vec!["filter.other"],
+        ),
+        (
+            "two-tokens-one-trigger",
+            scenario(2, field(), vec![put(7, 0), ResolveAllScrying(true)]),
+            vec!["trigger.one-or-more", "trigger.batch"],
+        ),
+        (
+            "two-separate-entries-two-triggers",
+            scenario(
+                2,
+                field(),
+                vec![
+                    put(1, 0),
+                    put(2, 0),
+                    EntStep::ResolveScry(true),
+                    EntStep::ResolveScry(true),
+                    ResolveAll,
+                ],
+            ),
+            vec!["trigger.batch"],
+        ),
+        (
+            "empty-library-no-answer",
+            scenario(
+                2,
+                field(),
+                vec![Exile(10), Exile(11), put(1, 0), ResolveAll],
+            ),
+            vec!["effect.scry-empty"],
+        ),
+        (
+            "questcaller-and-rabbit-together",
+            scenario(2, world(Hand), vec![put(0, 0), Observe(9)]),
+            vec!["anthem.rabbit", "anthem.enters"],
+        ),
+        (
+            "anthem-boosts-rabbit",
+            scenario(2, field(), vec![Observe(9)]),
+            vec!["anthem.rabbit"],
+        ),
+        (
+            "anthem-boosts-bird",
+            scenario(
+                2,
+                field(),
+                vec![put(2, 0), ResolveAllScrying(false), Observe(2)],
+            ),
+            vec!["anthem.bird"],
+        ),
+        (
+            "anthem-boosts-mouse",
+            scenario(
+                2,
+                field(),
+                vec![put(3, 0), ResolveAllScrying(false), Observe(3)],
+            ),
+            vec!["anthem.mouse"],
+        ),
+        (
+            "anthem-boosts-bat",
+            scenario(
+                2,
+                field(),
+                vec![put(4, 0), ResolveAllScrying(false), Observe(4)],
+            ),
+            vec!["anthem.bat"],
+        ),
+        (
+            "anthem-skips-other-types",
+            scenario(2, field(), vec![Observe(8)]),
+            vec!["anthem.types"],
+        ),
+        (
+            "anthem-skips-itself",
+            scenario(2, field(), vec![Observe(0)]),
+            vec!["anthem.other"],
+        ),
+        (
+            "anthem-skips-opponents-rabbit",
+            scenario(2, field(), vec![put(6, 1), ResolveAll, Observe(6)]),
+            vec!["anthem.controller"],
+        ),
+        (
+            "anthem-boosts-rabbit-tokens",
+            scenario(
+                2,
+                field(),
+                vec![put(7, 0), ResolveAllScrying(false), ObserveToken(0)],
+            ),
+            vec!["anthem.rabbit", "anthem.tokens"],
+        ),
+        (
+            "anthem-ends-when-it-leaves",
+            scenario(2, field(), vec![Exile(0), Observe(9)]),
+            vec!["anthem.battlefield"],
+        ),
+        (
+            "two-questcallers-boost-each-other",
+            scenario(
+                2,
+                field(),
+                vec![put(12, 0), ResolveAllScrying(false), Observe(0)],
+            ),
+            vec!["anthem.other", "anthem.stacks"],
+        ),
+    ]
+}
+
 pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
     let Some(shape) = shape(card)? else {
         return Some(vec![]);
@@ -820,6 +1042,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Panharmonicon => ("panharmonicon", panharmonicon_cases()),
         Shape::AuraShards => ("aura-shards", aura_shards_cases()),
         Shape::Harvestrite => ("harvestrite-host", harvestrite_cases()),
+        Shape::Questcaller => ("valley-questcaller", questcaller_cases()),
     };
     Some(
         cases
@@ -862,8 +1085,51 @@ fn step(
     state: &mut GameState,
     step: &EntStep,
     world: &[game::CardInstanceId],
+    observed: &mut Option<PermanentCharacteristics>,
 ) -> Result<Option<EngineError>, EngineError> {
     Ok(match step {
+        EntStep::ResolveScry(bottom) => state.resolve_top_with_scry_choice(*bottom).err(),
+        EntStep::ResolveAllScrying(bottom) => {
+            for _ in 0..MAX_RESOLUTIONS {
+                if state.stack.is_empty() {
+                    return Ok(None);
+                }
+                let scries = state.stack.last().is_some_and(|object| {
+                    object
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, crate::ir::Effect::Scry { .. }))
+                });
+                let resolved = if scries {
+                    state.resolve_top_with_scry_choice(*bottom)
+                } else {
+                    state.resolve_top(None)
+                };
+                if let Err(error) = resolved {
+                    return Ok(Some(error));
+                }
+            }
+            return Err(EngineError::Game(game::GameError::InvariantViolation(
+                "entry-statics scenario exceeded its resolution bound".into(),
+            )));
+        }
+        EntStep::Observe(index) => {
+            let id = state.legacy_object_id(world[*index])?;
+            *observed = Some(state.characteristics_for(&state.registered_sources(), id)?);
+            None
+        }
+        EntStep::ObserveToken(ordinal) => {
+            let card = state
+                .token_definitions
+                .keys()
+                .copied()
+                .filter(|card| state.game.zone_of(*card) == Ok(game::Zone::Battlefield))
+                .nth(*ordinal)
+                .ok_or(EngineError::IllegalSelection)?;
+            let id = state.legacy_object_id(card)?;
+            *observed = Some(state.characteristics_for(&state.registered_sources(), id)?);
+            None
+        }
         EntStep::AddMana { color, amount } => add_mana(state, *color, *amount).err(),
         EntStep::Cast { index, x } => state
             .cast_permanent_paying_mana_with_x(world[*index], 0, *x, &[])
@@ -932,6 +1198,7 @@ fn run(
     under_test: &CardDefinition,
     case: &EntScenario,
     world: &mut Vec<game::CardInstanceId>,
+    observed: &mut Option<PermanentCharacteristics>,
 ) -> Result<Option<EngineError>, EngineError> {
     let player = |index: usize| game::PlayerId::new(index as u32);
     for entry in &case.world {
@@ -948,7 +1215,7 @@ fn run(
     state.game.turn.step = game::Step::Main;
     state.sync_zone_counts()?;
     for entry in &case.steps {
-        let error = step(state, entry, world)?;
+        let error = step(state, entry, world, observed)?;
         if error.is_some() {
             return Ok(error);
         }
@@ -959,8 +1226,9 @@ fn run(
 pub(super) fn execute(card: &CardDefinition, case: &EntScenario) -> ScenarioSnapshot {
     let mut state = GameState::new(case.players);
     let mut world = Vec::new();
-    match run(&mut state, card, case, &mut world) {
-        Ok(error) => snapshot(&state, error, None),
+    let mut observed = None;
+    match run(&mut state, card, case, &mut world, &mut observed) {
+        Ok(error) => snapshot(&state, error, observed.as_ref()),
         Err(setup) => {
             let mut result = snapshot(&state, None, None);
             result.activation_error = Some(format!("setup: {setup:?}"));
@@ -1017,7 +1285,7 @@ mod tests {
         };
         let mut state = GameState::new(case.players);
         let mut world = Vec::new();
-        let error = run(&mut state, card, case, &mut world).expect("setup");
+        let error = run(&mut state, card, case, &mut world, &mut None).expect("setup");
         Played { state, error }
     }
 
@@ -1285,9 +1553,105 @@ mod tests {
         );
     }
 
+    fn questcaller() -> CardDefinition {
+        crate::generated::valley_questcaller::definition().clone()
+    }
+
+    /// (error, stack depth, A's library top-first names, observed power/toughness).
+    type Quest = (Option<String>, usize, Vec<String>, Option<(i32, i32)>);
+
+    fn quest(id: &str) -> Quest {
+        let card = questcaller();
+        let (_, case, _) = questcaller_cases()
+            .into_iter()
+            .find(|(name, _, _)| *name == id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        let snapshot = execute(&card, &case);
+        let mut state = GameState::new(case.players);
+        let mut world = Vec::new();
+        let _ = run(&mut state, &card, &case, &mut world, &mut None).expect("setup");
+        let library = state
+            .game
+            .cards_in(game::Zone::Library(game::PlayerId::new(0)))
+            .iter()
+            .rev()
+            .map(|card| state.definitions[card].name.clone())
+            .collect();
+        (
+            snapshot.activation_error,
+            snapshot.stack_depth,
+            library,
+            snapshot.permanent_power.zip(snapshot.permanent_toughness),
+        )
+    }
+
+    #[test]
+    fn valley_questcaller_scries_once_per_batch_and_boosts_its_types() {
+        questcaller().validate().unwrap();
+        let top_field = vec!["Field".to_owned(), "Stone".to_owned()];
+        let bottom_field = vec!["Stone".to_owned(), "Field".to_owned()];
+        assert_eq!(
+            quest("rabbit-enters-scry-bottom"),
+            (None, 0, bottom_field.clone(), None)
+        );
+        assert_eq!(
+            quest("rabbit-enters-scry-top"),
+            (None, 0, top_field.clone(), None)
+        );
+        assert_eq!(
+            quest("scry-needs-an-answer").0.as_deref(),
+            Some("MissingScryChoice")
+        );
+        assert_eq!(quest("scry-uses-stack").1, 1);
+        for id in ["bird-triggers", "mouse-triggers", "bat-triggers"] {
+            assert_eq!(quest(id).2, bottom_field, "{id}");
+        }
+        for id in [
+            "other-creature-no-trigger",
+            "opponents-rabbit-no-trigger",
+            "itself-entering-no-trigger",
+        ] {
+            assert_eq!(quest(id), (None, 0, top_field.clone(), None), "{id}");
+        }
+        // Head of the Homestead (a Rabbit) entering scries once, its two Rabbit tokens entering
+        // together once more: two scries to the bottom bring Field back on top (three, one per
+        // token, would leave Stone on top).
+        assert_eq!(
+            quest("two-tokens-one-trigger"),
+            (None, 0, top_field.clone(), None)
+        );
+        // Two separate entries: two scries (Field, then Stone, to the bottom).
+        assert_eq!(
+            quest("two-separate-entries-two-triggers"),
+            (None, 0, top_field.clone(), None)
+        );
+        assert_eq!(quest("empty-library-no-answer"), (None, 0, vec![], None));
+        for (id, size) in [
+            ("questcaller-and-rabbit-together", (2, 2)),
+            ("anthem-boosts-rabbit", (2, 2)),
+            ("anthem-boosts-bird", (2, 2)),
+            ("anthem-boosts-mouse", (2, 2)),
+            ("anthem-boosts-bat", (2, 2)),
+            ("anthem-skips-other-types", (2, 2)),
+            ("anthem-skips-itself", (2, 3)),
+            ("anthem-skips-opponents-rabbit", (1, 1)),
+            ("anthem-boosts-rabbit-tokens", (2, 2)),
+            ("anthem-ends-when-it-leaves", (1, 1)),
+            ("two-questcallers-boost-each-other", (3, 4)),
+        ] {
+            assert_eq!(quest(id).3, Some(size), "{id}");
+        }
+    }
+
     #[test]
     fn every_mutation_is_killed() {
-        for card in [procession(), lives(), tremors(), panharmonicon()] {
+        for card in [
+            procession(),
+            lives(),
+            tremors(),
+            panharmonicon(),
+            questcaller(),
+        ] {
             let scenarios = generate_scenarios(&card);
             assert!(scenarios.len() > 6, "{}", card.name);
             let mutations = mana_permanent_mutations(&card);
