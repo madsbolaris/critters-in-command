@@ -2887,6 +2887,7 @@ fn validate_runtime_effect(effect: &Effect, path: &str) -> Result<()> {
         | Effect::EntersWithXPlusOneCounters
         | Effect::Scry { .. }
         | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
+        | Effect::BoostEquippedCreature { .. }
         | Effect::CreateTokensEqualToSourcePower { .. }
         | Effect::DealDamageToTargetPerControlledCreature => {
             bail!("{path}: effect {effect:?} is unsupported")

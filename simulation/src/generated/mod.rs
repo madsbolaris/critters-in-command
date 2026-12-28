@@ -125,6 +125,7 @@ pub mod scalding_tarn;
 pub mod scrubland;
 pub mod secure_the_wastes;
 pub mod seedborn_muse;
+pub mod skullclamp;
 pub mod slither_blade;
 pub mod sokenzan_crucible_of_defiance;
 pub mod sol_ring;

@@ -1,8 +1,8 @@
 {
   "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
   "total_cards": 100,
-  "supported_cards": 88,
-  "unsupported_cards": 12,
+  "supported_cards": 89,
+  "unsupported_cards": 11,
   "cards": [
     {
       "name": "Baylen, the Haymaker",
@@ -3787,9 +3787,98 @@
     {
       "name": "Skullclamp",
       "quantity": 1,
-      "status": "unsupported",
-      "detail": "card has no mapped XMage ability constructor",
-      "definition": null
+      "status": "supported",
+      "detail": null,
+      "definition": {
+        "name": "Skullclamp",
+        "mana_cost": [
+          {
+            "Generic": 1
+          }
+        ],
+        "supertypes": [],
+        "card_types": [
+          "Artifact"
+        ],
+        "subtypes": [
+          "Equipment"
+        ],
+        "power": 0,
+        "toughness": 0,
+        "abilities": [
+          {
+            "kind": "Static",
+            "trigger": null,
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "BoostEquippedCreature": {
+                  "power": 1,
+                  "toughness": -1
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Triggered",
+            "trigger": {
+              "event": "EquippedCreatureDies",
+              "condition": null,
+              "scope": "Controller"
+            },
+            "activation_condition": null,
+            "cost": "None",
+            "targets": [],
+            "effects": [
+              {
+                "DrawCards": {
+                  "amount": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "Activated",
+            "trigger": null,
+            "activation_condition": "SorcerySpeed",
+            "cost": {
+              "Mana": [
+                {
+                  "Generic": 1
+                }
+              ]
+            },
+            "targets": [
+              {
+                "zones": [
+                  "Battlefield"
+                ],
+                "filter": {
+                  "controller": "You",
+                  "owner": null,
+                  "card_types": [
+                    "Creature"
+                  ],
+                  "subtypes": [],
+                  "excluded_card_types": [],
+                  "excluded_subtypes": [],
+                  "token": null,
+                  "basic": null,
+                  "minimum_mana_value": null,
+                  "maximum_mana_value": null
+                },
+                "minimum": 1,
+                "maximum": 1
+              }
+            ],
+            "effects": [
+              "AttachSourceEquipmentToTarget"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "Sol Ring",

@@ -60,7 +60,20 @@ struct Pinned {
     constructors: &'static [&'static str],
 }
 
-const PINNED: [Pinned; 13] = [
+const PINNED: [Pinned; 14] = [
+    Pinned {
+        class: "Skullclamp",
+        name: "Skullclamp",
+        sha256: "b5b9fa7e474ac4a724812f06ad47b4901e153ccfd3bd5f76cf04ffa7b893a778",
+        constructors: &[
+            "SimpleStaticAbility",
+            "BoostEquippedEffect",
+            "DiesAttachedTriggeredAbility",
+            "DrawCardSourceControllerEffect",
+            "EquipAbility",
+            "GenericManaCost",
+        ],
+    },
     Pinned {
         class: "ValleyQuestcaller",
         name: "Valley Questcaller",
@@ -318,6 +331,38 @@ pub fn extract_statics(
         }];
         if !crate::ir::is_pawpatch_formation_card(&card) {
             bail!("Pawpatch Formation's characteristics differ from its pinned shape");
+        }
+        return Ok(Some((card, constructors(pinned))));
+    }
+    if pinned.class == "Skullclamp" {
+        card.abilities = vec![
+            plain_static(Effect::BoostEquippedCreature {
+                power: 1,
+                toughness: -1,
+            }),
+            Ability {
+                kind: AbilityKind::Triggered,
+                trigger: Some(Trigger {
+                    event: TriggerEvent::EquippedCreatureDies,
+                    condition: None,
+                    scope: TriggerScope::Controller,
+                }),
+                activation_condition: None,
+                cost: Cost::None,
+                targets: vec![],
+                effects: vec![Effect::DrawCards { amount: 2 }],
+            },
+            Ability {
+                kind: AbilityKind::Activated,
+                trigger: None,
+                activation_condition: Some(crate::ir::Condition::SorcerySpeed),
+                cost: Cost::Mana(vec![crate::ir::ManaSymbol::Generic(1)]),
+                targets: vec![crate::ir::controlled_creature_permanent_target()],
+                effects: vec![Effect::AttachSourceEquipmentToTarget],
+            },
+        ];
+        if !crate::ir::is_skullclamp_card(&card) {
+            bail!("Skullclamp's characteristics differ from its pinned shape");
         }
         return Ok(Some((card, constructors(pinned))));
     }

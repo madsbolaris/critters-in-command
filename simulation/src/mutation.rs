@@ -510,6 +510,7 @@ pub fn mana_permanent_mutations(card: &CardDefinition) -> Vec<SemanticMutation> 
     mutations.extend(pollen_shield_hare_mutations(card));
     mutations.extend(jacked_rabbit_mutations(card));
     mutations.extend(valley_questcaller_mutations(card));
+    mutations.extend(skullclamp_mutations(card));
     mutations.extend(etb_creature_tokens_mutations(card));
     mutations.extend(conditional_mana_mutations(card));
     mutations
@@ -629,6 +630,64 @@ pub fn crop_rotation_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
     });
     behavioral(&mut mutations, card, "no search", |card| {
         card.abilities[0].effects.clear();
+    });
+    mutations
+}
+
+/// Behavioral mutations of Skullclamp (`ir::is_skullclamp_card`), each killed by the
+/// `flail_fanatic_vaultborn` family's `skullclamp-*` cases: the boost's size and sign, the
+/// dies trigger's event and draw count, and the equip cost.
+pub fn skullclamp_mutations(card: &CardDefinition) -> Vec<SemanticMutation> {
+    use crate::ir::{ManaSymbol, TriggerEvent};
+    let mut mutations = Vec::new();
+    if !crate::ir::is_skullclamp_card(card) {
+        return mutations;
+    }
+    let boost = |power, toughness| {
+        move |card: &mut CardDefinition| {
+            card.abilities[0].effects = vec![Effect::BoostEquippedCreature { power, toughness }];
+        }
+    };
+    behavioral(&mut mutations, card, "boost is +1/+1", boost(1, 1));
+    behavioral(&mut mutations, card, "boost is +0/-1", boost(0, -1));
+    behavioral(&mut mutations, card, "boost is +1/+0", boost(1, 0));
+    behavioral(&mut mutations, card, "boost is +2/-1", boost(2, -1));
+    behavioral(&mut mutations, card, "no boost", |card| {
+        card.abilities[0].effects.clear();
+    });
+    behavioral(&mut mutations, card, "dies draws one", |card| {
+        card.abilities[1].effects = vec![Effect::DrawCards { amount: 1 }];
+    });
+    behavioral(&mut mutations, card, "dies draws three", |card| {
+        card.abilities[1].effects = vec![Effect::DrawCards { amount: 3 }];
+    });
+    behavioral(&mut mutations, card, "dies draws nothing", |card| {
+        card.abilities[1].effects.clear();
+    });
+    behavioral(
+        &mut mutations,
+        card,
+        "trigger is the source dying",
+        |card| {
+            if let Some(trigger) = &mut card.abilities[1].trigger {
+                trigger.event = TriggerEvent::Dies;
+            }
+        },
+    );
+    behavioral(&mut mutations, card, "no dies trigger", |card| {
+        card.abilities.remove(1);
+    });
+    behavioral(&mut mutations, card, "equip costs {2}", |card| {
+        card.abilities[2].cost = Cost::Mana(vec![ManaSymbol::Generic(2)]);
+    });
+    behavioral(&mut mutations, card, "equip costs nothing", |card| {
+        card.abilities[2].cost = Cost::Mana(vec![]);
+    });
+    behavioral(&mut mutations, card, "equip at instant speed", |card| {
+        card.abilities[2].activation_condition = None;
+    });
+    behavioral(&mut mutations, card, "equip targets any creature", |card| {
+        card.abilities[2].targets = vec![crate::ir::creature_permanent_target()];
     });
     mutations
 }

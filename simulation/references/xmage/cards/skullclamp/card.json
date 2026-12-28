@@ -1,0 +1,12 @@
+{
+  "name": "Skullclamp",
+  "slug": "skullclamp",
+  "xmage_class": "Skullclamp",
+  "xmage_package": "mage.cards.s",
+  "xmage_test_package": "org.mage.test.cards.cic",
+  "xmage_test_base_class": "CardTestPlayerBase",
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b5b9fa7e474ac4a724812f06ad47b4901e153ccfd3bd5f76cf04ffa7b893a778",
+  "generated_module": "skullclamp",
+  "adapter_class": "CicGeneratedSkullclampTest"
+}

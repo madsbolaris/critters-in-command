@@ -723,6 +723,14 @@ pub struct GameState {
     /// are not on the stack yet (`queue_dies_triggers`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_dies: Vec<DiedPermanent>,
+    /// Skullclamp's equipped-creature-dies triggers (ability index, stack object) not on the
+    /// stack yet (`queue_dies_triggers`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_equipped_dies: Vec<(usize, StackObject)>,
+    /// Each registered battlefield Equipment with an equipped-creature-dies trigger and the
+    /// object it was attached to as of the last sync (its last known attachment if it leaves).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    equipped_watch: BTreeMap<CardInstanceId, game::ObjectId>,
     /// Whether each registered battlefield permanent with a dies trigger had its abilities
     /// removed as of the last sync (its last known information when it leaves).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -802,6 +810,8 @@ impl GameState {
             chosen_type_put: None,
             color_overrides: BTreeMap::new(),
             pending_dies: Vec::new(),
+            pending_equipped_dies: Vec::new(),
+            equipped_watch: BTreeMap::new(),
             dies_watch: BTreeMap::new(),
             face_restore: BTreeMap::new(),
             gained_restore: BTreeMap::new(),
@@ -4089,6 +4099,121 @@ impl GameState {
             });
         }
         self.pending_dies.extend(departed);
+        self.record_equipped_creature_deaths()
+    }
+
+    /// Whether a definition has an equipped-creature-dies trigger (Skullclamp).
+    fn has_equipped_dies_trigger(definition: &CardDefinition) -> bool {
+        definition.abilities.iter().any(|ability| {
+            ability
+                .trigger
+                .as_ref()
+                .is_some_and(|trigger| trigger.event == TriggerEvent::EquippedCreatureDies)
+        })
+    }
+
+    /// Skullclamp's "Whenever equipped creature dies" (XMage `DiesAttachedTriggeredAbility`):
+    /// for every registered permanent that left the battlefield since the last sync and went
+    /// to a graveyard (a token's destination is taken from `GameState::take_departed_tokens`),
+    /// each registered Equipment still on the battlefield as the same object, with its
+    /// abilities, attached to it triggers under the Equipment's controller. If the Equipment
+    /// left the battlefield at the same time (its last attachment was the creature that died),
+    /// the look-back case is not modeled and fails closed.
+    fn record_equipped_creature_deaths(&mut self) -> Result<(), EngineError> {
+        let departed_tokens = self.game.take_departed_tokens();
+        let equipment: Vec<(CardInstanceId, ObjectId)> = self
+            .registered_permanents
+            .iter()
+            .filter(|(card, _)| {
+                self.definitions
+                    .get(card)
+                    .is_some_and(Self::has_equipped_dies_trigger)
+            })
+            .map(|(card, id)| (*card, *id))
+            .collect();
+        if equipment.is_empty() {
+            return Ok(());
+        }
+        let stayed = |state: &Self, card: CardInstanceId, old_id: ObjectId| {
+            state.game.contains_card(card)
+                && state.game.zone_of(card) == Ok(game::Zone::Battlefield)
+                && state.legacy_object_id(card).ok() == Some(old_id)
+        };
+        let mut triggered = Vec::new();
+        for (card, old_id) in &self.registered_permanents {
+            if stayed(self, *card, *old_id) {
+                continue;
+            }
+            let died = if self.game.contains_card(*card) {
+                matches!(self.game.zone_of(*card), Ok(game::Zone::Graveyard(_)))
+            } else {
+                departed_tokens
+                    .iter()
+                    .any(|(token, zone)| token == card && matches!(zone, game::Zone::Graveyard(_)))
+            };
+            if !died {
+                continue;
+            }
+            let old_object = u64::from(*old_id)
+                .checked_sub(100_000)
+                .ok_or(EngineError::ArithmeticOverflow)?;
+            for (equipment_card, equipment_id) in &equipment {
+                if !stayed(self, *equipment_card, *equipment_id) {
+                    if self
+                        .equipped_watch
+                        .get(equipment_card)
+                        .is_some_and(|attached| attached.get() == old_object)
+                    {
+                        return Err(EngineError::UnsupportedDiesTrigger);
+                    }
+                    continue;
+                }
+                let attached = self
+                    .game
+                    .object(*equipment_card)
+                    .map_err(EngineError::Game)?
+                    .attached_to;
+                if attached.is_none_or(|attached| attached.get() != old_object)
+                    || self.registered_source_lost_abilities(*equipment_id)
+                {
+                    continue;
+                }
+                let Some(permanent) = self.permanents.get(equipment_id) else {
+                    return Err(EngineError::UnsupportedDiesTrigger);
+                };
+                for (ability_index, ability) in self.definitions[equipment_card]
+                    .abilities
+                    .iter()
+                    .enumerate()
+                {
+                    if ability
+                        .trigger
+                        .as_ref()
+                        .is_none_or(|trigger| trigger.event != TriggerEvent::EquippedCreatureDies)
+                    {
+                        continue;
+                    }
+                    triggered.push((
+                        ability_index,
+                        StackObject {
+                            controller: permanent.controller,
+                            source_id: *equipment_id,
+                            effects: ability.effects.clone(),
+                            spell_card: None,
+                            targets: Vec::new(),
+                            target_specs: Vec::new(),
+                            intervening_if: None,
+                            source_colors: Vec::new(),
+                            x_value: None,
+                            reference: None,
+                            target_player: None,
+                            cant_be_countered: false,
+                        },
+                    ));
+                }
+            }
+        }
+        self.pending_equipped_dies.extend(triggered);
         Ok(())
     }
 
@@ -4096,6 +4221,16 @@ impl GameState {
     /// abilities are removed now (its last known information if it leaves).
     fn refresh_dies_watch(&mut self) {
         self.dies_watch.clear();
+        self.equipped_watch.clear();
+        for card in self.registered_permanents.keys() {
+            if let Some(definition) = self.definitions.get(card)
+                && Self::has_equipped_dies_trigger(definition)
+                && let Ok(object) = self.game.object(*card)
+                && let Some(attached) = object.attached_to
+            {
+                self.equipped_watch.insert(*card, attached);
+            }
+        }
         for card in self.registered_permanents.keys() {
             if let Some(definition) = self.definitions.get(card)
                 && Self::has_dies_trigger(definition)
@@ -4114,6 +4249,10 @@ impl GameState {
     /// information and again on resolution. A token's dies trigger with any other condition
     /// fails closed (where the token went is unknown), as does any other condition.
     fn queue_dies_triggers(&mut self) -> Result<(), EngineError> {
+        for (ability_index, object) in std::mem::take(&mut self.pending_equipped_dies) {
+            self.stack.push(object);
+            self.events.push(Event::AbilityPutOnStack(ability_index));
+        }
         let pending = std::mem::take(&mut self.pending_dies);
         for died in pending {
             for (ability_index, ability) in died.definition.abilities.iter().enumerate() {
@@ -4154,7 +4293,7 @@ impl GameState {
     /// Fail closed if a death's triggers were never put on the stack (an engine path that
     /// moved a permanent with a dies trigger without flushing them).
     fn require_no_pending_dies(&self) -> Result<(), EngineError> {
-        if self.pending_dies.is_empty() {
+        if self.pending_dies.is_empty() && self.pending_equipped_dies.is_empty() {
             Ok(())
         } else {
             Err(EngineError::UnsupportedDiesTrigger)
@@ -7064,6 +7203,7 @@ impl GameState {
         // or cards put onto the battlefield by its effects) trigger now; their triggers go
         // on the stack once the resolved object has left it.
         next.sync_zone_counts()?;
+        next.equipped_toughness_state_based_actions()?;
         next.queue_entry_triggers(&self.registered_permanents)?;
         next.queue_dies_triggers()?;
         next.saga_state_based_actions()?;
@@ -7612,6 +7752,28 @@ impl GameState {
                             )
                             .map_err(|_| EngineError::ArithmeticOverflow)?;
                             creature_boosts.push((colors, colors));
+                        }
+                        continue;
+                    }
+                    // Skullclamp (layer 7c): the creature it is attached to gets the boost.
+                    if let Effect::BoostEquippedCreature { power, toughness } = effect {
+                        if !self.registered_source_lost_abilities(*source_id)
+                            && let Some(equipment) = self.registered_card_on_battlefield(*source_id)
+                            && let Some(equipped) =
+                                self.registered_card_on_battlefield(permanent_id)
+                            && self
+                                .game
+                                .object(equipment)
+                                .map_err(EngineError::Game)?
+                                .attached_to
+                                == Some(
+                                    self.game
+                                        .card(equipped)
+                                        .map_err(EngineError::Game)?
+                                        .object_id,
+                                )
+                        {
+                            creature_boosts.push((*power, *toughness));
                         }
                         continue;
                     }
@@ -9225,6 +9387,32 @@ impl GameState {
         self.aura_state_based_actions()
     }
 
+    /// While a registered battlefield permanent has a fixed equipped-creature boost
+    /// (Skullclamp's +1/-1), the creature state-based actions (CR 704.5f-g) run after each
+    /// resolution, so an equipped creature with 0 or less toughness dies before the next
+    /// player receives priority. Without one, nothing is checked here.
+    fn equipped_toughness_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let boosted = self.registered_permanents.keys().any(|card| {
+            self.definitions.get(card).is_some_and(|definition| {
+                definition.abilities.iter().any(|ability| {
+                    ability
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::BoostEquippedCreature { .. }))
+                })
+            })
+        });
+        if boosted {
+            self.creature_toughness_and_damage_sba()?;
+        }
+        Ok(())
+    }
+
+    /// Put pending dies triggers on the stack (scenario harness: after a scripted zone move).
+    pub(crate) fn queue_pending_dies_triggers(&mut self) -> Result<(), EngineError> {
+        self.queue_dies_triggers()
+    }
+
     fn creature_toughness_and_damage_sba(&mut self) -> Result<(), EngineError> {
         let sources = self.registered_sources();
         let mut zero_toughness = Vec::new();
@@ -10072,6 +10260,7 @@ impl GameState {
                 | Effect::BoostCreatureTokensYouControl { .. }
                 | Effect::EntersWithXPlusOneCounters
                 | Effect::BoostOtherControlledRabbitsBatsBirdsMice { .. }
+                | Effect::BoostEquippedCreature { .. }
                 | Effect::PlayersCantActivateLoyaltyAbilities
                 | Effect::AlternativeCost { .. } => {
                     return Err(EngineError::StaticEffectCannotResolve);

@@ -1,0 +1,58 @@
+{
+  "engine": "XMage",
+  "commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2",
+  "source_sha256": "b5b9fa7e474ac4a724812f06ad47b4901e153ccfd3bd5f76cf04ffa7b893a778",
+  "adapter_source_sha256": "082053498395422f274933adc095cfb7882a2d73a2d6c4a1b2c02267d9f65375",
+  "prompt_sha256": "66d5322613fea03fbdbdad3edaffd49b88edfaa910ade264a62d953fe6c96c9a",
+  "scenarios": {
+    "equip-boost": {
+      "method": "equipGivesPlusOneMinusOne",
+      "status": "passed",
+      "semantics": [
+        "equip {1} attaches Skullclamp to a creature you control and it gets +1/-1"
+      ]
+    },
+    "one-toughness-dies-draws-two": {
+      "method": "equippedOneToughnessCreatureDiesAndDrawsTwo",
+      "status": "passed",
+      "semantics": [
+        "equipping a creature with toughness 1 makes it die to the state-based action, and Skullclamp's controller draws two cards"
+      ]
+    },
+    "token-dies-draws-two": {
+      "method": "equippedTokenDiesAndDrawsTwo",
+      "status": "passed",
+      "semantics": [
+        "an equipped 1/1 creature token dying also triggers the draw of two cards"
+      ]
+    },
+    "destroyed-equipped-draws-two": {
+      "method": "destroyedEquippedCreatureDrawsTwo",
+      "status": "passed",
+      "semantics": [
+        "an equipped creature destroyed by a spell dies and Skullclamp's controller draws two cards; Skullclamp stays on the battlefield unattached"
+      ]
+    },
+    "unequipped-dies-no-draw": {
+      "method": "unequippedCreatureDyingDrawsNothing",
+      "status": "passed",
+      "semantics": [
+        "a creature that Skullclamp is not attached to dying draws no cards"
+      ]
+    },
+    "exiled-equipped-no-draw": {
+      "method": "exiledEquippedCreatureDrawsNothing",
+      "status": "passed",
+      "semantics": [
+        "an equipped creature exiled (not dying) draws no cards"
+      ]
+    },
+    "re-equip-moves": {
+      "method": "reEquipMovesSkullclamp",
+      "status": "passed",
+      "semantics": [
+        "equipping another creature moves Skullclamp: the old creature loses the boost and the new one gets it; the old creature dying then draws nothing"
+      ]
+    }
+  }
+}

@@ -30,7 +30,7 @@
 
 use super::*;
 use crate::engine::ModeChoice;
-use crate::ir::{Supertype, TriggerEvent};
+use crate::ir::{Supertype, TokenDefinition, TriggerEvent};
 
 /// Which zone a world card starts in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,11 @@ pub enum FfvRole {
     Giant,
     /// "Glass Insight", {1} instant: "Draw a card." (colorless).
     Insight,
+    /// A 1/1 white Rabbit creature token (`TokenDefinition::rabbit`) on its owner's
+    /// battlefield (the entry's zone is ignored).
+    RabbitToken,
+    /// "Plains", a basic land (library filler for draws).
+    Plains,
 }
 
 /// One world card.
@@ -133,6 +138,9 @@ pub enum FfvStep {
     Exile(usize),
     /// Return world card `index` to its owner's hand (not a death).
     Bounce(usize),
+    /// Put world card `index` into its owner's graveyard from the battlefield (a death, as by
+    /// a destroy effect).
+    Destroy(usize),
     RemoveAbilities(usize),
     /// Tap world permanent `index`.
     Tap(usize),
@@ -174,11 +182,13 @@ enum Shape {
     Flail,
     Fanatic,
     Vaultborn,
+    Skullclamp,
 }
 
 /// True if the ability belongs to this family (in any shape).
 pub(super) fn owns_ability(ability: &Ability) -> bool {
     crate::ir::is_flail_fanatic_vaultborn_family_part(ability)
+        || crate::ir::is_skullclamp_part(ability)
 }
 
 /// The card's shape, `Some(None)` if it has no family part, or `None` if a family part has an
@@ -192,6 +202,9 @@ fn shape(card: &CardDefinition) -> Option<Option<Shape>> {
     }
     if crate::ir::is_vaultborn_tyrant_card(card) {
         return Some(Some(Shape::Vaultborn));
+    }
+    if crate::ir::is_skullclamp_card(card) {
+        return Some(Some(Shape::Skullclamp));
     }
     if card.abilities.iter().any(owns_ability) {
         return None;
@@ -318,6 +331,13 @@ fn role_definition(card: &CardDefinition, role: FfvRole) -> CardDefinition {
             3,
             vec![],
         ),
+        FfvRole::RabbitToken => TokenDefinition::rabbit().card_definition(),
+        FfvRole::Plains => {
+            let mut plains = definition_of("Plains", vec![Land], vec![], None, 0, 0, vec![]);
+            plains.subtypes = vec![Subtype::Named("PLAINS".into())];
+            plains.supertypes = vec![Supertype::Basic];
+            plains
+        }
         FfvRole::Insight => definition_of(
             "Glass Insight",
             vec![Instant],
@@ -709,6 +729,195 @@ fn flail_cases() -> Vec<Case> {
                 World(1),
             ),
             vec!["quantity.colors", "color.token-override"],
+        ),
+    ]
+}
+
+/// Skullclamp: "Equipped creature gets +1/-1. Whenever equipped creature dies, draw two cards.
+/// Equip {1}". World 0 is Skullclamp (A's battlefield); A's library holds three Plains at the
+/// end of every world.
+fn skullclamp_cases() -> Vec<Case> {
+    use FfvProbe::World;
+    use FfvRole::*;
+    use FfvStep::*;
+    use FfvZone::*;
+    let equip = |target: usize| {
+        vec![
+            mana(ColoredMana::Colorless, 1),
+            activate(0, 2, vec![target]),
+            Resolve,
+        ]
+    };
+    let world = |cards: Vec<FfvCard>| {
+        let mut world = vec![bf(UnderTest)];
+        world.extend(cards);
+        world.extend([lib(Plains), lib(Plains), lib(Plains)]);
+        world
+    };
+    vec![
+        (
+            "equip-gives-plus-one-minus-one",
+            scenario(world(vec![bf(Bears)]), equip(1), World(1)),
+            vec!["effect.attach", "effect.boost-equipped", "cost.mana"],
+        ),
+        (
+            "equip-boost-on-a-three-three",
+            scenario(world(vec![bf(Golem)]), equip(1), World(1)),
+            vec!["effect.boost-equipped"],
+        ),
+        (
+            "equip-uses-the-stack",
+            scenario(
+                world(vec![bf(Bears)]),
+                vec![mana(ColoredMana::Colorless, 1), activate(0, 2, vec![1])],
+                World(1),
+            ),
+            vec!["stack", "target.creature-you-control"],
+        ),
+        (
+            "equip-needs-one-mana",
+            scenario(
+                world(vec![bf(Bears)]),
+                vec![activate(0, 2, vec![1])],
+                World(1),
+            ),
+            vec!["cost.mana"],
+        ),
+        (
+            "unequipped-creature-is-not-boosted",
+            scenario(world(vec![bf(Bears)]), vec![], World(1)),
+            vec!["effect.boost-equipped", "condition.attached"],
+        ),
+        (
+            "equipped-one-toughness-token-dies-and-draws-two",
+            scenario(world(vec![bf(RabbitToken)]), equip(1), World(1)),
+            vec![
+                "trigger.equipped-dies",
+                "effect.draw",
+                "token",
+                "sba.toughness",
+            ],
+        ),
+        (
+            "token-death-trigger-resolves-drawing-two",
+            scenario(
+                world(vec![bf(RabbitToken)]),
+                steps(&[&equip(1), &[ResolveAll]]),
+                World(1),
+            ),
+            vec!["trigger.equipped-dies", "effect.draw", "token"],
+        ),
+        (
+            "equipped-creature-destroyed-draws-two",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[Destroy(1), ResolveAll]]),
+                World(0),
+            ),
+            vec!["trigger.equipped-dies", "effect.draw", "unattach"],
+        ),
+        (
+            "equipped-dies-trigger-uses-the-stack",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[Destroy(1)]]),
+                World(0),
+            ),
+            vec!["trigger.equipped-dies", "stack"],
+        ),
+        (
+            "unequipped-creature-dying-draws-nothing",
+            scenario(
+                world(vec![bf(Bears), bf(Golem)]),
+                steps(&[&equip(2), &[Destroy(1), ResolveAll]]),
+                World(2),
+            ),
+            vec!["trigger.equipped-dies", "condition.attached"],
+        ),
+        (
+            "exiled-equipped-creature-draws-nothing",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[Exile(1), ResolveAll]]),
+                World(0),
+            ),
+            vec!["trigger.equipped-dies", "zone.graveyard"],
+        ),
+        (
+            "bounced-equipped-creature-draws-nothing",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[Bounce(1), ResolveAll]]),
+                World(0),
+            ),
+            vec!["trigger.equipped-dies", "zone.graveyard"],
+        ),
+        (
+            "moved-equipment-ignores-the-first-creature",
+            scenario(
+                world(vec![bf(Bears), bf(Golem)]),
+                steps(&[&equip(1), &equip(2), &[Destroy(1), ResolveAll]]),
+                World(2),
+            ),
+            vec!["effect.attach", "trigger.equipped-dies"],
+        ),
+        (
+            "re-equip-after-death",
+            scenario(
+                world(vec![bf(Bears), bf(Golem)]),
+                steps(&[&equip(1), &[Destroy(1), ResolveAll], &equip(2)]),
+                World(2),
+            ),
+            vec!["unattach", "effect.attach", "effect.boost-equipped"],
+        ),
+        (
+            "without-abilities-no-boost-and-no-draw",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[RemoveAbilities(0), Destroy(1), ResolveAll]]),
+                World(0),
+            ),
+            vec!["trigger.equipped-dies", "abilities.removed"],
+        ),
+        (
+            "without-abilities-equipped-is-not-boosted",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[RemoveAbilities(0)]]),
+                World(1),
+            ),
+            vec!["effect.boost-equipped", "abilities.removed"],
+        ),
+        (
+            "equip-cannot-target-an-opponents-creature",
+            scenario(
+                world(vec![theirs(Bears, Battlefield)]),
+                vec![mana(ColoredMana::Colorless, 1), activate(0, 2, vec![1])],
+                World(1),
+            ),
+            vec!["target.creature-you-control"],
+        ),
+        (
+            "equip-not-during-upkeep",
+            scenario(
+                world(vec![bf(Bears)]),
+                vec![
+                    Upkeep,
+                    mana(ColoredMana::Colorless, 1),
+                    activate(0, 2, vec![1]),
+                ],
+                World(1),
+            ),
+            vec!["timing.sorcery"],
+        ),
+        (
+            "equipment-destroyed-first-then-creature-draws-nothing",
+            scenario(
+                world(vec![bf(Bears)]),
+                steps(&[&equip(1), &[Destroy(0), Destroy(1), ResolveAll]]),
+                World(1),
+            ),
+            vec!["trigger.equipped-dies", "source.left"],
         ),
     ]
 }
@@ -1261,6 +1470,7 @@ pub(super) fn generate(card: &CardDefinition) -> Option<Vec<Scenario>> {
         Shape::Flail => ("conquerors-flail", flail_cases()),
         Shape::Fanatic => ("fanatic-of-rhonas", fanatic_cases()),
         Shape::Vaultborn => ("vaultborn-tyrant", vaultborn_cases()),
+        Shape::Skullclamp => ("skullclamp", skullclamp_cases()),
     };
     Some(
         cases
@@ -1352,7 +1562,19 @@ fn run(
             FfvZone::Graveyard => game::Zone::Graveyard(player(entry.owner)),
         };
         let definition = role_definition(under_test, entry.role);
-        let id = state.register_card(definition, entry.owner, zone)?;
+        let id = if entry.role == FfvRole::RabbitToken {
+            let token = TokenDefinition::rabbit();
+            let id = state
+                .game
+                .create_token(token.name.clone(), player(entry.owner))
+                .map_err(EngineError::Game)?;
+            state.definitions.insert(id, definition);
+            state.token_definitions.insert(id, token);
+            state.sync_zone_counts()?;
+            id
+        } else {
+            state.register_card(definition, entry.owner, zone)?
+        };
         if entry.zone == FfvZone::Battlefield {
             state
                 .game
@@ -1447,6 +1669,11 @@ fn run(
             FfvStep::Exile(index) => {
                 move_card(state, world[*index], game::Zone::Exile)?;
                 None
+            }
+            FfvStep::Destroy(index) => {
+                let owner = player(case.world[*index].owner);
+                move_card(state, world[*index], game::Zone::Graveyard(owner))?;
+                state.queue_pending_dies_triggers().err()
             }
             FfvStep::Bounce(index) => {
                 let owner = player(case.world[*index].owner);
@@ -1549,6 +1776,10 @@ mod tests {
         crate::generated::vaultborn_tyrant::definition().clone()
     }
 
+    fn skullclamp() -> CardDefinition {
+        crate::generated::skullclamp::definition().clone()
+    }
+
     fn expected(card: &CardDefinition, id: &str) -> crate::scenario::ScenarioSnapshot {
         generate_scenarios(card)
             .into_iter()
@@ -1563,6 +1794,7 @@ mod tests {
             (flail(), 29, 10),
             (fanatic(), 25, 12),
             (vaultborn(), 20, 12),
+            (skullclamp(), 19, 14),
         ] {
             let scenarios = generate_scenarios(&card);
             let family = scenarios
@@ -1663,9 +1895,75 @@ mod tests {
     }
 
     #[test]
+    fn skullclamp_key_semantics_match_xmage() {
+        let card = skullclamp();
+        let pt = |id: &str| {
+            let snapshot = expected(&card, &format!("skullclamp-{id}"));
+            (snapshot.permanent_power, snapshot.permanent_toughness)
+        };
+        let hand = |id: &str| expected(&card, &format!("skullclamp-{id}")).hand_cards;
+        // +1/-1 on the equipped creature only while attached and with abilities.
+        assert_eq!(pt("equip-gives-plus-one-minus-one"), (Some(3), Some(1)));
+        assert_eq!(pt("equip-boost-on-a-three-three"), (Some(4), Some(2)));
+        assert_eq!(pt("unequipped-creature-is-not-boosted"), (Some(2), Some(2)));
+        assert_eq!(
+            pt("without-abilities-equipped-is-not-boosted"),
+            (Some(2), Some(2))
+        );
+        assert_eq!(pt("re-equip-after-death"), (Some(4), Some(2)));
+        assert_eq!(
+            pt("moved-equipment-ignores-the-first-creature"),
+            (Some(4), Some(2))
+        );
+        assert_eq!(pt("equip-uses-the-stack"), (Some(2), Some(2)));
+        assert_eq!(pt("equip-needs-one-mana"), (Some(2), Some(2)));
+        // An equipped 1-toughness token dies to the SBA; its trigger draws two.
+        let token = expected(
+            &card,
+            "skullclamp-equipped-one-toughness-token-dies-and-draws-two",
+        );
+        assert_eq!((token.permanent_power, token.stack_depth), (None, 1));
+        assert_eq!(hand("token-death-trigger-resolves-drawing-two"), 2);
+        assert_eq!(hand("equipped-creature-destroyed-draws-two"), 2);
+        assert_eq!(
+            expected(&card, "skullclamp-equipped-dies-trigger-uses-the-stack").stack_depth,
+            1
+        );
+        // No draw: another creature dies, the equipped one leaves without dying, the
+        // Equipment lost its abilities, the Equipment moved, or it left first.
+        for id in [
+            "unequipped-creature-dying-draws-nothing",
+            "exiled-equipped-creature-draws-nothing",
+            "bounced-equipped-creature-draws-nothing",
+            "moved-equipment-ignores-the-first-creature",
+            "without-abilities-no-boost-and-no-draw",
+            "equipment-destroyed-first-then-creature-draws-nothing",
+        ] {
+            let snapshot = expected(&card, &format!("skullclamp-{id}"));
+            assert_eq!(snapshot.stack_depth, 0, "{id}");
+            let drawn = snapshot.hand_cards;
+            let bounced = usize::from(id.starts_with("bounced"));
+            assert_eq!(drawn, bounced, "{id}");
+        }
+        assert!(
+            expected(
+                &card,
+                "skullclamp-equip-cannot-target-an-opponents-creature"
+            )
+            .activation_error
+            .is_some()
+        );
+        assert!(
+            expected(&card, "skullclamp-equip-not-during-upkeep")
+                .activation_error
+                .is_some()
+        );
+    }
+
+    #[test]
     fn unsupported_shapes_fail_closed_to_the_definition_only() {
         let mut cards = Vec::new();
-        for base in [flail(), fanatic(), vaultborn()] {
+        for base in [flail(), fanatic(), vaultborn(), skullclamp()] {
             let mut extra = base.clone();
             extra.abilities.push(base.abilities[2].clone());
             cards.push(extra);

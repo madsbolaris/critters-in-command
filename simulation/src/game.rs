@@ -674,6 +674,11 @@ pub struct GameState {
     /// exile is a new object, CR 400.7) and ends in the cleanup step (`finish_turn`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     play_from_exile: BTreeMap<CardInstanceId, (PlayerId, ObjectId)>,
+    /// Tokens that left the battlefield (and ceased to exist) since the engine last took
+    /// them (`take_departed_tokens`), with the zone each was moved to: whether a token died
+    /// (Skullclamp's equipped-creature-dies trigger).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    departed_tokens: Vec<(CardInstanceId, Zone)>,
 }
 
 /// Set of identifiers used by `GameState::validate_invariants`. Identifiers are allocated
@@ -1545,6 +1550,7 @@ impl GameState {
             last_untap_step: None,
             tokens: BTreeSet::new(),
             play_from_exile: BTreeMap::new(),
+            departed_tokens: Vec::new(),
         })
     }
 
@@ -1731,6 +1737,12 @@ impl GameState {
         self.tokens.contains(&card)
     }
 
+    /// Take the tokens that left the battlefield since the last call, with the zone each was
+    /// moved to before it ceased to exist.
+    pub fn take_departed_tokens(&mut self) -> Vec<(CardInstanceId, Zone)> {
+        std::mem::take(&mut self.departed_tokens)
+    }
+
     /// Whether this card instance still exists (a token that left the battlefield does not).
     pub fn contains_card(&self, card: CardInstanceId) -> bool {
         self.cards.contains_key(&card)
@@ -1826,6 +1838,7 @@ impl GameState {
             self.locations.remove(&card);
             self.cards.remove(&card);
             self.objects.remove(&new_object);
+            self.departed_tokens.push((card, destination));
         }
         self.validate_invariants()?;
         Ok(new_object)

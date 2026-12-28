@@ -1,0 +1,55 @@
+{
+  "card": "Skullclamp",
+  "required_scenarios": [
+    {
+      "id": "equip-boost",
+      "method": "equipGivesPlusOneMinusOne",
+      "semantics": [
+        "equip {1} attaches Skullclamp to a creature you control and it gets +1/-1"
+      ]
+    },
+    {
+      "id": "one-toughness-dies-draws-two",
+      "method": "equippedOneToughnessCreatureDiesAndDrawsTwo",
+      "semantics": [
+        "equipping a creature with toughness 1 makes it die to the state-based action, and Skullclamp's controller draws two cards"
+      ]
+    },
+    {
+      "id": "token-dies-draws-two",
+      "method": "equippedTokenDiesAndDrawsTwo",
+      "semantics": [
+        "an equipped 1/1 creature token dying also triggers the draw of two cards"
+      ]
+    },
+    {
+      "id": "destroyed-equipped-draws-two",
+      "method": "destroyedEquippedCreatureDrawsTwo",
+      "semantics": [
+        "an equipped creature destroyed by a spell dies and Skullclamp's controller draws two cards; Skullclamp stays on the battlefield unattached"
+      ]
+    },
+    {
+      "id": "unequipped-dies-no-draw",
+      "method": "unequippedCreatureDyingDrawsNothing",
+      "semantics": [
+        "a creature that Skullclamp is not attached to dying draws no cards"
+      ]
+    },
+    {
+      "id": "exiled-equipped-no-draw",
+      "method": "exiledEquippedCreatureDrawsNothing",
+      "semantics": [
+        "an equipped creature exiled (not dying) draws no cards"
+      ]
+    },
+    {
+      "id": "re-equip-moves",
+      "method": "reEquipMovesSkullclamp",
+      "semantics": [
+        "equipping another creature moves Skullclamp: the old creature loses the boost and the new one gets it; the old creature dying then draws nothing"
+      ]
+    }
+  ],
+  "xmage_commit": "9baa6fdd2c78aa525b21b42a637c418c272999c2"
+}

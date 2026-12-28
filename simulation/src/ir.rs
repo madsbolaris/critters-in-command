@@ -257,6 +257,12 @@ pub enum TriggerEvent {
     /// subtypes include Rabbit, Bat, Bird, or Mouse. Only valid in Valley Questcaller's shape
     /// (`is_valley_questcaller_card`).
     OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter,
+    /// "Whenever equipped creature dies" (Skullclamp: XMage `DiesAttachedTriggeredAbility(
+    /// effect, "equipped creature")`): triggers when the creature (card or token) the source
+    /// Equipment was attached to goes from the battlefield to a graveyard while the Equipment
+    /// stays on the battlefield with its abilities; the trigger is controlled by the
+    /// Equipment's controller. Only valid in Skullclamp's shape (`is_skullclamp_card`).
+    EquippedCreatureDies,
     /// A Saga's chapter ability (CR 714.2b, XMage `ChapterTriggeredAbility`): triggers when
     /// lore counters are put on the source and their number goes from below `chapter` to
     /// `chapter` or more. Only valid in Urza's Saga's shape (`is_urzas_saga_card`).
@@ -1149,6 +1155,15 @@ pub enum Effect {
     /// type-changing effects) include Rabbit, Bat, Bird, or Mouse. Only valid in Valley
     /// Questcaller's static ability.
     BoostOtherControlledRabbitsBatsBirdsMice {
+        power: i32,
+        toughness: i32,
+    },
+    /// "Equipped creature gets +`power`/+`toughness`" (XMage `BoostEquippedEffect(power,
+    /// toughness)`, layer 7c): while the source Equipment is on the battlefield with its
+    /// abilities and attached to a creature, that creature gets the boost (a negative
+    /// toughness boost can make it die to the state-based action). Only valid in Skullclamp's
+    /// static ability (`is_skullclamp_card`).
+    BoostEquippedCreature {
         power: i32,
         toughness: i32,
     },
@@ -6285,6 +6300,12 @@ fn validate_zoological_study_parts(card: &CardDefinition, ability: &Ability) -> 
                 .into(),
         );
     }
+    if is_skullclamp_part(ability) && !is_skullclamp_card(card) {
+        return Err(
+            "equipped-creature fixed boosts and equipped-creature-dies triggers require exactly Skullclamp's card shape"
+                .into(),
+        );
+    }
     if is_jacked_rabbit_part(ability) && !is_jacked_rabbit_card(card) {
         return Err(
             "Ravenous X counters, X-at-least trigger conditions, attack triggers, and tokens equal to the source's power require exactly Jacked Rabbit's card shape"
@@ -6410,6 +6431,65 @@ pub fn is_valley_questcaller_part(ability: &Ability) -> bool {
     }) || ability.trigger.as_ref().is_some_and(|trigger| {
         trigger.event == TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter
     })
+}
+
+/// Skullclamp's "Equip {1}" (XMage `EquipAbility(Outcome.AddAbility, new GenericManaCost(1),
+/// false)`): `is_conquerors_flail_equip`'s shape costing {1}.
+pub fn is_skullclamp_equip(ability: &Ability) -> bool {
+    ability.kind == AbilityKind::Activated
+        && ability.trigger.is_none()
+        && ability.activation_condition == Some(Condition::SorcerySpeed)
+        && ability.cost == Cost::Mana(vec![ManaSymbol::Generic(1)])
+        && ability.targets == [controlled_creature_permanent_target()]
+        && ability.effects == [Effect::AttachSourceEquipmentToTarget]
+}
+
+/// Skullclamp: a nonlegendary {1} artifact — Equipment whose abilities are exactly, in XMage's
+/// order, "Equipped creature gets +1/-1.", "Whenever equipped creature dies, draw two cards.",
+/// and "Equip {1}" (`is_skullclamp_equip`).
+pub fn is_skullclamp_card(card: &CardDefinition) -> bool {
+    card.name == "Skullclamp"
+        && card.card_types == [CardType::Artifact]
+        && card.supertypes.is_empty()
+        && card.subtypes == [Subtype::Equipment]
+        && card.mana_cost == [ManaSymbol::Generic(1)]
+        && card.power == 0
+        && card.toughness == 0
+        && card.other_face.is_none()
+        && matches!(
+            card.abilities.as_slice(),
+            [boost, dies, equip]
+                if is_plain_static_ability(
+                    boost,
+                    &Effect::BoostEquippedCreature {
+                        power: 1,
+                        toughness: -1,
+                    },
+                ) && dies.kind == AbilityKind::Triggered
+                    && dies.activation_condition.is_none()
+                    && dies.cost == Cost::None
+                    && dies.targets.is_empty()
+                    && dies.trigger
+                        == Some(Trigger {
+                            event: TriggerEvent::EquippedCreatureDies,
+                            condition: None,
+                            scope: TriggerScope::Controller,
+                        })
+                    && dies.effects == [Effect::DrawCards { amount: 2 }]
+                    && is_skullclamp_equip(equip)
+        )
+}
+
+/// Whether the ability carries a part only Skullclamp may have.
+pub fn is_skullclamp_part(ability: &Ability) -> bool {
+    ability
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::BoostEquippedCreature { .. }))
+        || ability
+            .trigger
+            .as_ref()
+            .is_some_and(|trigger| trigger.event == TriggerEvent::EquippedCreatureDies)
 }
 
 /// Whether the ability carries a part only Jacked Rabbit may have.
@@ -7820,6 +7900,7 @@ pub fn is_flail_fanatic_vaultborn_family_part(ability: &Ability) -> bool {
 /// eternalize) on its exact card.
 fn is_flail_fanatic_sorcery_activation(card: &CardDefinition, ability: &Ability) -> bool {
     (is_conquerors_flail_card(card) && is_conquerors_flail_equip(ability))
+        || (is_skullclamp_card(card) && is_skullclamp_equip(ability))
         || (is_fanatic_of_rhonas_card(card) && is_fanatic_of_rhonas_eternalize(ability))
 }
 
@@ -7829,7 +7910,10 @@ fn validate_flail_fanatic_vaultborn_parts(
     card: &CardDefinition,
     ability: &Ability,
 ) -> Result<(), String> {
-    if is_flail_fanatic_vaultborn_family_part(ability) && !is_flail_fanatic_vaultborn_object(card) {
+    if is_flail_fanatic_vaultborn_family_part(ability)
+        && !is_flail_fanatic_vaultborn_object(card)
+        && !(is_skullclamp_card(card) && is_skullclamp_equip(ability))
+    {
         return Err("equipped-creature color boost, opponents-can't-cast, equip attach, eternalize, graveyard-exile costs, this-or-another enters triggers, dies triggers, not-a-token conditions, and artifact token copies require exactly Conqueror's Flail's, Fanatic of Rhonas's, or Vaultborn Tyrant's card shape".into());
     }
     Ok(())
