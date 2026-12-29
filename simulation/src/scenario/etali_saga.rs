@@ -459,12 +459,20 @@ fn etali_cases() -> Vec<Case> {
             vec!["effect.etali", "cast.unsupported"],
         ),
         (
-            "two-faced-card-exiled-fails-closed",
+            "two-faced-card-exiled-not-cast",
             scenario(
                 vec![card(UnderTest, 0, Hand), card(UnderTest, 1, Library)],
                 then(put(), vec![Etali { cast: vec![] }]),
             ),
-            vec!["effect.etali", "exile.unsupported"],
+            vec!["effect.etali", "exile.two-faced"],
+        ),
+        (
+            "two-faced-card-cast-fails-closed",
+            scenario(
+                vec![card(UnderTest, 0, Hand), card(UnderTest, 1, Library)],
+                then(put(), vec![Etali { cast: vec![1] }]),
+            ),
+            vec!["effect.etali", "cast.unsupported"],
         ),
         (
             "three-players-each-exile",
@@ -1201,8 +1209,12 @@ mod tests {
             etali_play("instant-free-cast-fails-closed").error,
             Some(EngineError::UnsupportedCopyOrFreeCast)
         );
+        // A two-faced card is exiled by its front face (CR 712.8a); casting it is not modeled.
+        let exiled = etali_play("two-faced-card-exiled-not-cast");
+        assert_eq!(exiled.error, None);
+        assert_eq!(exiled.zone(1), game::Zone::Exile);
         assert_eq!(
-            etali_play("two-faced-card-exiled-fails-closed").error,
+            etali_play("two-faced-card-cast-fails-closed").error,
             Some(EngineError::UnsupportedRandomSpellShape)
         );
     }

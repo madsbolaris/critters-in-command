@@ -3978,7 +3978,7 @@ impl GameState {
     ///    at most once (`InvalidEtaliChoice`); an empty list casts nothing. Cards not cast stay
     ///    in exile.
     ///
-    /// A commander or a two-faced card among the exiled cards fails closed
+    /// A commander among the exiled cards, or a two-faced card in `cast`, fails closed
     /// (`UnsupportedRandomSpellShape`). Any other top object is `UnexpectedRandomChoice`.
     /// Failure leaves the state unchanged.
     pub fn resolve_top_with_etali_choice(
@@ -4034,9 +4034,8 @@ impl GameState {
                     .definitions
                     .get(&card)
                     .ok_or(EngineError::MissingDefinition)?;
-                if definition.other_face.is_some() {
-                    return Err(EngineError::UnsupportedRandomSpellShape);
-                }
+                // A two-faced card is a land or not by its front face outside the stack (CR
+                // 712.8a, 715.4): the definition's own types.
                 let land = definition.card_types.contains(&CardType::Land);
                 next.game
                     .move_card(card, game::Zone::Exile)
@@ -4057,6 +4056,14 @@ impl GameState {
         for card in cast {
             if !nonland.contains(card) || !seen.insert(*card) {
                 return Err(EngineError::InvalidEtaliChoice);
+            }
+            // Casting either face of a two-faced card is not modeled.
+            if next
+                .definitions
+                .get(card)
+                .is_some_and(|definition| definition.other_face.is_some())
+            {
+                return Err(EngineError::UnsupportedRandomSpellShape);
             }
         }
         for card in cast {

@@ -40,6 +40,7 @@ mod ring;
 mod rings;
 mod saga;
 mod tokens;
+mod trickery;
 mod xtokens;
 
 use std::{
@@ -533,6 +534,32 @@ impl Planner {
         Ok(cards)
     }
 
+    /// Etali's casts (P42, old runtime `etali_saga`): of the nonland card each player's exile
+    /// reaches, cast every one the planner would free-cast (`discover::free_castable`), in turn
+    /// order. Passive opponents have no libraries (P1), so only the planner's own library is
+    /// exiled from: **slower** than a real table. The planner reads its library top only as
+    /// far as the engine exiles.
+    fn etali_cast(&self) -> Result<Vec<CardInstanceId>> {
+        let mut cast = Vec::new();
+        for card in self
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(ME)))
+            .iter()
+            .rev()
+        {
+            let definition = self.definition(*card)?;
+            if definition.card_types.contains(&CardType::Land) {
+                continue;
+            }
+            if discover::free_castable(definition) {
+                cast.push(*card);
+            }
+            break;
+        }
+        Ok(cast)
+    }
+
     fn hand(&self) -> Vec<CardInstanceId> {
         self.state
             .game
@@ -571,6 +598,7 @@ impl Planner {
                 || self.activate_policy_ability()?
                 || self.activate_equip()?
                 || self.activate_tap_tokens()?
+                || self.cast_trickery_flip()?
                 || self.activate_haste_for_lethal()?
                 || self.activate_token_maker()?
             {
@@ -1263,6 +1291,8 @@ impl Planner {
             let mut random_discard = false;
             let mut cube = None;
             let mut rings = false;
+            let mut trickery = false;
+            let mut etali = false;
             let mut library_or_graveyard = None;
             let mut discover = None;
             let mut scry = None;
@@ -1282,6 +1312,8 @@ impl Planner {
                     ChoiceKind::LookPick => look_pick = Some(self.look_pick_choice(effect)?),
                     ChoiceKind::RandomDiscard => random_discard = true,
                     ChoiceKind::RingsCopy => rings = true,
+                    ChoiceKind::Trickery => trickery = true,
+                    ChoiceKind::Etali => etali = true,
                     ChoiceKind::CubeLook => {
                         let Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count } = effect
                         else {
@@ -1313,6 +1345,23 @@ impl Planner {
             }
             if random_discard {
                 self.resolve_random_tutor(&label)?;
+                continue;
+            }
+            if etali {
+                if resolving.len() != 1 {
+                    bail!("{label}: Etali with other effects is not driven");
+                }
+                let cast = self.etali_cast()?;
+                self.state
+                    .resolve_top_with_etali_choice(&cast)
+                    .map_err(|error| anyhow!("{label}: engine refused Etali's casts: {error:?}"))?;
+                continue;
+            }
+            if trickery {
+                if resolving.len() != 1 {
+                    bail!("{label}: Trickery with other effects is not driven");
+                }
+                self.resolve_trickery(&label)?;
                 continue;
             }
             if rings {
@@ -1417,6 +1466,35 @@ impl Planner {
             Effect::SearchLibraryPutInHand { filter, .. } => (filter, 1),
             Effect::SearchLibraryPutArtifactWithManaCost { costs } => {
                 return self.saga_search_choice(costs);
+            }
+            // P40 (old runtime `resolve_mole_module_trigger`): of the cards the mill reveals
+            // (the library's top `count`, read only at resolution), the permanent card with
+            // the highest mana value (ties: the first milled); none: decline.
+            Effect::MillThenMayPutPermanentFromMilled { count } => {
+                let milled: Vec<CardInstanceId> = self
+                    .state
+                    .game
+                    .cards_in(game::Zone::Library(player_id(ME)))
+                    .iter()
+                    .rev()
+                    .take(usize::from(*count))
+                    .copied()
+                    .collect();
+                let mut best: Option<(u32, CardInstanceId)> = None;
+                for card in milled {
+                    let definition = self.definition(card)?;
+                    if !game::is_permanent_card(definition) || coverage::is_never_cast(definition) {
+                        continue;
+                    }
+                    let value = mana_value(&definition.mana_cost);
+                    if best.is_none_or(|(other, _)| value > other) {
+                        best = Some((value, card));
+                    }
+                }
+                return Ok(match best {
+                    Some((_, card)) => LibrarySearchChoice::Select(vec![card]),
+                    None => LibrarySearchChoice::Decline,
+                });
             }
             // P28: every eligible card in hand (Ghalta): each is a free permanent.
             Effect::PutFromHandOntoBattlefield {

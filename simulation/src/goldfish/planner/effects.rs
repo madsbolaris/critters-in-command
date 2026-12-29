@@ -42,6 +42,11 @@ pub(super) enum ChoiceKind {
     /// Rings of Brighthearth's "you may pay {2}; if you do, copy that ability": pay or not
     /// (`super::rings`).
     RingsCopy,
+    /// Tibalt's Trickery's counter-mill-exile-cast (`super::trickery`); only the flip of the
+    /// planner's own fodder spell.
+    Trickery,
+    /// Etali, Primal Conqueror's exile-and-cast (`super::Planner::etali_cast`).
+    Etali,
     /// Needs an answer the planner does not give yet; fails closed.
     Unsupported,
 }
@@ -54,6 +59,8 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::AddRestrictedMana { .. }
         | Effect::AddManaForEachControlledPermanent { .. }
         | Effect::AddCountersToSource { .. }
+        // A keyword for the source itself (Baylen's pump: trample), no answer (P44).
+        | Effect::GrantKeywordToSource { .. }
         | Effect::AdditionalLandPlays { .. }
         | Effect::ChangeLife { .. }
         | Effect::DrawCards { .. }
@@ -122,6 +129,8 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         Effect::LookAtTopCardsPickToHandRestToBottom { .. } => ChoiceKind::LookPick,
         Effect::Discover { .. } => ChoiceKind::Discover,
         Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. } => ChoiceKind::CubeLook,
+        Effect::CounterTargetSpellMillRandomExileUntilMayCastFree => ChoiceKind::Trickery,
+        Effect::EachPlayerExilesUntilNonlandYouMayCastFree => ChoiceKind::Etali,
         Effect::DoIfCostPaid { cost: Cost::Mana(_), effect }
             if **effect == Effect::CopyTriggeringAbility =>
         {
@@ -145,7 +154,9 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         Effect::SearchLibraryPut { .. }
         | Effect::SearchLibraryPutInHand { .. }
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
-        | Effect::SearchLibraryPutArtifactWithManaCost { .. } => ChoiceKind::Search,
+        | Effect::SearchLibraryPutArtifactWithManaCost { .. }
+        // Mole Module's mill-then-put (P40): the planner picks among the milled cards.
+        | Effect::MillThenMayPutPermanentFromMilled { .. } => ChoiceKind::Search,
         // "You may put any number of <filter> cards from your hand onto the battlefield"
         // (Ghalta, Stampede Tyrant; P28): the planner puts every eligible card
         // (`Planner::search_choice`). A bounded put (Quicksilver Amulet) is answered only by

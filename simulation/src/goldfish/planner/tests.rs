@@ -928,3 +928,20 @@ fn modal_spells_are_cast_with_an_answered_mode_on_the_verified_engine() {
     assert_eq!(modal::answered_modes(&charm), Some(vec![1, 2]));
     family_games(None, &[pawpatch], 4);
 }
+
+/// Slices 28-29: Mole Module's mill-then-put, Tibalt's Trickery flipping held fodder.
+#[test]
+fn mole_module_and_trickery_flip_on_the_verified_engine() {
+    let cards = [
+        compiled_card("dumpster-dig.compile.json", "Mole Module"),
+        compiled_card("dumpster-dig.compile.json", "Tibalt's Trickery"),
+        compiled_card("dumpster-dig.compile.json", "Abrade"),
+        compiled_card("dumpster-dig.compile.json", "Chaos Warp"),
+    ];
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let planners = family_games(Some((mountain, 2)), &cards, 3);
+    assert!(
+        activations(&planners, "Tibalt's Trickery flip") > 0,
+        "Trickery never flipped"
+    );
+}

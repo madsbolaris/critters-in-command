@@ -63,6 +63,30 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Hanweir Battlements #2", UNUSED_ACTIVATION),
     // Slice 15 (Baylen): sacrificing a land to draw is never used (slower, small).
     ("Horizon Canopy #2", UNUSED_ACTIVATION),
+    // P40: crew is never used (with Bello the Module is already a creature on the
+    // planner's turns; without Bello: slower).
+    ("Mole Module #2", UNUSED_ACTIVATION),
+    // P42: Etali's {9}{G/P} transform is never used (the old runtime used it before combat
+    // when it made the attack lethal: slower).
+    ("Etali, Primal Conqueror #2", UNUSED_ACTIVATION),
+    // P43: never cast, so its vote trigger never resolves.
+    ("Coercive Portal", NEVER_CAST_REASON),
+    ("Coercive Portal #0", NEVER_CAST_REASON),
+    // P44 (Baylen): Aura Shards' only legal targets are the planner's own artifacts and
+    // enchantments (passive opponents have none), so it is never cast (exact use: nothing).
+    ("Aura Shards", NO_TARGET),
+    ("Aura Shards #0", NO_TARGET),
+    // P44: mana abilities with a mana cost (filters, Nykthos, Three Tree City) are never
+    // used; the plain {T} abilities are (slower).
+    ("Nykthos, Shrine to Nyx #1", COSTED_MANA),
+    ("Sungrass Prairie #0", COSTED_MANA),
+    ("Three Tree City #2", COSTED_MANA),
+    ("Wooded Bastion #1", COSTED_MANA),
+    ("Wooded Bastion #2", COSTED_MANA),
+    ("Wooded Bastion #3", COSTED_MANA),
+    // P44: Crop Rotation (sacrifice a land: search a land onto the battlefield) is never
+    // cast (slower).
+    ("Crop Rotation", UNUSED_ACTIVATION),
     // Old runtime #16: the Disk is activated only when it destroys more opposing
     // permanents than own ones; passive opponents have none (P1), so never.
     ("Nevinyrral's Disk #1", NO_OPPOSING_PERMANENTS),
@@ -79,6 +103,8 @@ const NO_OPPOSING_PERMANENTS: &str =
 const NO_TARGET: &str = "interaction: no legal useful target against passive opponents (P1)";
 const ADVENTURE_NEVER_CAST: &str =
     "adventure half never cast; the main face is (old runtime #11, slower)";
+const NEVER_CAST_REASON: &str = "never cast, put or free-cast: its vote needs the opponents' votes (old runtime #12 casts it late; slower)";
+const COSTED_MANA: &str = "mana ability with a mana cost never used by the mana planner (slower)";
 const UNUSED_ACTIVATION: &str = "optional activation never used by the policy (old runtime #10)";
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -203,7 +229,21 @@ fn permanent_cast_gap(definition: &CardDefinition) -> &'static str {
 /// A nonland permanent card the planner casts from hand (or the command zone) with
 /// `cast_permanent_paying_mana`: a mana cost without `{X}` or Phyrexian mana, not an Aura
 /// (except the two Aura ramp cards, cast on a land by `Planner::cast_with_plan`).
+/// Cards the planner never casts, puts or free-casts: Coercive Portal (P43), whose upkeep
+/// vote needs the opponents' votes (the old runtime's predictor; not ported; old runtime #12
+/// also never tutors, puts or free-casts it, but casts it late when the predictor expects
+/// homage: **slower**, small), and Aura Shards (P44), whose only targets against passive
+/// opponents would be the planner's own permanents.
+pub(super) const NEVER_CAST: &[&str] = &["Coercive Portal", "Aura Shards"];
+
+pub(super) fn is_never_cast(definition: &CardDefinition) -> bool {
+    NEVER_CAST.contains(&definition.name.as_str())
+}
+
 pub(super) fn castable_permanent(definition: &CardDefinition) -> bool {
+    if is_never_cast(definition) {
+        return false;
+    }
     if is_aura_ramp(definition) {
         return true;
     }
@@ -239,7 +279,8 @@ pub(super) fn castable_spell(definition: &CardDefinition) -> bool {
 /// every effect one whose resolution the planner answers (`effects::resolution_choice`).
 fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
     // Jeska's Will: its exile mode only (P29), cast by `Planner::cast_last_resort`.
-    if crate::ir::is_jeskas_will_card(definition) {
+    // Tibalt's Trickery: only its own fodder flip (P41), `Planner::cast_trickery_flip`.
+    if crate::ir::is_jeskas_will_card(definition) || super::trickery::is_trickery(definition) {
         return None;
     }
     if definition.mana_cost.is_empty() {
@@ -330,6 +371,7 @@ pub(super) fn is_deferred_spell(definition: &CardDefinition) -> bool {
         || super::finale::is_finale(definition)
         || super::xtokens::is_x_token_spell(definition)
         || super::finale::is_chord(definition)
+        || super::trickery::is_trickery(definition)
 }
 
 pub(super) fn is_last_resort_spell(definition: &CardDefinition) -> bool {

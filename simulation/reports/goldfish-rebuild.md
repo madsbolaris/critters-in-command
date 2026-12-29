@@ -322,3 +322,31 @@ coverage of its test deck and seed purity over 10 seeds.
 Baylen, the Haymaker itself is still unsupported: its pump ability's `GrantKeywordToSource`
 (trample) was never classified (the slice 8-13 report already showed it; P24 drives the
 activation, coverage refuses it). Fixed in the next slice.
+
+## Slices 28-32: Mole Module, Tibalt's Trickery, Etali, Coercive Portal, Baylen holds (Dec 29, 2026)
+
+| Slice | Family | Where | Audit | Kind |
+|---|---|---|---|---|
+| 28 | Mole Module mill-then-put (highest mana value permanent); crew held | `mod.rs` `search_choice` | P40 | ported |
+| 29 | Tibalt's Trickery flip of held fodder | `trickery.rs` | P41 | ported (#7) |
+| 30 | Etali, Primal Conqueror's exile-and-cast; transform held | `mod.rs` `etali_cast` | P42 | ported (#8) |
+| 31 | Coercive Portal never cast (vote predictor not ported) | `coverage.rs` `NEVER_CAST` | P43 | held, slower |
+| 32 | Baylen: pump trample classified; Aura Shards never cast; costed mana abilities, Crop Rotation held | `coverage.rs`, `effects.rs` | P44 | held |
+
+**Engine change (one, small):** Etali's exile no longer fails closed on a two-faced card it
+merely exiles: a two-faced card is a land or not by its front face outside the stack (CR
+712.8a, 715.4). Casting a two-faced Etali hit still fails closed. No card definition changed.
+The verified scenario `two-faced-card-exiled-fails-closed` is replaced by
+`two-faced-card-exiled-not-cast` (exile succeeds, the card stays exiled) and
+`two-faced-card-cast-fails-closed` (casting it is still `UnsupportedRandomSpellShape`).
+
+Unit test: `mole_module_and_trickery_flip_on_the_verified_engine` (asserts Trickery flips).
+
+| Deck | Slices 14-27 supported + held | Slices 28-32 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 64 + 24 | 65 + 27 | 0 |
+| Baylen (86) | 62 + 11 | 63 + 17 | 6 (Caretaker's Talent, For the Common Good, Halo Fountain, Harvestrite Host, Skullclamp, Warren Warleader) |
+
+Bello now passes the planner's coverage preflight. Its first full game (seed 1) then stopped
+fail-closed in the engine: an animated artifact's granted "deals combat damage to a player:
+draw a card" (Bello) was refused by `deal_unblocked_damage_once`. Fixed in slice 33.
