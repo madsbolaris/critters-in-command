@@ -230,3 +230,45 @@ Unit test: `policy_activations_are_paid_and_resolved_on_the_verified_engine`.
 |---|---:|---:|---:|
 | Bello (92) | 47 + 20 | 51 + 20 | 21 |
 | Baylen (86) | 44 + 3 | 44 + 3 | 39 |
+
+
+## 8. Coverage slices 8-13: random tutors, Finale, Discover, X token makers, Chord, tap-tokens
+
+One gate run covers these six policy families, which were drafted as patch scripts while
+slice 7 was gated. Each family has its own planner module and shortcut-audit row:
+
+| Slice | Family | Module | Audit | Old runtime |
+|---|---|---|---|---|
+| 8 | Gamble, Reckless Handling (tutor then a keyed random discard) | `random.rs` | P19 | ported (`random_spells::cast_random_tutor`) |
+| 9 | Finale of Devastation (pump before casting, tutor after) | `finale.rs` | P20 | ported (`cast_finale`) |
+| 10 | Discover (Trumpeting Carnosaur) | `discover.rs` | P21 | ported (`resolve_discover`) |
+| 11 | `{X}` token makers + convoke (Baylen) | `xtokens.rs` | P22 | new policy |
+| 12 | Chord of Calling (X tutor + convoke) | `finale.rs` | P23 | new policy |
+| 13 | Tap-N-tokens abilities (Baylen: mana, draw, pump) | `tokens.rs` | P24 | new policy |
+
+The engine resolves every one of these. Each family uses an existing verified-engine choice API
+(`resolve_top_with_random_discard`, `resolve_top_with_library_or_graveyard_choice`,
+`resolve_top_with_discover_choice`, `cast_*_paying_mana(_with_x)` with `ConvokeTap`s, and
+`activate` with selected permanents). There are no engine changes.
+
+**Fail-closed fix (slice 11):** the mana probe activated every mana ability with no selected
+permanents, so a mana ability that taps other permanents (Baylen's "tap two untapped
+tokens: one mana of any colour") was never offered, yet coverage reported it as supported.
+No game ever ran with it, because Baylen was already unsupported for its other two abilities.
+Coverage now refuses such an ability unless the planner drives it, which slice 13 does
+(`tokens::tap_tokens_cost`).
+
+**Known engine limit (P21):** Discover fails closed when it exiles a nonland two-faced card
+(Etali, Monster Manual). This only matters once those cards are supported. The fix would be
+an engine change verified against XMage (front-face mana value in exile).
+
+Unit tests: `random_discard_tutor_is_cast_and_resolved_on_the_verified_engine`,
+`finale_of_devastation_fetches_a_creature_on_the_verified_engine`,
+`discover_is_answered_and_resolved_on_the_verified_engine`,
+`x_token_makers_are_cast_and_resolved_on_the_verified_engine` . Chord of Calling and Baylen's
+tap-tokens abilities have no dedicated unit test yet; they run in the Baylen benchmark.
+
+| Deck | Slice 7 supported + held | Slices 8-13 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 51 + 20 | 54 + 21 | 17 |
+| Baylen (86) | 44 + 3 | 53 + 3 | 30 |

@@ -556,3 +556,197 @@ fn policy_activations_are_paid_and_resolved_on_the_verified_engine() {
         );
     }
 }
+
+/// Slice 8 on the engine: Gamble is cast only for a pick with a positive expected gain and
+/// resolved by the engine with the planner's pick and a keyed random discard; the games stay
+/// pure functions of the seed.
+#[test]
+fn random_discard_tutor_is_cast_and_resolved_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        bello
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(4) {
+        *card = named("Mountain");
+    }
+    for card in deck.iter_mut().skip(41).step_by(5) {
+        *card = named("Gamble");
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut casts = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        casts += planner.metrics.random_tutor_casts;
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(
+            again.metrics.random_tutor_casts,
+            planner.metrics.random_tutor_casts
+        );
+        assert_eq!(again.turns_played, planner.turns_played);
+    }
+    assert!(casts > 0, "Gamble was never cast in 10 games");
+}
+
+/// Slice 9 on the engine: Finale of Devastation is cast with X chosen by its policy, the
+/// engine resolves the library-or-graveyard search with the planner's creature, and the games
+/// stay pure functions of the seed.
+#[test]
+fn finale_of_devastation_fetches_a_creature_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let finale = bello
+        .cards
+        .iter()
+        .find(|card| card.name == "Finale of Devastation")
+        .and_then(|card| card.definition.clone())
+        .unwrap();
+    assert!(finale::is_finale(&finale));
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(41).step_by(6) {
+        *card = finale.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut casts = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        casts += planner.finale_casts[1];
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(again.finale_casts, planner.finale_casts);
+        assert_eq!(again.turns_played, planner.turns_played);
+        assert_eq!(again.permanents_cast, planner.permanents_cast);
+    }
+    assert!(casts > 0, "Finale was never cast as a tutor in 10 games");
+}
+
+/// Slice 10 on the engine: Trumpeting Carnosaur's Discover 5 is answered by the planner (free
+/// cast of a castable permanent, keyed bottom order) and resolved by the engine; the games
+/// stay pure functions of the seed.
+#[test]
+fn discover_is_answered_and_resolved_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let carnosaur = bello
+        .cards
+        .iter()
+        .find(|card| card.name == "Trumpeting Carnosaur")
+        .and_then(|card| card.definition.clone())
+        .unwrap();
+    let mountain = bello
+        .cards
+        .iter()
+        .find(|card| card.name == "Mountain")
+        .and_then(|card| card.definition.clone())
+        .unwrap();
+    // Half the lands are Mountains ({4}{R}{R}) and half the spells Carnosaurs.
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(2) {
+        *card = mountain.clone();
+    }
+    for card in deck.iter_mut().skip(41).step_by(2) {
+        *card = carnosaur.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut free = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        free += planner.discover_free_casts;
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(again.discover_free_casts, planner.discover_free_casts);
+        assert_eq!(again.turns_played, planner.turns_played);
+        assert_eq!(again.permanents_cast, planner.permanents_cast);
+    }
+    assert!(free > 0, "Discover never cast a hit in 10 games");
+}
+
+/// Slice 11 on the engine: X token makers (spells, convoke, enters triggers, ravenous) are
+/// cast with the largest payable X and resolved by the engine; seed purity holds.
+#[test]
+fn x_token_makers_are_cast_and_resolved_on_the_verified_engine() {
+    let baylen: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/baylen.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        baylen
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let makers = [
+        "Secure the Wastes",
+        "March of the Multitudes",
+        "Springleaf Parade",
+        "Jacked Rabbit",
+        "Awaken the Woods",
+        "Grand Crescendo",
+    ];
+    for name in makers {
+        assert!(xtokens::is_x_token_card(&named(name)), "{name}");
+    }
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(4) {
+        *card = named("Plains");
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(5).enumerate() {
+        *card = named(makers[index % makers.len()]);
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut casts = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        casts += planner.x_token_casts;
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(
+            (
+                again.x_token_casts,
+                again.x_token_x_total,
+                again.turns_played
+            ),
+            (
+                planner.x_token_casts,
+                planner.x_token_x_total,
+                planner.turns_played
+            )
+        );
+    }
+    assert!(casts > 0, "no X token maker was cast in 10 games");
+}

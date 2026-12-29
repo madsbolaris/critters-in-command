@@ -148,7 +148,7 @@ fn card_gaps(definition: &CardDefinition) -> Vec<String> {
         if let Some(gap) = spell_cast_gap(definition) {
             gaps.push(format!("instant/sorcery: {gap}"));
         }
-    } else if !castable_permanent(definition) {
+    } else if !castable_permanent(definition) && !super::xtokens::is_x_permanent(definition) {
         gaps.push(format!(
             "permanent spell not castable by the planner ({})",
             permanent_cast_gap(definition)
@@ -223,7 +223,12 @@ fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
     if definition.mana_cost.is_empty() {
         return Some("no mana cost (alternative cost not driven)".into());
     }
-    if definition.mana_cost.contains(&ManaSymbol::X) {
+    // Finale of Devastation's X is chosen by its own policy (`finale`, P20).
+    if definition.mana_cost.contains(&ManaSymbol::X)
+        && !super::finale::is_finale(definition)
+        && !super::xtokens::is_x_token_spell(definition)
+        && !super::finale::is_chord(definition)
+    {
         return Some("{X} cost: X choice not driven".into());
     }
     if definition.mana_cost.contains(&ManaSymbol::PhyrexianGreen) {
@@ -250,8 +255,27 @@ fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
         return Some("target choice not driven".into());
     }
     for effect in &spell.effects {
-        if effects::resolution_choice(effect) == ChoiceKind::Unsupported {
-            return Some(format!("resolution not driven: {}", short_effect(effect)));
+        match effects::resolution_choice(effect) {
+            ChoiceKind::Unsupported => {
+                return Some(format!("resolution not driven: {}", short_effect(effect)));
+            }
+            // Only a tutor then a random discard (`random::shape`, P19).
+            ChoiceKind::LibraryOrGraveyard
+                if !super::finale::is_finale(definition)
+                    && !super::finale::is_chord(definition) =>
+            {
+                return Some(format!(
+                    "library/graveyard search not driven: {}",
+                    short_effect(effect)
+                ));
+            }
+            ChoiceKind::RandomDiscard if super::random::shape(definition).is_none() => {
+                return Some(format!(
+                    "random discard shape not driven: {}",
+                    short_effect(effect)
+                ));
+            }
+            _ => {}
         }
     }
     None
@@ -273,6 +297,15 @@ pub(super) fn modal_entry_mode(modes: &[crate::ir::AbilityMode]) -> Option<usize
 /// Spells the planner casts only as a last resort (`Planner::cast_last_resort`, old runtime
 /// `cast_last_resort_spell`): Commune with Dinosaurs' look-and-pick. They are never cast by
 /// `cast_next` nor counted as castable by the tutors (as in the old `is_castable_card`).
+/// Spells cast only by their own policy step, never by `cast_next` (P15, P19).
+pub(super) fn is_deferred_spell(definition: &CardDefinition) -> bool {
+    is_last_resort_spell(definition)
+        || super::random::is_random_tutor(definition)
+        || super::finale::is_finale(definition)
+        || super::xtokens::is_x_token_spell(definition)
+        || super::finale::is_chord(definition)
+}
+
 pub(super) fn is_last_resort_spell(definition: &CardDefinition) -> bool {
     castable_spell(definition)
         && definition.abilities.iter().any(|ability| {
@@ -381,6 +414,10 @@ fn ability_gap(ability: &Ability) -> Option<String> {
         AbilityKind::Mana => {
             if mana_cost_in(&ability.cost) {
                 Some("mana ability with a mana cost (filter): not planned".into())
+            } else if tap_permanents_in(&ability.cost)
+                && super::tokens::tap_tokens_cost(ability).is_none()
+            {
+                Some("mana ability tapping other permanents: not planned".into())
             } else {
                 None
             }
@@ -428,6 +465,9 @@ fn ability_gap(ability: &Ability) -> Option<String> {
             if is_fetch_ability(ability) {
                 return resolution_gap(&ability.effects);
             }
+            if super::tokens::tap_tokens_kind(ability).is_some() {
+                return resolution_gap(&ability.effects);
+            }
             if let Some(policy) = super::activations::policy_kind(ability) {
                 // A put-from-hand resolves with the policy's pick (`activate_policy_ability`).
                 let effects: Vec<Effect> = ability
@@ -452,10 +492,25 @@ fn ability_gap(ability: &Ability) -> Option<String> {
 fn resolution_gap(effects: &[Effect]) -> Option<String> {
     let blocked: Vec<String> = effects
         .iter()
-        .filter(|effect| effects::resolution_choice(effect) == ChoiceKind::Unsupported)
+        .filter(|effect| {
+            matches!(
+                effects::resolution_choice(effect),
+                ChoiceKind::Unsupported
+                    | ChoiceKind::RandomDiscard
+                    | ChoiceKind::LibraryOrGraveyard
+            )
+        })
         .map(short_effect)
         .collect();
     (!blocked.is_empty()).then(|| format!("resolution not driven: {}", blocked.join(", ")))
+}
+
+fn tap_permanents_in(cost: &Cost) -> bool {
+    match cost {
+        Cost::TapPermanents { .. } => true,
+        Cost::Composite(costs) => costs.iter().any(tap_permanents_in),
+        _ => false,
+    }
 }
 
 fn mana_cost_in(cost: &Cost) -> bool {

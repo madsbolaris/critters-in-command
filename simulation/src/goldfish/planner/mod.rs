@@ -24,8 +24,13 @@
 
 mod activations;
 pub mod coverage;
+mod discover;
 mod effects;
+mod finale;
 mod mana;
+mod random;
+mod tokens;
+mod xtokens;
 
 use std::{
     collections::BTreeMap,
@@ -239,6 +244,17 @@ pub(super) struct Planner {
     forced_search: Option<CardInstanceId>,
     /// Policy activations made this game, by card name (`activate_policy_ability`).
     pub(super) policy_activations: std::collections::BTreeMap<String, u32>,
+    /// The pick for the random tutor being resolved (`random::cast_random_tutor`).
+    random_tutor: Option<random::RandomTutorPick>,
+    /// Finale of Devastation casts this game: [pump, tutor] (`finale::cast_finale`).
+    pub(super) finale_casts: [u32; 2],
+    /// Discover hits cast without paying their mana cost this game (`discover`).
+    pub(super) discover_free_casts: u32,
+    /// X token makers cast this game and their summed X (`xtokens`).
+    pub(super) x_token_casts: u32,
+    pub(super) x_token_x_total: u32,
+    /// Chord of Calling casts this game (`finale::cast_chord`).
+    pub(super) chord_casts: u32,
 }
 
 impl Planner {
@@ -302,6 +318,12 @@ impl Planner {
             commander_colors,
             forced_search: None,
             policy_activations: std::collections::BTreeMap::new(),
+            random_tutor: None,
+            finale_casts: [0; 2],
+            discover_free_casts: 0,
+            x_token_casts: 0,
+            x_token_x_total: 0,
+            chord_casts: 0,
         })
     }
 
@@ -492,9 +514,15 @@ impl Planner {
             }
             if self.play_land()?
                 || self.activate_fetch()?
+                || self.cast_finale(finale::FinaleMode::Pump)?
                 || self.cast_next()?
+                || self.cast_random_tutor()?
+                || self.cast_finale(finale::FinaleMode::Tutor)?
+                || self.cast_chord()?
+                || self.cast_x_token_card()?
                 || self.cast_last_resort()?
                 || self.activate_policy_ability()?
+                || self.activate_tap_tokens()?
             {
                 continue;
             }
@@ -803,7 +831,7 @@ impl Planner {
                 }
             } else if coverage::castable_permanent(definition)
                 || (coverage::castable_spell(definition)
-                    && !coverage::is_last_resort_spell(definition))
+                    && !coverage::is_deferred_spell(definition))
             {
                 candidates.push(*card);
             }
@@ -1089,7 +1117,15 @@ impl Planner {
                 .map_err(engine_error)?;
             if self
                 .state
-                .activate(&definition, option.ability, ME, id, &[], &[], option.choice)
+                .activate(
+                    &definition,
+                    option.ability,
+                    ME,
+                    id,
+                    &option.selected,
+                    &[],
+                    option.choice,
+                )
                 .is_err()
             {
                 return Ok(None);
@@ -1120,6 +1156,9 @@ impl Planner {
             let (label, resolving) = self.resolving_effects(&top)?;
             let mut searches = Vec::new();
             let mut look_pick = None;
+            let mut random_discard = false;
+            let mut library_or_graveyard = None;
+            let mut discover = None;
             for effect in &resolving {
                 // A put-from-hand resolves only with the policy activation's pick
                 // (`activations::put_from_hand_target`); otherwise it fails closed below.
@@ -1133,13 +1172,43 @@ impl Planner {
                     ChoiceKind::None => {}
                     ChoiceKind::Search => searches.push(effect.clone()),
                     ChoiceKind::LookPick => look_pick = Some(self.look_pick_choice(effect)?),
+                    ChoiceKind::RandomDiscard => random_discard = true,
+                    ChoiceKind::Discover => {
+                        let Effect::Discover { amount } = effect else {
+                            bail!("{label}: discover choice for {effect:?}");
+                        };
+                        discover = Some(self.discover_choice(*amount)?);
+                    }
+                    ChoiceKind::LibraryOrGraveyard => {
+                        let Some(x) = top.x_value else {
+                            bail!("{label}: library/graveyard search without X (fail closed)");
+                        };
+                        let library_only =
+                            matches!(effect, Effect::SearchLibraryPutWithManaValueAtMostX { .. });
+                        library_or_graveyard = Some(self.finale_choice(x, library_only)?);
+                    }
                     ChoiceKind::Unsupported => bail!(
                         "{label}: resolution needs an answer the planner does not give \
                          (fail closed): {effect:?}"
                     ),
                 }
             }
-            let result = if let Some(choice) = look_pick {
+            if random_discard {
+                self.resolve_random_tutor(&label)?;
+                continue;
+            }
+            let result = if let Some(choice) = discover {
+                if resolving.len() != 1 {
+                    bail!("{label}: discover with other effects is not driven");
+                }
+                self.state.resolve_top_with_discover_choice(choice)
+            } else if let Some(choice) = library_or_graveyard {
+                if look_pick.is_some() || !searches.is_empty() {
+                    bail!("{label}: library/graveyard search with another choice is not driven");
+                }
+                self.state
+                    .resolve_top_with_library_or_graveyard_choice(choice)
+            } else if let Some(choice) = look_pick {
                 if !searches.is_empty() {
                     bail!("{label}: look-and-pick with a library search is not driven");
                 }

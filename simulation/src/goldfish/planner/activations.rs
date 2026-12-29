@@ -203,9 +203,9 @@ pub(super) fn plain_tap_mana(definition: &CardDefinition) -> u32 {
 }
 
 /// A card the planner can cast (the old runtime's `is_castable_card`).
-fn castable(definition: &CardDefinition) -> bool {
+pub(super) fn castable(definition: &CardDefinition) -> bool {
     coverage::castable_permanent(definition)
-        || (coverage::castable_spell(definition) && !coverage::is_last_resort_spell(definition))
+        || (coverage::castable_spell(definition) && !coverage::is_deferred_spell(definition))
 }
 
 impl Planner {

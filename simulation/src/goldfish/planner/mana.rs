@@ -32,6 +32,8 @@ pub(super) struct ManaOption {
     pub source: CardInstanceId,
     pub ability: usize,
     pub choice: Option<ColoredMana>,
+    /// The permanents the activation taps as its cost (a tap-tokens mana ability).
+    pub selected: Vec<crate::engine::ObjectId>,
     pub units: Vec<Unit>,
     /// Policy cost of using this option (lower is better).
     pub penalty: i32,
@@ -77,7 +79,22 @@ pub(super) fn options(state: &GameState) -> Vec<Vec<ManaOption>> {
             if ability.kind != AbilityKind::Mana {
                 continue;
             }
-            group.extend(probe_ability(state, card, &definition, index));
+            // A tap-tokens mana ability (Baylen): one group per disjoint set of spare tokens
+            // (`tokens::spare_tokens`, P24), each its own source of one activation.
+            if let Some((count, filter)) = super::tokens::tap_tokens_cost(ability) {
+                let precombat = state.game.turn.phase == game::Phase::PrecombatMain;
+                let Ok(spare) = super::tokens::spare_tokens(state, filter, precombat) else {
+                    continue;
+                };
+                for chunk in spare.chunks_exact(count.max(1)) {
+                    let options = probe_ability(state, card, &definition, index, chunk);
+                    if !options.is_empty() {
+                        groups.push(options);
+                    }
+                }
+                continue;
+            }
+            group.extend(probe_ability(state, card, &definition, index, &[]));
         }
         if !group.is_empty() {
             let colors: Vec<ColoredMana> = {
@@ -113,13 +130,14 @@ fn probe_ability(
     card: CardInstanceId,
     definition: &CardDefinition,
     ability: usize,
+    selected: &[crate::engine::ObjectId],
 ) -> Vec<ManaOption> {
-    if let Some(option) = probe(state, card, definition, ability, None) {
+    if let Some(option) = probe(state, card, definition, ability, None, selected) {
         return vec![option];
     }
     let mut found: Vec<ManaOption> = Vec::new();
     for choice in CHOICES {
-        if let Some(option) = probe(state, card, definition, ability, Some(choice))
+        if let Some(option) = probe(state, card, definition, ability, Some(choice), selected)
             && !found.iter().any(|other| other.units == option.units)
         {
             found.push(option);
@@ -134,10 +152,11 @@ fn probe(
     definition: &CardDefinition,
     ability: usize,
     choice: Option<ColoredMana>,
+    selected: &[crate::engine::ObjectId],
 ) -> Option<ManaOption> {
     let id = state.legacy_object_id(card).ok()?;
     let mut next = state.clone();
-    next.activate(definition, ability, ME, id, &[], &[], choice)
+    next.activate(definition, ability, ME, id, selected, &[], choice)
         .ok()?;
     let units = pool_gain(state, &next)?;
     if units.is_empty() {
@@ -149,15 +168,31 @@ fn probe(
     let creature = state
         .characteristics_for(&state.registered_sources(), id)
         .is_ok_and(|characteristics| characteristics.card_types.contains(&CardType::Creature));
-    let penalty = TAP
-        + if creature { CREATURE } else { 0 }
-        + LIFE * life.max(0)
-        + if sacrificed { SACRIFICE } else { 0 }
-        + TRIGGER * triggers;
+    // Each tapped token creature counts like a tapped creature source.
+    let tapped_creatures = selected
+        .iter()
+        .filter(|token| {
+            state
+                .characteristics_for(&state.registered_sources(), **token)
+                .is_ok_and(|characteristics| {
+                    characteristics.card_types.contains(&CardType::Creature)
+                })
+        })
+        .count() as i32;
+    let penalty =
+        TAP + if creature && selected.is_empty() {
+            CREATURE
+        } else {
+            0
+        } + CREATURE * tapped_creatures
+            + LIFE * life.max(0)
+            + if sacrificed { SACRIFICE } else { 0 }
+            + TRIGGER * triggers;
     Some(ManaOption {
         source: card,
         ability,
         choice,
+        selected: selected.to_vec(),
         units,
         penalty,
     })
@@ -241,6 +276,15 @@ impl Need {
         Some(need)
     }
 
+    /// This need with up to `taps` generic mana paid another way (convoke), and how many
+    /// generic were taken.
+    pub fn less_generic(&self, taps: u32) -> (Self, u32) {
+        let taken = taps.min(self.generic);
+        let mut need = self.clone();
+        need.generic -= taken;
+        (need, taken)
+    }
+
     pub fn total(&self) -> u32 {
         self.colored.values().sum::<u32>() + self.hybrid_gw + self.generic
     }
@@ -300,6 +344,9 @@ fn qualifies(spend: &ConditionalSpend, spell: &CardDefinition) -> bool {
 /// Search budget of `solve` (nodes visited); the best plan found so far is used beyond it.
 const NODE_LIMIT: usize = 20_000;
 
+/// A mana plan: (group index, option index) pairs (`solve`).
+pub(super) type Plan = Vec<(usize, usize)>;
+
 /// The lowest-penalty choice of at most one option per group whose mana, with the pool's,
 /// pays `need`: (group index, option index) pairs, or `None` if no choice pays.
 pub(super) fn solve(
@@ -307,7 +354,7 @@ pub(super) fn solve(
     pool: &[Unit],
     need: &Need,
     spell: Option<&CardDefinition>,
-) -> Option<Vec<(usize, usize)>> {
+) -> Option<Plan> {
     let pool_refs: Vec<&Unit> = pool.iter().collect();
     if pays(&pool_refs, need, spell) {
         return Some(Vec::new());
@@ -412,6 +459,7 @@ mod tests {
             source: card.unwrap(),
             ability: 0,
             choice: None,
+            selected: Vec::new(),
             units,
             penalty,
         }

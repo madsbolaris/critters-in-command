@@ -21,6 +21,16 @@ pub(super) enum ChoiceKind {
     /// Commune with Dinosaurs' look-and-pick (`LookAtTopCardsPickToHandRestToBottom`): the
     /// planner picks among the looked-at cards (`super::look_pick_choice`).
     LookPick,
+    /// A random discard after a tutor (Gamble, Reckless Handling): the planner gives its
+    /// pick and a keyed random discard (`super::random`); only that exact spell shape.
+    RandomDiscard,
+    /// Finale of Devastation's library-and/or-graveyard search
+    /// (`SearchLibraryOrGraveyardPutWithManaValueAtMostX`): the planner picks the creature at
+    /// the announced X (`super::finale`); only the exact Finale shape.
+    LibraryOrGraveyard,
+    /// Discover N (`Effect::Discover`): cast the hit free or put it into the hand, and the
+    /// bottom order of the rest (`super::discover`).
+    Discover,
     /// Needs an answer the planner does not give yet; fails closed.
     Unsupported,
 }
@@ -38,12 +48,17 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::DrawCards { .. }
         | Effect::PlayerDrawsCards { .. }
         | Effect::CreateToken { .. }
+        // X is the announced X the engine keeps on the stack object (`cast_x_values` for an
+        // enters trigger); X token makers are cast by `super::xtokens` only.
+        | Effect::CreateTokensByX { .. }
+        | Effect::CreateTokensEqualToSourcePower { .. }
         | Effect::UntapSource
         // Targeted effects whose target is chosen on activation (Voltaic Key, Trading Post);
         // every other targeted ability is refused by coverage before it gets here.
         | Effect::UntapTarget
         | Effect::ReturnFromGraveyardToHandTarget
         | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
+        | Effect::BoostControlledCreaturesByXUntilEndOfTurn
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::UntapAllControlledCreatures
         | Effect::PutPlusOneCounterOnEnteredPermanent
@@ -62,6 +77,20 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
             ChoiceKind::None
         }
         Effect::LookAtTopCardsPickToHandRestToBottom { .. } => ChoiceKind::LookPick,
+        Effect::Discover { .. } => ChoiceKind::Discover,
+        Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
+        | Effect::SearchLibraryPutWithManaValueAtMostX { .. } => ChoiceKind::LibraryOrGraveyard,
+        // "If X is N or more" around effects that need no answer (Finale's pump).
+        Effect::IfXAtLeast { effects, .. }
+            if effects
+                .iter()
+                .all(|inner| resolution_choice(inner) == ChoiceKind::None) =>
+        {
+            ChoiceKind::None
+        }
+        Effect::DiscardAtRandom | Effect::DiscardAtRandomIfArtifactDamageEachOpponent { .. } => {
+            ChoiceKind::RandomDiscard
+        }
         Effect::SearchLibraryPut { .. }
         | Effect::SearchLibraryPutInHand { .. }
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. } => ChoiceKind::Search,
