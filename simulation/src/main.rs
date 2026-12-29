@@ -109,6 +109,17 @@ enum Command {
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
+    /// Diagnostic: every seed whose planner game stops fail-closed, grouped by error (JSON on
+    /// stdout). Reports no benchmark numbers.
+    PlannerFailures {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 2_000)]
+        games: usize,
+        #[arg(long, default_value_t = 40)]
+        max_turns: u8,
+    },
     /// The engine planner's fail-closed coverage of a compiled deck, per distinct card
     /// (JSON on stdout, Markdown with --markdown).
     PlannerCoverage {
@@ -352,6 +363,20 @@ fn run() -> Result<()> {
             max_turns,
         } => {
             let report = cic_sim::goldfish::planner::benchmark_planner(
+                &compiled_deck,
+                &commander,
+                games,
+                max_turns,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::PlannerFailures {
+            compiled_deck,
+            commander,
+            games,
+            max_turns,
+        } => {
+            let report = cic_sim::goldfish::planner::planner_failures(
                 &compiled_deck,
                 &commander,
                 games,

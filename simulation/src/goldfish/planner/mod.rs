@@ -184,6 +184,49 @@ pub fn benchmark_planner(
     })
 }
 
+/// Diagnostic only (`cic-sim planner-failures`): every seed in 1..=games whose game stops
+/// fail-closed, with its error chain, counted by first error line. No benchmark numbers.
+#[derive(Clone, Debug, Serialize)]
+pub struct PlannerFailures {
+    pub games: usize,
+    pub failed_games: usize,
+    pub by_error: BTreeMap<String, Vec<u64>>,
+}
+
+pub fn planner_failures(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+) -> Result<PlannerFailures> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    super::validate_benchmark_request(games, max_turns)?;
+    super::validate_compiled_deck_metadata(&deck)?;
+    let definitions = super::expand_deck(&deck)?;
+    let commander_index = super::resolve_commander_index(&deck, commander_name)?;
+    let report = coverage::coverage(&definitions, commander_index);
+    if !report.unsupported.is_empty() {
+        bail!(
+            "planner refuses the deck: {} unsupported cards",
+            report.unsupported.len()
+        );
+    }
+    let mut by_error: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    for seed in 1..=games as u64 {
+        if let Err(error) = simulate(&definitions, commander_index, seed, max_turns) {
+            by_error.entry(format!("{error:#}")).or_default().push(seed);
+        }
+    }
+    Ok(PlannerFailures {
+        games,
+        failed_games: by_error.values().map(Vec::len).sum(),
+        by_error,
+    })
+}
+
 /// The planner coverage (`coverage::coverage`) of a compiled deck file.
 pub fn coverage_of_compiled_deck(
     compiled_deck: &Path,
@@ -220,7 +263,7 @@ pub(super) fn simulate(
         seed,
         turns: game.turns_played,
         outcome: game.outcome,
-        cards_drawn: game.cards_drawn,
+        cards_drawn: game.drawn(),
         permanents_cast: game.permanents_cast,
         cards_remaining: game
             .state
@@ -244,7 +287,16 @@ pub(super) struct Planner {
     pub state: GameState,
     commander: CardInstanceId,
     turns_played: u8,
+    /// Own draws through the last finished turn (opening seven included).
     cards_drawn: usize,
+    /// Entries of this turn's `drawn_this_turn` not to count (mulligan redraws before turn 1).
+    drawn_base: usize,
+    /// The answer kept queued for "as this enters, choose a creature type" (P46): the
+    /// commander's first creature type; `None` when no card in the deck asks.
+    type_answer: Option<crate::ir::Subtype>,
+    /// A modal entry mode queued at resolution (P14) for an entry that is not a hand cast;
+    /// dropped at the next resolution step if no trigger used it.
+    entry_mode_queued: bool,
     permanents_cast: usize,
     outcome: GoldfishOutcome,
     metrics: GameMetrics,
@@ -317,11 +369,32 @@ impl Planner {
         state.sync_zone_counts().map_err(engine_error)?;
         state.game.turn.number = 1;
         state.game.turn.active_player = player_id(ME);
+        let drawn_base = state.game.drawn_this_turn().len();
+        let type_answer = if deck.iter().any(|definition| {
+            definition
+                .abilities
+                .iter()
+                .any(|ability| ability.effects == [Effect::ChooseCreatureTypeAsEnters])
+        }) {
+            Some(
+                deck[commander_index]
+                    .subtypes
+                    .iter()
+                    .find(|subtype| crate::ir::creature_type_key(subtype).is_some())
+                    .cloned()
+                    .context("commander has no creature type to choose (P46)")?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             state,
             commander,
             turns_played: 0,
             cards_drawn: opening.cards_drawn,
+            drawn_base,
+            type_answer,
+            entry_mode_queued: false,
             permanents_cast: 0,
             outcome: GoldfishOutcome::TurnLimit,
             metrics: GameMetrics {
@@ -401,13 +474,38 @@ impl Planner {
             }
             self.record_turn_end()?;
             self.cleanup()?;
-            self.state.end_turn();
+            self.end_turn();
             self.opponent_turns()?;
             if self.over() {
                 return Ok(());
             }
         }
         Ok(())
+    }
+
+    /// Own draws so far: finished turns plus this turn's (`Game::drawn_this_turn`, every
+    /// card drawn by any effect or the draw step).
+    pub(super) fn drawn(&self) -> usize {
+        let this_turn = self
+            .state
+            .game
+            .drawn_this_turn()
+            .iter()
+            .filter(|card| {
+                self.state
+                    .game
+                    .card(**card)
+                    .is_ok_and(|instance| instance.owner == player_id(ME))
+            })
+            .count();
+        self.cards_drawn + this_turn.saturating_sub(self.drawn_base)
+    }
+
+    /// End the turn on the engine, first banking this turn's draws.
+    fn end_turn(&mut self) {
+        self.cards_drawn = self.drawn();
+        self.drawn_base = 0;
+        self.state.end_turn();
     }
 
     fn own_turn(&mut self) -> Result<()> {
@@ -430,9 +528,7 @@ impl Planner {
             return Ok(());
         }
         self.set_step(game::Phase::Beginning, game::Step::Draw)?;
-        let hand_before = self.hand().len();
         self.state.begin_draw_step().map_err(engine_error)?;
-        self.cards_drawn += self.hand().len().saturating_sub(hand_before);
         self.check_losses()?;
         if self.over() {
             return Ok(());
@@ -513,7 +609,7 @@ impl Planner {
                 return Ok(());
             }
             self.set_step(game::Phase::Ending, game::Step::End)?;
-            self.state.end_turn();
+            self.end_turn();
         }
         Ok(())
     }
@@ -1285,7 +1381,39 @@ impl Planner {
             let Some(top) = self.state.stack.last().cloned() else {
                 return Ok(());
             };
+            // P46: any permanent entering on this resolution that asks for a creature type
+            // finds the answer queued.
+            if let Some(answer) = &self.type_answer
+                && self.state.creature_type_choices.is_empty()
+            {
+                self.state.queue_creature_type_choice(answer.clone());
+            }
+            // P14 for entries other than hand casts (free casts, Etali, Cube, Discover): the
+            // permanent spell on top gets its modal entry mode queued as it resolves.
+            if self.entry_mode_queued {
+                self.state.mode_choices.clear();
+                self.entry_mode_queued = false;
+            }
+            if self.state.mode_choices.is_empty()
+                && let Some(card) = top.spell_card
+                && let Some(mode) = modal_entry_choice(self.definition(card)?)
+            {
+                self.state.mode_choices = vec![mode];
+                self.entry_mode_queued = true;
+            }
             let (label, resolving) = self.resolving_effects(&top)?;
+            // The same for Mole Module's put (P40): the card the planner will choose.
+            for effect in &resolving {
+                if self.state.mode_choices.is_empty()
+                    && matches!(effect, Effect::MillThenMayPutPermanentFromMilled { .. })
+                    && let LibrarySearchChoice::Select(cards) = self.search_choice(effect)?
+                    && let Some(card) = cards.first()
+                    && let Some(mode) = modal_entry_choice(self.definition(*card)?)
+                {
+                    self.state.mode_choices = vec![mode];
+                    self.entry_mode_queued = true;
+                }
+            }
             let mut searches = Vec::new();
             let mut look_pick = None;
             let mut random_discard = false;
@@ -1408,6 +1536,8 @@ impl Planner {
                 for search in &searches {
                     choices.push(self.search_choice(search)?);
                 }
+                // P47: the pick answers one resolution only.
+                self.forced_search = None;
                 if choices.len() == 1 {
                     self.state
                         .resolve_top_with_search_choice(None, choices.remove(0))
@@ -1456,7 +1586,12 @@ impl Planner {
     /// candidates are the library cards matching the search's filter; the hidden library
     /// order is never read (ties keep registration order).
     fn search_choice(&self, effect: &Effect) -> Result<LibrarySearchChoice> {
-        if let Some(card) = self.forced_search {
+        // The policy activation's pick answers the first search it is still legal for
+        // (P47): a pick another object already took, or one that does not match this
+        // effect, falls back to the policy below.
+        if let Some(card) = self.forced_search
+            && self.forced_pick_legal(effect, card)?
+        {
             return Ok(LibrarySearchChoice::Select(vec![card]));
         }
         let (filter, maximum) = match effect {
@@ -1553,10 +1688,29 @@ impl Planner {
             names.push(name);
             selected.push(card);
         }
-        Ok(if selected.is_empty() {
-            LibrarySearchChoice::Decline
-        } else {
-            LibrarySearchChoice::Select(selected)
+        // Nothing matches: the search is made and finds nothing (CR 701.19b), which a
+        // mandatory search allows and `Decline` (not searching) does not.
+        Ok(LibrarySearchChoice::Select(selected))
+    }
+
+    fn forced_pick_legal(&self, effect: &Effect, card: CardInstanceId) -> Result<bool> {
+        let zone = self
+            .state
+            .game
+            .zone_of(card)
+            .map_err(|error| anyhow!("{error:?}"))?;
+        let definition = self.definition(card)?;
+        Ok(match effect {
+            Effect::PutFromHandOntoBattlefield { filter, .. } => {
+                zone == game::Zone::Hand(player_id(ME))
+                    && filter.matches(definition)
+                    && game::is_permanent_card(definition)
+            }
+            Effect::SearchLibraryPut { filter, .. }
+            | Effect::SearchLibraryPutInHand { filter, .. } => {
+                zone == game::Zone::Library(player_id(ME)) && filter.matches(definition)
+            }
+            _ => zone == game::Zone::Library(player_id(ME)),
         })
     }
 
@@ -1711,7 +1865,13 @@ impl Planner {
         if assignment.iter().any(|(_, _, first)| *first) {
             for (id, defender, _) in &assignment {
                 self.state
-                    .deal_unblocked_combat_damage_in_step(*id, *defender, true)
+                    .deal_unblocked_combat_damage_in_step_ordered(
+                        *id,
+                        *defender,
+                        true,
+                        // P45: a granted draw resolves before the attacker's own trigger.
+                        Some(engine::CombatTriggerOrder::GrantedDrawFirst),
+                    )
                     .map_err(|error| anyhow!("first-strike damage: {error:?}"))?;
             }
             self.resolve_stack()?;
@@ -1724,7 +1884,13 @@ impl Planner {
                 continue;
             }
             self.state
-                .deal_unblocked_combat_damage_in_step(*id, *defender, false)
+                .deal_unblocked_combat_damage_in_step_ordered(
+                    *id,
+                    *defender,
+                    false,
+                    // P45: a granted draw resolves before the attacker's own trigger.
+                    Some(engine::CombatTriggerOrder::GrantedDrawFirst),
+                )
                 .map_err(|error| anyhow!("combat damage: {error:?}"))?;
         }
         self.check_losses()?;
@@ -1880,7 +2046,7 @@ impl Planner {
             }
         }
         Ok(TurnSnapshot {
-            cards_drawn: self.cards_drawn as u32,
+            cards_drawn: self.drawn() as u32,
             opponent_life_lost: life_lost,
             board_power,
             lethal_on_board: living.is_empty() || board_power >= remaining,

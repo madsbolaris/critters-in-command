@@ -350,3 +350,50 @@ Unit test: `mole_module_and_trickery_flip_on_the_verified_engine` (asserts Trick
 Bello now passes the planner's coverage preflight. Its first full game (seed 1) then stopped
 fail-closed in the engine: an animated artifact's granted "deals combat damage to a player:
 draw a card" (Bello) was refused by `deal_unblocked_damage_once`. Fixed in slice 33.
+
+## Slice 33: Bello's granted combat-damage draw, every draw counted, failure diagnostic (Dec 29, 2026)
+
+**Engine change (rules, small):** `deal_unblocked_damage_once` used to fail closed on any
+attacker with a granted "whenever this creature deals combat damage to a player, draw a card"
+(Bello's animated artifacts and enchantments). The trigger now goes on the stack after the
+damage (CR 510.2, 603.2), with the amount from the layered characteristics. If the attacker
+*also* has its own combat-damage-to-a-player trigger (Mole Module, a Vehicle Bello animates),
+the controller orders the two (CR 603.3b). The new `deal_unblocked_combat_damage_in_step_ordered`
+takes that order (`CombatTriggerOrder`), and the old calls still fail closed when both trigger.
+The planner resolves the draw first, as the old runtime did (P45). No card definition changed.
+
+**Planner metric fix:** before this slice, `cards_drawn` (the result field and the
+per-turn `TurnSnapshot`) counted only draw-step and One Ring draws, via hand-size deltas.
+Draws from resolving effects (Bello's trigger, Blinkmoth Urn, Sylvan Library, ...) were
+missed. It now sums the engine's own per-turn draw list (`Game::drawn_this_turn`, every
+`draw_card`) for the planner's cards at each turn end. Mulligan redraws are excluded, as the
+old runtime does. No planner game had been published, so no earlier number changes.
+
+**Diagnostic:** `cic-sim planner-failures <deck> --games N` lists every seed whose game stops
+fail-closed, grouped by error. It reports no benchmark numbers; `benchmark-planner` still
+refuses on the first failing game.
+
+Unit test: `bello_granted_combat_damage_draw_on_the_verified_engine` (Bello commander,
+animated Coveted Jewels; asserts extra draws beyond the draw step and seed purity).
+
+**First 100-game diagnostic (exp build, before the fixes below):** 67 of 100 seeds stopped
+fail-closed: Belbe's Portal's creature type (30), Mole Module with the granted draw (24 + 3
+first-strike), stale tutor picks (Ring of Three Wishes, Ghalta: 4), The Mightstone and
+Weakstone's entry mode from a non-hand entry (2), mandatory searches that found nothing (2),
+ten poison from Tyrranax Rex (2).
+
+Fixes in this slice:
+- Belbe's Portal: a creature type is always queued (P46).
+- Modal entry triggers (P14) for entries other than hand casts (free casts, Mole Module's
+  put): the policy mode is queued when the permanent resolves.
+- Tutor picks used once and only while legal; a search with nothing to find finds nothing
+  (P47).
+- **Engine:** toxic poison reaching 10 no longer fails closed. The player loses at the next
+  state-based action check (CR 704.5c, `check_player_losses`, which already handled
+  poison). The verified scenario `poison-that-would-end-the-game-fails-closed` became
+  `ten-poison-is-left-to-the-loss-check` (40/16 life, 0/12 poison, no error).
+
+After these fixes, `planner-failures` on seeds 1-100 reports 0 of 100 games stopped
+fail-closed. Gates (slice 33): fmt, clippy -D warnings, cargo test (814 lib + all suites),
+adapter and repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical,
+Baylen 100/100); old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).

@@ -99,10 +99,8 @@ impl Planner {
                 {
                     continue;
                 }
-                let hand_before = self.hand().len();
                 self.state = next;
                 self.resolve_stack()?;
-                self.cards_drawn += self.hand().len().saturating_sub(hand_before);
                 *self
                     .policy_activations
                     .entry(definition.name.clone())

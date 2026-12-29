@@ -1410,7 +1410,7 @@ fn rex_cases() -> Vec<Case> {
             vec!["keyword.toxic"],
         ),
         (
-            "poison-that-would-end-the-game-fails-closed",
+            "ten-poison-is-left-to-the-loss-check",
             rex(long_game, Some(REX)),
             vec!["keyword.toxic"],
         ),
@@ -2068,12 +2068,8 @@ mod tests {
             (vec![40, 24], vec![0, 8], None)
         );
         assert_eq!(
-            totals("poison-that-would-end-the-game-fails-closed"),
-            (
-                vec![40, 24],
-                vec![0, 8],
-                Some("UnsupportedCombat".to_owned())
-            )
+            totals("ten-poison-is-left-to-the-loss-check"),
+            (vec![40, 16], vec![0, 12], None)
         );
         // Trample: lethal damage to each blocker, the rest (and the poison) to the player.
         assert_eq!(

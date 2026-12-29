@@ -798,13 +798,13 @@ fn family_games(
             (
                 again.turns_played,
                 again.permanents_cast,
-                again.cards_drawn,
+                again.drawn(),
                 &again.policy_activations
             ),
             (
                 planner.turns_played,
                 planner.permanents_cast,
-                planner.cards_drawn,
+                planner.drawn(),
                 &planner.policy_activations
             ),
             "seed {seed}"
@@ -927,6 +927,45 @@ fn modal_spells_are_cast_with_an_answered_mode_on_the_verified_engine() {
     let charm = compiled_card("baylen.compile.json", "Cabaretti Charm");
     assert_eq!(modal::answered_modes(&charm), Some(vec![1, 2]));
     family_games(None, &[pawpatch], 4);
+}
+
+/// Slice 33: Bello's granted "deals combat damage to a player: draw a card" goes on the
+/// stack and draws (an animated Coveted Jewel; the Jewel itself never draws against passive
+/// opponents), and every draw is counted.
+#[test]
+fn bello_granted_combat_damage_draw_on_the_verified_engine() {
+    let bello = compiled_card("dumpster-dig.compile.json", "Bello, Bard of the Brambles");
+    let jewel = compiled_card("dumpster-dig.compile.json", "Coveted Jewel");
+    // Animated Mole Module: its own combat-damage trigger and the granted draw (P45).
+    let mole = compiled_card("dumpster-dig.compile.json", "Mole Module");
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let mut deck = vanilla_deck();
+    deck[0] = bello;
+    for card in deck.iter_mut().skip(1).take(40).step_by(2) {
+        *card = mountain.clone();
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(3).enumerate() {
+        *card = if index % 2 == 0 {
+            jewel.clone()
+        } else {
+            mole.clone()
+        };
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut extra = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(again.drawn(), planner.drawn(), "seed {seed}");
+        // Opening seven plus at most one draw-step draw a turn without Bello's trigger.
+        extra += planner
+            .drawn()
+            .saturating_sub(7 + usize::from(planner.turns_played));
+    }
+    assert!(extra > 0, "Bello's granted draw never drew");
 }
 
 /// Slices 28-29: Mole Module's mill-then-put, Tibalt's Trickery flipping held fodder.

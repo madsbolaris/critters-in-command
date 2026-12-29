@@ -243,6 +243,16 @@ pub struct ConvokeTap {
     pub color: Option<Color>,
 }
 
+/// The controller's order (CR 603.3b) for an attacker's simultaneous combat-damage triggers:
+/// a granted draw (Bello) and the attacker's own (Mole Module).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CombatTriggerOrder {
+    /// The granted draw resolves first (it is put on the stack last).
+    GrantedDrawFirst,
+    /// The attacker's own triggers resolve first.
+    OwnTriggersFirst,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackObject {
     pub controller: PlayerId,
@@ -8916,7 +8926,7 @@ impl GameState {
         {
             return Err(EngineError::UnsupportedCombat);
         }
-        self.deal_unblocked_damage_once(attacker, defender)
+        self.deal_unblocked_damage_once(attacker, defender, None)
     }
 
     /// One combat damage step (CR 510.4) for an unblocked attacking registered creature: in the
@@ -8931,6 +8941,25 @@ impl GameState {
         defender: PlayerId,
         first_strike_step: bool,
     ) -> Result<(), EngineError> {
+        self.deal_unblocked_combat_damage_in_step_ordered(
+            attacker,
+            defender,
+            first_strike_step,
+            None,
+        )
+    }
+
+    /// `deal_unblocked_combat_damage_in_step` with the controller's order (CR 603.3b) for an
+    /// attacker that has both a granted combat-damage draw (Bello) and its own
+    /// combat-damage-to-a-player triggers (Mole Module). `None` with both fails closed
+    /// (`StaticEffectCannotResolve`); the order is ignored when only one kind triggers.
+    pub fn deal_unblocked_combat_damage_in_step_ordered(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        first_strike_step: bool,
+        order: Option<CombatTriggerOrder>,
+    ) -> Result<(), EngineError> {
         let characteristics = self.characteristics_for(&self.registered_sources(), attacker)?;
         let deals = if first_strike_step {
             characteristics.first_strike || characteristics.double_strike
@@ -8940,13 +8969,14 @@ impl GameState {
         if !deals {
             return Ok(());
         }
-        self.deal_unblocked_damage_once(attacker, defender)
+        self.deal_unblocked_damage_once(attacker, defender, order)
     }
 
     fn deal_unblocked_damage_once(
         &mut self,
         attacker: ObjectId,
         defender: PlayerId,
+        order: Option<CombatTriggerOrder>,
     ) -> Result<(), EngineError> {
         let card = self
             .registered_card_on_battlefield(attacker)
@@ -8967,12 +8997,33 @@ impl GameState {
         if characteristics.power <= 0 {
             return Ok(());
         }
+        let definition = self
+            .definitions
+            .get(&card)
+            .cloned()
+            .ok_or(EngineError::MissingDefinition)?;
+        let abilities_removed = self
+            .game
+            .object(card)
+            .map_err(EngineError::Game)?
+            .abilities_removed;
         // A granted "whenever this creature deals combat damage to a player, draw a card"
-        // (Bello) would trigger at the same time; ordering it against the attacker's own
-        // triggers is not modeled here, so it fails closed.
-        if characteristics.combat_damage_draw > 0 {
+        // (Bello) triggers together with the attacker's own combat-damage triggers; their
+        // order is the controller's choice (CR 603.3b, `order`). Without one, an attacker with
+        // both fails closed.
+        let both = characteristics.combat_damage_draw > 0
+            && !abilities_removed
+            && definition.abilities.iter().any(|ability| {
+                ability
+                    .trigger
+                    .as_ref()
+                    .is_some_and(|trigger| trigger.event == TriggerEvent::DealsCombatDamageToPlayer)
+            });
+        if both && order.is_none() {
             return Err(EngineError::StaticEffectCannotResolve);
         }
+        // The object put on the stack last resolves first.
+        let draw_first = both && order == Some(CombatTriggerOrder::GrantedDrawFirst);
         let amount =
             u16::try_from(characteristics.power).map_err(|_| EngineError::ArithmeticOverflow)?;
         let mut next = self.clone();
@@ -8980,13 +9031,35 @@ impl GameState {
         if characteristics.lifelink {
             next.gain_life_from_lifelink(attacker, controller, amount)?;
         }
-        let object = next.game.object(card).map_err(EngineError::Game)?;
-        if !object.abilities_removed {
-            let definition = next
-                .definitions
-                .get(&card)
-                .cloned()
-                .ok_or(EngineError::MissingDefinition)?;
+        if !abilities_removed && draw_first {
+            next.queue_source_triggers(
+                &definition,
+                TriggerEvent::DealsCombatDamageToPlayer,
+                controller,
+                attacker,
+            )?;
+        }
+        // The granted draw trigger (CR 603.2): the computed characteristics already apply
+        // the layers (a granted ability survives an earlier ability loss by timestamp).
+        if characteristics.combat_damage_draw > 0 {
+            next.stack.push(StackObject {
+                controller,
+                source_id: attacker,
+                effects: vec![Effect::DrawCards {
+                    amount: characteristics.combat_damage_draw,
+                }],
+                spell_card: None,
+                targets: Vec::new(),
+                target_specs: Vec::new(),
+                intervening_if: None,
+                source_colors: Vec::new(),
+                x_value: None,
+                reference: None,
+                target_player: None,
+                cant_be_countered: false,
+            });
+        }
+        if !abilities_removed && !draw_first {
             next.queue_source_triggers(
                 &definition,
                 TriggerEvent::DealsCombatDamageToPlayer,
@@ -9069,8 +9142,9 @@ impl GameState {
 
     /// `amount` (at least 1) combat damage from `attacker` to `defender`: life loss, then toxic
     /// (CR 702.164: the player also gets `toxic` poison counters, independent of the amount;
-    /// XMage `PlayerImpl.damage` adds them only for combat damage of at least 1). Ten or more
-    /// poison counters would eliminate the player, which is not modeled and fails closed.
+    /// XMage `PlayerImpl.damage` adds them only for combat damage of at least 1). A player with
+    /// ten or more poison counters loses at the next state-based action check (CR 704.5c,
+    /// `check_player_losses`).
     fn damage_player_in_combat(
         &mut self,
         attacker: ObjectId,
@@ -9097,9 +9171,6 @@ impl GameState {
                 .poison
                 .checked_add(u32::from(toxic))
                 .ok_or(EngineError::ArithmeticOverflow)?;
-            if player.poison >= 10 {
-                return Err(EngineError::UnsupportedCombat);
-            }
             self.events
                 .push(Event::PoisonCountersAdded(attacker, defender, toxic));
         }
