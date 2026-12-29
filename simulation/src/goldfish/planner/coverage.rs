@@ -50,6 +50,7 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Fanatic of Rhonas #2", UNUSED_ACTIVATION),
     ("Boseiju, Who Endures #1", UNUSED_ACTIVATION),
     ("Sokenzan, Crucible of Defiance #1", UNUSED_ACTIVATION),
+    ("Hanweir Battlements #2", UNUSED_ACTIVATION),
 ];
 
 const CANNOT_FIRE: &str =
@@ -365,7 +366,7 @@ fn ability_gap(ability: &Ability) -> Option<String> {
             resolution_gap(&ability.effects)
         }
         AbilityKind::Activated => {
-            if is_fetch_ability(ability) {
+            if is_fetch_ability(ability) || super::activations::tutor_kind(ability).is_some() {
                 return resolution_gap(&ability.effects);
             }
             Some(format!(

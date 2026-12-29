@@ -22,6 +22,7 @@
 //! Approximations of this planner are listed in `reports/shortcut-audit.md` ("Planner (engine
 //! rebuild)" section), each with its location, direction and removal cost.
 
+mod activations;
 pub mod coverage;
 mod effects;
 mod mana;
@@ -231,6 +232,9 @@ pub(super) struct Planner {
     metrics: GameMetrics,
     /// Commander colors (its mana cost's colors), for commander-identity mana and demand.
     commander_colors: Vec<ColoredMana>,
+    /// The card the next library search selects (`activations`: a tutor activation chose
+    /// its card before paying), overriding `search_choice`.
+    forced_search: Option<CardInstanceId>,
 }
 
 impl Planner {
@@ -292,6 +296,7 @@ impl Planner {
                 ..GameMetrics::default()
             },
             commander_colors,
+            forced_search: None,
         })
     }
 
@@ -480,7 +485,11 @@ impl Planner {
             if self.over() {
                 return Ok(());
             }
-            if self.play_land()? || self.activate_fetch()? || self.cast_next()? {
+            if self.play_land()?
+                || self.activate_fetch()?
+                || self.cast_next()?
+                || self.activate_idle_tutor()?
+            {
                 continue;
             }
             return Ok(());
@@ -832,33 +841,13 @@ impl Planner {
     ) -> Result<bool> {
         let saved = self.state.clone();
         let saved_metrics = self.metrics.clone();
-        let mut produced = 0u32;
-        for (group, index) in plan {
-            let option = &groups[*group][*index];
-            let definition = self
-                .state
-                .effective_definition(option.source)
-                .map_err(engine_error)?;
-            let id = self
-                .state
-                .legacy_object_id(option.source)
-                .map_err(engine_error)?;
-            if self
-                .state
-                .activate(&definition, option.ability, ME, id, &[], &[], option.choice)
-                .is_err()
-            {
-                self.state = saved;
-                self.metrics = saved_metrics;
-                return Ok(false);
-            }
-            produced += option.units.len() as u32;
-        }
-        if !self.state.stack.is_empty() {
-            self.resolve_stack()?;
-            if self.over() {
-                return Ok(true);
-            }
+        let Some(produced) = self.pay_plan(groups, plan)? else {
+            self.state = saved;
+            self.metrics = saved_metrics;
+            return Ok(false);
+        };
+        if self.over() {
+            return Ok(true);
         }
         let spell = coverage::castable_spell(self.definition(card)?);
         let cast = if spell {
@@ -896,6 +885,40 @@ impl Planner {
         }
         self.resolve_stack()?;
         Ok(true)
+    }
+
+    /// Activate the planned mana options, then resolve any trigger they put on the stack
+    /// (mana stays in the pool within the step). Returns the mana produced, or `None` if the
+    /// engine refused an activation (the caller rolls the state back).
+    fn pay_plan(
+        &mut self,
+        groups: &[Vec<ManaOption>],
+        plan: &[(usize, usize)],
+    ) -> Result<Option<u32>> {
+        let mut produced = 0u32;
+        for (group, index) in plan {
+            let option = &groups[*group][*index];
+            let definition = self
+                .state
+                .effective_definition(option.source)
+                .map_err(engine_error)?;
+            let id = self
+                .state
+                .legacy_object_id(option.source)
+                .map_err(engine_error)?;
+            if self
+                .state
+                .activate(&definition, option.ability, ME, id, &[], &[], option.choice)
+                .is_err()
+            {
+                return Ok(None);
+            }
+            produced += option.units.len() as u32;
+        }
+        if !self.state.stack.is_empty() {
+            self.resolve_stack()?;
+        }
+        Ok(Some(produced))
     }
 
     // ----------------------------------------------------------------------------------
@@ -975,6 +998,9 @@ impl Planner {
     /// candidates are the library cards matching the search's filter; the hidden library
     /// order is never read (ties keep registration order).
     fn search_choice(&self, effect: &Effect) -> Result<LibrarySearchChoice> {
+        if let Some(card) = self.forced_search {
+            return Ok(LibrarySearchChoice::Select(vec![card]));
+        }
         let (filter, maximum) = match effect {
             Effect::SearchLibraryPut {
                 filter, maximum, ..

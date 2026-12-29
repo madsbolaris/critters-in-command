@@ -333,3 +333,47 @@ fn engine_raised_tap_and_enter_triggers_resolve_in_planner_games() {
     }
     assert!(damaged > 0, "City of Brass never dealt damage in 10 games");
 }
+
+/// Slice 5 idle-mana tutors on the engine: Moonsilver Key's `{1}, {T}, sacrifice` search is
+/// activated once the main phase can cast nothing more, paid by other sources, and resolved
+/// by the engine with the planner's chosen card (the Key ends in the graveyard).
+#[test]
+fn idle_mana_tutor_activation_is_paid_and_resolved_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let key = bello
+        .cards
+        .iter()
+        .find(|card| card.name == "Moonsilver Key")
+        .and_then(|card| card.definition.clone())
+        .unwrap();
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(41).step_by(4) {
+        *card = key.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut sacrificed = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        let graveyard = planner
+            .state
+            .game
+            .cards_in(game::Zone::Graveyard(player_id(ME)))
+            .to_vec();
+        sacrificed += graveyard
+            .iter()
+            .filter(|card| planner.definition(**card).unwrap().name == "Moonsilver Key")
+            .count();
+    }
+    assert!(
+        sacrificed > 0,
+        "Moonsilver Key was never activated in 10 games"
+    );
+}

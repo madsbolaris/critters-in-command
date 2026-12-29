@@ -46,9 +46,9 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         Effect::DealDamage { player, .. } if *player != AffectedPlayer::TargetPlayer => {
             ChoiceKind::None
         }
-        Effect::SearchLibraryPut { .. } | Effect::SearchLibraryPutInHand { .. } => {
-            ChoiceKind::Search
-        }
+        Effect::SearchLibraryPut { .. }
+        | Effect::SearchLibraryPutInHand { .. }
+        | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. } => ChoiceKind::Search,
         _ => ChoiceKind::Unsupported,
     }
 }

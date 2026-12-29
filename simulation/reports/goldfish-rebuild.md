@@ -151,3 +151,29 @@ Unit test: `engine_raised_tap_and_enter_triggers_resolve_in_planner_games`.
 |---|---:|---:|---:|
 | Bello (92) | 36 + 17 | 39 + 19 | 34 |
 | Baylen (86) | 39 + 3 | 42 + 3 | 41 |
+
+## 5. Coverage slice 5: idle-mana tutors
+
+`activations.rs` drives the three tutor activations on the engine (shortcut audit P13). The
+policy is the same as the old runtime's, so the before/after comparison keeps the same choices:
+
+- **Ring of Three Wishes** (`{5}, {T}, remove a wish counter`): the castable matching card with
+  the highest mana value.
+- **Inventors' Fair** (`{4}, {T}, sacrifice`, needs three artifacts): a castable artifact with
+  mana value at most the plain `{T}` mana of the player's other permanents.
+- **Moonsilver Key** (`{1}, {T}, sacrifice`): a basic land, or a mana artifact.
+
+The planner picks the card and pays with the mana solver, using sources other than the
+activating permanent. The engine then activates the ability, pays every cost, checks
+metalcraft and resolves the search with the chosen card (`forced_search`). Tutors run only
+once the main phase can cast nothing more, so the mana would otherwise go unused.
+`cast_with_plan`'s mana loop is now `pay_plan`, shared by the casts and the tutors.
+Hanweir Battlements' meld ability is held. It is one of the old runtime's unused activations
+(#10), and its haste ability is still unsupported.
+
+Unit test: `idle_mana_tutor_activation_is_paid_and_resolved_on_the_verified_engine`.
+
+| Deck | Slice 4 supported + held | Slice 5 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 39 + 19 | 42 + 19 | 31 |
+| Baylen (86) | 42 + 3 | 42 + 3 | 41 |
