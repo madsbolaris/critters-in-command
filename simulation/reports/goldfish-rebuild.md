@@ -397,3 +397,45 @@ After these fixes, `planner-failures` on seeds 1-100 reports 0 of 100 games stop
 fail-closed. Gates (slice 33): fmt, clippy -D warnings, cargo test (814 lib + all suites),
 adapter and repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical,
 Baylen 100/100); old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).
+
+## Slice 34: Baylen's last six families (Dec 29, 2026)
+
+New planner module `planner/baylen.rs` (new policies; the old runtime never ran Baylen):
+standing trigger-target ranking (P48: Harvestrite Host, Caretaker's Talent level 2), Warren
+Warleader's attack mode (P49), Skullclamp kills only (P50), Class level-ups (P51), Halo
+Fountain postcombat (P52) and For the Common Good as an X token copy spell (P53).
+
+**Engine changes (rules):**
+- `trigger_target_ranking`: a targeted trigger with no queued target takes the first legal
+  permanent of the controller's standing ranking (then by object id). With no ranking the old
+  behaviour stays: a missing target fails closed. The legality and protection checks are the
+  engine's own.
+- **Bug fix:** a "tap N untapped creatures you control" cost (Baylen's pump and the other
+  tap-tokens costs) tapped only the engine's permanent view, not the game object, so the
+  tokens were untapped again at the next sync. Baylen could pump off the same tokens until
+  the main phase hit `ACTION_LIMIT`. The game object is now tapped too (CR 701.26a). Bello
+  has no such cost; no Bello game changes.
+- **Once-each-turn limit with Panharmonicon:** Caretaker's Talent's "whenever one or more
+  tokens you control enter, draw a card; triggers only once each turn" used to fail closed
+  (`UnsupportedTriggerLimit`) when Panharmonicon would add a trigger. XMage caps the number
+  of triggers at the remaining limit (`TriggeredAbilities.checkTrigger`:
+  `numTriggers = min(limit, numberOfTriggersEvent.getAmount())`), so the ability triggers
+  once. The engine now does the same. This rule is taken from the pinned XMage source, not
+  a new live scenario (no card definition changed). First 40-seed Baylen diagnostic, before
+  this fix: 2 of 40 seeds (15, 19) stopped there, the other 38 ran clean.
+- `Planner::combat`: creatures put onto the battlefield attacking (Warleader's Rabbits,
+  CR 508.4) join the damage assignment after the declared attackers; the attacker metric
+  counts them.
+
+Coverage: Bello 65 + 27 held / 92 (unchanged), Baylen 69 + 17 held / 86, 0 unsupported.
+
+Unit tests: `baylen_last_families_on_the_verified_engine` (every family resolves at least
+once), `baylen_tapped_tokens_stay_tapped_on_the_verified_engine` (its deck now has Mountains:
+Baylen costs {R}{G}{W}, and without a red source it was never cast, so the test failed
+"Baylen never pumped") and
+`panharmonicon_with_caretakers_talent_triggers_once_on_the_verified_engine`.
+
+Gates (slice 34): fmt, clippy -D warnings, cargo test (817 lib + all suites), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100);
+old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus). No card
+definition changed, so no live XMage run.

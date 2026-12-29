@@ -734,6 +734,12 @@ pub struct GameState {
     /// legal only when no legal target exists (the trigger is then removed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trigger_target_choices: Vec<Vec<ObjectId>>,
+    /// A controller's standing target ranking for targeted triggers, used only when
+    /// `trigger_target_choices` is empty (the goldfish planner, shortcut audit P48): the
+    /// trigger takes the first legal permanent in this order, then the first legal permanent
+    /// by object id. `None` keeps the queue-only behaviour (a missing choice fails closed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_target_ranking: Option<Vec<ObjectId>>,
     /// How many times each source object's counted ability (Harvestrite Host's) has started
     /// resolving this turn; cleared at end of turn.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -879,6 +885,7 @@ impl GameState {
             mode_choices: Vec::new(),
             repeat_search_choices: Vec::new(),
             trigger_target_choices: Vec::new(),
+            trigger_target_ranking: None,
             ability_resolutions_this_turn: BTreeMap::new(),
             attacking: Vec::new(),
             blocking: Vec::new(),
@@ -2052,7 +2059,9 @@ impl GameState {
         // Caretaker's Talent's "whenever one or more tokens you control enter ... only once each
         // turn": once per batch, if any entered permanent is a token its controller controls,
         // and at most once each turn per source object. Panharmonicon's additional trigger
-        // against the once-each-turn limit is not modeled and fails closed.
+        // counts against the once-each-turn limit, so the ability still triggers once (XMage
+        // `TriggeredAbilities.checkTrigger`: `numTriggers = min(remaining limit, number of
+        // triggers)`; Caretaker's Talent with Panharmonicon, slice 34).
         for watcher in &battlefield {
             let Some(definition) = self.definitions.get(watcher).cloned() else {
                 continue;
@@ -2082,10 +2091,6 @@ impl GameState {
                 let entered_object = self.game.object(*card).map_err(EngineError::Game)?;
                 if entered_object.controller.get() as usize != controller {
                     continue;
-                }
-                let entered_id = self.legacy_object_id(*card)?;
-                if self.additional_entry_triggers(controller, entered_id)? > 0 {
-                    return Err(EngineError::UnsupportedTriggerLimit);
                 }
                 triggered = true;
             }
@@ -6296,6 +6301,14 @@ impl GameState {
             }
             Cost::TapPermanents { .. } => {
                 for id in selected {
+                    // The tapped permanent's game object is tapped too (CR 701.26a): the
+                    // permanent view is rebuilt from it, so tapping only the view untapped
+                    // it again at the next sync (Baylen's tap-tokens costs, slice 34).
+                    if let Some(card) = self.registered_card_on_battlefield(*id)
+                        && !self.game.tap(card).map_err(EngineError::Game)?
+                    {
+                        return Err(EngineError::UnsupportedCost);
+                    }
                     self.permanents
                         .get_mut(id)
                         .ok_or(EngineError::UnknownPermanent)?
@@ -6492,11 +6505,34 @@ impl GameState {
         controller: PlayerId,
         source_id: ObjectId,
     ) -> Result<bool, EngineError> {
-        if self.trigger_target_choices.is_empty() {
-            return Err(EngineError::MissingTarget);
-        }
-        let targets = self.trigger_target_choices.remove(0);
         let source_colors = self.object_colors(source_id);
+        let targets = if !self.trigger_target_choices.is_empty() {
+            self.trigger_target_choices.remove(0)
+        } else if let Some(ranking) = &self.trigger_target_ranking {
+            // The standing ranking (P48): its first legal permanent, then the first legal
+            // permanent by object id; none legal is the empty choice (the trigger is removed).
+            let [spec] = ability.targets.as_slice() else {
+                return Err(EngineError::UnsupportedTarget);
+            };
+            let ordered: Vec<ObjectId> = ranking
+                .iter()
+                .copied()
+                .chain(self.permanents.keys().copied())
+                .collect();
+            ordered
+                .into_iter()
+                .find(|candidate| {
+                    self.permanents.contains_key(candidate)
+                        && self.validate_target(spec, controller, *candidate).is_ok()
+                        && self
+                            .validate_target_protection(&source_colors, &[*candidate])
+                            .is_ok()
+                })
+                .into_iter()
+                .collect()
+        } else {
+            return Err(EngineError::MissingTarget);
+        };
         if targets.is_empty() {
             let [spec] = ability.targets.as_slice() else {
                 return Err(EngineError::UnsupportedTarget);

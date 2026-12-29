@@ -984,3 +984,95 @@ fn mole_module_and_trickery_flip_on_the_verified_engine() {
         "Trickery never flipped"
     );
 }
+
+/// Slice 34 (Baylen): ranked trigger targets (Harvestrite Host, Caretaker's Talent), Warren
+/// Warleader's attack mode, Skullclamp kills, Class level-ups, Halo Fountain and For the
+/// Common Good on the verified engine.
+#[test]
+fn baylen_last_families_on_the_verified_engine() {
+    let cards = [
+        compiled_card("baylen.compile.json", "Warren Warleader"),
+        compiled_card("baylen.compile.json", "Harvestrite Host"),
+        compiled_card("baylen.compile.json", "Skullclamp"),
+        compiled_card("baylen.compile.json", "Caretaker's Talent"),
+        compiled_card("baylen.compile.json", "Halo Fountain"),
+        compiled_card("baylen.compile.json", "For the Common Good"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    let planners = family_games(Some((plains, 2)), &cards, 3);
+    let sum = |field: fn(&Planner) -> u32| planners.iter().map(field).sum::<u32>();
+    assert!(
+        sum(|planner| planner.warleader_modes[0] + planner.warleader_modes[1]) > 0,
+        "Warren Warleader's attack trigger never resolved"
+    );
+    assert!(sum(|planner| planner.level_ups) > 0, "no Class level-up");
+    assert!(
+        sum(|planner| planner.clamp_kills) > 0,
+        "Skullclamp never killed a token"
+    );
+    assert!(
+        sum(|planner| planner.x_token_casts) > 0,
+        "For the Common Good never cast"
+    );
+}
+
+/// Slice 34 engine fix: a "tap N untapped tokens" cost taps the tokens' game objects, so they
+/// stay tapped after the next sync. Before the fix Baylen's pump re-tapped the same tokens
+/// until the main phase hit `ACTION_LIMIT`.
+#[test]
+fn baylen_tapped_tokens_stay_tapped_on_the_verified_engine() {
+    let baylen = compiled_card("baylen.compile.json", "Baylen, the Haymaker");
+    let makers = [
+        compiled_card("baylen.compile.json", "Secure the Wastes"),
+        compiled_card("baylen.compile.json", "Hare Apparent"),
+        compiled_card("baylen.compile.json", "Farmer Cotton"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    // Baylen costs {R}{G}{W}: the Forests are joined by Plains and (from Bello's deck; the
+    // Baylen deck has no basic Mountain) Mountains.
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let mut deck = vanilla_deck();
+    deck[0] = baylen;
+    for (index, card) in deck.iter_mut().skip(1).take(40).step_by(2).enumerate() {
+        *card = if index % 2 == 0 {
+            plains.clone()
+        } else {
+            mountain.clone()
+        };
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(2).enumerate() {
+        *card = makers[index % makers.len()].clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut pumps = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(20).unwrap();
+        let used = planner
+            .policy_activations
+            .get("Baylen, the Haymaker (Pump)")
+            .copied()
+            .unwrap_or(0);
+        // At most one pump per four tokens a turn; never the action limit.
+        assert!(used < 20 * 10, "seed {seed}: {used} pumps");
+        pumps += used;
+    }
+    assert!(pumps > 0, "Baylen never pumped");
+}
+
+/// Slice 34: Caretaker's Talent's once-each-turn token draw with Panharmonicon out triggers
+/// once (XMage caps the additional trigger at the limit). Before, the engine failed closed
+/// (`UnsupportedTriggerLimit`, Baylen seeds 15 and 19).
+#[test]
+fn panharmonicon_with_caretakers_talent_triggers_once_on_the_verified_engine() {
+    let cards = [
+        compiled_card("baylen.compile.json", "Panharmonicon"),
+        compiled_card("baylen.compile.json", "Caretaker's Talent"),
+        compiled_card("baylen.compile.json", "Hare Apparent"),
+        compiled_card("baylen.compile.json", "Secure the Wastes"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    let planners = family_games(Some((plains, 2)), &cards, 1);
+    assert!(planners.iter().any(|planner| planner.turns_played > 0));
+}

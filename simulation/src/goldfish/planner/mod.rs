@@ -24,6 +24,7 @@
 
 mod activations;
 mod assault;
+mod baylen;
 mod choices;
 pub mod coverage;
 mod cube;
@@ -320,6 +321,13 @@ pub(super) struct Planner {
     pub(super) x_token_x_total: u32,
     /// Chord of Calling casts this game (`finale::cast_chord`).
     pub(super) chord_casts: u32,
+    /// Warren Warleader modes chosen this game: [token, pump] (`baylen`, P49).
+    pub(super) warleader_modes: [u32; 2],
+    /// Skullclamp kills this game (P50) and Class level-ups (P51).
+    pub(super) clamp_kills: u32,
+    pub(super) level_ups: u32,
+    /// The deck has a targeted trigger answered by the standing ranking (P48).
+    ranked_triggers: bool,
 }
 
 impl Planner {
@@ -387,6 +395,11 @@ impl Planner {
         } else {
             None
         };
+        let ranked_triggers = deck.iter().any(|definition| {
+            definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Triggered && baylen::ranked_trigger(ability)
+            })
+        });
         Ok(Self {
             state,
             commander,
@@ -411,6 +424,10 @@ impl Planner {
             x_token_casts: 0,
             x_token_x_total: 0,
             chord_casts: 0,
+            warleader_modes: [0; 2],
+            clamp_kills: 0,
+            level_ups: 0,
+            ranked_triggers,
         })
     }
 
@@ -692,7 +709,11 @@ impl Planner {
                 || self.cast_x_token_card()?
                 || self.cast_last_resort()?
                 || self.activate_policy_ability()?
+                || self.cast_common_good()?
+                || self.activate_level_up()?
+                || self.activate_clamp()?
                 || self.activate_equip()?
+                || self.activate_fountain()?
                 || self.activate_tap_tokens()?
                 || self.cast_trickery_flip()?
                 || self.activate_haste_for_lethal()?
@@ -1383,6 +1404,9 @@ impl Planner {
             };
             // P46: any permanent entering on this resolution that asks for a creature type
             // finds the answer queued.
+            if self.ranked_triggers {
+                self.refresh_trigger_ranking()?;
+            }
             if let Some(answer) = &self.type_answer
                 && self.state.creature_type_choices.is_empty()
             {
@@ -1829,15 +1853,48 @@ impl Planner {
         }
         let attackers: Vec<engine::ObjectId> =
             candidates.iter().map(|candidate| candidate.3).collect();
+        // P49: Warren Warleader's mode, queued before its trigger goes on the stack.
+        let attack_modes = self.queue_attack_modes(attackers.len())?;
+        if attack_modes > 0 {
+            self.entry_mode_queued = false;
+        }
+        if self.ranked_triggers {
+            self.refresh_trigger_ranking()?;
+        }
         self.state
             .attackers_declared(&attackers)
             .map_err(|error| anyhow!("declare attackers: {error:?}"))?;
-        if let Some(turn) = self.metrics.current() {
-            turn.attackers += attackers.len() as u32;
+        if attack_modes > 0 {
+            self.state.mode_choices.clear();
         }
         self.resolve_stack()?;
         if self.over() {
             return Ok(());
+        }
+        // Creatures put onto the battlefield attacking (Warren Warleader's Rabbits, CR 508.4)
+        // join the assignment after the declared ones, largest first.
+        let sources = self.state.registered_sources();
+        let mut extra = Vec::new();
+        for id in &self.state.attacking {
+            if candidates.iter().any(|candidate| candidate.3 == *id) {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, *id)
+                .map_err(engine_error)?;
+            extra.push((
+                characteristics.power,
+                false,
+                characteristics.first_strike || characteristics.double_strike,
+                *id,
+            ));
+        }
+        drop(sources);
+        extra.sort_by_key(|candidate| (std::cmp::Reverse(candidate.0), candidate.3));
+        candidates.extend(extra);
+        if let Some(turn) = self.metrics.current() {
+            turn.attackers += candidates.len() as u32;
         }
         // Defenders: the opponent with the least unassigned life gets the next attacker.
         let mut left: BTreeMap<usize, i32> = living

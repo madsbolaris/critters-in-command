@@ -42,6 +42,10 @@ impl Planner {
             let Some(index) = definition.abilities.iter().position(is_equip) else {
                 continue;
             };
+            // Skullclamp is equipped only to kill a token (`baylen::activate_clamp`, P50).
+            if super::baylen::is_clamp(&definition) {
+                continue;
+            }
             let Some(target) = self.equip_target(card, precombat)? else {
                 continue;
             };

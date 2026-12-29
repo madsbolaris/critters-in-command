@@ -280,7 +280,11 @@ pub(super) fn castable_spell(definition: &CardDefinition) -> bool {
 fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
     // Jeska's Will: its exile mode only (P29), cast by `Planner::cast_last_resort`.
     // Tibalt's Trickery: only its own fodder flip (P41), `Planner::cast_trickery_flip`.
-    if crate::ir::is_jeskas_will_card(definition) || super::trickery::is_trickery(definition) {
+    // For the Common Good: X and target chosen by its own policy (`baylen`, P53).
+    if crate::ir::is_jeskas_will_card(definition)
+        || super::trickery::is_trickery(definition)
+        || super::baylen::is_common_good(definition)
+    {
         return None;
     }
     if definition.mana_cost.is_empty() {
@@ -372,6 +376,7 @@ pub(super) fn is_deferred_spell(definition: &CardDefinition) -> bool {
         || super::xtokens::is_x_token_spell(definition)
         || super::finale::is_chord(definition)
         || super::trickery::is_trickery(definition)
+        || super::baylen::is_common_good(definition)
 }
 
 pub(super) fn is_last_resort_spell(definition: &CardDefinition) -> bool {
@@ -477,6 +482,10 @@ fn trigger_driven(event: &TriggerEvent) -> bool {
             | TriggerEvent::SagaChapter { .. }
             // Raised by `activate` for a non-mana ability (Rings of Brighthearth, P37).
             | TriggerEvent::YouActivateNonManaAbility
+            // Raised by the engine's dies pass for an equipped creature (Skullclamp, P50).
+            | TriggerEvent::EquippedCreatureDies
+            // Raised by `GainClassLevel` as it resolves (Caretaker's Talent, P51).
+            | TriggerEvent::SourceBecomesClassLevel(_)
     )
 }
 
@@ -517,11 +526,19 @@ fn ability_gap(ability: &Ability) -> Option<String> {
                 return Some(format!("trigger event not driven: {event:?}"));
             }
             if !ability.targets.is_empty() {
+                // Answered by the planner's standing target ranking (P48).
+                if super::baylen::ranked_trigger(ability) {
+                    return resolution_gap(&ability.effects);
+                }
                 return Some("targeted trigger: target choice not driven".into());
             }
             if let [Effect::Modal { modes }] = ability.effects.as_slice() {
                 // Modal self-entry triggers: the planner queues the mode before the cast
                 // (`modal_entry_mode`, shortcut audit P14). Other modal triggers fail closed.
+                // Warren Warleader: the mode is queued at the declaration (P49).
+                if super::baylen::attack_modal_trigger(ability) {
+                    return None;
+                }
                 if *event != TriggerEvent::EntersBattlefield {
                     return Some(format!(
                         "modal trigger on {event:?}: mode choice not driven"
@@ -545,6 +562,8 @@ fn ability_gap(ability: &Ability) -> Option<String> {
                 || super::haste::is_haste_grant(ability)
                 || super::saga::is_mana_token_maker(ability)
                 || super::equip::is_equip(ability)
+                || super::baylen::is_level_up(ability)
+                || super::baylen::untap_count(ability).is_some()
             {
                 return resolution_gap(&ability.effects);
             }

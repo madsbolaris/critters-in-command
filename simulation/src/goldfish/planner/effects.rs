@@ -120,7 +120,22 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::DrawCardsPerSourceCounter { .. }
         // Mystic Forge's exile of the top card (P31).
         | Effect::ExileTopCardsOfLibrary { .. }
-        | Effect::WinGame => ChoiceKind::None,
+        | Effect::WinGame
+        // Slice 34 (Baylen), reviewed against the engine: the trigger's target is chosen as
+        // it goes on the stack (the standing ranking, P48); Harvestrite Host's draw counts
+        // its own resolutions; a Class level-up and its level trigger; Warren Warleader's
+        // modes (tokens enter tapped and attacking, the boosted set is fixed on resolution);
+        // For the Common Good's effects, resolved together with its X and the target chosen
+        // on cast (P53).
+        | Effect::BoostTarget { .. }
+        | Effect::DrawCardsIfAbilityResolvedTimesThisTurn { .. }
+        | Effect::CreateTokenCopyOfTarget
+        | Effect::GainClassLevel { .. }
+        | Effect::CreateTokensTappedAndAttacking { .. }
+        | Effect::BoostAttackingCreaturesYouControlUntilEndOfTurn { .. }
+        | Effect::CreateXTokenCopiesOfTarget
+        | Effect::ControlledTokensGainIndestructibleUntilYourNextTurn
+        | Effect::GainLifePerControlledToken => ChoiceKind::None,
         // Damage to a fixed player (controller, each opponent, the active player); a target
         // player would need a choice.
         Effect::DealDamage { player, .. } if *player != AffectedPlayer::TargetPlayer => {
