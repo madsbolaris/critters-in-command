@@ -439,3 +439,20 @@ Gates (slice 34): fmt, clippy -D warnings, cargo test (817 lib + all suites), ad
 repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100);
 old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus). No card
 definition changed, so no live XMage run.
+
+## Slice 35: parallel seeds and the per-seed game log (Dec 29, 2026)
+
+`benchmark-planner` and `planner-failures` now play seeds on worker threads (`CIC_THREADS`,
+default the available parallelism) and sort the outcomes back into seed order, so every
+result, hash and metric is identical to a serial run (verified: 40 Bello games, 1 vs 4
+threads, hash `e5018d85`, identical per-seed log and JSON apart from timings). `CIC_GAME_LOG=path`
+writes one `seed<TAB>outcome<TAB>own_turns` line per game, the same format as the old
+runtime's, for the paired before/after comparison. Diagnostics only; no game changes.
+
+First paired look (40 seeds, not a published number): Bello on the planner won in 9.3 own
+turns on average against 8.36 on the old runtime, +1.18 turns paired (95% CI +0.79 to
++1.56). Traced in slice 36 (policy, not rules): see below.
+
+Gates (slice 35): fmt, clippy -D warnings, cargo test (817 lib + all suites), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100);
+old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).

@@ -141,17 +141,25 @@ pub fn benchmark_planner(
     let mut hasher = Sha256::new();
     let mut results = Vec::with_capacity(games);
     let mut game_metrics = Vec::with_capacity(games);
-    for game_number in 0..games {
-        let game_started = Instant::now();
-        let seed = game_number as u64 + 1;
-        let (result, metrics) = simulate(&definitions, commander_index, seed, max_turns)
-            .with_context(|| format!("planner game seed {seed}"))?;
-        durations.push(game_started.elapsed());
+    // Paired before/after diagnostic, the same format as the old runtime's: `CIC_GAME_LOG=path`
+    // writes one `seed<TAB>outcome<TAB>own_turns` line per game (no effect on the hash).
+    let game_log_path = std::env::var("CIC_GAME_LOG").ok();
+    let mut game_log = String::new();
+    for (seed, outcome, duration) in simulate_seeds(&definitions, commander_index, games, max_turns)
+    {
+        let (result, metrics) = outcome.with_context(|| format!("planner game seed {seed}"))?;
+        if game_log_path.is_some() {
+            game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
+        }
+        durations.push(duration);
         hasher.update(serde_json::to_vec(&result)?);
         results.push(result);
         game_metrics.push(metrics);
     }
     let elapsed = started.elapsed();
+    if let Some(path) = &game_log_path {
+        fs::write(path, &game_log).with_context(|| format!("write {path}"))?;
+    }
     durations.sort_unstable();
     let aggregation = super::aggregate_results(&results)?;
     let finished: Vec<u8> = results
@@ -216,8 +224,8 @@ pub fn planner_failures(
         );
     }
     let mut by_error: BTreeMap<String, Vec<u64>> = BTreeMap::new();
-    for seed in 1..=games as u64 {
-        if let Err(error) = simulate(&definitions, commander_index, seed, max_turns) {
+    for (seed, outcome, _) in simulate_seeds(&definitions, commander_index, games, max_turns) {
+        if let Err(error) = outcome {
             by_error.entry(format!("{error:#}")).or_default().push(seed);
         }
     }
@@ -240,6 +248,57 @@ pub fn coverage_of_compiled_deck(
     let definitions = super::expand_deck(&deck)?;
     let commander_index = super::resolve_commander_index(&deck, commander_name)?;
     Ok(coverage::coverage(&definitions, commander_index))
+}
+
+type SeedOutcome = (u64, Result<(GoldfishResult, GameMetrics)>, Duration);
+
+/// Seeds 1..=games, each a pure function of (deck, seed), played on worker threads
+/// (`CIC_THREADS`, default the available parallelism) and returned in seed order, so every
+/// result, hash and metric is identical to a serial run; only the wall clock changes.
+fn simulate_seeds(
+    definitions: &[CardDefinition],
+    commander_index: usize,
+    games: usize,
+    max_turns: u8,
+) -> Vec<SeedOutcome> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let threads = std::env::var("CIC_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+        })
+        .clamp(1, games.max(1));
+    let next = AtomicUsize::new(0);
+    let mut outcomes: Vec<SeedOutcome> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut local = Vec::new();
+                    loop {
+                        let game_number = next.fetch_add(1, Ordering::Relaxed);
+                        if game_number >= games {
+                            break;
+                        }
+                        let seed = game_number as u64 + 1;
+                        let started = Instant::now();
+                        let outcome = simulate(definitions, commander_index, seed, max_turns);
+                        local.push((seed, outcome, started.elapsed()));
+                    }
+                    local
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| match worker.join() {
+                Ok(local) => local,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
+            .collect()
+    });
+    outcomes.sort_unstable_by_key(|(seed, _, _)| *seed);
+    outcomes
 }
 
 fn percentile(values: &[Duration], percentile: usize) -> Duration {
