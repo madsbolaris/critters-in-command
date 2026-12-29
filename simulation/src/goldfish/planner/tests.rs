@@ -495,3 +495,64 @@ fn aura_ramp_is_cast_on_a_land_and_its_mana_is_used() {
     }
     assert!(attached > 0, "no Aura ramp card was cast in 10 games");
 }
+
+/// Slice 7 on the engine: the policy activations of the old runtime (Voltaic Key's untap,
+/// Quicksilver Amulet's put-from-hand, Hammer of Purphoros' land-for-a-Golem) are chosen by
+/// the planner and paid, targeted and resolved by the verified engine.
+#[test]
+fn policy_activations_are_paid_and_resolved_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        bello
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let mut deck = vanilla_deck();
+    let cards = [
+        named("Voltaic Key"),
+        named("Quicksilver Amulet"),
+        named("Hammer of Purphoros"),
+        named("Trading Post"),
+    ];
+    for (slot, card) in deck.iter_mut().skip(41).step_by(3).enumerate() {
+        *card = cards[slot % cards.len()].clone();
+    }
+    // Hammer of Purphoros' Golem costs {2}{R}: a quarter of the lands are Mountains.
+    for card in deck.iter_mut().skip(1).take(40).step_by(4) {
+        *card = named("Mountain");
+    }
+    // Big creatures the Amulet can put in before they are castable.
+    for card in deck.iter_mut().skip(42).step_by(3) {
+        *card = creature(
+            "Wurm",
+            vec![ManaSymbol::Generic(6), ManaSymbol::Green],
+            7,
+            false,
+        );
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut used = std::collections::BTreeMap::<String, u32>::new();
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        for (name, count) in &planner.policy_activations {
+            *used.entry(name.clone()).or_default() += count;
+        }
+    }
+    for name in ["Quicksilver Amulet", "Hammer of Purphoros"] {
+        assert!(
+            used.get(name).copied().unwrap_or(0) > 0,
+            "{name} never activated: {used:?}"
+        );
+    }
+}

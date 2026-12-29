@@ -207,3 +207,26 @@ Unit tests: `modal_faces_modal_entry_and_look_pick_resolve_on_the_verified_engin
 |---|---:|---:|---:|
 | Bello (92) | 42 + 19 | 47 + 20 | 25 |
 | Baylen (86) | 42 + 3 | 44 + 3 | 39 |
+
+## 7. Coverage slice 7: policy activations
+
+The tutor pass (P13) is now `activate_policy_ability`. It tries each policy activation of
+the player's permanents, in battlefield and ability order, once nothing more can be cast. The
+choices are the old runtime's (shortcut audit P18):
+
+- **Voltaic Key**: untaps the best own mana permanent, only while a castable card is waiting
+  for mana.
+- **Quicksilver Amulet**: puts the most expensive creature card that can't be paid for now.
+  The engine resolves the put-from-hand with the planner's pick (`forced_search`).
+- **Trading Post, Hammer of Purphoros**: costed modes with the old guards (life floor 10, at
+  least six lands kept, only expendable tokens sacrificed, a castable artifact returned).
+  The discard and sacrifice choices are made before paying and kept out of the mana plan.
+
+The planner also counts policy activations per card (`Planner::policy_activations`).
+
+Unit test: `policy_activations_are_paid_and_resolved_on_the_verified_engine`.
+
+| Deck | Slice 6 supported + held | Slice 7 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 47 + 20 | 51 + 20 | 21 |
+| Baylen (86) | 44 + 3 | 44 + 3 | 39 |

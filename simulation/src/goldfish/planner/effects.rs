@@ -39,6 +39,10 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::PlayerDrawsCards { .. }
         | Effect::CreateToken { .. }
         | Effect::UntapSource
+        // Targeted effects whose target is chosen on activation (Voltaic Key, Trading Post);
+        // every other targeted ability is refused by coverage before it gets here.
+        | Effect::UntapTarget
+        | Effect::ReturnFromGraveyardToHandTarget
         | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::UntapAllControlledCreatures

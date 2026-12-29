@@ -237,6 +237,8 @@ pub(super) struct Planner {
     /// The card the next library search selects (`activations`: a tutor activation chose
     /// its card before paying), overriding `search_choice`.
     forced_search: Option<CardInstanceId>,
+    /// Policy activations made this game, by card name (`activate_policy_ability`).
+    pub(super) policy_activations: std::collections::BTreeMap<String, u32>,
 }
 
 impl Planner {
@@ -299,6 +301,7 @@ impl Planner {
             },
             commander_colors,
             forced_search: None,
+            policy_activations: std::collections::BTreeMap::new(),
         })
     }
 
@@ -491,7 +494,7 @@ impl Planner {
                 || self.activate_fetch()?
                 || self.cast_next()?
                 || self.cast_last_resort()?
-                || self.activate_idle_tutor()?
+                || self.activate_policy_ability()?
             {
                 continue;
             }
@@ -1118,6 +1121,14 @@ impl Planner {
             let mut searches = Vec::new();
             let mut look_pick = None;
             for effect in &resolving {
+                // A put-from-hand resolves only with the policy activation's pick
+                // (`activations::put_from_hand_target`); otherwise it fails closed below.
+                if matches!(effect, Effect::PutFromHandOntoBattlefield { .. })
+                    && self.forced_search.is_some()
+                {
+                    searches.push(effect.clone());
+                    continue;
+                }
                 match effects::resolution_choice(effect) {
                     ChoiceKind::None => {}
                     ChoiceKind::Search => searches.push(effect.clone()),

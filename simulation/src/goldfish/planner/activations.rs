@@ -21,8 +21,112 @@
 use anyhow::{Result, anyhow};
 
 use super::{CardType, ME, Planner, coverage, engine_error, mana, mana_value, player_id};
+use crate::engine::ObjectId;
 use crate::game::{self, CardInstanceId};
-use crate::ir::{Ability, AbilityKind, CardDefinition, Condition, Cost, Effect, ManaSymbol};
+use crate::ir::{
+    Ability, AbilityKind, AffectedPlayer, CardDefinition, Condition, Cost, Effect, ManaSymbol,
+    PermanentFilter, Supertype,
+};
+
+/// Life the planner keeps after paying life for a token (old runtime `TOKEN_LIFE_FLOOR`).
+const TOKEN_LIFE_FLOOR: i32 = 10;
+/// Lands kept after sacrificing one for a token, at least (old runtime `SPARE_LAND_FLOOR`).
+const SPARE_LAND_FLOOR: usize = 6;
+
+/// `{mana}, {T}, <discard | pay life | sacrifice>: <effect>` activations (old runtime
+/// `CostedMode`: Trading Post, Hammer of Purphoros).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Costed {
+    DiscardForLife,
+    CreateToken,
+    SacrificeForReturn,
+    SacrificeForDraw,
+}
+
+/// The policy activations (shortcut audit P13, P18), all tried in one battlefield-order pass
+/// once nothing more can be cast (old runtime `activate_next_ability`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Policy {
+    Tutor(Tutor),
+    /// Voltaic Key: `{1}, {T}: untap target artifact`.
+    Untap,
+    /// Quicksilver Amulet, Monster Manual: `{N}, {T}: you may put a creature card from your
+    /// hand onto the battlefield`.
+    PutFromHand,
+    Costed(Costed),
+}
+
+/// What a policy activation will do: the cost selection (discard, sacrifice), the target,
+/// the card its resolution picks, and whether a land is sacrificed after paying the mana.
+#[derive(Clone, Debug, Default)]
+struct Choice {
+    selected: Vec<CardInstanceId>,
+    targets: Vec<CardInstanceId>,
+    pick: Option<CardInstanceId>,
+    land_after_paying: Option<PermanentFilter>,
+}
+
+/// The policy shape of an activated ability, if it has one.
+pub(super) fn policy_kind(ability: &Ability) -> Option<Policy> {
+    if let Some(tutor) = tutor_kind(ability) {
+        return Some(Policy::Tutor(tutor));
+    }
+    if ability.kind != AbilityKind::Activated
+        || ability.activation_condition.is_some()
+        || !cost_has(&ability.cost, &|cost| *cost == Cost::TapSource)
+    {
+        return None;
+    }
+    let extras = cost_extras(&ability.cost);
+    match (
+        ability.effects.as_slice(),
+        extras.as_slice(),
+        ability.targets.len(),
+    ) {
+        ([Effect::UntapTarget], [], 1) => Some(Policy::Untap),
+        (
+            [
+                Effect::PutFromHandOntoBattlefield {
+                    optional: true,
+                    tapped: false,
+                    maximum: Some(1),
+                    ..
+                },
+            ],
+            [],
+            0,
+        ) => Some(Policy::PutFromHand),
+        (
+            [
+                Effect::ChangeLife {
+                    player: AffectedPlayer::Controller,
+                    ..
+                },
+            ],
+            [Cost::Discard { count: 1, .. }],
+            0,
+        ) => Some(Policy::Costed(Costed::DiscardForLife)),
+        ([Effect::CreateToken { .. }], [Cost::PayLife(_) | Cost::SacrificeTarget { .. }], 0) => {
+            Some(Policy::Costed(Costed::CreateToken))
+        }
+        ([Effect::ReturnFromGraveyardToHandTarget], [Cost::SacrificeTarget { .. }], 1) => {
+            Some(Policy::Costed(Costed::SacrificeForReturn))
+        }
+        ([Effect::DrawCards { .. }], [Cost::SacrificeTarget { .. }], 0) => {
+            Some(Policy::Costed(Costed::SacrificeForDraw))
+        }
+        _ => None,
+    }
+}
+
+/// The parts of an activation cost other than mana and `{T}`.
+fn cost_extras(cost: &Cost) -> Vec<&Cost> {
+    match cost {
+        Cost::Composite(costs) => costs.iter().flat_map(cost_extras).collect(),
+        Cost::Mana(_) | Cost::TapSource => Vec::new(),
+        other => vec![other],
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tutor {
@@ -105,9 +209,10 @@ fn castable(definition: &CardDefinition) -> bool {
 }
 
 impl Planner {
-    /// Try each tutor activation of the player's permanents in battlefield order; the first
-    /// one with a target that the other mana sources can pay for is activated and resolved.
-    pub(super) fn activate_idle_tutor(&mut self) -> Result<bool> {
+    /// Try each policy activation of the player's permanents in battlefield and ability order;
+    /// the first one the policy accepts and the other mana sources can pay for is activated
+    /// and resolved (old runtime `activate_next_ability`).
+    pub(super) fn activate_policy_ability(&mut self) -> Result<bool> {
         for card in self.state.game.cards_in(game::Zone::Battlefield).to_vec() {
             if self
                 .state
@@ -124,10 +229,10 @@ impl Planner {
                 .effective_definition(card)
                 .map_err(engine_error)?;
             for (index, ability) in definition.abilities.iter().enumerate() {
-                let Some(kind) = tutor_kind(ability) else {
+                let Some(policy) = policy_kind(ability) else {
                     continue;
                 };
-                let Some(target) = self.tutor_target(kind, card, ability)? else {
+                let Some(mut choice) = self.policy_choice(policy, card, index, &definition)? else {
                     continue;
                 };
                 let Some(need) = mana::Need::from_symbols(&cost_mana(&ability.cost), 0) else {
@@ -135,7 +240,13 @@ impl Planner {
                 };
                 let groups: Vec<Vec<mana::ManaOption>> = mana::options(&self.state)
                     .into_iter()
-                    .filter(|group| group.first().is_none_or(|option| option.source != card))
+                    .filter(|group| {
+                        group.first().is_none_or(|option| {
+                            option.source != card
+                                && !choice.selected.contains(&option.source)
+                                && !choice.targets.contains(&option.source)
+                        })
+                    })
                     .collect();
                 let pool = mana::pool_units(&self.state);
                 let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
@@ -151,10 +262,20 @@ impl Planner {
                 if self.over() {
                     return Ok(true);
                 }
+                if let Some(filter) = choice.land_after_paying.take() {
+                    let Some(land) = self.spare_land(card, &filter)? else {
+                        self.state = saved;
+                        self.metrics = saved_metrics;
+                        continue;
+                    };
+                    choice.selected.push(land);
+                }
                 let id = self.state.legacy_object_id(card).map_err(engine_error)?;
+                let selected = self.object_ids(&choice.selected)?;
+                let targets = self.object_ids(&choice.targets)?;
                 if self
                     .state
-                    .activate(&definition, index, ME, id, &[], &[], None)
+                    .activate(&definition, index, ME, id, &selected, &targets, None)
                     .is_err()
                 {
                     self.state = saved;
@@ -164,14 +285,400 @@ impl Planner {
                 if let Some(turn) = self.metrics.current() {
                     turn.mana_produced += produced;
                 }
-                self.forced_search = Some(target);
+                self.forced_search = choice.pick;
                 let resolved = self.resolve_stack();
                 self.forced_search = None;
                 resolved?;
+                *self
+                    .policy_activations
+                    .entry(definition.name.clone())
+                    .or_default() += 1;
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// The policy's decision for one activation, or `None` to decline (nothing is paid).
+    fn policy_choice(
+        &self,
+        policy: Policy,
+        source: CardInstanceId,
+        index: usize,
+        definition: &CardDefinition,
+    ) -> Result<Option<Choice>> {
+        let ability = &definition.abilities[index];
+        Ok(match policy {
+            Policy::Tutor(kind) => self
+                .tutor_target(kind, source, ability)?
+                .map(|card| Choice {
+                    pick: Some(card),
+                    ..Choice::default()
+                }),
+            Policy::Untap => {
+                if !self.castable_waiting_for_mana()? {
+                    return Ok(None);
+                }
+                self.untap_target(source, ability)?.map(|card| Choice {
+                    targets: vec![card],
+                    ..Choice::default()
+                })
+            }
+            Policy::PutFromHand => self.put_from_hand_target(ability)?.map(|card| Choice {
+                pick: Some(card),
+                ..Choice::default()
+            }),
+            Policy::Costed(mode) => self.costed_choice(mode, source, index, definition)?,
+        })
+    }
+
+    /// Old runtime `choose_costed_activation` (P18), per mode:
+    /// discard-for-life only postcombat with more than seven cards in hand (the first card,
+    /// one cleanup would discard anyway); a token for life only while life stays above
+    /// `TOKEN_LIFE_FLOOR` and no other costed ability of the source would activate; a token
+    /// for a land only if a land is spare (`spare_land`, chosen after paying); any other
+    /// sacrifice only an expendable token; return only a castable artifact card (highest
+    /// mana value, lowest id); draw only with a nonempty library.
+    fn costed_choice(
+        &self,
+        mode: Costed,
+        source: CardInstanceId,
+        index: usize,
+        definition: &CardDefinition,
+    ) -> Result<Option<Choice>> {
+        let ability = &definition.abilities[index];
+        let extras = cost_extras(&ability.cost);
+        let Some(extra) = extras.first() else {
+            return Ok(None);
+        };
+        let mut choice = Choice::default();
+        match extra {
+            Cost::Discard { .. } => {
+                let hand = self.hand();
+                if self.state.game.turn.phase != game::Phase::PostcombatMain
+                    || hand.len() <= super::MAX_HAND_SIZE
+                {
+                    return Ok(None);
+                }
+                let Some(card) = hand.into_iter().find(|card| *card != self.commander) else {
+                    return Ok(None);
+                };
+                choice.selected.push(card);
+            }
+            Cost::PayLife(amount) => {
+                if self.state.players[ME].life - i32::from(*amount) <= TOKEN_LIFE_FLOOR {
+                    return Ok(None);
+                }
+            }
+            Cost::SacrificeTarget { filter } => {
+                if filter.card_types == [CardType::Land] && mode == Costed::CreateToken {
+                    if self.spare_land(source, filter)?.is_none() {
+                        return Ok(None);
+                    }
+                    choice.land_after_paying = Some(filter.clone());
+                } else {
+                    let Some(victim) = self.expendable_token(source, filter)? else {
+                        return Ok(None);
+                    };
+                    choice.selected.push(victim);
+                }
+            }
+            _ => return Ok(None),
+        }
+        match mode {
+            Costed::DiscardForLife => {}
+            Costed::CreateToken => {
+                if matches!(extra, Cost::PayLife(_)) {
+                    for (other_index, other) in definition.abilities.iter().enumerate() {
+                        let Some(Policy::Costed(other_mode)) = policy_kind(other) else {
+                            continue;
+                        };
+                        if other_index != index
+                            && other_mode != Costed::CreateToken
+                            && self
+                                .costed_choice(other_mode, source, other_index, definition)?
+                                .is_some()
+                        {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+            Costed::SacrificeForReturn => {
+                let Some(target) = self.graveyard_return_target()? else {
+                    return Ok(None);
+                };
+                choice.targets.push(target);
+            }
+            Costed::SacrificeForDraw => {
+                if self
+                    .state
+                    .game
+                    .cards_in(game::Zone::Library(player_id(ME)))
+                    .is_empty()
+                {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(choice))
+    }
+
+    /// The castable artifact card in the graveyard with the highest mana value, lowest id
+    /// first (old runtime `graveyard_return_target`; Trading Post's target filter).
+    fn graveyard_return_target(&self) -> Result<Option<CardInstanceId>> {
+        let mut graveyard = self
+            .state
+            .game
+            .cards_in(game::Zone::Graveyard(player_id(ME)))
+            .to_vec();
+        graveyard.sort_unstable();
+        let mut best: Option<(u32, CardInstanceId)> = None;
+        for card in graveyard {
+            let definition = self.definition(card)?;
+            if !castable(definition) || !definition.card_types.contains(&CardType::Artifact) {
+                continue;
+            }
+            let value = mana_value(&definition.mana_cost);
+            if best.is_none_or(|(best_value, _)| value > best_value) {
+                best = Some((value, card));
+            }
+        }
+        Ok(best.map(|(_, card)| card))
+    }
+
+    /// The player's battlefield permanents, with their engine ids, in battlefield order.
+    fn own_permanents(&self) -> Vec<(CardInstanceId, ObjectId)> {
+        self.state
+            .game
+            .cards_in(game::Zone::Battlefield)
+            .iter()
+            .filter_map(|card| {
+                let id = *self.state.registered_permanents.get(card)?;
+                let permanent = self.state.permanents.get(&id)?;
+                (permanent.controller == ME).then_some((*card, id))
+            })
+            .collect()
+    }
+
+    /// Engine object ids of `cards` (battlefield permanents by their permanent id, other
+    /// cards by their legacy id).
+    fn object_ids(&self, cards: &[CardInstanceId]) -> Result<Vec<ObjectId>> {
+        cards
+            .iter()
+            .map(|card| match self.state.registered_permanents.get(card) {
+                Some(id) if self.state.game.zone_of(*card) == Ok(game::Zone::Battlefield) => {
+                    Ok(*id)
+                }
+                _ => self.state.legacy_object_id(*card).map_err(engine_error),
+            })
+            .collect()
+    }
+
+    /// A token whose sacrifice costs nothing usable (old runtime `expendable_token`): a
+    /// token other than `source` with no abilities that is not a creature or has power 0 or
+    /// less, matching the sacrifice filter's card types; battlefield order.
+    fn expendable_token(
+        &self,
+        source: CardInstanceId,
+        filter: &PermanentFilter,
+    ) -> Result<Option<CardInstanceId>> {
+        let sources = self.state.registered_sources();
+        for (card, id) in self.own_permanents() {
+            let Some(permanent) = self.state.permanents.get(&id) else {
+                continue;
+            };
+            if card == source || !permanent.token || !self.definition(card)?.abilities.is_empty() {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, id)
+                .map_err(engine_error)?;
+            if !filter
+                .card_types
+                .iter()
+                .all(|kind| characteristics.card_types.contains(kind))
+            {
+                continue;
+            }
+            if !characteristics.card_types.contains(&CardType::Creature)
+                || characteristics.power <= 0
+            {
+                return Ok(Some(card));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The most mana a cast candidate (commander tax included) would cost now (old runtime
+    /// `largest_pending_cost`).
+    fn largest_pending_cost(&self) -> Result<u32> {
+        let mut largest = 0;
+        for card in self.cast_candidates(&self.state)? {
+            if let Some(need) = super::cast_need(&self.state, card)? {
+                largest = largest.max(need.total());
+            }
+        }
+        Ok(largest)
+    }
+
+    /// A land to sacrifice, if one is spare (old runtime `spare_land`): at least
+    /// `max(SPARE_LAND_FLOOR, largest_pending_cost)` lands stay; the land has only mana
+    /// abilities, is not `source` and matches the filter's card types. Tapped first, then
+    /// basic, then the lowest card id.
+    fn spare_land(
+        &self,
+        source: CardInstanceId,
+        filter: &PermanentFilter,
+    ) -> Result<Option<CardInstanceId>> {
+        let sources = self.state.registered_sources();
+        let mut lands = Vec::new();
+        for (card, id) in self.own_permanents() {
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, id)
+                .map_err(engine_error)?;
+            if characteristics.card_types.contains(&CardType::Land) {
+                lands.push((card, id, characteristics.card_types));
+            }
+        }
+        drop(sources);
+        let keep = SPARE_LAND_FLOOR.max(self.largest_pending_cost()? as usize);
+        if lands.len() <= keep {
+            return Ok(None);
+        }
+        type Rank = (bool, bool, std::cmp::Reverse<CardInstanceId>);
+        let mut best: Option<(Rank, CardInstanceId)> = None;
+        for (card, id, card_types) in lands {
+            let definition = self.definition(card)?;
+            if card == source
+                || card == self.commander
+                || definition
+                    .abilities
+                    .iter()
+                    .any(|ability| ability.kind != AbilityKind::Mana)
+                || !filter
+                    .card_types
+                    .iter()
+                    .all(|kind| card_types.contains(kind))
+            {
+                continue;
+            }
+            let tapped = self.state.permanents.get(&id).is_some_and(|p| p.tapped);
+            let key = (
+                tapped,
+                definition.supertypes.contains(&Supertype::Basic),
+                std::cmp::Reverse(card),
+            );
+            if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
+                best = Some((key, card));
+            }
+        }
+        Ok(best.map(|(_, card)| card))
+    }
+
+    /// Whether a cast candidate exists that the mana sources can't pay for now (old runtime
+    /// `castable_card_waiting_for_mana`): extra mana is only useful then.
+    fn castable_waiting_for_mana(&self) -> Result<bool> {
+        let groups = mana::options(&self.state);
+        let pool = mana::pool_units(&self.state);
+        for card in self.cast_candidates(&self.state)? {
+            let Some(need) = super::cast_need(&self.state, card)? else {
+                continue;
+            };
+            if mana::solve(&groups, &pool, &need, self.state.definitions.get(&card)).is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Voltaic Key's untap target (old runtime `ranked_untap_targets`): a tapped permanent of
+    /// the player's other than the Key, matching the target's card types, with no activated
+    /// abilities, not a summoning-sick creature without haste, whose plain `{T}` mana exceeds
+    /// the activation's mana; the most mana first, ties in battlefield order.
+    fn untap_target(
+        &self,
+        source: CardInstanceId,
+        ability: &Ability,
+    ) -> Result<Option<CardInstanceId>> {
+        let cost_total = mana_value(&cost_mana(&ability.cost));
+        let Some(spec) = ability.targets.first() else {
+            return Ok(None);
+        };
+        let sources = self.state.registered_sources();
+        let mut best: Option<(u32, CardInstanceId)> = None;
+        for (card, id) in self.own_permanents() {
+            let Some(permanent) = self.state.permanents.get(&id) else {
+                continue;
+            };
+            let definition = self
+                .state
+                .effective_definition(card)
+                .map_err(engine_error)?;
+            if card == source
+                || !permanent.tapped
+                || definition
+                    .abilities
+                    .iter()
+                    .any(|ability| ability.kind == AbilityKind::Activated)
+            {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, id)
+                .map_err(engine_error)?;
+            if !spec
+                .filter
+                .card_types
+                .iter()
+                .all(|kind| characteristics.card_types.contains(kind))
+                || (permanent.summoning_sick
+                    && characteristics.card_types.contains(&CardType::Creature)
+                    && !characteristics.haste)
+            {
+                continue;
+            }
+            let produced = plain_tap_mana(&definition);
+            if produced > cost_total && best.is_none_or(|(best_yield, _)| produced > best_yield) {
+                best = Some((produced, card));
+            }
+        }
+        Ok(best.map(|(_, card)| card))
+    }
+
+    /// The card a put-from-hand activation puts (old runtime `ranked_put_from_hand`): a
+    /// castable nonland permanent card in hand matching the filter that the mana sources
+    /// can't pay for now, highest mana value first, ties in hand order.
+    fn put_from_hand_target(&self, ability: &Ability) -> Result<Option<CardInstanceId>> {
+        let Some(Effect::PutFromHandOntoBattlefield { filter, .. }) = ability.effects.first()
+        else {
+            return Ok(None);
+        };
+        let groups = mana::options(&self.state);
+        let pool = mana::pool_units(&self.state);
+        let mut best: Option<(u32, CardInstanceId)> = None;
+        for card in self.hand() {
+            let definition = self.definition(card)?;
+            if !filter.matches(definition)
+                || definition.card_types.contains(&CardType::Land)
+                || !coverage::castable_permanent(definition)
+            {
+                continue;
+            }
+            if let Some(need) = super::cast_need(&self.state, card)?
+                && mana::solve(&groups, &pool, &need, Some(definition)).is_some()
+            {
+                continue;
+            }
+            let value = mana_value(&definition.mana_cost);
+            if best.is_none_or(|(best_value, _)| value > best_value) {
+                best = Some((value, card));
+            }
+        }
+        Ok(best.map(|(_, card)| card))
     }
 
     /// Total plain `{T}` mana (the best `{T}`-only mana ability of each permanent, tapped or

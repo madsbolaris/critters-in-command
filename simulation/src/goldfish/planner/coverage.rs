@@ -425,8 +425,21 @@ fn ability_gap(ability: &Ability) -> Option<String> {
             resolution_gap(&ability.effects)
         }
         AbilityKind::Activated => {
-            if is_fetch_ability(ability) || super::activations::tutor_kind(ability).is_some() {
+            if is_fetch_ability(ability) {
                 return resolution_gap(&ability.effects);
+            }
+            if let Some(policy) = super::activations::policy_kind(ability) {
+                // A put-from-hand resolves with the policy's pick (`activate_policy_ability`).
+                let effects: Vec<Effect> = ability
+                    .effects
+                    .iter()
+                    .filter(|effect| {
+                        !(policy == super::activations::Policy::PutFromHand
+                            && matches!(effect, Effect::PutFromHandOntoBattlefield { .. }))
+                    })
+                    .cloned()
+                    .collect();
+                return resolution_gap(&effects);
             }
             Some(format!(
                 "activated ability not used by the planner: {}",
