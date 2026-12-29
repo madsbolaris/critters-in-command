@@ -282,3 +282,54 @@ fn untargeted_ramp_sorcery_is_cast_and_resolved_on_the_verified_engine() {
     }
     assert!(spells > 0, "no Rampant Growth was cast in 10 games");
 }
+
+/// Slice 4 trigger families on the engine: City of Brass's "becomes tapped" trigger
+/// (`PermanentTapped`) and Garruk's Uprising's "creature with power 4 or greater enters"
+/// trigger (`ControlledCreatureEnters`) are raised by the engine's own actions and resolved by
+/// the planner.
+#[test]
+fn engine_raised_tap_and_enter_triggers_resolve_in_planner_games() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        bello
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let city = named("City of Brass");
+    let uprising = named("Garruk's Uprising");
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(2) {
+        *card = city.clone();
+    }
+    for card in deck.iter_mut().skip(41).step_by(4) {
+        *card = uprising.clone();
+    }
+    for (index, card) in deck.iter_mut().enumerate().skip(43).step_by(4) {
+        *card = creature(
+            &format!("Big {index}"),
+            vec![ManaSymbol::Generic(3), ManaSymbol::Green],
+            4,
+            false,
+        );
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut damaged = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        if planner.state.players[ME].life < STARTING_LIFE {
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 0, "City of Brass never dealt damage in 10 games");
+}

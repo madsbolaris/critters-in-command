@@ -9,7 +9,7 @@
 //! The match is exhaustive over a reviewed list; any new IR effect is unsupported until it is
 //! reviewed here.
 
-use crate::ir::{Effect, EntryReplacement};
+use crate::ir::{AffectedPlayer, Effect, EntryReplacement};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ChoiceKind {
@@ -39,7 +39,13 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::UntapAllControlledCreatures
+        | Effect::PutPlusOneCounterOnEnteredPermanent
         | Effect::WinGame => ChoiceKind::None,
+        // Damage to a fixed player (controller, each opponent, the active player); a target
+        // player would need a choice.
+        Effect::DealDamage { player, .. } if *player != AffectedPlayer::TargetPlayer => {
+            ChoiceKind::None
+        }
         Effect::SearchLibraryPut { .. } | Effect::SearchLibraryPutInHand { .. } => {
             ChoiceKind::Search
         }

@@ -37,10 +37,10 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Heroic Intervention", NO_TARGET),
     ("Vandalblast", NO_TARGET),
     ("Subterranean Tremors", NO_TARGET),
-    (
-        "Burgeoning #0",
-        "opponents play no lands (P1), so the trigger never fires",
-    ),
+    ("Burgeoning #0", CANNOT_FIRE),
+    ("Coveted Jewel #2", CANNOT_FIRE),
+    ("Cosmic Cube #0", CANNOT_FIRE),
+    ("Tyrranax Rex #2", CANNOT_FIRE),
     // Shortcut audit P11 (old runtime #10): optional activations the policy never uses.
     ("Horizon of Progress #1", UNUSED_ACTIVATION),
     ("Horizon of Progress #2", UNUSED_ACTIVATION),
@@ -52,6 +52,8 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Sokenzan, Crucible of Defiance #1", UNUSED_ACTIVATION),
 ];
 
+const CANNOT_FIRE: &str =
+    "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)";
 const NO_TARGET: &str = "interaction: no legal useful target against passive opponents (P1)";
 const UNUSED_ACTIVATION: &str = "optional activation never used by the policy (old runtime #10)";
 
@@ -306,6 +308,22 @@ fn trigger_driven(event: &TriggerEvent) -> bool {
             | TriggerEvent::Dies
             | TriggerEvent::PermanentTappedForMana
             | TriggerEvent::EnchantedPermanentTappedForMana
+            // Raised by `engine::queue_entry_triggers`, the same pass as EntersBattlefield,
+            // for every entry the engine performs (casts, searches, tokens).
+            | TriggerEvent::ControlledCreatureEnters { .. }
+            | TriggerEvent::ThisOrAnotherControlledCreatureEnters { .. }
+            | TriggerEvent::CreatureEntersUnderYourControl
+            | TriggerEvent::NontokenCreatureEntersUnderYourControl
+            | TriggerEvent::OneOrMoreControlledTokensEnterOncePerTurn
+            | TriggerEvent::ThisOrAnotherControlledRabbitEnters
+            | TriggerEvent::OneOrMoreOtherControlledRabbitsBatsBirdsMiceEnter
+            // Raised by `attackers_declared` (the planner's attack declaration).
+            | TriggerEvent::YouAttack
+            // Raised by `activate` for an ability whose cost taps its source.
+            | TriggerEvent::PermanentTapped
+            // Raised by the engine's mana activation and cast paths.
+            | TriggerEvent::YouTapPermanentForColorlessMana
+            | TriggerEvent::YouCastColorlessSpell
     )
 }
 

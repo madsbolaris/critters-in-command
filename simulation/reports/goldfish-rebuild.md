@@ -126,3 +126,28 @@ Three coverage widenings. Each one is driven by engine calls; none is a stub.
 
 Both decks are still refused by `benchmark-planner` (fail closed). The full per-card list is
 in `reports/planner-coverage.md`.
+
+## 4. Coverage slice 4: engine-raised trigger families
+
+`coverage::trigger_driven` now accepts these trigger events. The engine raises each one inside
+an action the planner already takes, so none of them can be silently missed:
+
+- **Creature-entry families:** `ControlledCreatureEnters`, `ThisOrAnotherControlledCreatureEnters`,
+  `CreatureEntersUnderYourControl`, `NontokenCreatureEntersUnderYourControl`,
+  `OneOrMoreControlledTokensEnterOncePerTurn` and the two Rabbit families. All are raised in
+  `engine::queue_entry_triggers`, the same pass as `EntersBattlefield`.
+- **`YouAttack`:** raised in `attackers_declared`.
+- **`PermanentTapped`:** raised in `activate` for a {T} cost.
+- **`YouTapPermanentForColorlessMana` and `YouCastColorlessSpell`:** raised in the engine's
+  mana and cast paths.
+
+Two new no-choice effects: `DealDamage` to a fixed player and
+`PutPlusOneCounterOnEnteredPermanent`. Triggers whose event cannot occur against passive
+opponents are held (P10). The trigger order while paying is recorded as P12.
+
+Unit test: `engine_raised_tap_and_enter_triggers_resolve_in_planner_games`.
+
+| Deck | Slice 3 supported + held | Slice 4 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 36 + 17 | 39 + 19 | 34 |
+| Baylen (86) | 39 + 3 | 42 + 3 | 41 |
