@@ -43,7 +43,9 @@ use super::{GoldfishOutcome, GoldfishOutcomeCounts, GoldfishResult};
 use crate::engine::{self, ColoredMana, EngineError, GameState};
 use crate::game::{self, CardInstanceId, EntryChoice, LibrarySearchChoice};
 use crate::importer::CompiledDeck;
-use crate::ir::{AbilityKind, CardDefinition, CardType, Effect, ManaSymbol, TriggerEvent};
+use crate::ir::{
+    AbilityKind, CardDefinition, CardFace, CardType, Effect, ManaSymbol, OtherFace, TriggerEvent,
+};
 
 use effects::ChoiceKind;
 use mana::{ManaOption, Need};
@@ -488,6 +490,7 @@ impl Planner {
             if self.play_land()?
                 || self.activate_fetch()?
                 || self.cast_next()?
+                || self.cast_last_resort()?
                 || self.activate_idle_tutor()?
             {
                 continue;
@@ -649,29 +652,50 @@ impl Planner {
         if player.land_plays_used >= limit {
             return Ok(false);
         }
-        let mut best: Option<(i64, CardInstanceId)> = None;
+        // (score, card, face): a modal double-faced land offers each land face (P7).
+        let mut best: Option<(i64, CardInstanceId, Option<CardFace>)> = None;
         for card in self.hand() {
             let definition = self.definition(card)?;
-            if !definition.card_types.contains(&CardType::Land)
-                || matches!(
-                    definition.other_face.as_deref(),
-                    Some(crate::ir::OtherFace::ModalBack(_))
-                )
-            {
+            if !definition.card_types.contains(&CardType::Land) {
                 continue;
             }
-            let score = self.land_score(definition)?;
-            if best.is_none_or(|(best_score, _)| score > best_score) {
-                best = Some((score, card));
+            let faces: Vec<(Option<CardFace>, CardDefinition)> = if matches!(
+                definition.other_face.as_deref(),
+                Some(OtherFace::ModalBack(_))
+            ) {
+                [CardFace::Front, CardFace::Back]
+                    .into_iter()
+                    .filter_map(|face| {
+                        definition
+                            .modal_face(face)
+                            .filter(|side| side.card_types.contains(&CardType::Land))
+                            .map(|side| (Some(face), side))
+                    })
+                    .collect()
+            } else {
+                vec![(None, definition.clone())]
+            };
+            for (face, side) in faces {
+                let score = self.land_score(&side)?;
+                if best.is_none_or(|(best_score, _, _)| score > best_score) {
+                    best = Some((score, card, face));
+                }
             }
         }
-        let Some((_, land)) = best else {
+        let Some((_, land, face)) = best else {
             if let Some(turn) = self.metrics.current() {
                 turn.land_in_hand_unplayed = false;
             }
             return Ok(false);
         };
-        let pays_life = self.definition(land)?.abilities.iter().any(|ability| {
+        let played = match face {
+            Some(face) => self
+                .definition(land)?
+                .modal_face(face)
+                .context("modal face")?,
+            None => self.definition(land)?.clone(),
+        };
+        let pays_life = played.abilities.iter().any(|ability| {
             ability.effects.iter().any(|effect| {
                 matches!(
                     effect,
@@ -681,14 +705,12 @@ impl Planner {
                 )
             })
         });
-        let choice = if pays_life && !self.entry_pays(land)? {
+        let choice = if pays_life && !self.entry_pays(land, face)? {
             EntryChoice::Decline
         } else {
             EntryChoice::FirstLegal
         };
-        self.state
-            .play_land(land, ME, choice)
-            .map_err(engine_error)?;
+        play_land_as(&mut self.state, land, face, choice).map_err(engine_error)?;
         if let Some(turn) = self.metrics.current() {
             turn.land_played = true;
         }
@@ -698,18 +720,13 @@ impl Planner {
 
     /// Whether paying life for `land` to enter untapped lets this turn cast a spell with a
     /// greater mana value than entering tapped would (a one-step lookahead on engine clones).
-    fn entry_pays(&self, land: CardInstanceId) -> Result<bool> {
+    fn entry_pays(&self, land: CardInstanceId, face: Option<CardFace>) -> Result<bool> {
         let mut untapped = self.state.clone();
-        if untapped
-            .play_land(land, ME, EntryChoice::FirstLegal)
-            .is_err()
-        {
+        if play_land_as(&mut untapped, land, face, EntryChoice::FirstLegal).is_err() {
             return Ok(false);
         }
         let mut tapped = self.state.clone();
-        tapped
-            .play_land(land, ME, EntryChoice::Decline)
-            .map_err(engine_error)?;
+        play_land_as(&mut tapped, land, face, EntryChoice::Decline).map_err(engine_error)?;
         Ok(self.best_castable_value(&untapped)? > self.best_castable_value(&tapped)?)
     }
 
@@ -777,7 +794,14 @@ impl Planner {
         }
         for card in state.game.cards_in(game::Zone::Hand(player_id(ME))) {
             let definition = state.definitions.get(card).context("hand card")?;
-            if coverage::castable_permanent(definition) || coverage::castable_spell(definition) {
+            if coverage::is_aura_ramp(definition) {
+                if self.aura_land_target(state, definition)?.is_some() {
+                    candidates.push(*card);
+                }
+            } else if coverage::castable_permanent(definition)
+                || (coverage::castable_spell(definition)
+                    && !coverage::is_last_resort_spell(definition))
+            {
                 candidates.push(*card);
             }
         }
@@ -850,7 +874,31 @@ impl Planner {
             return Ok(true);
         }
         let spell = coverage::castable_spell(self.definition(card)?);
-        let cast = if spell {
+        let aura = coverage::is_aura_ramp(self.definition(card)?);
+        let cast = if aura {
+            // The target is chosen after paying (a land that can still tap, P16).
+            let definition = self.definition(card)?.clone();
+            let Some(land) = self.aura_land_target(&self.state, &definition)? else {
+                self.state = saved;
+                self.metrics = saved_metrics;
+                return Ok(false);
+            };
+            if crate::ir::is_utopia_sprawl_card(&definition) {
+                let color = self.utopia_color()?;
+                self.state.queue_color_choice(color);
+            }
+            let target = self.state.legacy_object_id(land).map_err(engine_error)?;
+            self.state.cast_spell_paying_mana(
+                card,
+                ME,
+                engine::ModeChoice {
+                    mode: 0,
+                    targets: vec![target],
+                },
+                None,
+                &[],
+            )
+        } else if spell {
             self.state.cast_spell_paying_mana(
                 card,
                 ME,
@@ -862,6 +910,11 @@ impl Planner {
                 &[],
             )
         } else {
+            // A modal self-entry trigger's mode is chosen as it is put on the stack; queue
+            // the policy mode (P14) and drop it if the trigger never fired.
+            if let Some(mode) = modal_entry_choice(self.definition(card)?) {
+                self.state.mode_choices = vec![mode];
+            }
             self.state.cast_permanent_paying_mana(card, ME)
         };
         if cast.is_err() {
@@ -875,7 +928,7 @@ impl Planner {
                 self.metrics.commander_first_cast_turn = Some(self.turns_played);
             }
         }
-        if !spell {
+        if !spell || aura {
             self.permanents_cast += 1;
         }
         if let Some(turn) = self.metrics.current() {
@@ -884,7 +937,132 @@ impl Planner {
             turn.spells_cast += 1;
         }
         self.resolve_stack()?;
+        self.state.mode_choices.clear();
         Ok(true)
+    }
+
+    /// Last-resort spells (old runtime `cast_last_resort_spell`, P15): Commune with Dinosaurs,
+    /// tried once `cast_next` can cast nothing more, so its mana had no other use. Before
+    /// combat the mana may not come from a creature that could still attack.
+    fn cast_last_resort(&mut self) -> Result<bool> {
+        let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
+        let mut groups = mana::options(&self.state);
+        if precombat {
+            let mut kept = Vec::new();
+            for group in groups {
+                let attacker = match group.first() {
+                    Some(option) => self.could_attack(option.source)?,
+                    None => false,
+                };
+                if !attacker {
+                    kept.push(group);
+                }
+            }
+            groups = kept;
+        }
+        let pool = mana::pool_units(&self.state);
+        for card in self.hand() {
+            let definition = self.definition(card)?.clone();
+            if !coverage::is_last_resort_spell(&definition) {
+                continue;
+            }
+            let Some(need) = cast_need(&self.state, card)? else {
+                continue;
+            };
+            let Some(plan) = mana::solve(&groups, &pool, &need, Some(&definition)) else {
+                continue;
+            };
+            if self.cast_with_plan(card, &groups, &plan, need.total())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The land an Aura ramp spell enchants (old runtime `aura_land_target`, P16): one of the
+    /// player's lands (a Forest for Utopia Sprawl, by current characteristics, so Yavimaya
+    /// counts) preferring one that is untapped with plain `{T}` mana (the Aura's mana arrives
+    /// only when the land is tapped for mana), then the most plain `{T}` mana; ties keep
+    /// battlefield order. `None`: no legal land, the Aura is not cast.
+    fn aura_land_target(
+        &self,
+        state: &GameState,
+        aura: &CardDefinition,
+    ) -> Result<Option<CardInstanceId>> {
+        let forest_only = crate::ir::is_utopia_sprawl_card(aura);
+        let sources = state.registered_sources();
+        let mut best: Option<((bool, u32), CardInstanceId)> = None;
+        for card in state.game.cards_in(game::Zone::Battlefield) {
+            let Some(id) = state.registered_permanents.get(card).copied() else {
+                continue;
+            };
+            let Some(permanent) = state.permanents.get(&id) else {
+                continue;
+            };
+            if permanent.controller != ME {
+                continue;
+            }
+            let characteristics = state
+                .characteristics_for(&sources, id)
+                .map_err(engine_error)?;
+            if !characteristics.card_types.contains(&CardType::Land)
+                || (forest_only
+                    && !characteristics
+                        .subtypes
+                        .contains(&crate::ir::Subtype::Forest))
+            {
+                continue;
+            }
+            let definition = state.effective_definition(*card).map_err(engine_error)?;
+            let yield_now = activations::plain_tap_mana(&definition);
+            let untapped = !state
+                .game
+                .object(*card)
+                .map_err(|error| anyhow!("{error:?}"))?
+                .tapped;
+            let score = (untapped && yield_now > 0, yield_now);
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, *card));
+            }
+        }
+        Ok(best.map(|(_, card)| card))
+    }
+
+    /// Utopia Sprawl's colour (old runtime `choose_utopia_color`, P16): the colour with the
+    /// most coloured symbols in the hand's nonland cards and the commander in the command
+    /// zone; ties go green, red, white, blue, black.
+    fn utopia_color(&self) -> Result<crate::ir::Color> {
+        use crate::ir::Color;
+        let demand = self.color_demand()?;
+        let order = [
+            (Color::Green, ColoredMana::Green),
+            (Color::Red, ColoredMana::Red),
+            (Color::White, ColoredMana::White),
+            (Color::Blue, ColoredMana::Blue),
+            (Color::Black, ColoredMana::Black),
+        ];
+        let mut best = order[0];
+        for candidate in order.iter().skip(1) {
+            if demand.get(&candidate.1).copied().unwrap_or(0)
+                > demand.get(&best.1).copied().unwrap_or(0)
+            {
+                best = *candidate;
+            }
+        }
+        Ok(best.0)
+    }
+
+    /// Whether `card` is a creature on the battlefield that can attack now.
+    fn could_attack(&self, card: CardInstanceId) -> Result<bool> {
+        let Some(id) = self.state.registered_permanents.get(&card).copied() else {
+            return Ok(false);
+        };
+        Ok(self
+            .state
+            .permanents
+            .get(&id)
+            .is_some_and(|permanent| permanent.controller == ME)
+            && self.state.can_attack(id).unwrap_or(false))
     }
 
     /// Activate the planned mana options, then resolve any trigger they put on the stack
@@ -938,17 +1116,24 @@ impl Planner {
             };
             let (label, resolving) = self.resolving_effects(&top)?;
             let mut searches = Vec::new();
+            let mut look_pick = None;
             for effect in &resolving {
                 match effects::resolution_choice(effect) {
                     ChoiceKind::None => {}
                     ChoiceKind::Search => searches.push(effect.clone()),
+                    ChoiceKind::LookPick => look_pick = Some(self.look_pick_choice(effect)?),
                     ChoiceKind::Unsupported => bail!(
                         "{label}: resolution needs an answer the planner does not give \
                          (fail closed): {effect:?}"
                     ),
                 }
             }
-            let result = if searches.is_empty() {
+            let result = if let Some(choice) = look_pick {
+                if !searches.is_empty() {
+                    bail!("{label}: look-and-pick with a library search is not driven");
+                }
+                self.state.resolve_top_with_look_pick_choice(choice)
+            } else if searches.is_empty() {
                 self.state.resolve_top(None)
             } else {
                 let mut choices = Vec::new();
@@ -1047,6 +1232,61 @@ impl Planner {
             LibrarySearchChoice::Decline
         } else {
             LibrarySearchChoice::Select(selected)
+        })
+    }
+
+    /// Commune with Dinosaurs' pick (old runtime `resolve_commune`, P15): of the top `count`
+    /// cards, a land if the hand has no land, otherwise the castable Dinosaur with the highest
+    /// mana value (ties: nearest the top); failing the preferred kind, the other; the rest go
+    /// to the bottom in the order they were looked at. The player looks at these cards, so
+    /// reading them is legal.
+    fn look_pick_choice(&self, effect: &Effect) -> Result<engine::LookPickChoice> {
+        let Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } = effect else {
+            bail!("not a look-and-pick: {effect:?}");
+        };
+        let library = self.state.game.cards_in(game::Zone::Library(player_id(ME)));
+        let looked: Vec<CardInstanceId> = library
+            .iter()
+            .rev()
+            .take(usize::from(*count))
+            .copied()
+            .collect();
+        let mut land = None;
+        let mut creature: Option<(u32, CardInstanceId)> = None;
+        for card in &looked {
+            let definition = self.definition(*card)?;
+            if !filter.matches(definition) {
+                continue;
+            }
+            if definition.card_types.contains(&CardType::Land) {
+                if land.is_none() {
+                    land = Some(*card);
+                }
+            } else if coverage::castable_permanent(definition) {
+                let value = mana_value(&definition.mana_cost);
+                if creature.is_none_or(|(best, _)| value > best) {
+                    creature = Some((value, *card));
+                }
+            }
+        }
+        let creature = creature.map(|(_, card)| card);
+        let hand_land = self.hand().iter().any(|card| {
+            self.state
+                .definitions
+                .get(card)
+                .is_some_and(|definition| definition.card_types.contains(&CardType::Land))
+        });
+        let pick = if hand_land {
+            creature.or(land)
+        } else {
+            land.or(creature)
+        };
+        Ok(engine::LookPickChoice {
+            pick,
+            bottom_order: looked
+                .into_iter()
+                .filter(|card| Some(*card) != pick)
+                .collect(),
         })
     }
 
@@ -1348,6 +1588,38 @@ fn cast_need(state: &GameState, card: CardInstanceId) -> Result<Option<Need>> {
         return Ok(None);
     };
     Ok(Need::from_symbols(&cost.symbols, cost.additional_generic))
+}
+
+/// Play `land` as its chosen modal face, or as itself.
+fn play_land_as(
+    state: &mut GameState,
+    land: CardInstanceId,
+    face: Option<CardFace>,
+    choice: EntryChoice,
+) -> Result<game::EntryResult, EngineError> {
+    match face {
+        Some(face) => state.play_land_face(land, ME, face, choice),
+        None => state.play_land(land, ME, choice),
+    }
+}
+
+/// The policy mode of `definition`'s modal self-entry trigger, if it has one (P14).
+fn modal_entry_choice(definition: &CardDefinition) -> Option<engine::ModeChoice> {
+    definition.abilities.iter().find_map(|ability| {
+        let trigger = ability.trigger.as_ref()?;
+        if ability.kind != AbilityKind::Triggered
+            || trigger.event != TriggerEvent::EntersBattlefield
+        {
+            return None;
+        }
+        let [Effect::Modal { modes }] = ability.effects.as_slice() else {
+            return None;
+        };
+        Some(engine::ModeChoice {
+            mode: coverage::modal_entry_mode(modes)?,
+            targets: Vec::new(),
+        })
+    })
 }
 
 fn mana_value(cost: &[ManaSymbol]) -> u32 {

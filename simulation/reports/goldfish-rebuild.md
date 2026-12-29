@@ -177,3 +177,33 @@ Unit test: `idle_mana_tutor_activation_is_paid_and_resolved_on_the_verified_engi
 |---|---:|---:|---:|
 | Bello (92) | 39 + 19 | 42 + 19 | 31 |
 | Baylen (86) | 42 + 3 | 42 + 3 | 41 |
+
+## 6. Coverage slice 6: modal faces, Aura ramp, modal entry triggers, Commune
+
+The policies are ported from the old runtime, so the choices stay comparable:
+
+- **Modal double-faced lands** (Cragcrown, Branchloft Pathway): `play_land` scores each land
+  face against the colour demand and plays the better one with `play_land_face` (P7).
+  Coverage checks the back face like any land. A nonland back still fails closed.
+- **Wild Growth, Utopia Sprawl**: cast on one of the player's lands (a Forest by current
+  characteristics for Sprawl, so Yavimaya counts). The planner prefers an untapped land with
+  plain {T} mana, then the most plain {T} mana. Sprawl's colour is the colour with the most
+  coloured symbols in the hand and the commander (ties go green, red, white, blue, black). The
+  engine adds the Aura mana when the land is tapped, so the mana solver already sees it (P16).
+- **Modal self-entry triggers** (The Mightstone and Weakstone): the first untargeted mode whose
+  effects resolve without an answer (draw two), queued before the cast (P14). Modal triggers
+  on other events still fail closed (Warren Warleader's attack trigger).
+- **Commune with Dinosaurs**: cast only as a last resort, as in the old runtime, and never
+  counted as castable by the tutors. The planner takes a land if the hand has none, else the
+  castable Dinosaur with the highest mana value. The rest go to the bottom in the order looked
+  at (P15).
+- **Nevinyrral's Disk**: held. The old runtime (#16) activated it only when it destroyed more
+  opposing permanents than own ones, and passive opponents have none (P1).
+
+Unit tests: `modal_faces_modal_entry_and_look_pick_resolve_on_the_verified_engine`,
+`aura_ramp_is_cast_on_a_land_and_its_mana_is_used`.
+
+| Deck | Slice 5 supported + held | Slice 6 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 42 + 19 | 47 + 20 | 25 |
+| Baylen (86) | 42 + 3 | 44 + 3 | 39 |

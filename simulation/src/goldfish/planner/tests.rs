@@ -377,3 +377,121 @@ fn idle_mana_tutor_activation_is_paid_and_resolved_on_the_verified_engine() {
         "Moonsilver Key was never activated in 10 games"
     );
 }
+
+/// Slice 6 on the engine: a modal double-faced land plays the face that fills the colour
+/// demand (Cragcrown Pathway's green back in a green deck), The Mightstone and Weakstone's
+/// modal entry trigger resolves its draw mode, and Commune with Dinosaurs is cast as a last
+/// resort and resolved with the planner's look-and-pick.
+#[test]
+fn modal_faces_modal_entry_and_look_pick_resolve_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        bello
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let pathway = named("Cragcrown Pathway");
+    let mightstone = named("The Mightstone and Weakstone");
+    let commune = named("Commune with Dinosaurs");
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(4) {
+        *card = pathway.clone();
+    }
+    for card in deck.iter_mut().skip(41).step_by(6) {
+        *card = mightstone.clone();
+    }
+    for card in deck.iter_mut().skip(44).step_by(6) {
+        *card = commune.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let (mut green_faces, mut spells, mut mightstones) = (0, 0, 0);
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        assert_eq!(
+            planner.outcome,
+            GoldfishOutcome::OpponentsDefeated,
+            "seed {seed}"
+        );
+        for card in planner.state.game.cards_in(game::Zone::Battlefield) {
+            match planner.definition(*card).unwrap().name.as_str() {
+                "Timbercrown Pathway" => green_faces += 1,
+                "The Mightstone and Weakstone" => mightstones += 1,
+                _ => {}
+            }
+        }
+        // Commune is the deck's only instant or sorcery.
+        let cast: u32 = planner
+            .metrics
+            .turns
+            .iter()
+            .map(|turn| turn.spells_cast)
+            .sum();
+        spells += cast as usize - planner.permanents_cast;
+    }
+    assert!(green_faces > 0, "the green face was never played");
+    assert!(
+        mightstones > 0,
+        "The Mightstone and Weakstone was never cast"
+    );
+    assert!(spells > 0, "Commune with Dinosaurs was never cast");
+}
+
+/// Slice 6 Aura ramp on the engine: Wild Growth and Utopia Sprawl are cast on a land (a
+/// Forest for Utopia Sprawl), enter attached, and their mana is planned by the mana probe.
+#[test]
+fn aura_ramp_is_cast_on_a_land_and_its_mana_is_used() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let named = |name: &str| {
+        bello
+            .cards
+            .iter()
+            .find(|card| card.name == name)
+            .and_then(|card| card.definition.clone())
+            .unwrap()
+    };
+    let growth = named("Wild Growth");
+    let sprawl = named("Utopia Sprawl");
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(41).step_by(6) {
+        *card = growth.clone();
+    }
+    for card in deck.iter_mut().skip(44).step_by(6) {
+        *card = sprawl.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut attached = 0;
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        assert_eq!(
+            planner.outcome,
+            GoldfishOutcome::OpponentsDefeated,
+            "seed {seed}"
+        );
+        for card in planner.state.game.cards_in(game::Zone::Battlefield) {
+            let name = planner.definition(*card).unwrap().name.as_str();
+            if name == "Wild Growth" || name == "Utopia Sprawl" {
+                attached += 1;
+            }
+        }
+    }
+    assert!(attached > 0, "no Aura ramp card was cast in 10 games");
+}

@@ -18,6 +18,9 @@ pub(super) enum ChoiceKind {
     /// A library search (`SearchLibraryPut`, `SearchLibraryPutInHand`): the planner selects
     /// the cards (`super::search_choice`).
     Search,
+    /// Commune with Dinosaurs' look-and-pick (`LookAtTopCardsPickToHandRestToBottom`): the
+    /// planner picks among the looked-at cards (`super::look_pick_choice`).
+    LookPick,
     /// Needs an answer the planner does not give yet; fails closed.
     Unsupported,
 }
@@ -40,12 +43,21 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::UntapAllControlledCreatures
         | Effect::PutPlusOneCounterOnEnteredPermanent
+        // Aura mana (Wild Growth, Utopia Sprawl): the engine adds it inside the enchanted
+        // land's mana activation (`resolve_enchanted_tapped_for_mana`), so the mana probe
+        // (`mana::options`) already sees it; it never waits on the stack.
+        | Effect::AddManaToEnchantedPermanentController { .. }
+        // An Aura spell attaching to the target chosen on cast (`Planner::aura_land_target`);
+        // coverage admits only the two Aura ramp cards (`coverage::is_aura_ramp`).
+        | Effect::AttachToTarget
+        | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
         | Effect::WinGame => ChoiceKind::None,
         // Damage to a fixed player (controller, each opponent, the active player); a target
         // player would need a choice.
         Effect::DealDamage { player, .. } if *player != AffectedPlayer::TargetPlayer => {
             ChoiceKind::None
         }
+        Effect::LookAtTopCardsPickToHandRestToBottom { .. } => ChoiceKind::LookPick,
         Effect::SearchLibraryPut { .. }
         | Effect::SearchLibraryPutInHand { .. }
         | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. } => ChoiceKind::Search,

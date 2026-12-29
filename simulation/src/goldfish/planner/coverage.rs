@@ -51,10 +51,15 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Boseiju, Who Endures #1", UNUSED_ACTIVATION),
     ("Sokenzan, Crucible of Defiance #1", UNUSED_ACTIVATION),
     ("Hanweir Battlements #2", UNUSED_ACTIVATION),
+    // Old runtime #16: the Disk is activated only when it destroys more opposing
+    // permanents than own ones; passive opponents have none (P1), so never.
+    ("Nevinyrral's Disk #1", NO_OPPOSING_PERMANENTS),
 ];
 
 const CANNOT_FIRE: &str =
     "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)";
+const NO_OPPOSING_PERMANENTS: &str =
+    "board wipe only used when it hits more opposing permanents; passive opponents have none (P1)";
 const NO_TARGET: &str = "interaction: no legal useful target against passive opponents (P1)";
 const UNUSED_ACTIVATION: &str = "optional activation never used by the policy (old runtime #10)";
 
@@ -124,11 +129,16 @@ fn card_gaps(definition: &CardDefinition) -> Vec<String> {
     let mut gaps = Vec::new();
     let land = definition.card_types.contains(&CardType::Land);
     if land {
-        if matches!(
-            definition.other_face.as_deref(),
-            Some(OtherFace::ModalBack(_))
-        ) {
-            gaps.push("modal double-faced land: face choice not driven".into());
+        // A modal double-faced land: the planner plays the face with the better land score
+        // (`Planner::play_land`), so the back face must be a land it fully drives too.
+        if let Some(OtherFace::ModalBack(back)) = definition.other_face.as_deref() {
+            if back.card_types.contains(&CardType::Land) {
+                for gap in card_gaps(back) {
+                    gaps.push(format!("back face: {gap}"));
+                }
+            } else {
+                gaps.push("modal double-faced card with a nonland back: not driven".into());
+            }
         }
     } else if definition
         .card_types
@@ -173,8 +183,12 @@ fn permanent_cast_gap(definition: &CardDefinition) -> &'static str {
 }
 
 /// A nonland permanent card the planner casts from hand (or the command zone) with
-/// `cast_permanent_paying_mana`: a mana cost without `{X}` or Phyrexian mana, not an Aura.
+/// `cast_permanent_paying_mana`: a mana cost without `{X}` or Phyrexian mana, not an Aura
+/// (except the two Aura ramp cards, cast on a land by `Planner::cast_with_plan`).
 pub(super) fn castable_permanent(definition: &CardDefinition) -> bool {
+    if is_aura_ramp(definition) {
+        return true;
+    }
     !definition.card_types.iter().any(|kind| {
         matches!(
             kind,
@@ -184,6 +198,12 @@ pub(super) fn castable_permanent(definition: &CardDefinition) -> bool {
         && !definition.mana_cost.contains(&ManaSymbol::X)
         && !definition.mana_cost.contains(&ManaSymbol::PhyrexianGreen)
         && !definition.subtypes.contains(&Subtype::Aura)
+}
+
+/// Wild Growth (enchant land) and Utopia Sprawl (enchant Forest, as-enters colour): Auras
+/// the planner casts on one of its lands (`Planner::aura_land_target`, P16).
+pub(super) fn is_aura_ramp(definition: &CardDefinition) -> bool {
+    crate::ir::is_wild_growth_card(definition) || crate::ir::is_utopia_sprawl_card(definition)
 }
 
 /// An instant or sorcery the planner casts from hand in its main phase with
@@ -235,6 +255,32 @@ fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
         }
     }
     None
+}
+
+/// The mode the planner chooses for a modal self-entry trigger (shortcut audit P14): the
+/// first mode with no targets whose effects all resolve without an answer (The Mightstone
+/// and Weakstone draws two, as in the old runtime #17).
+pub(super) fn modal_entry_mode(modes: &[crate::ir::AbilityMode]) -> Option<usize> {
+    modes.iter().position(|mode| {
+        mode.targets.is_empty()
+            && mode
+                .effects
+                .iter()
+                .all(|effect| effects::resolution_choice(effect) == ChoiceKind::None)
+    })
+}
+
+/// Spells the planner casts only as a last resort (`Planner::cast_last_resort`, old runtime
+/// `cast_last_resort_spell`): Commune with Dinosaurs' look-and-pick. They are never cast by
+/// `cast_next` nor counted as castable by the tutors (as in the old `is_castable_card`).
+pub(super) fn is_last_resort_spell(definition: &CardDefinition) -> bool {
+    castable_spell(definition)
+        && definition.abilities.iter().any(|ability| {
+            ability.kind == AbilityKind::Spell
+                && ability.effects.iter().any(|effect| {
+                    matches!(effect, Effect::LookAtTopCardsPickToHandRestToBottom { .. })
+                })
+        })
 }
 
 /// A fetch land's ability: activated, sacrifices its source, searches for a land onto the
@@ -362,6 +408,19 @@ fn ability_gap(ability: &Ability) -> Option<String> {
             }
             if !ability.targets.is_empty() {
                 return Some("targeted trigger: target choice not driven".into());
+            }
+            if let [Effect::Modal { modes }] = ability.effects.as_slice() {
+                // Modal self-entry triggers: the planner queues the mode before the cast
+                // (`modal_entry_mode`, shortcut audit P14). Other modal triggers fail closed.
+                if *event != TriggerEvent::EntersBattlefield {
+                    return Some(format!(
+                        "modal trigger on {event:?}: mode choice not driven"
+                    ));
+                }
+                if modal_entry_mode(modes).is_none() {
+                    return Some("modal trigger: no untargeted answered mode".into());
+                }
+                return None;
             }
             resolution_gap(&ability.effects)
         }

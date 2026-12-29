@@ -75,9 +75,33 @@ fn cost_mana(cost: &Cost) -> Vec<ManaSymbol> {
     }
 }
 
+/// The best plain `{T}` mana ability's mana of a permanent (the old `plain_tap_mana_yield`).
+pub(super) fn plain_tap_mana(definition: &CardDefinition) -> u32 {
+    let mut best = 0u32;
+    for ability in &definition.abilities {
+        if ability.kind != AbilityKind::Mana || ability.cost != Cost::TapSource {
+            continue;
+        }
+        let total: u32 = ability
+            .effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::AddMana { amount, .. }
+                | Effect::AddManaAnyColor { amount }
+                | Effect::AddManaChoice { amount, .. }
+                | Effect::AddManaCommanderIdentity { amount } => u32::from(*amount),
+                _ => 0,
+            })
+            .sum();
+        best = best.max(total);
+    }
+    best
+}
+
 /// A card the planner can cast (the old runtime's `is_castable_card`).
 fn castable(definition: &CardDefinition) -> bool {
-    coverage::castable_permanent(definition) || coverage::castable_spell(definition)
+    coverage::castable_permanent(definition)
+        || (coverage::castable_spell(definition) && !coverage::is_last_resort_spell(definition))
 }
 
 impl Planner {
@@ -171,25 +195,7 @@ impl Planner {
                 .state
                 .effective_definition(*card)
                 .map_err(engine_error)?;
-            let mut best = 0u32;
-            for ability in &definition.abilities {
-                if ability.kind != AbilityKind::Mana || ability.cost != Cost::TapSource {
-                    continue;
-                }
-                let total: u32 = ability
-                    .effects
-                    .iter()
-                    .map(|effect| match effect {
-                        Effect::AddMana { amount, .. }
-                        | Effect::AddManaAnyColor { amount }
-                        | Effect::AddManaChoice { amount, .. }
-                        | Effect::AddManaCommanderIdentity { amount } => u32::from(*amount),
-                        _ => 0,
-                    })
-                    .sum();
-                best = best.max(total);
-            }
-            budget += best;
+            budget += plain_tap_mana(&definition);
         }
         Ok(budget)
     }
@@ -197,13 +203,8 @@ impl Planner {
     fn hand_has_land(&self) -> Result<bool> {
         for card in self.hand() {
             let definition = self.definition(card)?;
-            // The lands `play_land` would play (not a modal double-faced card's back).
-            if definition.card_types.contains(&CardType::Land)
-                && !matches!(
-                    definition.other_face.as_deref(),
-                    Some(crate::ir::OtherFace::ModalBack(_))
-                )
-            {
+            // The lands `play_land` would play (either face of a modal double-faced land).
+            if definition.card_types.contains(&CardType::Land) {
                 return Ok(true);
             }
         }
