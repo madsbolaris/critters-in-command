@@ -322,3 +322,31 @@ real rule, count the card toward the compile, no waiver needed.
   - Removal cost: medium - phase attachments with their host (indirect
     phasing), keep duration effects keyed by object across phasing, and
     remove phased-out creatures from combat; each needs live cases.
+
+## Planner (engine rebuild) approximations (Dec 28, 2026, `goldfish/planner/`)
+
+The rebuilt goldfish (`cic-sim benchmark-planner`) plays every action on the verified engine
+(`engine::GameState`). The planner only chooses. Every place where it plays something other
+than the best legal line, or does not drive the engine, is listed here. Anything it can't
+drive **fails closed**. `coverage::coverage` refuses the deck before any game, and an
+unclassified resolution stops the run with the seed (`effects::resolution_choice`). Nothing is
+silently skipped. Coverage at slice 2: Bello 25/92 distinct cards supported, Baylen 29/86
+(`reports/planner-coverage.md`), so neither deck runs yet.
+
+| # | Approximation | Where | Direction | Size | Removal |
+|---|---|---|---|---|---|
+| P1 | Passive opponents: they untap and resolve beginning-of-step triggers, and that is all. No libraries, draws, lands, spells or blocks. Same as the old passive goldfish (#1–#3) except that opponents have no libraries (the old runtime gave them libraries only for Etali; Etali is unsupported in the planner) | `Planner::opponent_turns`, `combat` | **faster** | same as old #1 | versus profiles on the planner (later slice) |
+| P2 | No instants or sorceries are cast. Every such card is *unsupported* (fail closed), never silently held | `coverage::card_gaps` | n/a (deck refused) | blocks Bello (18 cards), Baylen (25) | spell casting with targets/modes in the planner |
+| P3 | Cast order: mana producers first (cheapest first), then the commander, then the rest by highest mana value. The first spell the mana solver can pay is cast. No sequencing lookahead beyond that | `Planner::cast_next` | ± (slower than perfect) | unmeasured | rollout/lookahead policy |
+| P4 | Search choice: land searches take the best `land_score` against the colour demand. Other searches take the highest mana value. Ties go by registration order (the hidden library order is never read) | `Planner::search_choice` | ± | unmeasured | value model per deck |
+| P5 | Attacks: every creature with positive power attacks, except mana creatures when the attack is not lethal. Defenders are assigned largest attacker first to the living opponent with the least unassigned life | `Planner::combat` | ± (exact versus passive opponents except the mana-creature hold) | small | lethal/next-turn lookahead |
+| P6 | Cleanup discard to 7 is a direct `move_card` to the graveyard: no discard event, and the hand size is fixed at 7 (no-max-hand-size statics are ignored). Exact today because no supported card has a discard trigger or a hand-size static (such triggers are not in `trigger_driven`, so they fail closed). The missing static must be added to coverage before a deck with one runs | `Planner::cleanup` | exact today; would be wrong for hand-size statics | 0 | engine discard action + hand-size query |
+| P7 | Land choice: the hand land with the best `land_score` against the colour demand of hand + commander. Tapped-land choice: a land with "tapped unless you pay life" is played untapped only if that raises the best castable mana value this turn (a one-ply engine lookahead on a cloned state) | `Planner::play_land`, `entry_pays` | ± (slower: ignores next-turn value) | small | multi-turn lookahead |
+| P8 | Additional combat phases (`additional_combat_main_pairs > 0`) are not driven, so the game errors (fail closed). Aggravated Assault is already refused by coverage | `Planner::own_turn` | n/a | 0 | extra combat loop |
+| P9 | Known coverage false negative: fetch lands (Arid Mesa, Bloodstained Mire, Misty Rainforest, Scalding Tarn) are refused because `is_fetch_ability` requires a card-type filter and these filter by land subtype. This is fail-closed (pessimistic refusal), not an approximation in games | `coverage::is_fetch_ability` | n/a | 4 Bello cards | widen the filter test (slice 3) |
+
+Engine additions used by the planner (verified-engine API, slice 2): commander casting from
+the command zone with tax (`CastOrigin::Command`, `Event::CastFromCommandZone`, CR 903.8),
+`casting_cost_for` (read-only cost query), `empty_mana_pools` (CR 500.4) and
+`check_player_losses` (CR 704.5a–c). One rules limit: CR 800.4a (a departed player's objects
+leave the game) is not modelled, which is irrelevant while the opponents have no objects (P1).

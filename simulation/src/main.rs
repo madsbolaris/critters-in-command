@@ -98,6 +98,26 @@ enum Command {
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
+    /// The passive goldfish on the verified engine with the planner layer
+    /// (`goldfish::planner`); refuses a deck with any card the planner does not drive.
+    BenchmarkPlanner {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, default_value_t = 2_000)]
+        games: usize,
+        #[arg(long, default_value_t = 40)]
+        max_turns: u8,
+    },
+    /// The engine planner's fail-closed coverage of a compiled deck, per distinct card
+    /// (JSON on stdout, Markdown with --markdown).
+    PlannerCoverage {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long)]
+        markdown: Option<PathBuf>,
+    },
     /// Knockout, pressure, resource, interaction and resilience metrics: benchmark-goldfish and
     /// benchmark-versus on the same seeds, side by side (JSON on stdout or --json, Markdown
     /// with --markdown). Measured from games, not DeckCheck's scored Threat Index.
@@ -324,6 +344,39 @@ fn run() -> Result<()> {
         } => {
             let report = benchmark_compiled_deck(&compiled_deck, &commander, games, max_turns)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::BenchmarkPlanner {
+            compiled_deck,
+            commander,
+            games,
+            max_turns,
+        } => {
+            let report = cic_sim::goldfish::planner::benchmark_planner(
+                &compiled_deck,
+                &commander,
+                games,
+                max_turns,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::PlannerCoverage {
+            compiled_deck,
+            commander,
+            markdown,
+        } => {
+            let report =
+                cic_sim::goldfish::planner::coverage_of_compiled_deck(&compiled_deck, &commander)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if let Some(path) = markdown {
+                let name = compiled_deck
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                std::fs::write(
+                    &path,
+                    cic_sim::goldfish::planner::coverage::render_markdown(&name, &report),
+                )?;
+            }
         }
         Command::BenchmarkVersus {
             compiled_deck,

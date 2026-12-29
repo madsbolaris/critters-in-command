@@ -1,0 +1,481 @@
+//! Mana planning for the engine-driven planner (`planner`): which mana abilities to activate
+//! to pay a cost.
+//!
+//! Every mana option is *probed* on a clone of the verified engine (`engine::GameState::
+//! activate`): what it adds to the pool, the life it costs, whether it sacrifices its source,
+//! and whether it puts a trigger on the stack are read from the engine's result, never from a
+//! second interpretation of the card. The solver then picks the cheapest set of options (by a
+//! policy penalty) whose mana pays the cost; the engine re-checks the payment when the spell is
+//! cast, and a failure there rolls the whole attempt back.
+
+use std::collections::BTreeMap;
+
+use crate::engine::{ColoredMana, ConditionalSpend, GameState};
+use crate::game::{self, CardInstanceId};
+use crate::ir::{AbilityKind, CardDefinition, CardType, ManaSymbol, Supertype};
+
+use super::ME;
+
+/// One unit of mana an option adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Unit {
+    Normal(ColoredMana),
+    /// Colorless mana that can't pay for nonartifact spells (`AddRestrictedMana`).
+    Restricted,
+    /// Conditional mana (`AddConditionalManaAnyColor`).
+    Conditional(ColoredMana, ConditionalSpend),
+}
+
+/// One way to activate one mana ability of one permanent, as the engine resolved it on a clone.
+#[derive(Clone, Debug)]
+pub(super) struct ManaOption {
+    pub source: CardInstanceId,
+    pub ability: usize,
+    pub choice: Option<ColoredMana>,
+    pub units: Vec<Unit>,
+    /// Policy cost of using this option (lower is better).
+    pub penalty: i32,
+}
+
+const CHOICES: [ColoredMana; 6] = [
+    ColoredMana::White,
+    ColoredMana::Blue,
+    ColoredMana::Black,
+    ColoredMana::Red,
+    ColoredMana::Green,
+    ColoredMana::Colorless,
+];
+
+/// Policy penalties (`ManaOption::penalty`): every tapped source costs `TAP`; a creature
+/// source more (it could attack or convoke), life and sacrifice much more, a trigger it puts
+/// on the stack (City of Brass) more, and a source that could make more colors a little more
+/// (keep the flexible ones for later).
+const TAP: i32 = 10;
+const CREATURE: i32 = 4;
+const LIFE: i32 = 15;
+const SACRIFICE: i32 = 40;
+const TRIGGER: i32 = 8;
+const COLOR_FLEX: i32 = 1;
+
+/// Every mana option the player can activate now, grouped by source permanent (at most one
+/// option per source is used: each one taps or sacrifices it).
+pub(super) fn options(state: &GameState) -> Vec<Vec<ManaOption>> {
+    let mut groups = Vec::new();
+    let me = game::PlayerId::new(ME as u32);
+    for card in state.game.cards_in(game::Zone::Battlefield).to_vec() {
+        let Ok(object) = state.game.object(card) else {
+            continue;
+        };
+        if object.controller != me || !state.registered_permanents.contains_key(&card) {
+            continue;
+        }
+        let Ok(definition) = state.effective_definition(card) else {
+            continue;
+        };
+        let mut group = Vec::new();
+        for (index, ability) in definition.abilities.iter().enumerate() {
+            if ability.kind != AbilityKind::Mana {
+                continue;
+            }
+            group.extend(probe_ability(state, card, &definition, index));
+        }
+        if !group.is_empty() {
+            let colors: Vec<ColoredMana> = {
+                let mut colors: Vec<ColoredMana> = group
+                    .iter()
+                    .flat_map(|option: &ManaOption| option.units.iter())
+                    .map(unit_color)
+                    .collect();
+                colors.sort_unstable();
+                colors.dedup();
+                colors
+            };
+            for option in &mut group {
+                option.penalty += COLOR_FLEX * (colors.len() as i32 - 1).max(0);
+            }
+            groups.push(group);
+        }
+    }
+    groups
+}
+
+fn unit_color(unit: &Unit) -> ColoredMana {
+    match unit {
+        Unit::Normal(color) | Unit::Conditional(color, _) => *color,
+        Unit::Restricted => ColoredMana::Colorless,
+    }
+}
+
+/// The options of one mana ability: activated with no choice if the engine accepts that,
+/// otherwise once per mana choice it accepts (distinct results only).
+fn probe_ability(
+    state: &GameState,
+    card: CardInstanceId,
+    definition: &CardDefinition,
+    ability: usize,
+) -> Vec<ManaOption> {
+    if let Some(option) = probe(state, card, definition, ability, None) {
+        return vec![option];
+    }
+    let mut found: Vec<ManaOption> = Vec::new();
+    for choice in CHOICES {
+        if let Some(option) = probe(state, card, definition, ability, Some(choice))
+            && !found.iter().any(|other| other.units == option.units)
+        {
+            found.push(option);
+        }
+    }
+    found
+}
+
+fn probe(
+    state: &GameState,
+    card: CardInstanceId,
+    definition: &CardDefinition,
+    ability: usize,
+    choice: Option<ColoredMana>,
+) -> Option<ManaOption> {
+    let id = state.legacy_object_id(card).ok()?;
+    let mut next = state.clone();
+    next.activate(definition, ability, ME, id, &[], &[], choice)
+        .ok()?;
+    let units = pool_gain(state, &next)?;
+    if units.is_empty() {
+        return None;
+    }
+    let life = state.players[ME].life - next.players[ME].life;
+    let sacrificed = next.game.zone_of(card).ok()? != game::Zone::Battlefield;
+    let triggers = next.stack.len().saturating_sub(state.stack.len()) as i32;
+    let creature = state
+        .characteristics_for(&state.registered_sources(), id)
+        .is_ok_and(|characteristics| characteristics.card_types.contains(&CardType::Creature));
+    let penalty = TAP
+        + if creature { CREATURE } else { 0 }
+        + LIFE * life.max(0)
+        + if sacrificed { SACRIFICE } else { 0 }
+        + TRIGGER * triggers;
+    Some(ManaOption {
+        source: card,
+        ability,
+        choice,
+        units,
+        penalty,
+    })
+}
+
+/// The mana `after` has in `ME`'s pool beyond `before`; `None` if anything was spent (a mana
+/// ability with a mana cost: not planned here).
+fn pool_gain(before: &GameState, after: &GameState) -> Option<Vec<Unit>> {
+    let old = &before.players[ME];
+    let new = &after.players[ME];
+    let mut units = Vec::new();
+    for color in CHOICES {
+        let was = old.mana.get(&color).copied().unwrap_or(0);
+        let now = new.mana.get(&color).copied().unwrap_or(0);
+        if now < was {
+            return None;
+        }
+        for _ in was..now {
+            units.push(Unit::Normal(color));
+        }
+    }
+    if new.restricted_mana < old.restricted_mana
+        || new.conditional_mana.len() < old.conditional_mana.len()
+        || new.conditional_mana[..old.conditional_mana.len()] != old.conditional_mana[..]
+    {
+        return None;
+    }
+    for _ in old.restricted_mana..new.restricted_mana {
+        units.push(Unit::Restricted);
+    }
+    for unit in &new.conditional_mana[old.conditional_mana.len()..] {
+        units.push(Unit::Conditional(unit.color, unit.spend.clone()));
+    }
+    Some(units)
+}
+
+/// The mana already in `ME`'s pool, as units.
+pub(super) fn pool_units(state: &GameState) -> Vec<Unit> {
+    let player = &state.players[ME];
+    let mut units = Vec::new();
+    for color in CHOICES {
+        for _ in 0..player.mana.get(&color).copied().unwrap_or(0) {
+            units.push(Unit::Normal(color));
+        }
+    }
+    for _ in 0..player.restricted_mana {
+        units.push(Unit::Restricted);
+    }
+    for unit in &player.conditional_mana {
+        units.push(Unit::Conditional(unit.color, unit.spend.clone()));
+    }
+    units
+}
+
+/// What a cost needs: exact colored symbols, `{G/W}` hybrids and generic mana.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Need {
+    colored: BTreeMap<ColoredMana, u32>,
+    hybrid_gw: u32,
+    generic: u32,
+}
+
+impl Need {
+    /// `None` for a cost the solver can't plan (`{X}` left unannounced, Phyrexian mana).
+    pub fn from_symbols(symbols: &[ManaSymbol], additional_generic: u32) -> Option<Self> {
+        let mut need = Self {
+            generic: additional_generic,
+            ..Self::default()
+        };
+        for symbol in symbols {
+            match symbol {
+                ManaSymbol::Generic(amount) => need.generic += u32::from(*amount),
+                ManaSymbol::HybridGreenWhite => need.hybrid_gw += 1,
+                ManaSymbol::X | ManaSymbol::PhyrexianGreen => return None,
+                colored => {
+                    let color = ColoredMana::try_from(*colored).ok()?;
+                    *need.colored.entry(color).or_default() += 1;
+                }
+            }
+        }
+        Some(need)
+    }
+
+    pub fn total(&self) -> u32 {
+        self.colored.values().sum::<u32>() + self.hybrid_gw + self.generic
+    }
+}
+
+/// Whether `units` pay `need` for `spell` (`None`: an activation cost, which restricted mana
+/// may pay and conditional mana never does). Exact: colored symbols take their color, hybrids
+/// green or white, generic anything left.
+pub(super) fn pays(units: &[&Unit], need: &Need, spell: Option<&CardDefinition>) -> bool {
+    let mut counts: BTreeMap<ColoredMana, u32> = BTreeMap::new();
+    let mut any = 0u32;
+    for unit in units {
+        match unit {
+            Unit::Normal(color) => *counts.entry(*color).or_default() += 1,
+            Unit::Restricted => {
+                if spell.is_none_or(|spell| spell.card_types.contains(&CardType::Artifact)) {
+                    // Restricted mana is colorless; it can pay {C} and generic.
+                    *counts.entry(ColoredMana::Colorless).or_default() += 1;
+                }
+            }
+            Unit::Conditional(color, spend) => {
+                if let Some(spell) = spell
+                    && qualifies(spend, spell)
+                {
+                    *counts.entry(*color).or_default() += 1;
+                }
+            }
+        }
+    }
+    for (color, amount) in &need.colored {
+        let have = counts.entry(*color).or_default();
+        if *have < *amount {
+            return false;
+        }
+        *have -= amount;
+    }
+    let green_white = counts.get(&ColoredMana::Green).copied().unwrap_or(0)
+        + counts.get(&ColoredMana::White).copied().unwrap_or(0);
+    if green_white < need.hybrid_gw {
+        return false;
+    }
+    any += counts.values().sum::<u32>() - need.hybrid_gw;
+    any >= need.generic
+}
+
+/// The engine's conditional-mana rule (`engine::GameState::plan_spell_payment`).
+fn qualifies(spend: &ConditionalSpend, spell: &CardDefinition) -> bool {
+    match spend {
+        ConditionalSpend::LegendarySpell => spell.supertypes.contains(&Supertype::Legendary),
+        ConditionalSpend::CreatureSpellOfType(Some(chosen)) => {
+            crate::ir::is_creature_card_of_type(spell, chosen)
+        }
+        ConditionalSpend::CreatureSpellOfType(None) => false,
+    }
+}
+
+/// Search budget of `solve` (nodes visited); the best plan found so far is used beyond it.
+const NODE_LIMIT: usize = 20_000;
+
+/// The lowest-penalty choice of at most one option per group whose mana, with the pool's,
+/// pays `need`: (group index, option index) pairs, or `None` if no choice pays.
+pub(super) fn solve(
+    groups: &[Vec<ManaOption>],
+    pool: &[Unit],
+    need: &Need,
+    spell: Option<&CardDefinition>,
+) -> Option<Vec<(usize, usize)>> {
+    let pool_refs: Vec<&Unit> = pool.iter().collect();
+    if pays(&pool_refs, need, spell) {
+        return Some(Vec::new());
+    }
+    // Cheapest groups first, so the first plans found are already good.
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.sort_by_key(|group| {
+        (
+            groups[*group].iter().map(|option| option.penalty).min(),
+            *group,
+        )
+    });
+    let mut search = Search {
+        groups,
+        order: &order,
+        need,
+        spell,
+        best: None,
+        nodes: 0,
+        chosen: Vec::new(),
+        units: pool_refs,
+    };
+    search.visit(0, 0);
+    search.best.map(|(_, plan)| plan)
+}
+
+struct Search<'a> {
+    groups: &'a [Vec<ManaOption>],
+    order: &'a [usize],
+    need: &'a Need,
+    spell: Option<&'a CardDefinition>,
+    best: Option<(i32, Vec<(usize, usize)>)>,
+    nodes: usize,
+    chosen: Vec<(usize, usize)>,
+    units: Vec<&'a Unit>,
+}
+
+impl<'a> Search<'a> {
+    fn visit(&mut self, position: usize, penalty: i32) {
+        self.nodes += 1;
+        if self.nodes > NODE_LIMIT && self.best.is_some() {
+            return;
+        }
+        if self.best.as_ref().is_some_and(|(best, _)| penalty >= *best) {
+            return;
+        }
+        if pays(&self.units, self.need, self.spell) {
+            let mut plan = self.chosen.clone();
+            plan.sort_unstable();
+            self.best = Some((penalty, plan));
+            return;
+        }
+        if position == self.order.len() {
+            return;
+        }
+        // Not enough mana left in the remaining groups: prune.
+        let remaining: usize = self.order[position..]
+            .iter()
+            .map(|group| {
+                self.groups[*group]
+                    .iter()
+                    .map(|option| option.units.len())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .sum();
+        if (self.units.len() + remaining) < self.need.total() as usize {
+            return;
+        }
+        let group = self.order[position];
+        for (index, option) in self.groups[group].iter().enumerate() {
+            let before = self.units.len();
+            self.units.extend(option.units.iter());
+            self.chosen.push((group, index));
+            self.visit(position + 1, penalty + option.penalty);
+            self.chosen.pop();
+            self.units.truncate(before);
+        }
+        self.visit(position + 1, penalty);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn option(source: u64, units: Vec<Unit>, penalty: i32) -> ManaOption {
+        let mut game = game::GameState::new([game::PlayerId::new(0)], 1).unwrap();
+        let mut card = None;
+        for _ in 0..source {
+            card = Some(
+                game.register_card(
+                    "Source",
+                    game::PlayerId::new(0),
+                    game::Zone::Battlefield,
+                    false,
+                )
+                .unwrap(),
+            );
+        }
+        ManaOption {
+            source: card.unwrap(),
+            ability: 0,
+            choice: None,
+            units,
+            penalty,
+        }
+    }
+
+    #[test]
+    fn solver_takes_the_cheapest_sources_that_pay_colors_and_generic() {
+        use ColoredMana::*;
+        let groups = vec![
+            vec![option(1, vec![Unit::Normal(Green)], 10)],
+            vec![
+                option(2, vec![Unit::Normal(Red)], 11),
+                option(2, vec![Unit::Normal(Green)], 11),
+            ],
+            vec![option(
+                3,
+                vec![Unit::Normal(Colorless), Unit::Normal(Colorless)],
+                10,
+            )],
+            vec![option(4, vec![Unit::Normal(Red)], 50)],
+        ];
+        // {1}{R}{G}: Forest + the dual as red + Sol Ring is penalty 31; the dual as green
+        // can't make red, the expensive red source is avoided.
+        let need = Need::from_symbols(
+            &[ManaSymbol::Generic(1), ManaSymbol::Red, ManaSymbol::Green],
+            0,
+        )
+        .unwrap();
+        let plan = solve(&groups, &[], &need, None).unwrap();
+        assert_eq!(plan, vec![(0, 0), (1, 0), (2, 0)]);
+        // Impossible: two blue.
+        let need = Need::from_symbols(&[ManaSymbol::Blue, ManaSymbol::Blue], 0).unwrap();
+        assert!(solve(&groups, &[], &need, None).is_none());
+        // The pool alone pays.
+        let need = Need::from_symbols(&[ManaSymbol::Green], 0).unwrap();
+        assert_eq!(
+            solve(&groups, &[Unit::Normal(Green)], &need, None),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn restricted_and_conditional_mana_pay_only_what_they_may() {
+        let need = Need::from_symbols(&[ManaSymbol::Generic(1)], 0).unwrap();
+        let restricted = Unit::Restricted;
+        let mut creature = CardDefinition {
+            name: "Bear".into(),
+            mana_cost: vec![ManaSymbol::Generic(1)],
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            power: 2,
+            toughness: 2,
+            abilities: vec![],
+            other_face: None,
+        };
+        assert!(!pays(&[&restricted], &need, Some(&creature)));
+        assert!(pays(&[&restricted], &need, None));
+        creature.card_types.push(CardType::Artifact);
+        assert!(pays(&[&restricted], &need, Some(&creature)));
+        let legendary = Unit::Conditional(ColoredMana::Green, ConditionalSpend::LegendarySpell);
+        assert!(!pays(&[&legendary], &need, Some(&creature)));
+        assert!(!pays(&[&legendary], &need, None));
+        creature.supertypes.push(Supertype::Legendary);
+        assert!(pays(&[&legendary], &need, Some(&creature)));
+    }
+}

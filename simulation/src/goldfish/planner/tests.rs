@@ -1,0 +1,218 @@
+use super::*;
+use crate::ir::{Ability, Cost, Subtype, Supertype};
+
+fn mana_ability(mana: ManaSymbol) -> Ability {
+    Ability {
+        kind: AbilityKind::Mana,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::AddMana { mana, amount: 1 }],
+    }
+}
+
+fn forest() -> CardDefinition {
+    CardDefinition {
+        name: "Forest".into(),
+        mana_cost: vec![],
+        supertypes: vec![Supertype::Basic],
+        card_types: vec![CardType::Land],
+        subtypes: vec![Subtype::Forest],
+        power: 0,
+        toughness: 0,
+        abilities: vec![mana_ability(ManaSymbol::Green)],
+        other_face: None,
+    }
+}
+
+fn creature(name: &str, cost: Vec<ManaSymbol>, power: i32, legendary: bool) -> CardDefinition {
+    CardDefinition {
+        name: name.into(),
+        mana_cost: cost,
+        supertypes: if legendary {
+            vec![Supertype::Legendary]
+        } else {
+            vec![]
+        },
+        card_types: vec![CardType::Creature],
+        subtypes: vec![],
+        power,
+        toughness: power,
+        abilities: vec![],
+        other_face: None,
+    }
+}
+
+/// A 100-card vanilla deck: commander first, 40 Forests, 59 two- and three-drop creatures.
+fn vanilla_deck() -> Vec<CardDefinition> {
+    let mut deck = vec![creature(
+        "Planner Test Commander",
+        vec![ManaSymbol::Generic(2), ManaSymbol::Green],
+        4,
+        true,
+    )];
+    for _ in 0..40 {
+        deck.push(forest());
+    }
+    for index in 0..59 {
+        if index % 2 == 0 {
+            deck.push(creature(
+                "Bear",
+                vec![ManaSymbol::Generic(1), ManaSymbol::Green],
+                2,
+                false,
+            ));
+        } else {
+            deck.push(creature(
+                "Ogre",
+                vec![ManaSymbol::Generic(2), ManaSymbol::Green],
+                3,
+                false,
+            ));
+        }
+    }
+    deck
+}
+
+#[test]
+fn vanilla_deck_is_fully_supported_and_wins_every_game() {
+    let deck = vanilla_deck();
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    for seed in 1..=20 {
+        let (result, metrics) = simulate(&deck, 0, seed, 30).unwrap();
+        assert_eq!(
+            result.outcome,
+            GoldfishOutcome::OpponentsDefeated,
+            "seed {seed}"
+        );
+        assert!(result.permanents_cast >= 5, "seed {seed}: {result:?}");
+        assert_eq!(metrics.knockout_turns.len(), 3, "seed {seed}");
+        assert!(metrics.commander_first_cast_turn.is_some());
+        assert_eq!(metrics.commander_casts, 1);
+    }
+}
+
+#[test]
+fn planner_games_are_pure_functions_of_the_seed() {
+    let deck = vanilla_deck();
+    for seed in [1, 7, 1234] {
+        let first = simulate(&deck, 0, seed, 30).unwrap();
+        let second = simulate(&deck, 0, seed, 30).unwrap();
+        assert_eq!(first.0, second.0);
+        assert_eq!(first.1, second.1);
+    }
+    let a = simulate(&deck, 0, 1, 30).unwrap().0;
+    let b = simulate(&deck, 0, 2, 30).unwrap().0;
+    assert_ne!((a.turns, a.cards_remaining, a.permanents_cast), (0, 0, 0));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn opening_library_and_hand_match_the_old_runtime_for_the_same_seed() {
+    let deck = vanilla_deck();
+    for seed in [1, 2, 3, 99] {
+        let planner = Planner::new(&deck, 0, seed).unwrap();
+        let old = crate::goldfish::prepare_game(&deck, 0, seed).unwrap();
+        let names = |state: &game::GameState, zone: game::Zone| -> Vec<(u64, String)> {
+            state
+                .cards_in(zone)
+                .iter()
+                .map(|card| (card.get(), state.card(*card).unwrap().name.clone()))
+                .collect()
+        };
+        for zone in [
+            game::Zone::Hand(player_id(ME)),
+            game::Zone::Library(player_id(ME)),
+        ] {
+            assert_eq!(names(&planner.state.game, zone), names(&old.state, zone));
+        }
+    }
+}
+
+#[test]
+fn commander_is_cast_from_the_command_zone_with_tax_on_the_verified_engine() {
+    let deck = vanilla_deck();
+    let mut planner = Planner::new(&deck, 0, 5).unwrap();
+    let commander = planner.commander;
+    let cost = planner.state.casting_cost_for(commander, ME, None).unwrap();
+    assert_eq!(cost.additional_generic, 0);
+    // Three untapped Forests: tap them and cast the commander.
+    for _ in 0..3 {
+        let id = planner
+            .state
+            .register_card(forest(), ME, game::Zone::Battlefield)
+            .unwrap();
+        planner.state.game.object_mut(id).unwrap().summoning_sick = false;
+    }
+    planner.state.sync_zone_counts().unwrap();
+    planner.state.game.turn.phase = game::Phase::PrecombatMain;
+    planner.state.game.turn.step = game::Step::Main;
+    assert!(planner.cast_next().unwrap());
+    assert_eq!(
+        planner.state.game.zone_of(commander),
+        Ok(game::Zone::Battlefield)
+    );
+    assert!(
+        planner
+            .state
+            .events
+            .contains(&engine::Event::CastFromCommandZone(commander, ME))
+    );
+    assert_eq!(planner.state.game.commander_tax(commander), Ok(2));
+}
+
+#[test]
+fn coverage_refuses_unsupported_cards_by_name() {
+    let mut deck = vanilla_deck();
+    let mut x_spell = creature("X Beast", vec![ManaSymbol::X, ManaSymbol::Green], 1, false);
+    x_spell.abilities.push(Ability {
+        kind: AbilityKind::Activated,
+        trigger: None,
+        activation_condition: None,
+        cost: Cost::TapSource,
+        targets: vec![],
+        effects: vec![Effect::DrawCards { amount: 1 }],
+    });
+    deck[1] = x_spell;
+    let report = coverage::coverage(&deck, 0);
+    let gaps = &report.unsupported["X Beast"];
+    assert!(gaps.iter().any(|gap| gap.contains("{X} cost")), "{gaps:?}");
+    assert!(
+        gaps.iter()
+            .any(|gap| gap.starts_with("ability 0: activated ability")),
+        "{gaps:?}"
+    );
+}
+
+#[test]
+fn bello_and_baylen_coverage_reports_name_every_gap() {
+    for (path, commander) in [
+        (
+            "reports/dumpster-dig.compile.json",
+            "Bello, Bard of the Brambles",
+        ),
+        ("reports/baylen.compile.json", "Baylen, the Haymaker"),
+    ] {
+        let deck: CompiledDeck = serde_json::from_str(
+            &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap(),
+        )
+        .unwrap();
+        let definitions = crate::goldfish::expand_deck(&deck).unwrap();
+        let index = crate::goldfish::resolve_commander_index(&deck, commander).unwrap();
+        let report = coverage::coverage(&definitions, index);
+        // One row per distinct name (Baylen's list has two Forest entries).
+        let distinct: std::collections::BTreeSet<&str> =
+            deck.cards.iter().map(|card| card.name.as_str()).collect();
+        assert_eq!(report.cards.len(), distinct.len(), "{path}");
+        for (name, reasons) in &report.unsupported {
+            assert!(!reasons.is_empty(), "{name}");
+        }
+        // Basic lands are always supported.
+        assert_eq!(
+            report.cards.get("Forest").map(String::as_str),
+            Some("supported")
+        );
+    }
+}

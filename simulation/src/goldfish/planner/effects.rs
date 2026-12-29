@@ -1,0 +1,62 @@
+//! What the planner must answer when an effect resolves (`ChoiceKind`), per IR effect.
+//!
+//! The verified engine resolves every effect; some resolutions need the controller's answers
+//! (a library search's card, an optional cost). `resolve_top` silently answers "first legal",
+//! which would be a hidden policy, so the planner classifies every effect it may resolve:
+//! effects with no choice resolve with `resolve_top`, effects with a choice the planner
+//! answers resolve with the matching `resolve_top_with_*` call, and every other effect is
+//! `Unsupported` and fails closed (the benchmark refuses the deck, or the game errors).
+//! The match is exhaustive over a reviewed list; any new IR effect is unsupported until it is
+//! reviewed here.
+
+use crate::ir::{Effect, EntryReplacement};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChoiceKind {
+    /// Resolves without any answer from its controller.
+    None,
+    /// A library search (`SearchLibraryPut`, `SearchLibraryPutInHand`): the planner selects
+    /// the cards (`super::search_choice`).
+    Search,
+    /// Needs an answer the planner does not give yet; fails closed.
+    Unsupported,
+}
+
+/// The choice an effect needs as it resolves (spell, activated or triggered ability).
+pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
+    match effect {
+        Effect::AddMana { .. }
+        | Effect::AddManaCommanderIdentity { .. }
+        | Effect::AddRestrictedMana { .. }
+        | Effect::AddManaForEachControlledPermanent { .. }
+        | Effect::AddCountersToSource { .. }
+        | Effect::AdditionalLandPlays { .. }
+        | Effect::ChangeLife { .. }
+        | Effect::DrawCards { .. }
+        | Effect::PlayerDrawsCards { .. }
+        | Effect::CreateToken { .. }
+        | Effect::UntapSource
+        | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
+        | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
+        | Effect::UntapAllControlledCreatures
+        | Effect::WinGame => ChoiceKind::None,
+        Effect::SearchLibraryPut { .. } | Effect::SearchLibraryPutInHand { .. } => {
+            ChoiceKind::Search
+        }
+        _ => ChoiceKind::Unsupported,
+    }
+}
+
+/// Whether a self-entry replacement's choice is one the planner answers (`EntryChoice`):
+/// "enters tapped unless you pay N life" (pay or not), "enters tapped unless <condition>"
+/// (no choice), "enters tapped" and "enters with counters" (no choice). An optional discard
+/// fails closed.
+pub(super) fn entry_replacement_supported(replacement: &EntryReplacement) -> bool {
+    matches!(
+        replacement,
+        EntryReplacement::TappedUnlessPaysLife { .. }
+            | EntryReplacement::TappedUnless { .. }
+            | EntryReplacement::AlwaysTapped
+            | EntryReplacement::WithCounters { .. }
+    )
+}

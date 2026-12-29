@@ -404,6 +404,8 @@ pub enum Event {
     ExiledOnAdventure(CardInstanceId, PlayerId),
     /// This player cast this adventurer card from exile after its adventure.
     CastFromAdventureExile(CardInstanceId, PlayerId),
+    /// This player cast their commander from the command zone (CR 903.8).
+    CastFromCommandZone(CardInstanceId, PlayerId),
     /// Zoological Study returned this milled creature card to its owner's hand.
     MilledCreatureReturned(CardInstanceId),
     /// Coercive Portal: this player voted (true: carnage, false: homage).
@@ -626,6 +628,8 @@ enum CastOrigin {
     LibraryTop,
     /// Exile, after the card's resolved adventure (CR 715.4).
     AdventureExile,
+    /// The owner's command zone: a commander (CR 903.8), with commander tax in its cost.
+    Command,
 }
 
 /// The answers to Tibalt's Trickery's resolution (`Effect::
@@ -2245,6 +2249,9 @@ impl GameState {
             CastOrigin::AdventureExile => self
                 .events
                 .push(Event::CastFromAdventureExile(card, controller)),
+            CastOrigin::Command => self
+                .events
+                .push(Event::CastFromCommandZone(card, controller)),
         }
         self.put_permanent_spell_on_stack(card, controller, None)
     }
@@ -2344,6 +2351,9 @@ impl GameState {
             CastOrigin::AdventureExile => next
                 .events
                 .push(Event::CastFromAdventureExile(card, controller)),
+            CastOrigin::Command => next
+                .events
+                .push(Event::CastFromCommandZone(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller, None)?;
         if offspring {
@@ -2412,6 +2422,9 @@ impl GameState {
             CastOrigin::AdventureExile => next
                 .events
                 .push(Event::CastFromAdventureExile(card, controller)),
+            CastOrigin::Command => next
+                .events
+                .push(Event::CastFromCommandZone(card, controller)),
         }
         next.put_permanent_spell_on_stack(card, controller, Some(u16::from(x)))?;
         if uncounterable {
@@ -2557,6 +2570,18 @@ impl GameState {
         Ok(uncounterable)
     }
 
+    /// The total cost `controller` would pay to cast `card` now (after every reduction, with
+    /// commander tax and additional generic costs), `x` for `{X}`; read only, for a caller's
+    /// mana planning. Casting recomputes it.
+    pub fn casting_cost_for(
+        &self,
+        card: CardInstanceId,
+        controller: PlayerId,
+        x: Option<u8>,
+    ) -> Result<game::CastingCost, EngineError> {
+        self.spell_casting_cost(card, controller, &game::CostReductionChoice::Maximum, x)
+    }
+
     /// The cost to cast `card` (`game::casting_cost_with_x`), then any self cost reduction read
     /// from the engine's characteristics: The Great Henge's
     /// `Effect::ReduceSourceSpellCostByGreatestControlledPower` reduces the generic part (the
@@ -2624,9 +2649,20 @@ impl GameState {
         x_value: Option<u16>,
     ) -> Result<(), EngineError> {
         self.require_cast_permitted(controller)?;
-        self.game
-            .move_card(card, game::Zone::Stack)
-            .map_err(EngineError::Game)?;
+        let instance = self.game.card(card).map_err(EngineError::Game)?;
+        if instance.commander
+            && self.game.zone_of(card).map_err(EngineError::Game)?
+                == game::Zone::Command(instance.owner)
+        {
+            // Counts the cast for the commander tax (CR 903.8).
+            self.game
+                .cast_commander(card, game::PlayerId::new(controller as u32))
+                .map_err(EngineError::Game)?;
+        } else {
+            self.game
+                .move_card(card, game::Zone::Stack)
+                .map_err(EngineError::Game)?;
+        }
         self.game
             .object_mut(card)
             .map_err(EngineError::Game)?
@@ -8186,6 +8222,61 @@ impl GameState {
         }
     }
 
+    /// Empty every player's mana pool (CR 500.4: unused mana empties at the end of each step
+    /// and phase): the pool, restricted and conditional mana, and the shared game's pool.
+    /// Returns the amount of mana each player lost, by player.
+    pub fn empty_mana_pools(&mut self) -> Result<Vec<u32>, EngineError> {
+        let mut lost = Vec::with_capacity(self.players.len());
+        for (index, player) in self.players.iter_mut().enumerate() {
+            let amount = player
+                .mana
+                .values()
+                .map(|amount| u32::from(*amount))
+                .sum::<u32>()
+                + u32::from(player.restricted_mana)
+                + player.conditional_mana.len() as u32;
+            lost.push(amount);
+            player.mana.clear();
+            player.restricted_mana = 0;
+            player.conditional_mana.clear();
+            if !self.definitions.is_empty() {
+                let shared = self
+                    .game
+                    .player_mut(game::PlayerId::new(index as u32))
+                    .map_err(EngineError::Game)?;
+                shared.mana_pool.clear();
+                shared.restricted_colorless = 0;
+            }
+        }
+        Ok(lost)
+    }
+
+    /// The player-loss state-based actions (CR 704.5a-c): every player still in the game with
+    /// 0 or less life, who attempted to draw from an empty library since the last check, or
+    /// with 10 or more poison counters loses the game. Returns the players who lost, in turn
+    /// order. (A player who leaves a multiplayer game takes nothing with them here: CR
+    /// 800.4a's removal of their objects is not modeled, so callers must not rely on it.)
+    pub fn check_player_losses(&mut self) -> Result<Vec<PlayerId>, EngineError> {
+        let mut lost = Vec::new();
+        for index in 0..self.players.len() {
+            let player_id = game::PlayerId::new(index as u32);
+            let shared = self.game.player(player_id).map_err(EngineError::Game)?;
+            if shared.eliminated {
+                continue;
+            }
+            let legacy = &self.players[index];
+            if legacy.life <= 0 || legacy.attempted_empty_draw || shared.poison >= 10 {
+                self.game
+                    .player_mut(player_id)
+                    .map_err(EngineError::Game)?
+                    .eliminated = true;
+                self.events.push(Event::PlayerLostGame(index));
+                lost.push(index);
+            }
+        }
+        Ok(lost)
+    }
+
     pub fn permanent_characteristics(
         &self,
         card: &CardDefinition,
@@ -11980,6 +12071,15 @@ impl GameState {
         let player = game::PlayerId::new(controller as u32);
         if self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Hand(player) {
             return Ok(CastOrigin::Hand);
+        }
+        // A commander in its owner's command zone (CR 903.8); `game::casting_cost` adds the
+        // commander tax and `put_permanent_spell_on_stack` counts the cast.
+        let instance = self.game.card(card).map_err(EngineError::Game)?;
+        if instance.commander
+            && instance.owner == player
+            && self.game.zone_of(card).map_err(EngineError::Game)? == game::Zone::Command(player)
+        {
+            return Ok(CastOrigin::Command);
         }
         if self
             .game

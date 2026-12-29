@@ -34,6 +34,7 @@ mod opponent;
 pub(crate) mod oracle;
 mod oracle_search;
 mod planeswalker;
+pub mod planner;
 mod random_spells;
 mod versus;
 

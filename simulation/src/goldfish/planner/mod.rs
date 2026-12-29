@@ -1,0 +1,1325 @@
+//! The engine-driven goldfish planner (rebuild, Dec 28, 2026; Mads's option 2).
+//!
+//! The old goldfish runtime (`goldfish.rs`) is its own rules interpreter on `game::GameState`.
+//! This module plays full games on the **verified engine** (`engine::GameState`) instead: every
+//! land play, mana activation, cast, resolution and combat damage is an engine call, and the
+//! planner layer here only makes the player's choices (which land, which mana, which spell,
+//! which search result, which attackers and defenders). Nothing here re-implements a card.
+//!
+//! Fail closed: `coverage` classifies every card of a deck before any game runs. A card whose
+//! use needs an action or a resolution choice the planner does not drive is *unsupported*
+//! and the benchmark refuses the deck (naming every gap); a card the planner deliberately
+//! never uses is *held* only if the deck's policy lists it with a reason (`HELD_BY_POLICY`).
+//! At run time, any engine error or unclassified resolution stops the benchmark with the
+//! seed and card instead of being skipped.
+//!
+//! Determinism and seed purity: a game is a pure function of (deck, seed). The engine's
+//! `DeterministicRng` is reseeded with the game seed and the cards are registered in deck
+//! order exactly like `goldfish::prepare_game`, so the shuffled library and the opening hands
+//! (the same `london_mulligan` and opening-hand model) are identical to the old runtime's for
+//! every seed: before/after deltas are paired per seed.
+//!
+//! Approximations of this planner are listed in `reports/shortcut-audit.md` ("Planner (engine
+//! rebuild)" section), each with its location, direction and removal cost.
+
+pub mod coverage;
+mod effects;
+mod mana;
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use super::metrics::{self, GameMetrics, TurnMetrics, TurnSnapshot};
+use super::{GoldfishOutcome, GoldfishOutcomeCounts, GoldfishResult};
+use crate::engine::{self, ColoredMana, EngineError, GameState};
+use crate::game::{self, CardInstanceId, EntryChoice, LibrarySearchChoice};
+use crate::importer::CompiledDeck;
+use crate::ir::{AbilityKind, CardDefinition, CardType, Effect, ManaSymbol, TriggerEvent, Zone};
+
+use effects::ChoiceKind;
+use mana::{ManaOption, Need};
+
+/// The planner's player (seat 0); seats 1-3 are the passive opponents.
+pub(super) const ME: usize = 0;
+const SEATS: usize = 4;
+const OPPONENTS: [usize; 3] = [1, 2, 3];
+const STARTING_LIFE: i32 = 40;
+const MAX_HAND_SIZE: usize = 7;
+/// Bound on stack resolutions and main-phase actions per step: a game that exceeds it is an
+/// engine or planner loop and fails instead of spinning.
+const ACTION_LIMIT: usize = 500;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PlannerBenchmark {
+    pub engine: &'static str,
+    pub games: usize,
+    pub max_turns: u8,
+    pub elapsed_ms: u128,
+    pub games_per_second: f64,
+    pub median_game_ns: u128,
+    pub p95_game_ns: u128,
+    pub completed_games: usize,
+    pub outcome_counts: GoldfishOutcomeCounts,
+    pub turn_histogram: BTreeMap<u8, usize>,
+    pub mean_own_turns: f64,
+    pub median_own_turns: u8,
+    pub p95_own_turns: u8,
+    pub result_sha256: String,
+    /// Cards the deck policy holds by design (`coverage::HELD_BY_POLICY`), with the reason.
+    pub held_by_policy: BTreeMap<String, String>,
+    /// Knockout, pressure, resource and resilience metrics (observation only).
+    pub deck_metrics: super::DeckMetrics,
+}
+
+/// Run `games` passive-goldfish games of the compiled deck on the verified engine (seeds
+/// 1..=games). Refuses the deck if `coverage` finds any unsupported card.
+pub fn benchmark_planner(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+) -> Result<PlannerBenchmark> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    if deck.unsupported_cards != 0 {
+        bail!(
+            "compiled deck has {} unsupported cards; refusing success-shaped simulation",
+            deck.unsupported_cards
+        );
+    }
+    super::validate_benchmark_request(games, max_turns)?;
+    super::validate_compiled_deck_metadata(&deck)?;
+    let definitions = super::expand_deck(&deck)?;
+    let commander_index = super::resolve_commander_index(&deck, commander_name)?;
+    let report = coverage::coverage(&definitions, commander_index);
+    if !report.unsupported.is_empty() {
+        bail!(
+            "planner refuses the deck: {} of {} distinct cards need actions or choices the \
+             planner does not drive (fail closed):\n{}",
+            report.unsupported.len(),
+            report.cards.len(),
+            report
+                .unsupported
+                .iter()
+                .map(|(name, reasons)| format!("  {name}: {}", reasons.join("; ")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    let started = Instant::now();
+    let mut durations = Vec::with_capacity(games);
+    let mut hasher = Sha256::new();
+    let mut results = Vec::with_capacity(games);
+    let mut game_metrics = Vec::with_capacity(games);
+    for game_number in 0..games {
+        let game_started = Instant::now();
+        let seed = game_number as u64 + 1;
+        let (result, metrics) = simulate(&definitions, commander_index, seed, max_turns)
+            .with_context(|| format!("planner game seed {seed}"))?;
+        durations.push(game_started.elapsed());
+        hasher.update(serde_json::to_vec(&result)?);
+        results.push(result);
+        game_metrics.push(metrics);
+    }
+    let elapsed = started.elapsed();
+    durations.sort_unstable();
+    let aggregation = super::aggregate_results(&results)?;
+    let finished: Vec<u8> = results
+        .iter()
+        .filter(|result| result.outcome != GoldfishOutcome::TurnLimit)
+        .map(|result| result.turns)
+        .collect();
+    let deck_metrics =
+        metrics::deck_metrics(&game_metrics, aggregation.outcome_counts.empty_library);
+    Ok(PlannerBenchmark {
+        engine: "verified engine (engine::GameState) + planner",
+        games,
+        max_turns,
+        elapsed_ms: elapsed.as_millis(),
+        games_per_second: games as f64 / elapsed.as_secs_f64(),
+        median_game_ns: percentile(&durations, 50).as_nanos(),
+        p95_game_ns: percentile(&durations, 95).as_nanos(),
+        completed_games: aggregation.completed_games,
+        outcome_counts: aggregation.outcome_counts,
+        turn_histogram: aggregation.turn_histogram,
+        mean_own_turns: if finished.is_empty() {
+            0.0
+        } else {
+            finished.iter().map(|turn| f64::from(*turn)).sum::<f64>() / finished.len() as f64
+        },
+        median_own_turns: aggregation.median_own_turns,
+        p95_own_turns: aggregation.p95_own_turns,
+        result_sha256: format!("{:x}", hasher.finalize()),
+        held_by_policy: report.held,
+        deck_metrics,
+    })
+}
+
+/// The planner coverage (`coverage::coverage`) of a compiled deck file.
+pub fn coverage_of_compiled_deck(
+    compiled_deck: &Path,
+    commander_name: &str,
+) -> Result<coverage::CoverageReport> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    let definitions = super::expand_deck(&deck)?;
+    let commander_index = super::resolve_commander_index(&deck, commander_name)?;
+    Ok(coverage::coverage(&definitions, commander_index))
+}
+
+fn percentile(values: &[Duration], percentile: usize) -> Duration {
+    if values.is_empty() {
+        return Duration::ZERO;
+    }
+    values[(values.len() - 1) * percentile / 100]
+}
+
+/// One game: setup, mulligan, then own turns until the opponents are defeated, the planner's
+/// player loses, or `max_turns` own turns were played.
+pub(super) fn simulate(
+    deck: &[CardDefinition],
+    commander_index: usize,
+    seed: u64,
+    max_turns: u8,
+) -> Result<(GoldfishResult, GameMetrics)> {
+    let mut game = Planner::new(deck, commander_index, seed)?;
+    game.play(max_turns)?;
+    game.finish_metrics()?;
+    let result = GoldfishResult {
+        seed,
+        turns: game.turns_played,
+        outcome: game.outcome,
+        cards_drawn: game.cards_drawn,
+        permanents_cast: game.permanents_cast,
+        cards_remaining: game
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(ME)))
+            .len(),
+    };
+    Ok((result, game.metrics))
+}
+
+fn player_id(player: usize) -> game::PlayerId {
+    game::PlayerId::new(player as u32)
+}
+
+fn engine_error(error: EngineError) -> anyhow::Error {
+    anyhow!("engine: {error:?}")
+}
+
+/// A game in progress.
+pub(super) struct Planner {
+    pub state: GameState,
+    commander: CardInstanceId,
+    turns_played: u8,
+    cards_drawn: usize,
+    permanents_cast: usize,
+    outcome: GoldfishOutcome,
+    metrics: GameMetrics,
+    /// Commander colors (its mana cost's colors), for commander-identity mana and demand.
+    commander_colors: Vec<ColoredMana>,
+}
+
+impl Planner {
+    /// The game for `seed`: four seats at 40 life, the deck registered in deck order (the
+    /// commander in the command zone), the library shuffled and the opening hand chosen with
+    /// the same `london_mulligan` as the old runtime (identical hands for identical seeds).
+    pub fn new(deck: &[CardDefinition], commander_index: usize, seed: u64) -> Result<Self> {
+        if commander_index >= deck.len() {
+            bail!("commander index {commander_index} is outside the deck");
+        }
+        let mut state = GameState::new(SEATS);
+        state.game.rng = game::DeterministicRng::new(seed);
+        let mut commander = None;
+        for (index, definition) in deck.iter().enumerate() {
+            let is_commander = index == commander_index;
+            let zone = if is_commander {
+                game::Zone::Command(player_id(ME))
+            } else {
+                game::Zone::Library(player_id(ME))
+            };
+            let card = state
+                .register_card_with_commander(definition.clone(), ME, zone, is_commander)
+                .map_err(engine_error)?;
+            if is_commander {
+                commander = Some(card);
+            }
+        }
+        let commander = commander.context("commander missing after registration")?;
+        let commander_colors: Vec<ColoredMana> = {
+            let mut colors = Vec::new();
+            for symbol in &deck[commander_index].mana_cost {
+                if let Ok(color) = ColoredMana::try_from(*symbol)
+                    && color != ColoredMana::Colorless
+                    && !colors.contains(&color)
+                {
+                    colors.push(color);
+                }
+            }
+            colors
+        };
+        state.players[ME].commander_colors = commander_colors.clone();
+        state
+            .game
+            .shuffle_library(player_id(ME))
+            .map_err(|error| anyhow!("{error:?}"))?;
+        let opening = super::london_mulligan(&mut state.game, &state.definitions)?;
+        state.sync_zone_counts().map_err(engine_error)?;
+        state.game.turn.number = 1;
+        state.game.turn.active_player = player_id(ME);
+        Ok(Self {
+            state,
+            commander,
+            turns_played: 0,
+            cards_drawn: opening.cards_drawn,
+            permanents_cast: 0,
+            outcome: GoldfishOutcome::TurnLimit,
+            metrics: GameMetrics {
+                mulligans: opening.mulligans_taken,
+                ..GameMetrics::default()
+            },
+            commander_colors,
+        })
+    }
+
+    fn eliminated(&self, player: usize) -> Result<bool> {
+        Ok(self
+            .state
+            .game
+            .player(player_id(player))
+            .map_err(|error| anyhow!("{error:?}"))?
+            .eliminated)
+    }
+
+    fn living_opponents(&self) -> Result<Vec<usize>> {
+        let mut living = Vec::new();
+        for opponent in OPPONENTS {
+            if !self.eliminated(opponent)? {
+                living.push(opponent);
+            }
+        }
+        Ok(living)
+    }
+
+    fn over(&self) -> bool {
+        self.outcome != GoldfishOutcome::TurnLimit
+    }
+
+    /// State-based player losses (`engine::check_player_losses`), then the game result.
+    fn check_losses(&mut self) -> Result<()> {
+        let lost = self.state.check_player_losses().map_err(engine_error)?;
+        if lost.contains(&ME) {
+            self.outcome =
+                if self.state.players[ME].attempted_empty_draw && self.state.players[ME].life > 0 {
+                    GoldfishOutcome::EmptyLibrary
+                } else {
+                    GoldfishOutcome::DeckPlayerDefeated
+                };
+        } else if self.living_opponents()?.is_empty() {
+            self.outcome = GoldfishOutcome::OpponentsDefeated;
+        }
+        Ok(())
+    }
+
+    fn set_step(&mut self, phase: game::Phase, step: game::Step) -> Result<()> {
+        let lost = self.state.empty_mana_pools().map_err(engine_error)?;
+        if let Some(turn) = self.metrics.current() {
+            turn.mana_floating_lost += lost[ME];
+        }
+        self.state.game.turn.phase = phase;
+        self.state.game.turn.step = step;
+        Ok(())
+    }
+
+    fn play(&mut self, max_turns: u8) -> Result<()> {
+        for _ in 0..max_turns {
+            self.observe_knockouts();
+            self.turns_played += 1;
+            self.metrics.turns.push(TurnMetrics::default());
+            self.own_turn()?;
+            if self.over() {
+                return Ok(());
+            }
+            self.record_turn_end()?;
+            self.cleanup()?;
+            self.state.end_turn();
+            self.opponent_turns()?;
+            if self.over() {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    fn own_turn(&mut self) -> Result<()> {
+        if self.state.active_player != ME {
+            bail!(
+                "own turn started with seat {} active",
+                self.state.active_player
+            );
+        }
+        // Untap, upkeep, draw (the first player draws on turn 1 in multiplayer Commander,
+        // CR 103.8c applies only to two-player games).
+        self.set_step(game::Phase::Beginning, game::Step::Untap)?;
+        self.state.perform_untap_step().map_err(engine_error)?;
+        self.set_step(game::Phase::Beginning, game::Step::Upkeep)?;
+        self.state
+            .begin_step(TriggerEvent::Upkeep)
+            .map_err(engine_error)?;
+        self.resolve_stack()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.set_step(game::Phase::Beginning, game::Step::Draw)?;
+        let hand_before = self.hand().len();
+        self.state.begin_draw_step().map_err(engine_error)?;
+        self.cards_drawn += self.hand().len().saturating_sub(hand_before);
+        self.check_losses()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.resolve_stack()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.set_step(game::Phase::PrecombatMain, game::Step::Main)?;
+        self.state
+            .begin_step(TriggerEvent::BeginningOfFirstMain)
+            .map_err(engine_error)?;
+        self.resolve_stack()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.main_phase()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.combat()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.set_step(game::Phase::PostcombatMain, game::Step::Main)?;
+        self.main_phase()?;
+        if self.over() {
+            return Ok(());
+        }
+        if self.state.game.turn.additional_combat_main_pairs > 0 {
+            bail!("additional combat phases are not driven by the planner (fail closed)");
+        }
+        self.set_step(game::Phase::Ending, game::Step::End)?;
+        Ok(())
+    }
+
+    /// The passive opponents' turns (shortcut-audit P1): they untap, take no draw (they have
+    /// no libraries), do nothing, and their beginning-of-step triggers (none of the deck's own
+    /// cards trigger there yet) are resolved.
+    fn opponent_turns(&mut self) -> Result<()> {
+        let mut guard = 0;
+        while self.state.active_player != ME {
+            guard += 1;
+            if guard > SEATS {
+                bail!("turn order did not return to the planner's seat");
+            }
+            self.set_step(game::Phase::Beginning, game::Step::Untap)?;
+            self.state.perform_untap_step().map_err(engine_error)?;
+            self.set_step(game::Phase::Beginning, game::Step::Upkeep)?;
+            self.state
+                .begin_step(TriggerEvent::Upkeep)
+                .map_err(engine_error)?;
+            self.resolve_stack()?;
+            if self.over() {
+                return Ok(());
+            }
+            self.set_step(game::Phase::PrecombatMain, game::Step::Main)?;
+            self.state
+                .begin_step(TriggerEvent::BeginningOfFirstMain)
+                .map_err(engine_error)?;
+            self.resolve_stack()?;
+            if self.over() {
+                return Ok(());
+            }
+            self.set_step(game::Phase::Ending, game::Step::End)?;
+            self.state.end_turn();
+        }
+        Ok(())
+    }
+
+    fn hand(&self) -> Vec<CardInstanceId> {
+        self.state
+            .game
+            .cards_in(game::Zone::Hand(player_id(ME)))
+            .to_vec()
+    }
+
+    fn definition(&self, card: CardInstanceId) -> Result<&CardDefinition> {
+        self.state
+            .definitions
+            .get(&card)
+            .context("card without definition")
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Main phase
+    // ----------------------------------------------------------------------------------
+
+    fn main_phase(&mut self) -> Result<()> {
+        for _ in 0..ACTION_LIMIT {
+            if self.over() {
+                return Ok(());
+            }
+            if self.play_land()? || self.activate_fetch()? || self.cast_next()? {
+                continue;
+            }
+            return Ok(());
+        }
+        bail!("main phase exceeded {ACTION_LIMIT} actions")
+    }
+
+    /// Colors the nonland cards in hand and the commander (if in the command zone) need,
+    /// with how many symbols of each (policy input for lands, searches and mana).
+    fn color_demand(&self) -> Result<BTreeMap<ColoredMana, u32>> {
+        let mut demand = BTreeMap::new();
+        let mut cards = self.hand();
+        if self.state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
+            cards.push(self.commander);
+        }
+        for card in cards {
+            let definition = self.definition(card)?;
+            if definition.card_types.contains(&CardType::Land) {
+                continue;
+            }
+            for symbol in &definition.mana_cost {
+                match symbol {
+                    ManaSymbol::HybridGreenWhite => {
+                        *demand.entry(ColoredMana::Green).or_default() += 1;
+                    }
+                    other => {
+                        if let Ok(color) = ColoredMana::try_from(*other)
+                            && color != ColoredMana::Colorless
+                        {
+                            *demand.entry(color).or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(demand)
+    }
+
+    /// Colors `definition`'s mana abilities can make (read from the IR, a policy estimate
+    /// for choosing lands; payment itself is always probed on the engine).
+    fn producible_colors(&self, definition: &CardDefinition) -> Vec<ColoredMana> {
+        let mut colors = Vec::new();
+        for ability in &definition.abilities {
+            if ability.kind != AbilityKind::Mana {
+                continue;
+            }
+            for effect in &ability.effects {
+                match effect {
+                    Effect::AddMana { mana, .. } => {
+                        if let Ok(color) = ColoredMana::try_from(*mana) {
+                            colors.push(color);
+                        }
+                    }
+                    Effect::AddManaChoice { choices, .. } => {
+                        for mana in choices {
+                            if let Ok(color) = ColoredMana::try_from(*mana) {
+                                colors.push(color);
+                            }
+                        }
+                    }
+                    Effect::AddManaAnyColor { .. }
+                    | Effect::AddConditionalManaAnyColor { .. }
+                    | Effect::AddManaOfAnyTypeYourOtherLandsCouldProduce => {
+                        colors.extend([
+                            ColoredMana::White,
+                            ColoredMana::Blue,
+                            ColoredMana::Black,
+                            ColoredMana::Red,
+                            ColoredMana::Green,
+                        ]);
+                    }
+                    Effect::AddManaCommanderIdentity { .. } => {
+                        colors.extend(self.commander_colors.iter().copied());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        colors.sort_unstable();
+        colors.dedup();
+        colors
+    }
+
+    /// Colors the battlefield's mana sources can make.
+    fn battlefield_colors(&self) -> Result<Vec<ColoredMana>> {
+        let mut colors = Vec::new();
+        for card in self.state.game.cards_in(game::Zone::Battlefield) {
+            if self
+                .state
+                .game
+                .object(*card)
+                .map_err(|error| anyhow!("{error:?}"))?
+                .controller
+                != player_id(ME)
+            {
+                continue;
+            }
+            colors.extend(self.producible_colors(self.definition(*card)?));
+        }
+        colors.sort_unstable();
+        colors.dedup();
+        Ok(colors)
+    }
+
+    /// Land policy score (higher is better): colors in demand that the battlefield can't
+    /// make yet, then colors in demand, then any colors, then a land that searches (a fetch
+    /// land, worth one new color), minus a penalty for entering tapped.
+    fn land_score(&self, definition: &CardDefinition) -> Result<i64> {
+        let demand = self.color_demand()?;
+        let have = self.battlefield_colors()?;
+        let mut colors = self.producible_colors(definition);
+        let fetches = definition
+            .abilities
+            .iter()
+            .any(|ability| ability.effects.iter().any(is_land_search));
+        let mut score = 0i64;
+        for color in &colors {
+            if let Some(amount) = demand.get(color) {
+                score += if have.contains(color) { 3 } else { 30 } + i64::from(*amount);
+            }
+        }
+        colors.retain(|color| *color != ColoredMana::Colorless);
+        score += colors.len() as i64;
+        if fetches {
+            score += 20;
+        }
+        if definition.abilities.iter().any(|ability| {
+            ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::SelfEntry {
+                        replacement: crate::ir::EntryReplacement::AlwaysTapped
+                    }
+                )
+            })
+        }) {
+            score -= 5;
+        }
+        Ok(score)
+    }
+
+    /// Play the best land in hand, if a land play is left (`land_score`; ties keep deck
+    /// order). A "tapped unless you pay life" land pays only if that makes a better spell
+    /// castable this turn (`entry_pays`).
+    fn play_land(&mut self) -> Result<bool> {
+        let me = player_id(ME);
+        let player = self
+            .state
+            .game
+            .player(me)
+            .map_err(|error| anyhow!("{error:?}"))?;
+        let limit = self
+            .state
+            .game
+            .land_play_limit(me, &self.state.definitions)
+            .map_err(|error| anyhow!("{error:?}"))?;
+        if player.land_plays_used >= limit {
+            return Ok(false);
+        }
+        let mut best: Option<(i64, CardInstanceId)> = None;
+        for card in self.hand() {
+            let definition = self.definition(card)?;
+            if !definition.card_types.contains(&CardType::Land)
+                || matches!(
+                    definition.other_face.as_deref(),
+                    Some(crate::ir::OtherFace::ModalBack(_))
+                )
+            {
+                continue;
+            }
+            let score = self.land_score(definition)?;
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, card));
+            }
+        }
+        let Some((_, land)) = best else {
+            if let Some(turn) = self.metrics.current() {
+                turn.land_in_hand_unplayed = false;
+            }
+            return Ok(false);
+        };
+        let pays_life = self.definition(land)?.abilities.iter().any(|ability| {
+            ability.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    Effect::SelfEntry {
+                        replacement: crate::ir::EntryReplacement::TappedUnlessPaysLife { .. }
+                    }
+                )
+            })
+        });
+        let choice = if pays_life && !self.entry_pays(land)? {
+            EntryChoice::Decline
+        } else {
+            EntryChoice::FirstLegal
+        };
+        self.state
+            .play_land(land, ME, choice)
+            .map_err(engine_error)?;
+        if let Some(turn) = self.metrics.current() {
+            turn.land_played = true;
+        }
+        self.resolve_stack()?;
+        Ok(true)
+    }
+
+    /// Whether paying life for `land` to enter untapped lets this turn cast a spell with a
+    /// greater mana value than entering tapped would (a one-step lookahead on engine clones).
+    fn entry_pays(&self, land: CardInstanceId) -> Result<bool> {
+        let mut untapped = self.state.clone();
+        if untapped
+            .play_land(land, ME, EntryChoice::FirstLegal)
+            .is_err()
+        {
+            return Ok(false);
+        }
+        let mut tapped = self.state.clone();
+        tapped
+            .play_land(land, ME, EntryChoice::Decline)
+            .map_err(engine_error)?;
+        Ok(self.best_castable_value(&untapped)? > self.best_castable_value(&tapped)?)
+    }
+
+    /// The greatest mana value among the spells castable now in `state` (0 if none).
+    fn best_castable_value(&self, state: &GameState) -> Result<u32> {
+        let groups = mana::options(state);
+        let pool = mana::pool_units(state);
+        let mut best = 0;
+        for card in self.cast_candidates(state)? {
+            if let Some(need) = cast_need(state, card)?
+                && mana::solve(&groups, &pool, &need, state.definitions.get(&card)).is_some()
+            {
+                best = best.max(need.total());
+            }
+        }
+        Ok(best)
+    }
+
+    /// Crack a fetch land (an activated ability with a library search that sacrifices its
+    /// source) as soon as it is on the battlefield: thinning first, the land arrives untapped
+    /// for this turn's casts. The search answer is `search_choice`.
+    fn activate_fetch(&mut self) -> Result<bool> {
+        for card in self.state.game.cards_in(game::Zone::Battlefield).to_vec() {
+            if self
+                .state
+                .game
+                .object(card)
+                .map_err(|error| anyhow!("{error:?}"))?
+                .controller
+                != player_id(ME)
+            {
+                continue;
+            }
+            let definition = self
+                .state
+                .effective_definition(card)
+                .map_err(engine_error)?;
+            for (index, ability) in definition.abilities.iter().enumerate() {
+                if !coverage::is_fetch_ability(ability) {
+                    continue;
+                }
+                let id = self.state.legacy_object_id(card).map_err(engine_error)?;
+                let mut next = self.state.clone();
+                if next
+                    .activate(&definition, index, ME, id, &[], &[], None)
+                    .is_err()
+                {
+                    continue;
+                }
+                self.state = next;
+                self.resolve_stack()?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The cards that could be cast now by kind (not yet by mana): nonland permanent cards in
+    /// hand the planner casts (`coverage::castable_permanent`), and the commander in the
+    /// command zone.
+    fn cast_candidates(&self, state: &GameState) -> Result<Vec<CardInstanceId>> {
+        let mut candidates = Vec::new();
+        if state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
+            candidates.push(self.commander);
+        }
+        for card in state.game.cards_in(game::Zone::Hand(player_id(ME))) {
+            let definition = state.definitions.get(card).context("hand card")?;
+            if coverage::castable_permanent(definition) {
+                candidates.push(*card);
+            }
+        }
+        Ok(candidates)
+    }
+
+    /// Cast policy (shortcut-audit P3): mana producers first (cheapest first: they can pay
+    /// for more this turn), then the commander, then the rest by highest mana value; the
+    /// first one the mana sources can pay is cast and fully resolved.
+    fn cast_next(&mut self) -> Result<bool> {
+        let candidates = self.cast_candidates(&self.state)?;
+        if candidates.is_empty() {
+            return Ok(false);
+        }
+        let mut ordered: Vec<(u8, i64, CardInstanceId)> = Vec::new();
+        for card in candidates {
+            let definition = self.definition(card)?;
+            let value = i64::from(mana_value(&definition.mana_cost));
+            let producer = definition
+                .abilities
+                .iter()
+                .any(|ability| ability.kind == AbilityKind::Mana);
+            let tier = if producer {
+                0
+            } else if card == self.commander {
+                1
+            } else {
+                2
+            };
+            let key = if tier == 0 { value } else { -value };
+            ordered.push((tier, key, card));
+        }
+        ordered.sort();
+        let groups = mana::options(&self.state);
+        let pool = mana::pool_units(&self.state);
+        for (_, _, card) in ordered {
+            let Some(need) = cast_need(&self.state, card)? else {
+                continue;
+            };
+            let spell = self.definition(card)?.clone();
+            let Some(plan) = mana::solve(&groups, &pool, &need, Some(&spell)) else {
+                continue;
+            };
+            if self.cast_with_plan(card, &groups, &plan, need.total())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Activate the planned mana options, resolve any trigger they put on the stack (mana
+    /// stays in the pool within the step), then cast `card` paying from the pool. Any engine
+    /// refusal rolls the whole attempt back and returns false.
+    fn cast_with_plan(
+        &mut self,
+        card: CardInstanceId,
+        groups: &[Vec<ManaOption>],
+        plan: &[(usize, usize)],
+        spent: u32,
+    ) -> Result<bool> {
+        let saved = self.state.clone();
+        let saved_metrics = self.metrics.clone();
+        let mut produced = 0u32;
+        for (group, index) in plan {
+            let option = &groups[*group][*index];
+            let definition = self
+                .state
+                .effective_definition(option.source)
+                .map_err(engine_error)?;
+            let id = self
+                .state
+                .legacy_object_id(option.source)
+                .map_err(engine_error)?;
+            if self
+                .state
+                .activate(&definition, option.ability, ME, id, &[], &[], option.choice)
+                .is_err()
+            {
+                self.state = saved;
+                self.metrics = saved_metrics;
+                return Ok(false);
+            }
+            produced += option.units.len() as u32;
+        }
+        if !self.state.stack.is_empty() {
+            self.resolve_stack()?;
+            if self.over() {
+                return Ok(true);
+            }
+        }
+        if self.state.cast_permanent_paying_mana(card, ME).is_err() {
+            self.state = saved;
+            self.metrics = saved_metrics;
+            return Ok(false);
+        }
+        if card == self.commander {
+            self.metrics.commander_casts += 1;
+            if self.metrics.commander_first_cast_turn.is_none() {
+                self.metrics.commander_first_cast_turn = Some(self.turns_played);
+            }
+        }
+        self.permanents_cast += 1;
+        if let Some(turn) = self.metrics.current() {
+            turn.mana_produced += produced;
+            turn.mana_spent_on_spells += spent;
+            turn.spells_cast += 1;
+        }
+        self.resolve_stack()?;
+        Ok(true)
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Stack resolution
+    // ----------------------------------------------------------------------------------
+
+    /// Resolve the whole stack, top first, answering each object's choices (`effects`); then
+    /// the player-loss state-based actions. Fails closed on any unclassified resolution.
+    fn resolve_stack(&mut self) -> Result<()> {
+        for _ in 0..ACTION_LIMIT {
+            self.check_losses()?;
+            if self.over() {
+                return Ok(());
+            }
+            let Some(top) = self.state.stack.last().cloned() else {
+                return Ok(());
+            };
+            let (label, resolving) = self.resolving_effects(&top)?;
+            let mut searches = Vec::new();
+            for effect in &resolving {
+                match effects::resolution_choice(effect) {
+                    ChoiceKind::None => {}
+                    ChoiceKind::Search => searches.push(effect.clone()),
+                    ChoiceKind::Unsupported => bail!(
+                        "{label}: resolution needs an answer the planner does not give \
+                         (fail closed): {effect:?}"
+                    ),
+                }
+            }
+            let result = if searches.is_empty() {
+                self.state.resolve_top(None)
+            } else {
+                let mut choices = Vec::new();
+                for search in &searches {
+                    choices.push(self.search_choice(search)?);
+                }
+                if choices.len() == 1 {
+                    self.state
+                        .resolve_top_with_search_choice(None, choices.remove(0))
+                } else {
+                    self.state.resolve_top_with_search_choices(choices)
+                }
+            };
+            result.map_err(|error| anyhow!("{label}: engine refused resolution: {error:?}"))?;
+        }
+        bail!("stack resolution exceeded {ACTION_LIMIT} objects")
+    }
+
+    /// A stack object's name and the effects that resolve with it: a spell's spell-ability
+    /// effects (none for a permanent spell), an ability's own effects.
+    fn resolving_effects(&self, object: &engine::StackObject) -> Result<(String, Vec<Effect>)> {
+        if let Some(card) = object.spell_card {
+            let definition = self.definition(card)?;
+            let effects = definition
+                .abilities
+                .iter()
+                .filter(|ability| ability.kind == AbilityKind::Spell)
+                .flat_map(|ability| ability.effects.iter().cloned())
+                .collect();
+            return Ok((format!("spell {}", definition.name), effects));
+        }
+        let name = self
+            .state
+            .registered_permanents
+            .iter()
+            .find_map(|(card, id)| (*id == object.source_id).then_some(*card))
+            .and_then(|card| self.state.definitions.get(&card))
+            .map_or_else(
+                || format!("object {}", object.source_id),
+                |d| d.name.clone(),
+            );
+        Ok((format!("ability of {name}"), object.effects.clone()))
+    }
+
+    /// Search policy (shortcut-audit P4): a land search takes the lands that best fill the
+    /// color demand (`land_score`); any other search takes the highest mana value. The
+    /// candidates are the library cards matching the search's filter; the hidden library
+    /// order is never read (ties keep registration order).
+    fn search_choice(&self, effect: &Effect) -> Result<LibrarySearchChoice> {
+        let (filter, maximum) = match effect {
+            Effect::SearchLibraryPut {
+                filter, maximum, ..
+            } => (filter, *maximum),
+            Effect::SearchLibraryPutInHand { filter, .. } => (filter, 1),
+            _ => bail!("not a library search: {effect:?}"),
+        };
+        let mut library: Vec<CardInstanceId> = self
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(ME)))
+            .to_vec();
+        library.sort_unstable();
+        let mut scored = Vec::new();
+        for card in library {
+            let definition = self.definition(card)?;
+            if !filter.matches(definition) {
+                continue;
+            }
+            let score = if definition.card_types.contains(&CardType::Land) {
+                self.land_score(definition)?
+            } else {
+                i64::from(mana_value(&definition.mana_cost))
+            };
+            scored.push((std::cmp::Reverse(score), card));
+        }
+        scored.sort();
+        let mut selected = Vec::new();
+        let mut names: Vec<&str> = Vec::new();
+        for (_, card) in scored {
+            if selected.len() == maximum {
+                break;
+            }
+            // Several copies of one basic land are interchangeable; prefer distinct names
+            // only when a search takes more than one card.
+            let name = self.definition(card)?.name.as_str();
+            if maximum > 1 && names.contains(&name) {
+                continue;
+            }
+            names.push(name);
+            selected.push(card);
+        }
+        Ok(if selected.is_empty() {
+            LibrarySearchChoice::Decline
+        } else {
+            LibrarySearchChoice::Select(selected)
+        })
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Combat
+    // ----------------------------------------------------------------------------------
+
+    /// Attack policy against passive opponents (no blockers, shortcut-audit P1/P5): every
+    /// creature that can attack and has positive power attacks, except mana creatures when
+    /// the attack is not lethal; defenders are assigned largest attacker first to the living
+    /// opponent with the least life still unassigned, so damage concentrates on knockouts.
+    fn combat(&mut self) -> Result<()> {
+        self.set_step(game::Phase::Combat, game::Step::BeginCombat)?;
+        self.set_step(game::Phase::Combat, game::Step::DeclareAttackers)?;
+        let sources = self.state.registered_sources();
+        let mut candidates: Vec<(i32, bool, bool, engine::ObjectId)> = Vec::new();
+        for (card, id) in &self.state.registered_permanents {
+            if self.state.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            let Some(permanent) = self.state.permanents.get(id) else {
+                continue;
+            };
+            if permanent.controller != ME || !self.state.can_attack(*id).map_err(engine_error)? {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, *id)
+                .map_err(engine_error)?;
+            if characteristics.power <= 0 {
+                continue;
+            }
+            let mana_creature = self.state.definitions.get(card).is_some_and(|definition| {
+                definition
+                    .abilities
+                    .iter()
+                    .any(|ability| ability.kind == AbilityKind::Mana)
+            });
+            candidates.push((
+                characteristics.power,
+                mana_creature,
+                characteristics.first_strike || characteristics.double_strike,
+                *id,
+            ));
+        }
+        drop(sources);
+        let living = self.living_opponents()?;
+        let remaining_life: i32 = living
+            .iter()
+            .map(|opponent| self.state.players[*opponent].life.max(0))
+            .sum();
+        let total_power: i32 = candidates.iter().map(|candidate| candidate.0).sum();
+        let lethal = total_power >= remaining_life;
+        candidates.retain(|candidate| lethal || !candidate.1);
+        // Largest first; ties by object id (deterministic).
+        candidates.sort_by_key(|candidate| (std::cmp::Reverse(candidate.0), candidate.3));
+        if candidates.is_empty() || living.is_empty() {
+            self.set_step(game::Phase::Combat, game::Step::EndCombat)?;
+            return Ok(());
+        }
+        let attackers: Vec<engine::ObjectId> =
+            candidates.iter().map(|candidate| candidate.3).collect();
+        self.state
+            .attackers_declared(&attackers)
+            .map_err(|error| anyhow!("declare attackers: {error:?}"))?;
+        if let Some(turn) = self.metrics.current() {
+            turn.attackers = attackers.len() as u32;
+        }
+        self.resolve_stack()?;
+        if self.over() {
+            return Ok(());
+        }
+        // Defenders: the opponent with the least unassigned life gets the next attacker.
+        let mut left: BTreeMap<usize, i32> = living
+            .iter()
+            .map(|opponent| (*opponent, self.state.players[*opponent].life))
+            .collect();
+        let mut assignment = Vec::new();
+        for (power, _, first_strike, id) in &candidates {
+            let target = left
+                .iter()
+                .filter(|(_, life)| **life > 0)
+                .min_by_key(|(opponent, life)| (**life, **opponent))
+                .or_else(|| left.iter().min_by_key(|(opponent, _)| **opponent))
+                .map(|(opponent, _)| *opponent)
+                .context("no defender")?;
+            *left.get_mut(&target).context("defender")? -= power;
+            assignment.push((*id, target, *first_strike));
+        }
+        self.set_step(game::Phase::Combat, game::Step::DeclareBlockers)?;
+        self.set_step(game::Phase::Combat, game::Step::CombatDamage)?;
+        let life_before: BTreeMap<usize, i32> = living
+            .iter()
+            .map(|opponent| (*opponent, self.state.players[*opponent].life))
+            .collect();
+        if assignment.iter().any(|(_, _, first)| *first) {
+            for (id, defender, _) in &assignment {
+                self.state
+                    .deal_unblocked_combat_damage_in_step(*id, *defender, true)
+                    .map_err(|error| anyhow!("first-strike damage: {error:?}"))?;
+            }
+            self.resolve_stack()?;
+            if self.over() {
+                return self.record_combat(&life_before);
+            }
+        }
+        for (id, defender, _) in &assignment {
+            if self.eliminated(*defender)? {
+                continue;
+            }
+            self.state
+                .deal_unblocked_combat_damage_in_step(*id, *defender, false)
+                .map_err(|error| anyhow!("combat damage: {error:?}"))?;
+        }
+        self.check_losses()?;
+        self.resolve_stack()?;
+        self.record_combat(&life_before)?;
+        if !self.over() {
+            self.set_step(game::Phase::Combat, game::Step::EndCombat)?;
+        }
+        Ok(())
+    }
+
+    fn record_combat(&mut self, life_before: &BTreeMap<usize, i32>) -> Result<()> {
+        let mut damage = 0u32;
+        let mut overkill = 0u32;
+        for (opponent, before) in life_before {
+            let after = self.state.players[*opponent].life;
+            let lost = (before - after).max(0) as u32;
+            damage += lost;
+            overkill += (-after).max(0) as u32;
+        }
+        if let Some(turn) = self.metrics.current() {
+            turn.combat_damage += damage;
+            turn.overkill += overkill;
+        }
+        Ok(())
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Cleanup and metrics
+    // ----------------------------------------------------------------------------------
+
+    /// Cleanup discard to seven (CR 514.1; shortcut-audit P6): lands first once five lands
+    /// are on the battlefield, otherwise the highest mana value card the planner can't cast.
+    fn cleanup(&mut self) -> Result<()> {
+        self.set_step(game::Phase::Ending, game::Step::Cleanup)?;
+        loop {
+            let hand = self.hand();
+            if hand.len() <= MAX_HAND_SIZE {
+                return Ok(());
+            }
+            let lands_out = self.lands_on_battlefield()?;
+            let mut worst: Option<((i64, i64), CardInstanceId)> = None;
+            for card in hand {
+                let definition = self.definition(card)?;
+                let land = definition.card_types.contains(&CardType::Land);
+                let castable = coverage::castable_permanent(definition);
+                let value = i64::from(mana_value(&definition.mana_cost));
+                // Higher key is discarded first.
+                let key = if land {
+                    (if lands_out >= 5 { 2 } else { 0 }, 0)
+                } else if !castable {
+                    (3, value)
+                } else {
+                    (1, value)
+                };
+                if worst.is_none_or(|(best, _)| key > best) {
+                    worst = Some((key, card));
+                }
+            }
+            let (_, card) = worst.context("discard")?;
+            self.state
+                .game
+                .move_card(card, game::Zone::Graveyard(player_id(ME)))
+                .map_err(|error| anyhow!("{error:?}"))?;
+            self.state.sync_zone_counts().map_err(engine_error)?;
+        }
+    }
+
+    fn lands_on_battlefield(&self) -> Result<u32> {
+        let mut lands = 0;
+        for card in self.state.game.cards_in(game::Zone::Battlefield) {
+            if self
+                .state
+                .game
+                .object(*card)
+                .map_err(|error| anyhow!("{error:?}"))?
+                .controller
+                == player_id(ME)
+                && self.definition(*card)?.card_types.contains(&CardType::Land)
+            {
+                lands += 1;
+            }
+        }
+        Ok(lands)
+    }
+
+    fn observe_knockouts(&mut self) {
+        for opponent in OPPONENTS {
+            let id = player_id(opponent);
+            if self.eliminated(opponent).unwrap_or(false) && !self.metrics.knocked_out.contains(&id)
+            {
+                self.metrics.knocked_out.push(id);
+                self.metrics.knockout_turns.push(self.turns_played);
+            }
+        }
+    }
+
+    fn record_turn_end(&mut self) -> Result<()> {
+        let snapshot = self.snapshot()?;
+        let hand = self.hand();
+        let lands_in_hand = hand
+            .iter()
+            .filter(|card| {
+                self.state
+                    .definitions
+                    .get(card)
+                    .is_some_and(|definition| definition.card_types.contains(&CardType::Land))
+            })
+            .count() as u32;
+        let alive = self.living_opponents()?.len() as u32;
+        let commander_out = self.state.game.zone_of(self.commander) == Ok(game::Zone::Battlefield);
+        if let Some(turn) = self.metrics.current() {
+            turn.snapshot = Some(snapshot);
+            turn.hand_end = hand.len() as u32;
+            turn.lands_in_hand_end = lands_in_hand;
+            turn.opponents_alive_end = alive;
+            turn.commander_on_battlefield = commander_out;
+        }
+        Ok(())
+    }
+
+    fn snapshot(&self) -> Result<TurnSnapshot> {
+        let sources = self.state.registered_sources();
+        let mut board_power = 0u32;
+        for (card, id) in &self.state.registered_permanents {
+            if self.state.game.zone_of(*card) != Ok(game::Zone::Battlefield)
+                || self
+                    .state
+                    .permanents
+                    .get(id)
+                    .is_none_or(|p| p.controller != ME)
+            {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, *id)
+                .map_err(engine_error)?;
+            if characteristics.card_types.contains(&CardType::Creature) && characteristics.power > 0
+            {
+                board_power += characteristics.power as u32;
+            }
+        }
+        drop(sources);
+        let mut life_lost = 0u32;
+        let mut remaining = 0u32;
+        let living = self.living_opponents()?;
+        for opponent in OPPONENTS {
+            let life = self.state.players[opponent].life;
+            life_lost += (STARTING_LIFE - life).clamp(0, STARTING_LIFE) as u32;
+            if living.contains(&opponent) {
+                remaining += life.max(0) as u32;
+            }
+        }
+        Ok(TurnSnapshot {
+            cards_drawn: self.cards_drawn as u32,
+            opponent_life_lost: life_lost,
+            board_power,
+            lethal_on_board: living.is_empty() || board_power >= remaining,
+            lands_on_battlefield: self.lands_on_battlefield()?,
+        })
+    }
+
+    fn finish_metrics(&mut self) -> Result<()> {
+        self.observe_knockouts();
+        if self
+            .metrics
+            .current()
+            .is_some_and(|turn| turn.snapshot.is_none())
+        {
+            let snapshot = self.snapshot()?;
+            if let Some(turn) = self.metrics.current() {
+                turn.snapshot = Some(snapshot);
+            }
+        }
+        self.metrics.commander_on_battlefield_at_end =
+            self.state.game.zone_of(self.commander) == Ok(game::Zone::Battlefield);
+        Ok(())
+    }
+}
+
+/// The mana a cast of `card` needs now (`engine::casting_cost_for`), or `None` if the
+/// planner can't plan it (`{X}`, Phyrexian mana).
+fn cast_need(state: &GameState, card: CardInstanceId) -> Result<Option<Need>> {
+    let Ok(cost) = state.casting_cost_for(card, ME, None) else {
+        return Ok(None);
+    };
+    Ok(Need::from_symbols(&cost.symbols, cost.additional_generic))
+}
+
+fn mana_value(cost: &[ManaSymbol]) -> u32 {
+    cost.iter()
+        .map(|symbol| match symbol {
+            ManaSymbol::Generic(amount) => u32::from(*amount),
+            ManaSymbol::X => 0,
+            _ => 1,
+        })
+        .sum()
+}
+
+fn is_land_search(effect: &Effect) -> bool {
+    matches!(effect, Effect::SearchLibraryPut { filter, destination: Zone::Battlefield, .. }
+        if filter.card_types.contains(&CardType::Land))
+}
+
+#[cfg(test)]
+mod tests;
