@@ -171,7 +171,7 @@ fn cost_has(cost: &Cost, predicate: &dyn Fn(&Cost) -> bool) -> bool {
 }
 
 /// The mana symbols of an activation cost (`{N}` parts of a composite cost).
-fn cost_mana(cost: &Cost) -> Vec<ManaSymbol> {
+pub(super) fn cost_mana(cost: &Cost) -> Vec<ManaSymbol> {
     match cost {
         Cost::Mana(symbols) => symbols.clone(),
         Cost::Composite(costs) => costs.iter().flat_map(cost_mana).collect(),

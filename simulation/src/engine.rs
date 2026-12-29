@@ -3011,6 +3011,27 @@ impl GameState {
     /// `UnknownPlayer`). Only the chosen modes' effects go on the stack, in printed order.
     /// Mana costs are not paid here (this interpreter casts spells for free). Failure leaves
     /// the state unchanged.
+    /// Cast Jeska's Will like `cast_jeskas_will`, paying its whole cost (after reductions)
+    /// from `controller`'s pool first (`pay_spell_cost`, no convoke; CR 601.2f-h). Failure
+    /// leaves the state unchanged.
+    pub fn cast_jeskas_will_paying_mana(
+        &mut self,
+        spell: CardInstanceId,
+        controller: PlayerId,
+        choice: JeskasWillChoice,
+    ) -> Result<(), EngineError> {
+        if controller >= self.players.len() {
+            return Err(EngineError::UnknownPlayer);
+        }
+        let cost =
+            self.spell_casting_cost(spell, controller, &game::CostReductionChoice::Maximum, None)?;
+        let mut next = self.clone();
+        next.pay_spell_cost(spell, controller, &cost, &[])?;
+        next.cast_jeskas_will(spell, controller, choice)?;
+        *self = next;
+        Ok(())
+    }
+
     pub fn cast_jeskas_will(
         &mut self,
         spell: CardInstanceId,
@@ -3905,9 +3926,9 @@ impl GameState {
     ///    (each exactly once, last bottommost; empty when at most one remains), otherwise
     ///    `InvalidDiscoverChoice`.
     ///
-    /// A commander or a two-faced card with a nonland front face among the exiled cards
-    /// fails closed (`UnsupportedRandomSpellShape`: command-zone replacement and the mana
-    /// value of a card's other face are not modeled). Any other top object is
+    /// A commander among the exiled cards, or casting a two-faced hit, fails closed
+    /// (`UnsupportedRandomSpellShape`: command-zone replacement and face choice are not
+    /// modeled); a two-faced card's mana value is its front face's (CR 712.8a, 715.4). Any other top object is
     /// `UnexpectedRandomChoice`. Failure leaves the state unchanged.
     pub fn resolve_top_with_discover_choice(
         &mut self,
@@ -4077,10 +4098,14 @@ impl GameState {
             if definition.card_types.contains(&CardType::Land) {
                 continue;
             }
-            if definition.other_face.is_some() {
-                return Err(EngineError::UnsupportedRandomSpellShape);
-            }
+            // A two-faced card's mana value outside the stack is its front face's (CR
+            // 712.8a; an adventurer card has only its normal characteristics there, CR 715.4;
+            // XMage `getManaValue` of the main card): the definition's own. Casting a
+            // two-faced hit is not modeled and fails closed; putting it into the hand is.
             if definition_mana_value(definition)? <= u32::from(amount) {
+                if definition.other_face.is_some() && choice.cast == Some(true) {
+                    return Err(EngineError::UnsupportedRandomSpellShape);
+                }
                 found = Some(card);
                 break;
             }

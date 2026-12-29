@@ -9,7 +9,7 @@
 //! The match is exhaustive over a reviewed list; any new IR effect is unsupported until it is
 //! reviewed here.
 
-use crate::ir::{AffectedPlayer, Effect, EntryReplacement};
+use crate::ir::{AffectedPlayer, Cost, Effect, EntryReplacement};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ChoiceKind {
@@ -31,6 +31,17 @@ pub(super) enum ChoiceKind {
     /// Discover N (`Effect::Discover`): cast the hit free or put it into the hand, and the
     /// bottom order of the rest (`super::discover`).
     Discover,
+    /// Scry 1 (`Effect::Scry`): keep the top card or put it on the bottom
+    /// (`super::choices`).
+    Scry,
+    /// Sylvan Library's draw-two-then-pay-or-put-back (`super::choices`).
+    SylvanLibrary,
+    /// Cosmic Cube's look-and-cast-free (`LookAtTopMayCastFreeByGreatestAttackingPower`):
+    /// the planner's pick and a keyed random bottom order (`super::cube`).
+    CubeLook,
+    /// Rings of Brighthearth's "you may pay {2}; if you do, copy that ability": pay or not
+    /// (`super::rings`).
+    RingsCopy,
     /// Needs an answer the planner does not give yet; fails closed.
     Unsupported,
 }
@@ -56,11 +67,19 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         // Targeted effects whose target is chosen on activation (Voltaic Key, Trading Post);
         // every other targeted ability is refused by coverage before it gets here.
         | Effect::UntapTarget
+        // Hanweir Battlements' haste, target chosen on activation (P33).
+        | Effect::GainAbilityTarget { .. }
+        // Equip, target chosen on activation (P35).
+        | Effect::AttachSourceEquipmentToTarget
         | Effect::ReturnFromGraveyardToHandTarget
         | Effect::BoostControlledCreaturesUntilEndOfTurn { .. }
         | Effect::BoostControlledCreaturesByXUntilEndOfTurn
         | Effect::GainKeywordControlledCreaturesUntilEndOfTurn { .. }
         | Effect::UntapAllControlledCreatures
+        // Recorded on the turn; `Planner::own_turn` plays the pair (P32).
+        | Effect::AdditionalCombatAndMainPhase
+        // A Saga chapter's gained ability (Urza's Saga, P34).
+        | Effect::SourceGainsAbility { .. }
         | Effect::PutPlusOneCounterOnEnteredPermanent
         // Aura mana (Wild Growth, Utopia Sprawl): the engine adds it inside the enchanted
         // land's mana activation (`resolve_enchanted_tapped_for_mana`), so the mana probe
@@ -70,6 +89,30 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         // coverage admits only the two Aura ramp cards (`coverage::is_aura_ramp`).
         | Effect::AttachToTarget
         | Effect::AddManaOfChosenColorToEnchantedPermanentController { .. }
+        // Slice 15 (shortcut audit P27): reviewed against the engine, no controller answer.
+        // Second Harvest copies every controlled token; Craterhoof's X and the affected set
+        // are fixed on resolution; Hare Apparent counts the other same-named creatures;
+        // offspring copies the source; Raise the Past returns every qualifying creature
+        // card (an entering creature that needs an entry choice fails closed in the engine);
+        // Vaultborn Tyrant's and Enduring Vitality's dies triggers return or copy the card
+        // itself; The One Ring's protection and burden upkeep loss.
+        // Bonehoard Dracosaur's upkeep exile (P29): the exiled cards and the tokens follow
+        // from the library; playing them is the cast and land policies' choice.
+        | Effect::ExileTopMayPlayThisTurnCreateTokensByKind { .. }
+        // Jeska's Will's exile mode (P29): playing the cards is the cast and land policies'.
+        | Effect::ExileTopMayPlayThisTurn { .. }
+        | Effect::CreateTokenCopyOfEachControlledToken
+        | Effect::BoostControlledCreaturesPerControlledCreatureUntilEndOfTurn
+        | Effect::CreateTokensPerOtherControlledCreatureNamed { .. }
+        | Effect::CreateOneOneTokenCopyOfSource
+        | Effect::ReturnCreatureCardsFromGraveyardToBattlefield { .. }
+        | Effect::CreateArtifactTokenCopyOfSource
+        | Effect::ReturnDiedSourceAsEnchantment
+        | Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn
+        | Effect::ControllerLosesLifePerSourceCounter { .. }
+        | Effect::DrawCardsPerSourceCounter { .. }
+        // Mystic Forge's exile of the top card (P31).
+        | Effect::ExileTopCardsOfLibrary { .. }
         | Effect::WinGame => ChoiceKind::None,
         // Damage to a fixed player (controller, each opponent, the active player); a target
         // player would need a choice.
@@ -78,6 +121,14 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         }
         Effect::LookAtTopCardsPickToHandRestToBottom { .. } => ChoiceKind::LookPick,
         Effect::Discover { .. } => ChoiceKind::Discover,
+        Effect::LookAtTopMayCastFreeByGreatestAttackingPower { .. } => ChoiceKind::CubeLook,
+        Effect::DoIfCostPaid { cost: Cost::Mana(_), effect }
+            if **effect == Effect::CopyTriggeringAbility =>
+        {
+            ChoiceKind::RingsCopy
+        }
+        Effect::Scry { amount: 1 } => ChoiceKind::Scry,
+        Effect::MayDrawTwoThenPayLifeOrPutBackDrawnCards => ChoiceKind::SylvanLibrary,
         Effect::SearchLibraryOrGraveyardPutWithManaValueAtMostX { .. }
         | Effect::SearchLibraryPutWithManaValueAtMostX { .. } => ChoiceKind::LibraryOrGraveyard,
         // "If X is N or more" around effects that need no answer (Finale's pump).
@@ -93,7 +144,17 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
         }
         Effect::SearchLibraryPut { .. }
         | Effect::SearchLibraryPutInHand { .. }
-        | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. } => ChoiceKind::Search,
+        | Effect::SearchLibraryPutInHandManaArtifactOrBasicLand { .. }
+        | Effect::SearchLibraryPutArtifactWithManaCost { .. } => ChoiceKind::Search,
+        // "You may put any number of <filter> cards from your hand onto the battlefield"
+        // (Ghalta, Stampede Tyrant; P28): the planner puts every eligible card
+        // (`Planner::search_choice`). A bounded put (Quicksilver Amulet) is answered only by
+        // its policy activation (`forced_search`).
+        Effect::PutFromHandOntoBattlefield {
+            optional: true,
+            maximum: None,
+            ..
+        } => ChoiceKind::Search,
         _ => ChoiceKind::Unsupported,
     }
 }

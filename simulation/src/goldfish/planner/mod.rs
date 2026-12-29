@@ -23,12 +23,22 @@
 //! rebuild)" section), each with its location, direction and removal cost.
 
 mod activations;
+mod assault;
+mod choices;
 pub mod coverage;
+mod cube;
 mod discover;
 mod effects;
+mod equip;
 mod finale;
+mod forge;
+mod haste;
 mod mana;
+mod modal;
 mod random;
+mod ring;
+mod rings;
+mod saga;
 mod tokens;
 mod xtokens;
 
@@ -244,6 +254,8 @@ pub(super) struct Planner {
     forced_search: Option<CardInstanceId>,
     /// Policy activations made this game, by card name (`activate_policy_ability`).
     pub(super) policy_activations: std::collections::BTreeMap<String, u32>,
+    /// Aggravated Assault was activated in the current main phase (P32).
+    assault_used_this_phase: bool,
     /// The pick for the random tutor being resolved (`random::cast_random_tutor`).
     random_tutor: Option<random::RandomTutorPick>,
     /// Finale of Devastation casts this game: [pump, tutor] (`finale::cast_finale`).
@@ -318,6 +330,7 @@ impl Planner {
             commander_colors,
             forced_search: None,
             policy_activations: std::collections::BTreeMap::new(),
+            assault_used_this_phase: false,
             random_tutor: None,
             finale_casts: [0; 2],
             discover_free_casts: 0,
@@ -448,8 +461,18 @@ impl Planner {
         if self.over() {
             return Ok(());
         }
-        if self.state.game.turn.additional_combat_main_pairs > 0 {
-            bail!("additional combat phases are not driven by the planner (fail closed)");
+        // Additional combat-and-main pairs (Aggravated Assault, P32), in order.
+        while self.state.game.turn.additional_combat_main_pairs > 0 {
+            self.state.game.turn.additional_combat_main_pairs -= 1;
+            self.combat()?;
+            if self.over() {
+                return Ok(());
+            }
+            self.set_step(game::Phase::PostcombatMain, game::Step::Main)?;
+            self.main_phase()?;
+            if self.over() {
+                return Ok(());
+            }
         }
         self.set_step(game::Phase::Ending, game::Step::End)?;
         Ok(())
@@ -475,6 +498,11 @@ impl Planner {
             if self.over() {
                 return Ok(());
             }
+            // The planner's instant-speed window in an opponent's turn (P30).
+            self.opponent_window()?;
+            if self.over() {
+                return Ok(());
+            }
             self.set_step(game::Phase::PrecombatMain, game::Step::Main)?;
             self.state
                 .begin_step(TriggerEvent::BeginningOfFirstMain)
@@ -487,6 +515,22 @@ impl Planner {
             self.state.end_turn();
         }
         Ok(())
+    }
+
+    /// Exiled cards the planner may play this turn (Jeska's Will, Bonehoard Dracosaur; P29),
+    /// in exile order.
+    fn exile_playable(&self, state: &GameState) -> Result<Vec<CardInstanceId>> {
+        let mut cards = Vec::new();
+        for card in state.game.cards_in(game::Zone::Exile) {
+            if state
+                .game
+                .may_play_from_exile(*card, player_id(ME))
+                .map_err(|error| anyhow!("{error:?}"))?
+            {
+                cards.push(*card);
+            }
+        }
+        Ok(cards)
     }
 
     fn hand(&self) -> Vec<CardInstanceId> {
@@ -508,11 +552,14 @@ impl Planner {
     // ----------------------------------------------------------------------------------
 
     fn main_phase(&mut self) -> Result<()> {
+        self.assault_used_this_phase = false;
         for _ in 0..ACTION_LIMIT {
             if self.over() {
                 return Ok(());
             }
-            if self.play_land()?
+            if self.activate_forge_exile()?
+                || self.activate_assault()?
+                || self.play_land()?
                 || self.activate_fetch()?
                 || self.cast_finale(finale::FinaleMode::Pump)?
                 || self.cast_next()?
@@ -522,7 +569,10 @@ impl Planner {
                 || self.cast_x_token_card()?
                 || self.cast_last_resort()?
                 || self.activate_policy_ability()?
+                || self.activate_equip()?
                 || self.activate_tap_tokens()?
+                || self.activate_haste_for_lethal()?
+                || self.activate_token_maker()?
             {
                 continue;
             }
@@ -685,7 +735,9 @@ impl Planner {
         }
         // (score, card, face): a modal double-faced land offers each land face (P7).
         let mut best: Option<(i64, CardInstanceId, Option<CardFace>)> = None;
-        for card in self.hand() {
+        let mut lands = self.exile_playable(&self.state)?;
+        lands.extend(self.hand());
+        for card in lands {
             let definition = self.definition(card)?;
             if !definition.card_types.contains(&CardType::Land) {
                 continue;
@@ -820,6 +872,17 @@ impl Planner {
     /// command zone.
     fn cast_candidates(&self, state: &GameState) -> Result<Vec<CardInstanceId>> {
         let mut candidates = Vec::new();
+        // Exiled permanent cards the planner may play this turn (P29). An exiled instant or
+        // sorcery is not cast: the engine fails closed on spells from exile.
+        for card in self.exile_playable(state)? {
+            let definition = state.definitions.get(&card).context("exiled card")?;
+            if coverage::castable_permanent(definition) {
+                candidates.push(card);
+            }
+        }
+        if let Some(top) = self.forge_candidate(state)? {
+            candidates.push(top);
+        }
         if state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
             candidates.push(self.commander);
         }
@@ -831,7 +894,10 @@ impl Planner {
                 }
             } else if coverage::castable_permanent(definition)
                 || (coverage::castable_spell(definition)
-                    && !coverage::is_deferred_spell(definition))
+                    && !coverage::is_deferred_spell(definition)
+                    && spell_worth_casting(state, definition)?
+                    && (modal::answered_modes(definition).is_none()
+                        || self.modal_mode(definition)?.is_some()))
             {
                 candidates.push(*card);
             }
@@ -847,7 +913,9 @@ impl Planner {
         if candidates.is_empty() {
             return Ok(false);
         }
-        let mut ordered: Vec<(u8, i64, CardInstanceId)> = Vec::new();
+        let mut exiled = self.exile_playable(&self.state)?;
+        exiled.extend(self.forge_candidate(&self.state)?);
+        let mut ordered: Vec<(u8, i64, bool, CardInstanceId)> = Vec::new();
         for card in candidates {
             let definition = self.definition(card)?;
             let value = i64::from(mana_value(&definition.mana_cost));
@@ -864,12 +932,13 @@ impl Planner {
                 2
             };
             let key = if tier == 0 { value } else { -value };
-            ordered.push((tier, key, card));
+            // Exiled cards first on ties: their permission ends this turn (old runtime #15).
+            ordered.push((tier, key, !exiled.contains(&card), card));
         }
         ordered.sort();
         let groups = mana::options(&self.state);
         let pool = mana::pool_units(&self.state);
-        for (_, _, card) in ordered {
+        for (_, _, _, card) in ordered {
             let Some(need) = cast_need(&self.state, card)? else {
                 continue;
             };
@@ -906,7 +975,19 @@ impl Planner {
         }
         let spell = coverage::castable_spell(self.definition(card)?);
         let aura = coverage::is_aura_ramp(self.definition(card)?);
-        let cast = if aura {
+        let jeska = crate::ir::is_jeskas_will_card(self.definition(card)?);
+        let cast = if jeska {
+            // P29 (old runtime `cast_last_resort_spell`): only the exile mode; passive
+            // opponents hold no cards, so the mana mode would add nothing.
+            self.state.cast_jeskas_will_paying_mana(
+                card,
+                ME,
+                engine::JeskasWillChoice {
+                    opponent: None,
+                    exile: true,
+                },
+            )
+        } else if aura {
             // The target is chosen after paying (a land that can still tap, P16).
             let definition = self.definition(card)?.clone();
             let Some(land) = self.aura_land_target(&self.state, &definition)? else {
@@ -930,11 +1011,23 @@ impl Planner {
                 &[],
             )
         } else if spell {
+            // A modal spell's mode is chosen as it is cast (P38).
+            let definition = self.definition(card)?.clone();
+            let mode = if modal::answered_modes(&definition).is_some() {
+                self.modal_mode(&definition)?
+            } else {
+                Some(0)
+            };
+            let Some(mode) = mode else {
+                self.state = saved;
+                self.metrics = saved_metrics;
+                return Ok(false);
+            };
             self.state.cast_spell_paying_mana(
                 card,
                 ME,
                 engine::ModeChoice {
-                    mode: 0,
+                    mode,
                     targets: Vec::new(),
                 },
                 None,
@@ -992,7 +1085,18 @@ impl Planner {
             groups = kept;
         }
         let pool = mana::pool_units(&self.state);
-        for card in self.hand() {
+        let mut hand = self.hand();
+        let mut jeska_first = Vec::new();
+        for card in &hand {
+            jeska_first.push(!crate::ir::is_jeskas_will_card(self.definition(*card)?));
+        }
+        let mut keyed: Vec<(bool, usize, CardInstanceId)> = hand
+            .drain(..)
+            .enumerate()
+            .map(|(index, card)| (jeska_first[index], index, card))
+            .collect();
+        keyed.sort();
+        for (_, _, card) in keyed {
             let definition = self.definition(card)?.clone();
             if !coverage::is_last_resort_spell(&definition) {
                 continue;
@@ -1157,8 +1261,12 @@ impl Planner {
             let mut searches = Vec::new();
             let mut look_pick = None;
             let mut random_discard = false;
+            let mut cube = None;
+            let mut rings = false;
             let mut library_or_graveyard = None;
             let mut discover = None;
+            let mut scry = None;
+            let mut sylvan = None;
             for effect in &resolving {
                 // A put-from-hand resolves only with the policy activation's pick
                 // (`activations::put_from_hand_target`); otherwise it fails closed below.
@@ -1173,6 +1281,16 @@ impl Planner {
                     ChoiceKind::Search => searches.push(effect.clone()),
                     ChoiceKind::LookPick => look_pick = Some(self.look_pick_choice(effect)?),
                     ChoiceKind::RandomDiscard => random_discard = true,
+                    ChoiceKind::RingsCopy => rings = true,
+                    ChoiceKind::CubeLook => {
+                        let Effect::LookAtTopMayCastFreeByGreatestAttackingPower { count } = effect
+                        else {
+                            bail!("{label}: look-and-cast choice for {effect:?}");
+                        };
+                        cube = Some(*count);
+                    }
+                    ChoiceKind::Scry => scry = Some(self.scry_to_bottom()?),
+                    ChoiceKind::SylvanLibrary => sylvan = Some(self.sylvan_choice()?),
                     ChoiceKind::Discover => {
                         let Effect::Discover { amount } = effect else {
                             bail!("{label}: discover choice for {effect:?}");
@@ -1197,7 +1315,28 @@ impl Planner {
                 self.resolve_random_tutor(&label)?;
                 continue;
             }
-            let result = if let Some(choice) = discover {
+            if rings {
+                if resolving.len() != 1 {
+                    bail!("{label}: Rings copy with other effects is not driven");
+                }
+                self.resolve_rings(&label)?;
+                continue;
+            }
+            if let Some(count) = cube {
+                if resolving.len() != 1 {
+                    bail!("{label}: look-and-cast with other effects is not driven");
+                }
+                self.resolve_cube(count, &label)?;
+                continue;
+            }
+            if (scry.is_some() || sylvan.is_some()) && resolving.len() != 1 {
+                bail!("{label}: scry or Sylvan Library with other effects is not driven");
+            }
+            let result = if let Some(to_bottom) = scry {
+                self.state.resolve_top_with_scry_choice(to_bottom)
+            } else if let Some(choice) = sylvan {
+                self.state.resolve_top_with_sylvan_library_choice(choice)
+            } else if let Some(choice) = discover {
                 if resolving.len() != 1 {
                     bail!("{label}: discover with other effects is not driven");
                 }
@@ -1237,6 +1376,11 @@ impl Planner {
     fn resolving_effects(&self, object: &engine::StackObject) -> Result<(String, Vec<Effect>)> {
         if let Some(card) = object.spell_card {
             let definition = self.definition(card)?;
+            if modal::answered_modes(definition).is_some()
+                || crate::ir::is_jeskas_will_card(definition)
+            {
+                return Ok((format!("spell {}", definition.name), object.effects.clone()));
+            }
             let effects = definition
                 .abilities
                 .iter()
@@ -1271,6 +1415,29 @@ impl Planner {
                 filter, maximum, ..
             } => (filter, *maximum),
             Effect::SearchLibraryPutInHand { filter, .. } => (filter, 1),
+            Effect::SearchLibraryPutArtifactWithManaCost { costs } => {
+                return self.saga_search_choice(costs);
+            }
+            // P28: every eligible card in hand (Ghalta): each is a free permanent.
+            Effect::PutFromHandOntoBattlefield {
+                filter,
+                optional: true,
+                maximum: None,
+                ..
+            } => {
+                let mut selected = Vec::new();
+                for card in self.hand() {
+                    let definition = self.definition(card)?;
+                    if filter.matches(definition) && coverage::castable_permanent(definition) {
+                        selected.push(card);
+                    }
+                }
+                return Ok(if selected.is_empty() {
+                    LibrarySearchChoice::Decline
+                } else {
+                    LibrarySearchChoice::Select(selected)
+                });
+            }
             _ => bail!("not a library search: {effect:?}"),
         };
         let mut library: Vec<CardInstanceId> = self
@@ -1434,7 +1601,7 @@ impl Planner {
             .attackers_declared(&attackers)
             .map_err(|error| anyhow!("declare attackers: {error:?}"))?;
         if let Some(turn) = self.metrics.current() {
-            turn.attackers = attackers.len() as u32;
+            turn.attackers += attackers.len() as u32;
         }
         self.resolve_stack()?;
         if self.over() {
@@ -1701,6 +1868,61 @@ fn modal_entry_choice(definition: &CardDefinition) -> Option<engine::ModeChoice>
         })
     })
 }
+
+/// Shortcut audit P27: a spell whose whole value scales with what is already there is cast
+/// only when it does something. Second Harvest (copy each controlled token) waits for at
+/// least `SECOND_HARVEST_TOKENS` own tokens; Raise the Past (return creature cards with mana
+/// value N or less) waits for at least one such card in the planner's graveyard. Every other
+/// spell is worth casting.
+fn spell_worth_casting(state: &GameState, definition: &CardDefinition) -> Result<bool> {
+    for ability in &definition.abilities {
+        if ability.kind != AbilityKind::Spell {
+            continue;
+        }
+        for effect in &ability.effects {
+            match effect {
+                Effect::CreateTokenCopyOfEachControlledToken => {
+                    let mut tokens = 0usize;
+                    for card in state.game.cards_in(game::Zone::Battlefield) {
+                        if state.game.is_token(*card)
+                            && state
+                                .game
+                                .object(*card)
+                                .map_err(|e| anyhow!("{e:?}"))?
+                                .controller
+                                == player_id(ME)
+                        {
+                            tokens += 1;
+                        }
+                    }
+                    if tokens < SECOND_HARVEST_TOKENS {
+                        return Ok(false);
+                    }
+                }
+                Effect::ReturnCreatureCardsFromGraveyardToBattlefield { maximum_mana_value } => {
+                    let mut found = false;
+                    for card in state.game.cards_in(game::Zone::Graveyard(player_id(ME))) {
+                        let other = state.definitions.get(card).context("graveyard card")?;
+                        if other.card_types.contains(&CardType::Creature)
+                            && mana_value(&other.mana_cost) <= u32::from(*maximum_mana_value)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if !found {
+                        return Ok(false);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Own tokens Second Harvest waits for (P27).
+const SECOND_HARVEST_TOKENS: usize = 2;
 
 fn mana_value(cost: &[ManaSymbol]) -> u32 {
     cost.iter()

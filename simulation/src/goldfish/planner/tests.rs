@@ -750,3 +750,181 @@ fn x_token_makers_are_cast_and_resolved_on_the_verified_engine() {
     }
     assert!(casts > 0, "no X token maker was cast in 10 games");
 }
+
+/// A card definition from a compiled deck report.
+fn compiled_card(report: &str, name: &str) -> CardDefinition {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("reports")
+                .join(report),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    deck.cards
+        .iter()
+        .find(|card| card.name == name)
+        .and_then(|card| card.definition.clone())
+        .unwrap_or_else(|| panic!("{name} not in {report}"))
+}
+
+/// The vanilla deck with every `land_step`-th Forest replaced by `land` (if any) and the
+/// spells replaced in turn by `cards`, every `card_step`-th slot. Asserts full coverage, plays
+/// 10 seeds twice (seed purity) and returns the first planner of each seed.
+fn family_games(
+    land: Option<(CardDefinition, usize)>,
+    cards: &[CardDefinition],
+    card_step: usize,
+) -> Vec<Planner> {
+    let mut deck = vanilla_deck();
+    if let Some((land, step)) = land {
+        for card in deck.iter_mut().skip(1).take(40).step_by(step) {
+            *card = land.clone();
+        }
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(card_step).enumerate() {
+        *card = cards[index % cards.len()].clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut planners = Vec::new();
+    for seed in 1..=10 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(30).unwrap();
+        let mut again = Planner::new(&deck, 0, seed).unwrap();
+        again.play(30).unwrap();
+        assert_eq!(
+            (
+                again.turns_played,
+                again.permanents_cast,
+                again.cards_drawn,
+                &again.policy_activations
+            ),
+            (
+                planner.turns_played,
+                planner.permanents_cast,
+                planner.cards_drawn,
+                &planner.policy_activations
+            ),
+            "seed {seed}"
+        );
+        planners.push(planner);
+    }
+    planners
+}
+
+fn activations(planners: &[Planner], name: &str) -> u32 {
+    planners
+        .iter()
+        .map(|planner| planner.policy_activations.get(name).copied().unwrap_or(0))
+        .sum()
+}
+
+/// Slice 14: scry 1 and Sylvan Library resolve with the planner's answers on the engine.
+#[test]
+fn scry_and_sylvan_library_are_answered_on_the_verified_engine() {
+    let cards = [
+        compiled_card("baylen.compile.json", "Valley Questcaller"),
+        compiled_card("baylen.compile.json", "Sylvan Library"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    let planners = family_games(Some((plains, 4)), &cards, 4);
+    // Sylvan Library pays 4 life for a kept card in at least one game.
+    assert!(
+        planners
+            .iter()
+            .any(|planner| planner.state.players[ME].life < 40),
+        "Sylvan Library never kept a card for life"
+    );
+}
+
+/// Slice 15: reviewed no-choice effects and the cast guards.
+#[test]
+fn no_choice_families_resolve_on_the_verified_engine() {
+    let cards = [
+        compiled_card("baylen.compile.json", "Craterhoof Behemoth"),
+        compiled_card("baylen.compile.json", "Hare Apparent"),
+        compiled_card("baylen.compile.json", "Second Harvest"),
+        compiled_card("baylen.compile.json", "Raise the Past"),
+        compiled_card("baylen.compile.json", "Enduring Vitality"),
+        compiled_card("dumpster-dig.compile.json", "Vaultborn Tyrant"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    family_games(Some((plains, 3)), &cards, 4);
+}
+
+/// Slice 16: Ghalta puts creature cards from hand.
+#[test]
+fn ghalta_puts_creatures_from_hand_on_the_verified_engine() {
+    let cards = [compiled_card(
+        "dumpster-dig.compile.json",
+        "Ghalta, Stampede Tyrant",
+    )];
+    family_games(None, &cards, 3);
+}
+
+/// Slice 17-21: exile play (Jeska's Will, Bonehoard Dracosaur), The One Ring, Mystic Forge,
+/// Aggravated Assault, Hanweir Battlements.
+#[test]
+fn exile_ring_forge_assault_haste_on_the_verified_engine() {
+    let cards = [
+        compiled_card("dumpster-dig.compile.json", "Jeska's Will"),
+        compiled_card("dumpster-dig.compile.json", "Bonehoard Dracosaur"),
+        compiled_card("dumpster-dig.compile.json", "The One Ring"),
+        compiled_card("dumpster-dig.compile.json", "Mystic Forge"),
+        compiled_card("dumpster-dig.compile.json", "Aggravated Assault"),
+        compiled_card("dumpster-dig.compile.json", "Hanweir Battlements"),
+    ];
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let deck_games = family_games(Some((mountain, 2)), &cards, 3);
+    assert!(
+        activations(&deck_games, "The One Ring") > 0,
+        "Ring never drew"
+    );
+    assert!(
+        activations(&deck_games, "Aggravated Assault") > 0,
+        "Assault never activated"
+    );
+}
+
+/// Slice 22: Urza's Saga's chapters, Construct activations and chapter III search.
+#[test]
+fn urzas_saga_chapters_are_driven_on_the_verified_engine() {
+    let cards = [
+        compiled_card("dumpster-dig.compile.json", "Urza's Saga"),
+        compiled_card("dumpster-dig.compile.json", "Sol Ring"),
+    ];
+    let planners = family_games(None, &cards, 4);
+    assert!(
+        activations(&planners, "Urza's Saga") > 0,
+        "no Construct was made"
+    );
+}
+
+/// Slices 23-25: equip (Conqueror's Flail), Cosmic Cube's attack trigger, Rings of
+/// Brighthearth copying fetch-land searches.
+#[test]
+fn equip_cube_and_rings_on_the_verified_engine() {
+    let cards = [
+        compiled_card("dumpster-dig.compile.json", "Conqueror's Flail"),
+        compiled_card("dumpster-dig.compile.json", "Cosmic Cube"),
+        compiled_card("dumpster-dig.compile.json", "Rings of Brighthearth"),
+        compiled_card("dumpster-dig.compile.json", "Wooded Foothills"),
+    ];
+    let planners = family_games(None, &cards, 3);
+    assert!(
+        activations(&planners, "Conqueror's Flail") > 0,
+        "Flail never equipped"
+    );
+}
+
+/// Slice 26: a modal spell is cast with its answered untargeted mode.
+#[test]
+fn modal_spells_are_cast_with_an_answered_mode_on_the_verified_engine() {
+    let pawpatch = compiled_card("baylen.compile.json", "Pawpatch Formation");
+    assert_eq!(modal::answered_modes(&pawpatch), Some(vec![2]));
+    let charm = compiled_card("baylen.compile.json", "Cabaretti Charm");
+    assert_eq!(modal::answered_modes(&charm), Some(vec![1, 2]));
+    family_games(None, &[pawpatch], 4);
+}

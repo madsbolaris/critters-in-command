@@ -37,6 +37,16 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Heroic Intervention", NO_TARGET),
     ("Vandalblast", NO_TARGET),
     ("Subterranean Tremors", NO_TARGET),
+    // Slice 15 (Baylen, P10 extended): removal with only own legal targets against passive
+    // opponents, and own-permanent protection with nothing to protect from.
+    ("Path to Exile", NO_TARGET),
+    ("Swords to Plowshares", NO_TARGET),
+    ("Generous Gift", NO_TARGET),
+    ("Clever Concealment", NO_TARGET),
+    // Eiganjo's channel needs an attacking or blocking creature target: opponents have none.
+    ("Eiganjo, Seat of the Empire #1", NO_TARGET),
+    // Claim Jumper's enters trigger needs an opponent with more lands: they have none.
+    ("Claim Jumper #1", CANNOT_FIRE),
     ("Burgeoning #0", CANNOT_FIRE),
     ("Coveted Jewel #2", CANNOT_FIRE),
     ("Cosmic Cube #0", CANNOT_FIRE),
@@ -51,9 +61,15 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Boseiju, Who Endures #1", UNUSED_ACTIVATION),
     ("Sokenzan, Crucible of Defiance #1", UNUSED_ACTIVATION),
     ("Hanweir Battlements #2", UNUSED_ACTIVATION),
+    // Slice 15 (Baylen): sacrificing a land to draw is never used (slower, small).
+    ("Horizon Canopy #2", UNUSED_ACTIVATION),
     // Old runtime #16: the Disk is activated only when it destroys more opposing
     // permanents than own ones; passive opponents have none (P1), so never.
     ("Nevinyrral's Disk #1", NO_OPPOSING_PERMANENTS),
+    // Old runtime #11 (P39): adventure halves are never cast; the main face is cast as
+    // any permanent.
+    ("Monster Manual", ADVENTURE_NEVER_CAST),
+    ("Pollen-Shield Hare", ADVENTURE_NEVER_CAST),
 ];
 
 const CANNOT_FIRE: &str =
@@ -61,6 +77,8 @@ const CANNOT_FIRE: &str =
 const NO_OPPOSING_PERMANENTS: &str =
     "board wipe only used when it hits more opposing permanents; passive opponents have none (P1)";
 const NO_TARGET: &str = "interaction: no legal useful target against passive opponents (P1)";
+const ADVENTURE_NEVER_CAST: &str =
+    "adventure half never cast; the main face is (old runtime #11, slower)";
 const UNUSED_ACTIVATION: &str = "optional activation never used by the policy (old runtime #10)";
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -220,6 +238,10 @@ pub(super) fn castable_spell(definition: &CardDefinition) -> bool {
 /// exactly one spell ability with no cost of its own, no targets, a plain mana cost, and
 /// every effect one whose resolution the planner answers (`effects::resolution_choice`).
 fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
+    // Jeska's Will: its exile mode only (P29), cast by `Planner::cast_last_resort`.
+    if crate::ir::is_jeskas_will_card(definition) {
+        return None;
+    }
     if definition.mana_cost.is_empty() {
         return Some("no mana cost (alternative cost not driven)".into());
     }
@@ -236,6 +258,10 @@ fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
     }
     if definition.other_face.is_some() {
         return Some("two-faced spell: face choice not driven".into());
+    }
+    // Modal spells with an answered untargeted mode (P38).
+    if super::modal::answered_modes(definition).is_some() {
+        return None;
     }
     let spells: Vec<&Ability> = definition
         .abilities
@@ -307,13 +333,14 @@ pub(super) fn is_deferred_spell(definition: &CardDefinition) -> bool {
 }
 
 pub(super) fn is_last_resort_spell(definition: &CardDefinition) -> bool {
-    castable_spell(definition)
-        && definition.abilities.iter().any(|ability| {
-            ability.kind == AbilityKind::Spell
-                && ability.effects.iter().any(|effect| {
-                    matches!(effect, Effect::LookAtTopCardsPickToHandRestToBottom { .. })
-                })
-        })
+    crate::ir::is_jeskas_will_card(definition)
+        || castable_spell(definition)
+            && definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Spell
+                    && ability.effects.iter().any(|effect| {
+                        matches!(effect, Effect::LookAtTopCardsPickToHandRestToBottom { .. })
+                    })
+            })
 }
 
 /// A fetch land's ability: activated, sacrifices its source, searches for a land onto the
@@ -404,6 +431,10 @@ fn trigger_driven(event: &TriggerEvent) -> bool {
             // Raised by the engine's mana activation and cast paths.
             | TriggerEvent::YouTapPermanentForColorlessMana
             | TriggerEvent::YouCastColorlessSpell
+            // Raised by `begin_step(BeginningOfFirstMain)` with the lore counter (P34).
+            | TriggerEvent::SagaChapter { .. }
+            // Raised by `activate` for a non-mana ability (Rings of Brighthearth, P37).
+            | TriggerEvent::YouActivateNonManaAbility
     )
 }
 
@@ -465,7 +496,14 @@ fn ability_gap(ability: &Ability) -> Option<String> {
             if is_fetch_ability(ability) {
                 return resolution_gap(&ability.effects);
             }
-            if super::tokens::tap_tokens_kind(ability).is_some() {
+            if super::tokens::tap_tokens_kind(ability).is_some()
+                || super::ring::is_ring_draw(ability)
+                || super::forge::is_forge_exile(ability)
+                || super::assault::is_assault(ability)
+                || super::haste::is_haste_grant(ability)
+                || super::saga::is_mana_token_maker(ability)
+                || super::equip::is_equip(ability)
+            {
                 return resolution_gap(&ability.effects);
             }
             if let Some(policy) = super::activations::policy_kind(ability) {

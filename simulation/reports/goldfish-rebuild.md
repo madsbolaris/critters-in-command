@@ -272,3 +272,53 @@ tap-tokens abilities have no dedicated unit test yet; they run in the Baylen ben
 |---|---:|---:|---:|
 | Bello (92) | 51 + 20 | 54 + 21 | 17 |
 | Baylen (86) | 44 + 3 | 53 + 3 | 30 |
+
+## 9. Coverage slices 14-27: look choices, no-choice families, exile play, Ring, Forge, extra combats, Saga, equip, Cube, Rings, modal spells
+
+One gate run covers these families, drafted as patch scripts while slices 8-13 were gated.
+Each has a planner module (or a few lines in one) and a shortcut-audit row:
+
+| Slice | Family | Module | Audit | Old runtime |
+|---|---|---|---|---|
+| 14 | Scry 1 (Valley Questcaller), Sylvan Library | `choices.rs` | P25, P26 | new policy |
+| 15 | Reviewed no-choice effects (Second Harvest, Craterhoof, Hare Apparent, offspring, Raise the Past, dies triggers, Ring protection/burden) with cast guards; Baylen holds | `effects.rs`, `mod.rs`, `coverage.rs` | P27 | new policy (holds as P10/P11) |
+| 16 | Ghalta's put-any-number | `mod.rs` | P28 | new policy |
+| 17 | Play from exile (Jeska's Will, Bonehoard Dracosaur) | `mod.rs` | P29 | ported (`playable_cards`, `cast_last_resort_spell`) |
+| 18 | The One Ring (opponent-turn draws) | `ring.rs` | P30 | ported (`forge_ring`) |
+| 19 | Mystic Forge (top-card casts, dead-card exile) | `forge.rs` | P31 | ported (`forge_ring`) |
+| 20 | Aggravated Assault + additional combats | `assault.rs` | P32 | ported (`activate_aggravated_assault`) |
+| 21 | Hanweir Battlements haste for lethal | `haste.rs` | P33 | ported |
+| 22 | Urza's Saga (chapters, chapter III search, Constructs) | `saga.rs` | P34 | ported in part (no chapter III response) |
+| 23 | Equip (Conqueror's Flail) | `equip.rs` | P35 | ported (`activate_equip`) |
+| 24 | Cosmic Cube's attack trigger | `cube.rs` | P36 | ported |
+| 25 | Rings of Brighthearth (copies searches and Assault) | `rings.rs` | P37 | ported |
+| 26 | Modal instants/sorceries (Cabaretti Charm, Pawpatch Formation) | `modal.rs` | P38 | new policy |
+| 27 | Adventure halves held (Monster Manual, Pollen-Shield Hare) | `coverage.rs` | P39 | ported (#11) |
+
+**Engine changes (two, both small):** `cast_jeskas_will_paying_mana` pays the cost from the
+pool and then calls the verified `cast_jeskas_will` (same pattern as
+`cast_spell_paying_mana`). Discover no longer fails closed when it merely exiles a two-faced
+card: outside the stack a two-faced card's mana value is its front face's (CR 712.8a, CR 715.4,
+XMage `getManaValue`), which is the definition's own; casting a two-faced hit still fails
+closed. No card definition changed, so no live XMage run was needed.
+
+**New planner window:** after each passive opponent's upkeep the planner may act at instant
+speed (`opponent_window`: Forge exile, Ring draw). P1 is otherwise unchanged.
+
+Unit tests: `scry_and_sylvan_library_are_answered_on_the_verified_engine`,
+`no_choice_families_resolve_on_the_verified_engine`,
+`ghalta_puts_creatures_from_hand_on_the_verified_engine`,
+`exile_ring_forge_assault_haste_on_the_verified_engine` (asserts Ring draws and Assault
+activations happen), `urzas_saga_chapters_are_driven_on_the_verified_engine` (asserts
+Constructs), `equip_cube_and_rings_on_the_verified_engine` (asserts Flail equips),
+`modal_spells_are_cast_with_an_answered_mode_on_the_verified_engine`. Each checks full
+coverage of its test deck and seed purity over 10 seeds.
+
+| Deck | Slices 8-13 supported + held | Slices 14-27 supported + held | Unsupported |
+|---|---:|---:|---:|
+| Bello (92) | 54 + 21 | 64 + 24 | 4 (Coercive Portal, Etali, Mole Module, Tibalt's Trickery) |
+| Baylen (86) | 53 + 3 | 62 + 11 | 13 |
+
+Baylen, the Haymaker itself is still unsupported: its pump ability's `GrantKeywordToSource`
+(trample) was never classified (the slice 8-13 report already showed it; P24 drives the
+activation, coverage refuses it). Fixed in the next slice.
