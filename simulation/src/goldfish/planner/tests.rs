@@ -216,3 +216,69 @@ fn bello_and_baylen_coverage_reports_name_every_gap() {
         );
     }
 }
+
+#[test]
+fn fetch_lands_with_land_subtype_filters_are_supported() {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let definitions = crate::goldfish::expand_deck(&deck).unwrap();
+    let index =
+        crate::goldfish::resolve_commander_index(&deck, "Bello, Bard of the Brambles").unwrap();
+    let report = coverage::coverage(&definitions, index);
+    for name in [
+        "Arid Mesa",
+        "Bloodstained Mire",
+        "Misty Rainforest",
+        "Scalding Tarn",
+        "Verdant Catacombs",
+        "Windswept Heath",
+        "Wooded Foothills",
+        "Prismatic Vista",
+    ] {
+        assert_eq!(
+            report.cards.get(name).map(String::as_str),
+            Some("supported"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn untargeted_ramp_sorcery_is_cast_and_resolved_on_the_verified_engine() {
+    let bello: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("reports/dumpster-dig.compile.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let growth = bello
+        .cards
+        .iter()
+        .find(|card| card.name == "Rampant Growth")
+        .and_then(|card| card.definition.clone())
+        .unwrap();
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(41).step_by(3) {
+        *card = growth.clone();
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut spells = 0;
+    for seed in 1..=10 {
+        let (result, metrics) = simulate(&deck, 0, seed, 30).unwrap();
+        assert_eq!(
+            result.outcome,
+            GoldfishOutcome::OpponentsDefeated,
+            "seed {seed}"
+        );
+        let cast: u32 = metrics.turns.iter().map(|turn| turn.spells_cast).sum();
+        spells += cast as usize - result.permanents_cast;
+    }
+    assert!(spells > 0, "no Rampant Growth was cast in 10 games");
+}

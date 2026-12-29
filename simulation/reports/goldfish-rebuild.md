@@ -93,3 +93,36 @@ Unit tests (`planner/tests.rs`): a vanilla deck is fully supported and wins ever
 games are pure functions of the seed; the opening library and hand match the old runtime;
 the commander is cast from the command zone with tax on the engine; coverage refuses
 unsupported cards by name; and the Bello and Baylen coverage reports name every gap.
+
+## 3. Coverage slice 3: fetch lands, audited holds, untargeted spells
+
+Three coverage widenings. Each one is driven by engine calls; none is a stub.
+
+- **Fetch lands (P9 removed).** `coverage::is_land_search` also accepts a search filter made
+  only of land subtypes ("Mountain or Plains card"). Land types appear only on lands
+  (CR 205.3i). This adds Arid Mesa, Bloodstained Mire, Misty Rainforest, Scalding Tarn,
+  Verdant Catacombs, Windswept Heath, Wooded Foothills (Bello). For Baylen it adds Arid Mesa, Flooded Strand, Misty Rainforest, Windswept Heath and Wooded Foothills.
+- **Holds by policy (P10, P11).** These are the same cards the old runtime held (its audit
+  items #6 and #10), so this adds no new skew relative to the before baseline:
+  - interaction with no legal useful target against passive opponents;
+  - Burgeoning's trigger, which cannot fire because opponents play no lands;
+  - the unused optional activations.
+
+  The Forge and the Ring are *not* held, because the old runtime used them. They stay
+  unsupported until the planner drives them.
+- **Untargeted instants and sorceries (P2 narrowed).** A spell is cast with
+  `cast_spell_paying_mana` (mode 0, no targets) if it meets all of these:
+  - exactly one spell ability, with no cost of its own and no targets;
+  - no X, Phyrexian or alternative cost;
+  - every effect is in the answered resolution list.
+
+  Land-search spells count as mana producers in the P3 cast order (ramp first). Unit test:
+  `untargeted_ramp_sorcery_is_cast_and_resolved_on_the_verified_engine`.
+
+| Deck | Slice 2 supported | Slice 3 supported | Held by policy | Unsupported |
+|---|---:|---:|---:|---:|
+| Bello (92 distinct) | 25 | 36 | 17 | 39 |
+| Baylen (86 distinct) | 29 | 39 | 3 | 44 |
+
+Both decks are still refused by `benchmark-planner` (fail closed). The full per-card list is
+in `reports/planner-coverage.md`.

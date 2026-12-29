@@ -42,7 +42,7 @@ use super::{GoldfishOutcome, GoldfishOutcomeCounts, GoldfishResult};
 use crate::engine::{self, ColoredMana, EngineError, GameState};
 use crate::game::{self, CardInstanceId, EntryChoice, LibrarySearchChoice};
 use crate::importer::CompiledDeck;
-use crate::ir::{AbilityKind, CardDefinition, CardType, Effect, ManaSymbol, TriggerEvent, Zone};
+use crate::ir::{AbilityKind, CardDefinition, CardType, Effect, ManaSymbol, TriggerEvent};
 
 use effects::ChoiceKind;
 use mana::{ManaOption, Need};
@@ -768,7 +768,7 @@ impl Planner {
         }
         for card in state.game.cards_in(game::Zone::Hand(player_id(ME))) {
             let definition = state.definitions.get(card).context("hand card")?;
-            if coverage::castable_permanent(definition) {
+            if coverage::castable_permanent(definition) || coverage::castable_spell(definition) {
                 candidates.push(*card);
             }
         }
@@ -787,10 +787,11 @@ impl Planner {
         for card in candidates {
             let definition = self.definition(card)?;
             let value = i64::from(mana_value(&definition.mana_cost));
-            let producer = definition
-                .abilities
-                .iter()
-                .any(|ability| ability.kind == AbilityKind::Mana);
+            let producer = definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Mana
+                    || (ability.kind == AbilityKind::Spell
+                        && ability.effects.iter().any(is_land_search))
+            });
             let tier = if producer {
                 0
             } else if card == self.commander {
@@ -859,7 +860,22 @@ impl Planner {
                 return Ok(true);
             }
         }
-        if self.state.cast_permanent_paying_mana(card, ME).is_err() {
+        let spell = coverage::castable_spell(self.definition(card)?);
+        let cast = if spell {
+            self.state.cast_spell_paying_mana(
+                card,
+                ME,
+                engine::ModeChoice {
+                    mode: 0,
+                    targets: Vec::new(),
+                },
+                None,
+                &[],
+            )
+        } else {
+            self.state.cast_permanent_paying_mana(card, ME)
+        };
+        if cast.is_err() {
             self.state = saved;
             self.metrics = saved_metrics;
             return Ok(false);
@@ -870,7 +886,9 @@ impl Planner {
                 self.metrics.commander_first_cast_turn = Some(self.turns_played);
             }
         }
-        self.permanents_cast += 1;
+        if !spell {
+            self.permanents_cast += 1;
+        }
         if let Some(turn) = self.metrics.current() {
             turn.mana_produced += produced;
             turn.mana_spent_on_spells += spent;
@@ -1317,8 +1335,7 @@ fn mana_value(cost: &[ManaSymbol]) -> u32 {
 }
 
 fn is_land_search(effect: &Effect) -> bool {
-    matches!(effect, Effect::SearchLibraryPut { filter, destination: Zone::Battlefield, .. }
-        if filter.card_types.contains(&CardType::Land))
+    coverage::is_land_search(effect)
 }
 
 #[cfg(test)]

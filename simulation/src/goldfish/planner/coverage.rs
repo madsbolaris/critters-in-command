@@ -24,7 +24,36 @@ use super::effects::{self, ChoiceKind};
 /// Cards (or one activated ability of a card, `"<name> #<ability index>"`) the planner never
 /// uses on purpose, with the reason. Empty until a deck's policy needs one; each entry must
 /// also be in `reports/shortcut-audit.md`.
-pub const HELD_BY_POLICY: &[(&str, &str)] = &[];
+pub const HELD_BY_POLICY: &[(&str, &str)] = &[
+    // Shortcut audit P10 (old runtime #6): interaction with no legal useful target against
+    // passive opponents (P1); exact there, revisit with versus profiles.
+    ("Abrade", NO_TARGET),
+    ("Beast Within", NO_TARGET),
+    ("Chaos Warp", NO_TARGET),
+    ("Krosan Grip", NO_TARGET),
+    ("Deflecting Swat", NO_TARGET),
+    ("Force of Vigor", NO_TARGET),
+    ("Untimely Malfunction", NO_TARGET),
+    ("Heroic Intervention", NO_TARGET),
+    ("Vandalblast", NO_TARGET),
+    ("Subterranean Tremors", NO_TARGET),
+    (
+        "Burgeoning #0",
+        "opponents play no lands (P1), so the trigger never fires",
+    ),
+    // Shortcut audit P11 (old runtime #10): optional activations the policy never uses.
+    ("Horizon of Progress #1", UNUSED_ACTIVATION),
+    ("Horizon of Progress #2", UNUSED_ACTIVATION),
+    ("Command Beacon #1", UNUSED_ACTIVATION),
+    ("Belbe's Portal #1", UNUSED_ACTIVATION),
+    ("Trumpeting Carnosaur #2", UNUSED_ACTIVATION),
+    ("Fanatic of Rhonas #2", UNUSED_ACTIVATION),
+    ("Boseiju, Who Endures #1", UNUSED_ACTIVATION),
+    ("Sokenzan, Crucible of Defiance #1", UNUSED_ACTIVATION),
+];
+
+const NO_TARGET: &str = "interaction: no legal useful target against passive opponents (P1)";
+const UNUSED_ACTIVATION: &str = "optional activation never used by the policy (old runtime #10)";
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CoverageReport {
@@ -103,7 +132,9 @@ fn card_gaps(definition: &CardDefinition) -> Vec<String> {
         .iter()
         .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
     {
-        gaps.push("instant/sorcery: the planner casts no instants or sorceries yet".into());
+        if let Some(gap) = spell_cast_gap(definition) {
+            gaps.push(format!("instant/sorcery: {gap}"));
+        }
     } else if !castable_permanent(definition) {
         gaps.push(format!(
             "permanent spell not castable by the planner ({})",
@@ -152,16 +183,100 @@ pub(super) fn castable_permanent(definition: &CardDefinition) -> bool {
         && !definition.subtypes.contains(&Subtype::Aura)
 }
 
+/// An instant or sorcery the planner casts from hand in its main phase with
+/// `cast_spell_paying_mana` (mode 0, no targets, no X, no convoke).
+pub(super) fn castable_spell(definition: &CardDefinition) -> bool {
+    definition
+        .card_types
+        .iter()
+        .any(|kind| matches!(kind, CardType::Instant | CardType::Sorcery))
+        && spell_cast_gap(definition).is_none()
+}
+
+/// Why the planner can't cast an instant or sorcery (None: castable). Narrow on purpose:
+/// exactly one spell ability with no cost of its own, no targets, a plain mana cost, and
+/// every effect one whose resolution the planner answers (`effects::resolution_choice`).
+fn spell_cast_gap(definition: &CardDefinition) -> Option<String> {
+    if definition.mana_cost.is_empty() {
+        return Some("no mana cost (alternative cost not driven)".into());
+    }
+    if definition.mana_cost.contains(&ManaSymbol::X) {
+        return Some("{X} cost: X choice not driven".into());
+    }
+    if definition.mana_cost.contains(&ManaSymbol::PhyrexianGreen) {
+        return Some("Phyrexian mana not driven".into());
+    }
+    if definition.other_face.is_some() {
+        return Some("two-faced spell: face choice not driven".into());
+    }
+    let spells: Vec<&Ability> = definition
+        .abilities
+        .iter()
+        .filter(|ability| ability.kind == AbilityKind::Spell)
+        .collect();
+    let [spell] = spells.as_slice() else {
+        return Some(format!("{} spell abilities: not driven", spells.len()));
+    };
+    if spell.cost != Cost::None {
+        return Some(format!("additional cost not driven: {:?}", spell.cost));
+    }
+    if spell.activation_condition.is_some() {
+        return Some("cast condition not driven".into());
+    }
+    if !spell.targets.is_empty() {
+        return Some("target choice not driven".into());
+    }
+    for effect in &spell.effects {
+        if effects::resolution_choice(effect) == ChoiceKind::Unsupported {
+            return Some(format!("resolution not driven: {}", short_effect(effect)));
+        }
+    }
+    None
+}
+
 /// A fetch land's ability: activated, sacrifices its source, searches for a land onto the
 /// battlefield, no targets (`Planner::activate_fetch`).
 pub(super) fn is_fetch_ability(ability: &Ability) -> bool {
     ability.kind == AbilityKind::Activated
         && ability.targets.is_empty()
         && cost_has_sacrifice(&ability.cost)
-        && ability.effects.iter().any(|effect| {
-            matches!(effect, Effect::SearchLibraryPut { filter, destination: Zone::Battlefield, .. }
-                if filter.card_types.contains(&CardType::Land))
-        })
+        && ability.effects.iter().any(is_land_search)
+}
+
+/// A library search that puts a land onto the battlefield: the filter names the land card
+/// type, or only land subtypes (fetch lands: "Mountain or Plains card"). Land types appear
+/// only on lands (CR 205.3i), so such a filter finds only land cards.
+pub(super) fn is_land_search(effect: &Effect) -> bool {
+    matches!(effect, Effect::SearchLibraryPut { filter, destination: Zone::Battlefield, .. }
+        if filter.card_types.contains(&CardType::Land)
+            || (filter.card_types.is_empty()
+                && !filter.subtypes_any.is_empty()
+                && filter.subtypes_any.iter().all(is_land_subtype)))
+}
+
+/// Basic land types and the nonbasic land types (CR 205.3i).
+fn is_land_subtype(subtype: &Subtype) -> bool {
+    match subtype {
+        Subtype::Forest | Subtype::Mountain => true,
+        Subtype::Named(name) => matches!(
+            name.as_str(),
+            "Plains"
+                | "Island"
+                | "Swamp"
+                | "Cave"
+                | "Desert"
+                | "Gate"
+                | "Lair"
+                | "Locus"
+                | "Mine"
+                | "Power-Plant"
+                | "Sphere"
+                | "Tower"
+                | "Town"
+                | "Urza's"
+        ),
+        _ => false,
+    }
 }
 
 fn cost_has_sacrifice(cost: &Cost) -> bool {
