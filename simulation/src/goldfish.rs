@@ -6691,6 +6691,15 @@ fn record_turn_end(simulation: &mut Simulation) -> Result<()> {
         turn.opponents_alive_end = living;
         turn.commander_on_battlefield = commander_on_battlefield;
     }
+    if metrics::zone_log_enabled() {
+        let line = metrics::zone_line(&simulation.state, GOLDFISH_PLAYER, &|card| {
+            simulation
+                .definitions
+                .get(&card)
+                .map(|definition| definition.name.clone())
+        });
+        simulation.metrics.zone_log.push(line);
+    }
     metrics::record_snapshot(simulation)
 }
 

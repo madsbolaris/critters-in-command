@@ -9271,7 +9271,7 @@ impl GameState {
     /// Marked damage then triggers creature state-based actions, and combat damage to a player
     /// of at least 1 gives toxic poison and triggers the attacker's "deals combat damage to a
     /// player" abilities. First strike on either side, protection on a blocker, and a granted
-    /// draw trigger fail closed (not modeled).
+    /// draw trigger on a trampler fail closed (not modeled).
     pub fn deal_blocked_combat_damage(
         &mut self,
         attacker: ObjectId,
@@ -9296,9 +9296,12 @@ impl GameState {
         {
             return Err(EngineError::IllegalSelection);
         }
+        // A granted combat-damage draw (Bello) triggers only on damage to a player: a blocked
+        // attacker without trample deals none, so it cannot trigger. With trample it could,
+        // in an order with the attacker's own triggers that is not modeled (fails closed).
         if characteristics.first_strike
             || characteristics.double_strike
-            || characteristics.combat_damage_draw > 0
+            || (characteristics.combat_damage_draw > 0 && characteristics.trample)
         {
             return Err(EngineError::UnsupportedCombat);
         }

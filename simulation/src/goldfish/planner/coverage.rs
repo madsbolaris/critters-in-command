@@ -48,6 +48,8 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     // Claim Jumper's enters trigger needs an opponent with more lands: they have none.
     ("Claim Jumper #1", CANNOT_FIRE),
     ("Burgeoning #0", CANNOT_FIRE),
+    // P55: never cast (`NEVER_CAST`): its only ability cannot fire (old runtime holds it too).
+    ("Burgeoning", CANNOT_FIRE),
     ("Coveted Jewel #2", CANNOT_FIRE),
     ("Cosmic Cube #0", CANNOT_FIRE),
     ("Tyrranax Rex #2", CANNOT_FIRE),
@@ -232,9 +234,12 @@ fn permanent_cast_gap(definition: &CardDefinition) -> &'static str {
 /// Cards the planner never casts, puts or free-casts: Coercive Portal (P43), whose upkeep
 /// vote needs the opponents' votes (the old runtime's predictor; not ported; old runtime #12
 /// also never tutors, puts or free-casts it, but casts it late when the predictor expects
-/// homage: **slower**, small), and Aura Shards (P44), whose only targets against passive
-/// opponents would be the planner's own permanents.
-pub(super) const NEVER_CAST: &[&str] = &["Coercive Portal", "Aura Shards"];
+/// homage: **slower**, small), Aura Shards (P44), whose only targets against passive
+/// opponents would be the planner's own permanents, and Burgeoning (P55, the old runtime's
+/// `is_held_land_trigger_overload_card`): its only ability triggers when an opponent plays a
+/// land, which passive opponents never do, so casting it only spends {G} (and, cast first, a
+/// turn-1 Exploration's extra land drop).
+pub(super) const NEVER_CAST: &[&str] = &["Coercive Portal", "Aura Shards", "Burgeoning"];
 
 pub(super) fn is_never_cast(definition: &CardDefinition) -> bool {
     NEVER_CAST.contains(&definition.name.as_str())

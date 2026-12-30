@@ -69,6 +69,10 @@ pub(super) struct TurnSnapshot {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GameMetrics {
     pub turns: Vec<TurnMetrics>,
+    /// Diagnostic only (`CIC_ZONE_LOG=1`, `zone_line`): the own battlefield and hand at each
+    /// turn end, by card name. Never serialized; empty unless the variable is set.
+    #[serde(skip)]
+    pub zone_log: Vec<String>,
     pub commander_first_cast_turn: Option<u8>,
     /// Commander casts from the command zone (first cast included).
     pub commander_casts: usize,
@@ -624,8 +628,46 @@ pub(super) fn turn_log_lines(seed: u64, metrics: &GameMetrics) -> String {
             turn.policy_dead_in_hand_end,
             snapshot.opponent_life_lost,
         ));
+        if let Some(zones) = metrics.zone_log.get(index) {
+            out.pop();
+            out.push_str(&format!("\t{zones}\n"));
+        }
     }
     out
+}
+
+/// Whether the diagnostic zone log is on (`CIC_ZONE_LOG` set; read once).
+pub(super) fn zone_log_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CIC_ZONE_LOG").is_some())
+}
+
+/// Diagnostic only: `player`'s permanents and hand by name (sorted), for the turn log.
+/// Observation only; no effect on any result or hash.
+pub(super) fn zone_line(
+    game: &crate::game::GameState,
+    player: crate::game::PlayerId,
+    name: &dyn Fn(crate::game::CardInstanceId) -> Option<String>,
+) -> String {
+    let names = |cards: Vec<crate::game::CardInstanceId>| {
+        let mut names: Vec<String> = cards
+            .into_iter()
+            .map(|card| name(card).unwrap_or_else(|| "?".into()))
+            .collect();
+        names.sort();
+        names.join("|")
+    };
+    let battlefield = game
+        .cards_in(crate::game::Zone::Battlefield)
+        .iter()
+        .copied()
+        .filter(|card| {
+            game.card(*card)
+                .is_ok_and(|instance| instance.owner == player)
+        })
+        .collect();
+    let hand = game.cards_in(crate::game::Zone::Hand(player)).to_vec();
+    format!("bf={}\thand={}", names(battlefield), names(hand))
 }
 
 #[cfg(test)]

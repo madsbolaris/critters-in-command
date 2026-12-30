@@ -556,3 +556,43 @@ Preparation for the head-to-head seat (goal 5), plus one rules gap closed.
 Gates (slice 37b): fmt, clippy -D warnings, cargo test (876 passed, 0 failed), adapter and repository
 Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100), audit-decks
 (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).
+
+## Slice 38: head-to-head seat, lethal-first, Burgeoning held, turn-end metrics (Dec 30, 2026)
+
+- **Head-to-head (goal 5)**, `planner/duel.rs`, `cic-sim head-to-head SEAT0 SEAT1`: two
+  compiled decks, each played by its own seat-generic planner (slice 37b), in one two-player
+  game on the verified engine. 40 life each, the first player skips its first draw
+  (CR 103.8c), commander damage is lethal at 21 (slice 37b), the first seat alternates with
+  the seed. The defending seat declares blocks (value blocks, then chump blocks only against
+  lethal), the attacking seat holds attackers a single untapped blocker would eat. Every
+  limit is a D-row in the shortcut audit (D1-D6); blocks the engine cannot resolve (first
+  strike, protection, a granted draw on a trampler) are declined and **counted**, never
+  silently skipped. Tests: `head_to_head_vanilla_games_finish_with_blocks_and_are_pure`,
+  `head_to_head_blocks_value_first_then_chump_only_when_lethal`.
+- **Engine (rules):** `deal_blocked_combat_damage` no longer fails closed for a blocked
+  attacker with Bello's granted combat-damage draw unless it has trample: without trample a
+  blocked attacker deals no damage to a player, so the draw cannot trigger (CR 510.1c). With
+  trample it still fails closed.
+- **P54 lethal first (policy fix, A/B evidence):** Bello seeds 452, 755, 1018, 1144 and 1166
+  lost to an empty library on the slice-37 planner: lethal was already on board, and the
+  planner kept casting draw-trigger creatures precombat (Garruk's Uprising, Vaultborn
+  Tyrant) until it decked. The old runtime won all five. With P54 the precombat main phase
+  ends once the attack is lethal; all five now win. Goldfish only (head-to-head has blockers).
+- **P55 Burgeoning never cast (policy fix):** the old runtime holds it
+  (`is_held_land_trigger_overload_card`); its trigger needs an opponent's land drop, which
+  passive opponents never make. The planner cast it, spending {G} (turn 1: before
+  Exploration, losing the extra land drop). Exact against passive opponents.
+- **Metrics fix:** the planner's `policy_dead_in_hand_end` and `castable_unaffordable_end`
+  were always 0 (never filled). They are now counted at turn end like the old runtime's
+  `record_turn_end`. Observation only: no game result or result hash changes from this.
+- Diagnostics: `cic-sim planner-seeds DECK --seeds 1,2,…` (result + turn log per seed) and
+  `CIC_ZONE_LOG=1` (battlefield and hand by name per turn in the turn log; never serialized,
+  no effect on results).
+- Instrumentation: `potential_attackers_tapped` (own creatures that could attack, untapped
+  after the untap step and tapped for mana or a cost before combat; old runtime
+  `record_tapped_potential_attackers`) is now counted by the planner. Observation only.
+
+Gates (slice 38): fmt, clippy -D warnings, cargo test (878 passed, 0 failed), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
+audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
+`4ad209ed` versus).

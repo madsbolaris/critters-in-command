@@ -100,6 +100,20 @@ enum Command {
     },
     /// The passive goldfish on the verified engine with the planner layer
     /// (`goldfish::planner`); refuses a deck with any card the planner does not drive.
+    /// Head-to-head games on the verified engine: two compiled decks, each driven by its own
+    /// planner (`goldfish::planner::duel`); seeds 1..=games, the first seat alternating.
+    HeadToHead {
+        seat0: PathBuf,
+        seat1: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander0: String,
+        #[arg(long, default_value = "Baylen, the Haymaker")]
+        commander1: String,
+        #[arg(long, default_value_t = 200)]
+        games: usize,
+        #[arg(long, default_value_t = 40)]
+        max_turns: u8,
+    },
     BenchmarkPlanner {
         compiled_deck: PathBuf,
         #[arg(long, default_value = "Bello, Bard of the Brambles")]
@@ -117,6 +131,16 @@ enum Command {
         commander: String,
         #[arg(long, default_value_t = 2_000)]
         games: usize,
+        #[arg(long, default_value_t = 40)]
+        max_turns: u8,
+    },
+    /// Diagnostic: the listed seeds' planner games, each with its result and turn log.
+    PlannerSeeds {
+        compiled_deck: PathBuf,
+        #[arg(long, default_value = "Bello, Bard of the Brambles")]
+        commander: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        seeds: Vec<u64>,
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
@@ -370,6 +394,22 @@ fn run() -> Result<()> {
             )?;
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
+        Command::HeadToHead {
+            seat0,
+            seat1,
+            commander0,
+            commander1,
+            games,
+            max_turns,
+        } => {
+            let report = cic_sim::goldfish::planner::duel::benchmark(
+                (&seat0, &commander0),
+                (&seat1, &commander1),
+                games,
+                max_turns,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         Command::PlannerFailures {
             compiled_deck,
             commander,
@@ -383,6 +423,22 @@ fn run() -> Result<()> {
                 max_turns,
             )?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::PlannerSeeds {
+            compiled_deck,
+            commander,
+            seeds,
+            max_turns,
+        } => {
+            for (result, turns) in cic_sim::goldfish::planner::planner_seeds(
+                &compiled_deck,
+                &commander,
+                &seeds,
+                max_turns,
+            )? {
+                println!("{}", serde_json::to_string(&result)?);
+                print!("{turns}");
+            }
         }
         Command::PlannerCoverage {
             compiled_deck,

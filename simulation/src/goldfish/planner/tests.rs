@@ -1076,3 +1076,94 @@ fn panharmonicon_with_caretakers_talent_triggers_once_on_the_verified_engine() {
     let planners = family_games(Some((plains, 2)), &cards, 1);
     assert!(planners.iter().any(|planner| planner.turns_played > 0));
 }
+
+/// Head-to-head (goal 5): two vanilla decks, one planner per seat, on one verified-engine
+/// game. Every game ends with a winner (40 life, no turn limit hit), the first seat alternates
+/// with the seed, blocks are declared, and each game is a pure function of the seed.
+#[test]
+fn head_to_head_vanilla_games_finish_with_blocks_and_are_pure() {
+    let deck = vanilla_deck();
+    let mut wins = [0u32; 2];
+    let mut blocks = 0u32;
+    for seed in 1..=6u64 {
+        let game = duel::play([(&deck, 0), (&deck, 0)], seed, 40).unwrap();
+        assert_eq!(game.first, (seed % 2) as usize, "seed {seed}");
+        let winner = game
+            .winner
+            .unwrap_or_else(|| panic!("seed {seed}: {game:?}"));
+        wins[winner] += 1;
+        assert!(
+            ["life", "commander-damage"].contains(&game.reason),
+            "seed {seed}: {game:?}"
+        );
+        // Turns alternate, so the seats' own-turn counts differ by at most one.
+        assert!(
+            game.own_turns[0].abs_diff(game.own_turns[1]) <= 1,
+            "{game:?}"
+        );
+        assert_eq!(game.blocks_declined_unsupported, [0, 0], "{game:?}");
+        blocks += game.blocks[0] + game.blocks[1];
+        assert_eq!(
+            game,
+            duel::play([(&deck, 0), (&deck, 0)], seed, 40).unwrap()
+        );
+    }
+    assert!(blocks > 0, "no blocks in six vanilla duels");
+    assert_eq!(wins[0] + wins[1], 6);
+}
+
+/// Head-to-head block policy (shortcut audit D1): a blocker that survives and kills is
+/// chosen; with lethal damage coming the smallest creature chumps the largest attacker.
+#[test]
+fn head_to_head_blocks_value_first_then_chump_only_when_lethal() {
+    let mut state = GameState::new(2);
+    let ogre = state
+        .register_card(
+            creature("Ogre", vec![], 3, false),
+            0,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let wall = state
+        .register_card(
+            creature("Wall", vec![], 4, false),
+            1,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let ogre = state.legacy_object_id(ogre).unwrap();
+    let wall = state.legacy_object_id(wall).unwrap();
+    let mut stats = duel::DuelTurnStats::default();
+    let pairs = duel::blocks(&state, &[(ogre, 1, false)], &mut stats).unwrap();
+    assert_eq!(pairs, vec![(ogre, wall)]);
+    assert!(!duel::attack_worthwhile(&state, ogre).unwrap());
+    // A 3/3 into a 1/1 at 40 life: no value block, no chump.
+    let mut state = GameState::new(2);
+    let ogre = state
+        .register_card(
+            creature("Ogre", vec![], 3, false),
+            0,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let elf = state
+        .register_card(
+            creature("Elf", vec![], 1, false),
+            1,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let ogre = state.legacy_object_id(ogre).unwrap();
+    let elf = state.legacy_object_id(elf).unwrap();
+    assert!(
+        duel::blocks(&state, &[(ogre, 1, false)], &mut stats)
+            .unwrap()
+            .is_empty()
+    );
+    // At 3 life the Elf chumps.
+    state.players[1].life = 3;
+    assert_eq!(
+        duel::blocks(&state, &[(ogre, 1, false)], &mut stats).unwrap(),
+        vec![(ogre, elf)]
+    );
+}

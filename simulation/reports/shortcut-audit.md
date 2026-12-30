@@ -389,9 +389,31 @@ silently skipped. Coverage at slice 34: Bello 65/92 supported + 27 held, Baylen 
 | P51 | Class level-ups (Caretaker's Talent): each level is bought as soon as its mana is payable once nothing more is cast (precombat without an attacker's mana) | `baylen::activate_level_up` | ± (may spend mana a later spell wanted) | small | sequencing lookahead |
 | P52 | Halo Fountain: postcombat main only, the best affordable ability (win > draw two > token); the untapped creatures are tapped own creatures with a mana ability first, then lowest card id | `baylen::activate_fountain` | ± (never used precombat or at instant speed) | small | timing lookahead |
 | P53 | For the Common Good: cast like the X token makers (P-xtokens), largest payable X (≥1), copying the planner's highest-power creature token (ties: lowest id) | `baylen::cast_common_good` | ± (no hold for a larger X) | small | X/target lookahead |
+| P54 | Lethal first (slice 38): in a goldfish game's precombat main phase, once the creatures that could attack have at least the living opponents' total life in power, the planner stops casting and attacks (postcombat casts still happen). Found on Bello seeds 452/755/1018/1144/1166, which decked by casting draw-trigger creatures (Garruk's Uprising, Vaultborn Tyrant) precombat with lethal already on board. Off in head-to-head (D5) | `Planner::lethal_first`, `main_phase` | **faster** (never slower: the attack is lethal against passive opponents, P1) | 5 of the first 1300 Bello seeds | – |
+| P55 | Burgeoning is never cast (slice 38, the old runtime's `is_held_land_trigger_overload_card`): its only trigger needs an opponent to play a land, which passive opponents never do (exact); casting it only spent {G} and, on turn 1 before Exploration, the extra land drop | `coverage::NEVER_CAST`, `coverage::HELD_BY_POLICY` | exact vs passive opponents (the old planner cast was **slower**) | small | – (head-to-head: Baylen never plays a land in Bello's turn either) |
 
 Engine additions used by the planner (verified-engine API, slice 2): commander casting from
 the command zone with tax (`CastOrigin::Command`, `Event::CastFromCommandZone`, CR 903.8),
 `casting_cost_for` (read-only cost query), `empty_mana_pools` (CR 500.4) and
 `check_player_losses` (CR 704.5a–c). One rules limit: CR 800.4a (a departed player's objects
 leave the game) is not modelled, which is irrelevant while the opponents have no objects (P1).
+
+Slice 37b engine addition: commander damage (CR 903.10a / 704.5u, `GameState.commander_damage`,
+21 from one commander loses at `check_player_losses`). It closes a rules gap against the old
+runtime (which had it). It is not an approximation.
+
+### Head-to-head approximations (slice 38, `goldfish/planner/duel.rs`, `cic-sim head-to-head`)
+
+Two compiled decks, each played by its own planner, in one two-player game on the verified
+engine (40 life each, the first player skips its first draw, commander damage is lethal at 21,
+and the first seat alternates with the seed). Each seat plays its own turns exactly like its
+goldfish (P1–P53 apply to it). These rows are the limits that apply only between the seats:
+
+| # | Approximation | Where | Direction | Size | Removal |
+|---|---|---|---|---|---|
+| D1 | Blocks (defending seat): first, every block where the blocker survives (prefer one that also kills the attacker, then the smallest such blocker). Then, while the unblocked damage is lethal (life, or 21 commander damage), the smallest remaining blocker chumps the largest unblocked attacker. One blocker per attacker. Menace attackers are never blocked. No double blocks, no blocks for trades, and no chump blocks to protect the commander-damage clock below lethal | `duel::blocks` | ± (conservative blocker: fewer trades than a human) | unmeasured | combat search over block assignments |
+| D2 | Attack holds (attacking seat, non-lethal attacks only): a creature is held back when one untapped creature of the defender could block it, kill it and survive. Menace attackers are never held. Combat tricks, the defender's other blockers, and the crack-back are ignored | `duel::attack_worthwhile`, `Planner::combat` | ± | counted per game (`attackers_held`) | attack search with crack-back |
+| D3 | Combat the engine's blocked damage refuses (first strike, double strike, protection, a granted combat-damage draw on a trampler) fails closed in the engine (`UnsupportedCombat`). The block policy therefore **declines** such blocks, and every declined block is counted (`blocks_declined_unsupported`), never silently skipped. That attacker deals its damage unblocked | `duel::fighter`, `engine::deal_blocked_combat_damage` | **favours the attacker** | counted per game; named in the head-to-head report | first-strike / protection blocked damage in the engine |
+| D4 | The non-active seat acts only (a) in its instant-speed window after the active seat's upkeep (the planner's P30/P31 window: Ring draw, Forge exile) and (b) by resolving its own triggers and declaring blocks. It casts no instants and activates nothing else in the other seat's turn. Spells never aim at the other seat: the planner targets only its own objects (Tibalt's Trickery counters its own fodder, whose targets are its own permanents, `trickery.rs`). Cards whose value is interaction (removal, counterspells, opponent-targeted effects) are held by policy (P10) or unsupported in both decks. So the seats interact through combat, blocks and each other's symmetric/global effects only. This is the largest head-to-head limit | `duel::play`, `ring::opponent_window` | ± (both decks are proactive) | unmeasured | interaction policy and priority passes for both seats |
+| D5 | Each seat's planner keeps its goldfish policy, which assumes passive opponents: e.g. the P7a "lethal now" test and P3's cast order ignore the opponent's blockers and board, and the lethal check in `combat` counts raw power against life | `Planner::combat`, `cast_order` | ± (over-aggressive when blockers exist) | unmeasured | opponent-aware policy |
+| D6 | No mulligan interaction: each seat takes its own London mulligan with its goldfish keep policy, seat 0 first, from one seeded generator | `Planner::seat` | exact under the rules (mulligans are simultaneous but independent) | 0 | — |

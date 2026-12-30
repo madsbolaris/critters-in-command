@@ -31,6 +31,7 @@ mod choices;
 pub mod coverage;
 mod cube;
 mod discover;
+pub mod duel;
 mod effects;
 mod equip;
 mod finale;
@@ -48,7 +49,7 @@ mod trickery;
 mod xtokens;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     time::{Duration, Instant},
@@ -109,35 +110,12 @@ pub fn benchmark_planner(
     games: usize,
     max_turns: u8,
 ) -> Result<PlannerBenchmark> {
-    let deck: CompiledDeck = serde_json::from_str(
-        &fs::read_to_string(compiled_deck)
-            .with_context(|| format!("read {}", compiled_deck.display()))?,
-    )?;
-    if deck.unsupported_cards != 0 {
-        bail!(
-            "compiled deck has {} unsupported cards; refusing success-shaped simulation",
-            deck.unsupported_cards
-        );
-    }
     super::validate_benchmark_request(games, max_turns)?;
-    super::validate_compiled_deck_metadata(&deck)?;
-    let definitions = super::expand_deck(&deck)?;
-    let commander_index = super::resolve_commander_index(&deck, commander_name)?;
-    let report = coverage::coverage(&definitions, commander_index);
-    if !report.unsupported.is_empty() {
-        bail!(
-            "planner refuses the deck: {} of {} distinct cards need actions or choices the \
-             planner does not drive (fail closed):\n{}",
-            report.unsupported.len(),
-            report.cards.len(),
-            report
-                .unsupported
-                .iter()
-                .map(|(name, reasons)| format!("  {name}: {}", reasons.join("; ")))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-    }
+    let PlannerDeck {
+        definitions,
+        commander_index,
+        held,
+    } = load_planner_deck(compiled_deck, commander_name)?;
     let checkpoint = checkpoint::Checkpoint::from_env(compiled_deck, commander_name, max_turns)?;
     let started = Instant::now();
     let mut durations = Vec::with_capacity(games);
@@ -204,9 +182,55 @@ pub fn benchmark_planner(
         median_own_turns: aggregation.median_own_turns,
         p95_own_turns: aggregation.p95_own_turns,
         result_sha256: format!("{:x}", hasher.finalize()),
-        held_by_policy: report.held,
+        held_by_policy: held,
         deck_metrics,
     })
+}
+
+/// The compiled deck's definitions (deck order) and the commander's index, refusing a deck
+/// with unsupported cards or any card the planner does not drive (fail closed).
+pub(super) fn load_planner_deck(compiled_deck: &Path, commander_name: &str) -> Result<PlannerDeck> {
+    let deck: CompiledDeck = serde_json::from_str(
+        &fs::read_to_string(compiled_deck)
+            .with_context(|| format!("read {}", compiled_deck.display()))?,
+    )?;
+    if deck.unsupported_cards != 0 {
+        bail!(
+            "compiled deck has {} unsupported cards; refusing success-shaped simulation",
+            deck.unsupported_cards
+        );
+    }
+    super::validate_compiled_deck_metadata(&deck)?;
+    let definitions = super::expand_deck(&deck)?;
+    let commander_index = super::resolve_commander_index(&deck, commander_name)?;
+    let report = coverage::coverage(&definitions, commander_index);
+    if !report.unsupported.is_empty() {
+        bail!(
+            "planner refuses the deck: {} of {} distinct cards need actions or choices the \
+             planner does not drive (fail closed):\n{}",
+            report.unsupported.len(),
+            report.cards.len(),
+            report
+                .unsupported
+                .iter()
+                .map(|(name, reasons)| format!("  {name}: {}", reasons.join("; ")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    Ok(PlannerDeck {
+        definitions,
+        commander_index,
+        held: report.held,
+    })
+}
+
+/// A compiled deck the planner drives (`load_planner_deck`).
+pub(super) struct PlannerDeck {
+    pub definitions: Vec<CardDefinition>,
+    pub commander_index: usize,
+    /// Cards the deck policy holds by design (`coverage::HELD_BY_POLICY`), with the reason.
+    pub held: BTreeMap<String, String>,
 }
 
 /// Diagnostic only (`cic-sim planner-failures`): every seed in 1..=games whose game stops
@@ -251,6 +275,24 @@ pub fn planner_failures(
         failed_games: by_error.values().map(Vec::len).sum(),
         by_error,
     })
+}
+
+/// Diagnostic (`planner-seeds`): the listed seeds' games, each with its result and the
+/// `CIC_TURN_LOG`-format turn lines, for paired per-seed tracing. No benchmark numbers.
+pub fn planner_seeds(
+    compiled_deck: &Path,
+    commander_name: &str,
+    seeds: &[u64],
+    max_turns: u8,
+) -> Result<Vec<(GoldfishResult, String)>> {
+    let deck = load_planner_deck(compiled_deck, commander_name)?;
+    let mut games = Vec::with_capacity(seeds.len());
+    for seed in seeds {
+        let (result, metrics) = simulate(&deck.definitions, deck.commander_index, *seed, max_turns)
+            .with_context(|| format!("planner game seed {seed}"))?;
+        games.push((result, super::metrics::turn_log_lines(*seed, &metrics)));
+    }
+    Ok(games)
 }
 
 /// The planner coverage (`coverage::coverage`) of a compiled deck file.
@@ -428,6 +470,19 @@ pub(super) struct Planner {
     pub(super) level_ups: u32,
     /// The deck has a targeted trigger answered by the standing ranking (P48).
     ranked_triggers: bool,
+    /// A head-to-head game (`duel`): the defending seat declares blockers (`duel::blocks`)
+    /// and attacks hold back creatures that would only die to a block (`duel::attack_filter`).
+    pub(super) duel: bool,
+    /// Skip the next draw step (the first player of a two-player game, CR 103.8c; `duel`).
+    pub(super) skip_next_draw: bool,
+    /// The other seat's planner in a head-to-head game while this seat holds the game state
+    /// (`duel`); it resolves the stack objects its seat controls.
+    pub(super) partner: Option<Box<Planner>>,
+    /// This turn's head-to-head counters (`duel`).
+    pub(super) duel_stats: duel::DuelTurnStats,
+    /// Own permanents tapped right after this turn's untap step (instrumentation only:
+    /// `potential_attackers_tapped`, as the old runtime's `tapped_controlled_permanents`).
+    tapped_at_turn_start: BTreeSet<engine::ObjectId>,
 }
 
 impl Planner {
@@ -435,12 +490,24 @@ impl Planner {
     /// commander in the command zone), the library shuffled and the opening hand chosen with
     /// the same `london_mulligan` as the old runtime (identical hands for identical seeds).
     pub fn new(deck: &[CardDefinition], commander_index: usize, seed: u64) -> Result<Self> {
+        let mut state = GameState::new(SEATS);
+        state.game.rng = game::DeterministicRng::new(seed);
+        Self::seat(state, deck, commander_index, ME)
+    }
+
+    /// Register `deck` for seat `me` in `state` (other seats may already hold their decks: a
+    /// head-to-head game, `duel`), shuffle its library and take its opening hand with the
+    /// seat-generic `london_mulligan_for`. The turn is set to turn 1 with `me` active; a
+    /// head-to-head driver resets it once every seat is registered.
+    pub(super) fn seat(
+        mut state: GameState,
+        deck: &[CardDefinition],
+        commander_index: usize,
+        me: usize,
+    ) -> Result<Self> {
         if commander_index >= deck.len() {
             bail!("commander index {commander_index} is outside the deck");
         }
-        let me = ME;
-        let mut state = GameState::new(SEATS);
-        state.game.rng = game::DeterministicRng::new(seed);
         let mut commander = None;
         for (index, definition) in deck.iter().enumerate() {
             let is_commander = index == commander_index;
@@ -474,11 +541,23 @@ impl Planner {
             .game
             .shuffle_library(player_id(me))
             .map_err(|error| anyhow!("{error:?}"))?;
-        let opening = super::london_mulligan(&mut state.game, &state.definitions)?;
+        let opening =
+            super::london_mulligan_for(player_id(me), &mut state.game, &state.definitions)?;
         state.sync_zone_counts().map_err(engine_error)?;
         state.game.turn.number = 1;
         state.game.turn.active_player = player_id(me);
-        let drawn_base = state.game.drawn_this_turn().len();
+        // This seat's mulligan draws only (another seat's opening draws are not its own).
+        let drawn_base = state
+            .game
+            .drawn_this_turn()
+            .iter()
+            .filter(|card| {
+                state
+                    .game
+                    .card(**card)
+                    .is_ok_and(|instance| instance.owner == player_id(me))
+            })
+            .count();
         let type_answer = if deck.iter().any(|definition| {
             definition
                 .abilities
@@ -530,6 +609,11 @@ impl Planner {
             clamp_kills: 0,
             level_ups: 0,
             ranked_triggers,
+            duel: false,
+            skip_next_draw: false,
+            partner: None,
+            duel_stats: duel::DuelTurnStats::default(),
+            tapped_at_turn_start: BTreeSet::new(),
         })
     }
 
@@ -636,6 +720,16 @@ impl Planner {
     }
 
     fn own_turn(&mut self) -> Result<()> {
+        self.own_turn_start()?;
+        if self.over() {
+            return Ok(());
+        }
+        self.own_turn_rest()
+    }
+
+    /// Untap and upkeep of the planner's own turn (a head-to-head driver gives the other seat
+    /// its instant-speed window here, `duel`).
+    pub(super) fn own_turn_start(&mut self) -> Result<()> {
         if self.state.active_player != self.me {
             bail!(
                 "own turn started with seat {} active",
@@ -646,16 +740,58 @@ impl Planner {
         // CR 103.8c applies only to two-player games).
         self.set_step(game::Phase::Beginning, game::Step::Untap)?;
         self.state.perform_untap_step().map_err(engine_error)?;
+        self.tapped_at_turn_start = self
+            .state
+            .permanents
+            .iter()
+            .filter(|(_, permanent)| permanent.controller == self.me && permanent.tapped)
+            .map(|(id, _)| *id)
+            .collect();
         self.set_step(game::Phase::Beginning, game::Step::Upkeep)?;
         self.state
             .begin_step(TriggerEvent::Upkeep)
             .map_err(engine_error)?;
-        self.resolve_stack()?;
-        if self.over() {
-            return Ok(());
+        self.resolve_stack()
+    }
+
+    /// Instrumentation (old runtime `record_tapped_potential_attackers`): own creatures with
+    /// positive power, not summoning sick (or with haste), that were untapped after the untap
+    /// step and are tapped when the first combat begins (tapped for mana or a cost).
+    fn record_tapped_potential_attackers(&mut self) -> Result<()> {
+        let sources = self.state.registered_sources();
+        let mut count = 0u32;
+        for (id, permanent) in &self.state.permanents {
+            if permanent.controller != self.me
+                || !permanent.tapped
+                || self.tapped_at_turn_start.contains(id)
+            {
+                continue;
+            }
+            let Ok(characteristics) = self.state.characteristics_for(&sources, *id) else {
+                continue;
+            };
+            if characteristics.card_types.contains(&CardType::Creature)
+                && characteristics.power > 0
+                && (!permanent.summoning_sick || characteristics.haste)
+            {
+                count += 1;
+            }
         }
+        drop(sources);
+        if let Some(turn) = self.metrics.current() {
+            turn.potential_attackers_tapped = count;
+        }
+        Ok(())
+    }
+
+    /// Draw step through the end step of the planner's own turn.
+    pub(super) fn own_turn_rest(&mut self) -> Result<()> {
         self.set_step(game::Phase::Beginning, game::Step::Draw)?;
-        self.state.begin_draw_step().map_err(engine_error)?;
+        if self.skip_next_draw {
+            self.skip_next_draw = false;
+        } else {
+            self.state.begin_draw_step().map_err(engine_error)?;
+        }
         self.check_losses()?;
         if self.over() {
             return Ok(());
@@ -805,6 +941,13 @@ impl Planner {
         self.assault_used_this_phase = false;
         for _ in 0..ACTION_LIMIT {
             if self.over() {
+                return Ok(());
+            }
+            // P54: once the creatures that could attack are lethal against the passive
+            // opponents, the precombat main phase ends and the planner attacks. More precombat
+            // casts cannot win sooner, and their draw triggers (Garruk's Uprising, Vaultborn
+            // Tyrant) could empty the library and lose the game before combat.
+            if self.lethal_first()? {
                 return Ok(());
             }
             if self.activate_forge_exile()?
@@ -1227,6 +1370,24 @@ impl Planner {
         Ok(false)
     }
 
+    /// P54: in the precombat main phase of a goldfish game (not head-to-head, where blockers
+    /// make the estimate unreliable, shortcut audit D5), whether the creatures that could
+    /// attack now have at least the living opponents' total life in power.
+    fn lethal_first(&self) -> Result<bool> {
+        if self.duel || self.state.game.turn.phase != game::Phase::PrecombatMain {
+            return Ok(false);
+        }
+        let living = self.living_opponents()?;
+        if living.is_empty() {
+            return Ok(false);
+        }
+        let life: i32 = living
+            .iter()
+            .map(|opponent| self.state.players[*opponent].life.max(0))
+            .sum();
+        Ok(self.attack_power()? >= life)
+    }
+
     /// The mana sources a spell may use (slice 36, old runtime `plan_mana_sources`): before
     /// combat, when the creatures that could attack are lethal now (`attack_power` against the
     /// living opponents' total life; opponents never block), none of them is tapped for mana.
@@ -1608,6 +1769,20 @@ impl Planner {
             let Some(top) = self.state.stack.last().cloned() else {
                 return Ok(());
             };
+            // Head-to-head (`duel`): an object the other seat controls is resolved by that
+            // seat's planner (its own answers to its choices), which hands back as soon as
+            // the top object is this seat's again.
+            if self.duel && top.controller != self.me {
+                let Some(mut partner) = self.partner.take() else {
+                    return Ok(());
+                };
+                std::mem::swap(&mut self.state, &mut partner.state);
+                let result = partner.resolve_stack();
+                std::mem::swap(&mut self.state, &mut partner.state);
+                self.partner = Some(partner);
+                result?;
+                continue;
+            }
             // P46: any permanent entering on this resolution that asks for a creature type
             // finds the answer queued.
             if self.ranked_triggers {
@@ -2015,6 +2190,9 @@ impl Planner {
     /// the attack is not lethal; defenders are assigned largest attacker first to the living
     /// opponent with the least life still unassigned, so damage concentrates on knockouts.
     fn combat(&mut self) -> Result<()> {
+        if self.state.game.turn.phase == game::Phase::PrecombatMain {
+            self.record_tapped_potential_attackers()?;
+        }
         self.set_step(game::Phase::Combat, game::Step::BeginCombat)?;
         self.set_step(game::Phase::Combat, game::Step::DeclareAttackers)?;
         let sources = self.state.registered_sources();
@@ -2065,6 +2243,19 @@ impl Planner {
         let total_power: i32 = candidates.iter().map(|candidate| candidate.0).sum();
         let lethal = total_power >= remaining_life;
         candidates.retain(|candidate| lethal || !candidate.1);
+        // Head-to-head (`duel`): a non-lethal attack holds back a creature that a single
+        // untapped potential blocker would kill while surviving (`duel::attack_filter`).
+        if self.duel && !lethal {
+            let mut kept = Vec::new();
+            for candidate in candidates {
+                if duel::attack_worthwhile(&self.state, candidate.3)? {
+                    kept.push(candidate);
+                } else {
+                    self.duel_stats.attackers_held += 1;
+                }
+            }
+            candidates = kept;
+        }
         // Largest first; ties by object id (deterministic).
         candidates.sort_by_key(|candidate| (std::cmp::Reverse(candidate.0), candidate.3));
         if candidates.is_empty() || living.is_empty() {
@@ -2134,6 +2325,17 @@ impl Planner {
             assignment.push((*id, target, *first_strike));
         }
         self.set_step(game::Phase::Combat, game::Step::DeclareBlockers)?;
+        // Head-to-head (`duel::blocks`): the defending seat's blocks, declared on the engine.
+        let blocks: Vec<(engine::ObjectId, engine::ObjectId)> = if self.duel {
+            let blocks = duel::blocks(&self.state, &assignment, &mut self.duel_stats)?;
+            self.state
+                .declare_blockers(&blocks)
+                .map_err(|error| anyhow!("declare blockers: {error:?}"))?;
+            blocks
+        } else {
+            Vec::new()
+        };
+        let blocked = |id: &engine::ObjectId| blocks.iter().any(|(attacker, _)| attacker == id);
         self.set_step(game::Phase::Combat, game::Step::CombatDamage)?;
         let life_before: BTreeMap<usize, i32> = living
             .iter()
@@ -2141,6 +2343,10 @@ impl Planner {
             .collect();
         if assignment.iter().any(|(_, _, first)| *first) {
             for (id, defender, _) in &assignment {
+                if blocked(id) {
+                    // A blocked first striker: the engine's blocked damage fails closed on it.
+                    continue;
+                }
                 self.state
                     .deal_unblocked_combat_damage_in_step_ordered(
                         *id,
@@ -2158,6 +2364,17 @@ impl Planner {
         }
         for (id, defender, _) in &assignment {
             if self.eliminated(*defender)? {
+                continue;
+            }
+            if blocked(id) {
+                let blockers: Vec<engine::ObjectId> = blocks
+                    .iter()
+                    .filter(|(attacker, _)| attacker == id)
+                    .map(|(_, blocker)| *blocker)
+                    .collect();
+                self.state
+                    .deal_blocked_combat_damage(*id, *defender, &blockers)
+                    .map_err(|error| anyhow!("blocked combat damage: {error:?}"))?;
                 continue;
             }
             self.state
@@ -2279,12 +2496,53 @@ impl Planner {
             .count() as u32;
         let alive = self.living_opponents()?.len() as u32;
         let commander_out = self.state.game.zone_of(self.commander) == Ok(game::Zone::Battlefield);
+        // As the old runtime's `record_turn_end`: nonland cards in hand the planner never
+        // plays, and the cards it would cast (hand and the commander in the command zone)
+        // that the untapped sources and the pool cannot pay for now.
+        let mut dead = 0u32;
+        for card in &hand {
+            let definition = self.definition(*card)?;
+            if !definition.card_types.contains(&CardType::Land) && !forge::planner_plays(definition)
+            {
+                dead += 1;
+            }
+        }
+        let groups = mana::options(self.me, &self.state);
+        let pool = mana::pool_units(self.me, &self.state);
+        let mut unaffordable = 0u32;
+        for card in self.cast_candidates(&self.state)? {
+            let in_hand = hand.contains(&card);
+            if !in_hand && card != self.commander {
+                continue;
+            }
+            let payable = match cast_need(self.me, &self.state, card)? {
+                Some(need) => {
+                    let spell = self.definition(card)?.clone();
+                    mana::solve(&groups, &pool, &need, Some(&spell)).is_some()
+                }
+                None => false,
+            };
+            if !payable {
+                unaffordable += 1;
+            }
+        }
         if let Some(turn) = self.metrics.current() {
             turn.snapshot = Some(snapshot);
             turn.hand_end = hand.len() as u32;
             turn.lands_in_hand_end = lands_in_hand;
+            turn.policy_dead_in_hand_end = dead;
+            turn.castable_unaffordable_end = unaffordable;
             turn.opponents_alive_end = alive;
             turn.commander_on_battlefield = commander_out;
+        }
+        if metrics::zone_log_enabled() {
+            let line = metrics::zone_line(&self.state.game, player_id(self.me), &|card| {
+                self.state
+                    .definitions
+                    .get(&card)
+                    .map(|definition| definition.name.clone())
+            });
+            self.metrics.zone_log.push(line);
         }
         Ok(())
     }
