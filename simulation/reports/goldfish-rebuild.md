@@ -777,7 +777,6 @@ prevention with blockers in the engine; it is named, not approximated.
 Reading the result: Bello wins 84% (167 of 199). Bello wins faster (mean own turn 6.85 against
 Baylen's 7.44 when Baylen wins), which is in line with the goldfish gap (Bello 8.59 against
 Baylen ~10 for three opponents). Baylen blocks far more (484 against 101): its tokens are
-chump and value blockers under D1. D4/D5 favour neither seat by design, but Bello's deck has
-more instant interaction that D4 leaves unused (Deflecting Swat, Heroic Intervention, Beast
-Within, Chaos Warp), so the number is a lower bound for Bello's interactive edge only in that
-respect.
+chump and value blockers under D1. D4 leaves both decks' instant-speed interaction unused
+(e.g. Bello's Deflecting Swat, Heroic Intervention, Beast Within; Baylen's combat tricks), so this
+is a proactive-race comparison, not a full interactive one; the effect of D4 is unmeasured.
