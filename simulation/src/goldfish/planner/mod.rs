@@ -24,6 +24,7 @@
 
 mod activations;
 mod assault;
+mod assign;
 mod baylen;
 mod cast_order;
 mod checkpoint;
@@ -1775,6 +1776,22 @@ impl Planner {
         groups: &[Vec<ManaOption>],
         plan: &[(usize, usize)],
     ) -> Result<Option<u32>> {
+        let Some(produced) = self.activate_plan(groups, plan)? else {
+            return Ok(None);
+        };
+        if !self.state.stack.is_empty() {
+            self.resolve_stack()?;
+        }
+        Ok(Some(produced))
+    }
+
+    /// Activate the planned mana options without resolving the stack (a spell already on
+    /// it stays there, `trickery::flip_split`). `None`: the engine refused an activation.
+    fn activate_plan(
+        &mut self,
+        groups: &[Vec<ManaOption>],
+        plan: &[(usize, usize)],
+    ) -> Result<Option<u32>> {
         let mut produced = 0u32;
         for (group, index) in plan {
             let option = &groups[*group][*index];
@@ -1802,9 +1819,6 @@ impl Planner {
                 return Ok(None);
             }
             produced += option.units.len() as u32;
-        }
-        if !self.state.stack.is_empty() {
-            self.resolve_stack()?;
         }
         Ok(Some(produced))
     }
@@ -1998,7 +2012,12 @@ impl Planner {
                 }
                 // P47: the pick answers one resolution only.
                 self.forced_search = None;
-                if choices.len() == 1 {
+                if resolving
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::RepeatPreviousSearchIf { .. }))
+                {
+                    self.resolve_repeated_search(&label, &resolving, &searches, choices)?
+                } else if choices.len() == 1 {
                     self.state
                         .resolve_top_with_search_choice(None, choices.remove(0))
                 } else {
@@ -2045,7 +2064,60 @@ impl Planner {
     /// color demand (`land_score`); any other search takes the highest mana value. The
     /// candidates are the library cards matching the search's filter; the hidden library
     /// order is never read (ties keep registration order).
+    /// A search followed by `Effect::RepeatPreviousSearchIf` (Claim Jumper, slice 41): the
+    /// first pick is tried alone on a clone; if the engine then asks for the repeat (its
+    /// condition still holds after the first card arrived), the second pick is the same
+    /// policy over the library without the first pick's cards. Only one search with one
+    /// repeat is driven; anything else fails closed.
+    fn resolve_repeated_search(
+        &mut self,
+        label: &str,
+        resolving: &[Effect],
+        searches: &[Effect],
+        mut choices: Vec<LibrarySearchChoice>,
+    ) -> Result<std::result::Result<(), engine::EngineError>> {
+        let repeats = resolving
+            .iter()
+            .filter(|effect| matches!(effect, Effect::RepeatPreviousSearchIf { .. }))
+            .count();
+        if searches.len() != 1 || choices.len() != 1 || repeats != 1 {
+            bail!(
+                "{label}: repeated search with {} searches is not driven",
+                searches.len()
+            );
+        }
+        let first = choices.remove(0);
+        let mut once = self.state.clone();
+        match once.resolve_top_with_search_choice(None, first.clone()) {
+            Err(engine::EngineError::MissingSearchChoice) => {}
+            other => {
+                if other.is_ok() {
+                    self.state = once;
+                }
+                return Ok(other);
+            }
+        }
+        let excluded = match &first {
+            LibrarySearchChoice::Select(cards) => cards.clone(),
+            _ => Vec::new(),
+        };
+        let second = self.search_choice_excluding(&searches[0], &excluded)?;
+        Ok(self
+            .state
+            .resolve_top_with_search_choices(vec![first, second]))
+    }
+
     fn search_choice(&self, effect: &Effect) -> Result<LibrarySearchChoice> {
+        self.search_choice_excluding(effect, &[])
+    }
+
+    /// `search_choice` over the library without `excluded` (a repeated search's first pick,
+    /// still in the library while the choice is planned).
+    fn search_choice_excluding(
+        &self,
+        effect: &Effect,
+        excluded: &[CardInstanceId],
+    ) -> Result<LibrarySearchChoice> {
         // The policy activation's pick answers the first search it is still legal for
         // (P47): a pick another object already took, or one that does not match this
         // effect, falls back to the policy below.
@@ -2119,6 +2191,7 @@ impl Planner {
             .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
+        library.retain(|card| !excluded.contains(card));
         let mut scored = Vec::new();
         for card in library {
             let definition = self.definition(card)?;
@@ -2242,8 +2315,8 @@ impl Planner {
 
     /// Attack policy against passive opponents (no blockers, shortcut-audit P1/P5): every
     /// creature that can attack and has positive power attacks, except mana creatures when
-    /// the attack is not lethal; defenders are assigned largest attacker first to the living
-    /// opponent with the least life still unassigned, so damage concentrates on knockouts.
+    /// the attack is not lethal; defenders follow the old runtime's minimal-overkill
+    /// assignment (P57, `assign::assign_defenders`).
     fn combat(&mut self) -> Result<()> {
         if self.state.game.turn.phase == game::Phase::PrecombatMain {
             self.record_tapped_potential_attackers()?;
@@ -2362,23 +2435,18 @@ impl Planner {
         if let Some(turn) = self.metrics.current() {
             turn.attackers += candidates.len() as u32;
         }
-        // Defenders: the opponent with the least unassigned life gets the next attacker.
-        let mut left: BTreeMap<usize, i32> = living
+        // Defenders (P57, `assign`): the old runtime's minimal-overkill assignment.
+        let lives: Vec<(usize, i32)> = living
             .iter()
             .map(|opponent| (*opponent, self.state.players[*opponent].life))
             .collect();
-        let mut assignment = Vec::new();
-        for (power, _, first_strike, id) in &candidates {
-            let target = left
-                .iter()
-                .filter(|(_, life)| **life > 0)
-                .min_by_key(|(opponent, life)| (**life, **opponent))
-                .or_else(|| left.iter().min_by_key(|(opponent, _)| **opponent))
-                .map(|(opponent, _)| *opponent)
-                .context("no defender")?;
-            *left.get_mut(&target).context("defender")? -= power;
-            assignment.push((*id, target, *first_strike));
-        }
+        let powers: Vec<i32> = candidates.iter().map(|candidate| candidate.0).collect();
+        let defenders = assign::assign_defenders(&lives, &powers, assign::greedy_assignment());
+        let assignment: Vec<(engine::ObjectId, usize, bool)> = candidates
+            .iter()
+            .zip(defenders)
+            .map(|((_, _, first_strike, id), target)| (*id, target, *first_strike))
+            .collect();
         self.set_step(game::Phase::Combat, game::Step::DeclareBlockers)?;
         // Head-to-head (`duel::blocks`): the defending seat's blocks, declared on the engine.
         let blocks: Vec<(engine::ObjectId, engine::ObjectId)> = if self.duel {
@@ -2427,8 +2495,10 @@ impl Planner {
                     .filter(|(attacker, _)| attacker == id)
                     .map(|(_, blocker)| *blocker)
                     .collect();
+                // CR 510.2: state-based actions wait until every attacker has dealt its
+                // damage (`combat_damage_state_based_actions` below).
                 self.state
-                    .deal_blocked_combat_damage(*id, *defender, &blockers)
+                    .deal_blocked_combat_damage_deferring_sba(*id, *defender, &blockers)
                     .map_err(|error| anyhow!("blocked combat damage: {error:?}"))?;
                 continue;
             }
@@ -2441,6 +2511,11 @@ impl Planner {
                     Some(engine::CombatTriggerOrder::GrantedDrawFirst),
                 )
                 .map_err(|error| anyhow!("combat damage: {error:?}"))?;
+        }
+        if !blocks.is_empty() {
+            self.state
+                .combat_damage_state_based_actions()
+                .map_err(|error| anyhow!("combat damage state-based actions: {error:?}"))?;
         }
         self.check_losses()?;
         self.resolve_stack()?;

@@ -181,6 +181,10 @@ pub(super) fn resolution_choice(effect: &Effect) -> ChoiceKind {
             maximum: None,
             ..
         } => ChoiceKind::Search,
+        // Claim Jumper's "then if <condition>, repeat this process once" (slice 41): its
+        // answer is a second pick for the search before it, given only when the engine asks
+        // (`Planner::resolve_repeated_search`). Anywhere else the engine refuses it.
+        Effect::RepeatPreviousSearchIf { .. } => ChoiceKind::None,
         _ => ChoiceKind::Unsupported,
     }
 }

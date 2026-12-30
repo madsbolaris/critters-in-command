@@ -45,7 +45,8 @@ pub const HELD_BY_POLICY: &[(&str, &str)] = &[
     ("Clever Concealment", NO_TARGET),
     // Eiganjo's channel needs an attacking or blocking creature target: opponents have none.
     ("Eiganjo, Seat of the Empire #1", NO_TARGET),
-    // Claim Jumper's enters trigger needs an opponent with more lands: they have none.
+    // Claim Jumper's enters trigger needs an opponent with more lands: they have none. (In a
+    // head-to-head it fires; `Planner::resolve_repeated_search` answers it, audit D9.)
     ("Claim Jumper #1", CANNOT_FIRE),
     ("Burgeoning #0", CANNOT_FIRE),
     // P55: never cast (`NEVER_CAST`): its only ability cannot fire (old runtime holds it too).

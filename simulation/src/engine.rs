@@ -9289,6 +9289,43 @@ impl GameState {
         defender: PlayerId,
         blockers: &[ObjectId],
     ) -> Result<(), EngineError> {
+        self.deal_blocked_combat_damage_with(attacker, defender, blockers, true)
+    }
+
+    /// `deal_blocked_combat_damage` for one attacker of several in the same combat damage
+    /// step: the damage is marked, but the creature state-based actions and dies triggers wait
+    /// for `combat_damage_state_based_actions` after every attacker has dealt its damage
+    /// (CR 510.2: all combat damage in a step is dealt simultaneously). Otherwise a creature
+    /// that dies to an earlier attacker's damage (Bello, whose static ability makes the
+    /// animated artifacts and enchantments creatures) would change the later attackers before
+    /// their damage. The attacker's own "deals combat damage to a player" trigger is queued
+    /// as soon as its damage is dealt, as it would have been had it survived.
+    pub fn deal_blocked_combat_damage_deferring_sba(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        blockers: &[ObjectId],
+    ) -> Result<(), EngineError> {
+        self.deal_blocked_combat_damage_with(attacker, defender, blockers, false)
+    }
+
+    /// The creature state-based actions (lethal damage, zero toughness) and dies triggers
+    /// after a combat damage step dealt with `deal_blocked_combat_damage_deferring_sba`.
+    pub fn combat_damage_state_based_actions(&mut self) -> Result<(), EngineError> {
+        let mut next = self.clone();
+        next.creature_toughness_and_damage_sba()?;
+        next.queue_dies_triggers()?;
+        *self = next;
+        Ok(())
+    }
+
+    fn deal_blocked_combat_damage_with(
+        &mut self,
+        attacker: ObjectId,
+        defender: PlayerId,
+        blockers: &[ObjectId],
+        state_based_actions: bool,
+    ) -> Result<(), EngineError> {
         let card = self
             .registered_card_on_battlefield(attacker)
             .ok_or(EngineError::UnknownPermanent)?;
@@ -9415,8 +9452,10 @@ impl GameState {
         for (id, dealt) in blocker_lifelink {
             next.gain_life_from_lifelink(id, defender, dealt)?;
         }
-        next.creature_toughness_and_damage_sba()?;
-        next.queue_dies_triggers()?;
+        if state_based_actions {
+            next.creature_toughness_and_damage_sba()?;
+            next.queue_dies_triggers()?;
+        }
         // The attacker's own "deals combat damage to a player" triggers, if it survived.
         if to_player > 0
             && next.game.zone_of(card) == Ok(game::Zone::Battlefield)

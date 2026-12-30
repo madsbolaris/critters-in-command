@@ -1208,3 +1208,167 @@ fn saga_chapter_three_ranks_renewable_mana_then_no_sacrifice() {
     assert!(key("Sol Ring") > key("Voltaic Key"));
     assert!(key("Voltaic Key") > key("Lotus Petal"));
 }
+
+/// Slice 41 (P57): attackers are assigned like the old runtime, minimal overkill first. With
+/// opponents at 5, 12 and 40 life and attackers 10, 4, 1: the 4 and the 1 kill the opponent
+/// at 5 exactly, the 10 goes to the opponent at 12 (no subset kills it any more), so every
+/// point of damage counts. The slices 2-40 assignment sent the 10 to the opponent at 5.
+#[test]
+fn attackers_are_assigned_with_minimal_overkill() {
+    let lives = [(1, 12), (2, 5), (3, 40)];
+    let powers = [10, 4, 1];
+    assert_eq!(
+        assign::assign_defenders(&lives, &powers, false),
+        vec![1, 2, 2]
+    );
+    assert_eq!(
+        assign::assign_defenders(&lives, &powers, true),
+        vec![2, 1, 1]
+    );
+    // Enough to kill two: 10 kills the opponent at 9 (smallest lethal subset), the 4 and the
+    // 1 cannot kill anyone else, so they go to the lowest-life opponent still standing.
+    assert_eq!(
+        assign::assign_defenders(&[(1, 9), (2, 30), (3, 40)], &powers, false),
+        vec![1, 2, 2]
+    );
+    // Nobody can be killed: all attackers hit the lowest-life opponent.
+    assert_eq!(
+        assign::assign_defenders(&[(1, 30), (2, 20)], &powers, false),
+        vec![2, 2, 2]
+    );
+    assert!(assign::assign_defenders(&[], &powers, false).is_empty());
+}
+
+/// Slice 41 (Bello seed 578): with Forests and Mountains, Trickery and its fodder both cost
+/// {1}{R}. Paid into one pool, the engine's fixed generic order (W, U, B, R, G, C) let the
+/// fodder's {1} take the second {R}, so Trickery could not be cast and never flipped. The
+/// split payment reserves Trickery's sources first and keeps the fodder on the stack while
+/// Trickery's mana is made.
+#[test]
+fn trickery_flips_with_mixed_colours_on_the_verified_engine() {
+    let cards = [
+        compiled_card("dumpster-dig.compile.json", "Tibalt's Trickery"),
+        compiled_card("dumpster-dig.compile.json", "Untimely Malfunction"),
+        compiled_card("dumpster-dig.compile.json", "Sol Ring"),
+    ];
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let planners = family_games(Some((mountain, 2)), &cards, 3);
+    assert!(
+        activations(&planners, "Tibalt's Trickery flip") > 0,
+        "Trickery never flipped"
+    );
+}
+
+/// Slice 41 (head-to-head seeds 25, 30, 69, …): Claim Jumper's "search for a Plains, then if
+/// an opponent still controls more lands, repeat once". An opponent with twelve lands keeps
+/// the condition true, so the engine asks for the repeat and the planner answers it with a
+/// second Plains. Before, the planner failed closed (`RepeatPreviousSearchIf`).
+#[test]
+fn claim_jumper_repeats_its_search_on_the_verified_engine() {
+    let jumper = compiled_card("baylen.compile.json", "Claim Jumper");
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    let mut deck = vanilla_deck();
+    for card in deck.iter_mut().skip(1).take(40).step_by(2) {
+        *card = plains.clone();
+    }
+    let mut planner = Planner::new(&deck, 0, 3).unwrap();
+    for _ in 0..3 {
+        let id = planner
+            .state
+            .register_card(plains.clone(), ME, game::Zone::Battlefield)
+            .unwrap();
+        planner.state.game.object_mut(id).unwrap().summoning_sick = false;
+    }
+    for _ in 0..12 {
+        planner
+            .state
+            .register_card(forest(), 1, game::Zone::Battlefield)
+            .unwrap();
+    }
+    let jumper = planner
+        .state
+        .register_card(jumper, ME, game::Zone::Hand(player_id(ME)))
+        .unwrap();
+    planner.state.sync_zone_counts().unwrap();
+    planner.state.game.turn.phase = game::Phase::PrecombatMain;
+    planner.state.game.turn.step = game::Step::Main;
+    let my_plains = |planner: &Planner| {
+        planner
+            .state
+            .game
+            .cards_in(game::Zone::Battlefield)
+            .iter()
+            .filter(|card| {
+                planner
+                    .state
+                    .game
+                    .object(**card)
+                    .is_ok_and(|object| object.controller == player_id(ME))
+                    && planner
+                        .definition(**card)
+                        .is_ok_and(|definition| definition.name == "Plains")
+            })
+            .count()
+    };
+    assert_eq!(my_plains(&planner), 3);
+    while planner.state.game.zone_of(jumper) != Ok(game::Zone::Battlefield) {
+        assert!(planner.cast_next().unwrap(), "Claim Jumper was not cast");
+    }
+    assert_eq!(my_plains(&planner), 5, "one search and its repeat");
+}
+
+/// Slice 41 (head-to-head seeds 34, 37, 96, 187): combat damage is simultaneous (CR 510.2).
+/// Bello is blocked by a 4/4 and dies; Thran Dynamo, a 4/4 creature only by Bello's static
+/// ability, is unblocked. Dealt one attacker at a time with state-based actions in between,
+/// Bello died first and the Dynamo stopped being a creature before its damage
+/// (`IllegalSelection`). With the state-based actions deferred, both deal their damage and
+/// Bello dies afterwards.
+#[test]
+fn combat_damage_is_simultaneous_when_bello_dies_blocked() {
+    let mut state = GameState::new(2);
+    let bello = state
+        .register_card(
+            compiled_card("dumpster-dig.compile.json", "Bello, Bard of the Brambles"),
+            0,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let dynamo = state
+        .register_card(
+            compiled_card("dumpster-dig.compile.json", "Thran Dynamo"),
+            0,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let wall = state
+        .register_card(
+            creature("Wall", vec![], 4, false),
+            1,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let (bello_id, dynamo_id, wall_id) = (
+        state.legacy_object_id(bello).unwrap(),
+        state.legacy_object_id(dynamo).unwrap(),
+        state.legacy_object_id(wall).unwrap(),
+    );
+    let mut sequential = state.clone();
+    sequential
+        .deal_blocked_combat_damage(bello_id, 1, &[wall_id])
+        .unwrap();
+    assert_eq!(
+        sequential.deal_unblocked_combat_damage_in_step_ordered(dynamo_id, 1, false, None),
+        Err(engine::EngineError::IllegalSelection)
+    );
+    state
+        .deal_blocked_combat_damage_deferring_sba(bello_id, 1, &[wall_id])
+        .unwrap();
+    state
+        .deal_unblocked_combat_damage_in_step_ordered(dynamo_id, 1, false, None)
+        .unwrap();
+    assert_eq!(state.players[1].life, 36);
+    assert_eq!(state.game.zone_of(bello), Ok(game::Zone::Battlefield));
+    state.combat_damage_state_based_actions().unwrap();
+    assert_ne!(state.game.zone_of(bello), Ok(game::Zone::Battlefield));
+    assert_eq!(state.game.zone_of(wall), Ok(game::Zone::Battlefield));
+}

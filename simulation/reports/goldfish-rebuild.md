@@ -660,3 +660,54 @@ Gates (slice 40): fmt, clippy -D warnings, cargo test (880 passed, 0 failed), ad
 repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
 audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
 `4ad209ed` versus).
+
+## Slice 41: minimal-overkill attack assignment, Tibalt's Trickery payment, simultaneous combat damage (Dec 30, 2026)
+
+The slice-40 Bello rebaseline (2000 seeds: mean 8.705, median 9, p95 11, hash `6d59e584`) was
++0.3425 turns slower than the old runtime per paired seed (95% CI +0.307 to +0.378; 1084 same,
+158 faster, 758 slower). The knockout means located it: old 6.674 / 7.740 / 8.363 against
+new 6.764 / 7.970 / 8.705 for the first / second / third opponent. The gap grows between
+knockouts, so attack damage was being wasted, not developed late.
+
+- **Attack assignment (policy, new P57):** the old runtime's `assign_attack_targets` gives each
+  opponent it can kill (lowest life first) the smallest lethal subset of the unassigned
+  attackers. The planner sent the largest attacker first to the opponent with the least
+  unassigned life, which overkilled (a 10-power attacker on an opponent at 5 while a 4 and a 1
+  would do). Ported in `planner/assign.rs`; `CIC_PLANNER_ASSIGN=greedy` keeps slices 2-40 for
+  A/B. Not ported: the old poison-attacker pass (named in P57). Test:
+  `attackers_are_assigned_with_minimal_overkill`.
+- **Tibalt's Trickery payment (planner bug, P41):** on Bello seed 578 (old 9 turns, new 15) the
+  flip never happened. Both costs went into one mana pool and the engine pays generic costs
+  from a fixed W, U, B, R, G, C order, so the fodder's {1} took Trickery's {R} and the cast
+  failed (`CannotPayMana`), silently each turn. Trickery's sources are now reserved, the fodder
+  is paid and cast from the others, then Trickery's mana is made (one combined pool is the
+  fallback). Test: `trickery_flips_with_mixed_colours_on_the_verified_engine`. Seed 578: 15 → 14.
+- **Simultaneous combat damage (engine, head-to-head only, audit D8):** with blocks, the engine
+  ran state-based actions after each blocked attacker, so a blocked Bello that died switched
+  off his animated artifacts before they dealt damage (head-to-head seeds 34, 37, 96, 187 failed
+  closed, `IllegalSelection`). CR 510.2: damage is now marked for every attacker, then
+  state-based actions run once (`deal_blocked_combat_damage_deferring_sba`,
+  `combat_damage_state_based_actions`). Test: `combat_damage_is_simultaneous_when_bello_dies_blocked`.
+- **Claim Jumper's repeat search (head-to-head only, audit D9):** the planner failed closed on
+  `RepeatPreviousSearchIf` (11 of 200 head-to-head games); the second pick now uses the same
+  land policy without the first card. Test: `claim_jumper_repeats_its_search_on_the_verified_engine`.
+
+Goldfish games have no blocks and passive opponents have no lands, so D8 and D9 cannot change a
+goldfish game; the release binary with P57 and the Trickery fix (before D8/D9 were added) was
+used for the A/B. Paired A/B against slice 40 (seeds 1..N, per-seed win turns from the
+checkpoints):
+
+| Deck | Seeds | Mean delta (slice 41 − 40) | 95% CI | Changed seeds |
+|---|---:|---:|---|---|
+| Bello | 414 | −0.1111 | −0.145 to −0.077 | 48 faster (47 by 1, 1 by 2), 2 slower: 131 (11→13), 295 (8→9) |
+| Baylen | 246 | −0.0488 | −0.076 to −0.022 | 12 faster by 1, 0 slower |
+
+The two slower Bello seeds are random, not policy: on seed 131 Trickery now flips on turn 4
+(Abrade as fodder), which the slice-40 build could not pay for, and the random hit and the
+bottom order change every later draw. Against the old runtime on the same 414 seeds: slice 40
++0.316, slice 41 +0.205 turns.
+
+Gates (slice 41): fmt, clippy -D warnings, cargo test (884 passed, 0 failed), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
+audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
+`4ad209ed` versus).

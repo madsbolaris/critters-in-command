@@ -83,42 +83,43 @@ impl Planner {
                 }
             }
             let pool = mana::pool_units(self.me, &self.state);
-            let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
+            if mana::solve(&groups, &pool, &need, None).is_none() {
+                continue;
+            }
+            let (Some(need_fodder), Some(need_trickery)) = (
+                mana::Need::from_symbols(&a.symbols, a.additional_generic),
+                mana::Need::from_symbols(&b.symbols, b.additional_generic),
+            ) else {
                 continue;
             };
             let saved = self.state.clone();
             let saved_metrics = self.metrics.clone();
-            let Some(produced) = self.pay_plan(&groups, &plan)? else {
+            // Split payment first (slice 41): the engine pays a spell's generic mana from the
+            // pool in a fixed colour order (W, U, B, R, G, C), so with both costs in the pool
+            // the fodder's {1} could take the {R} Trickery needed (Bello seed 578: never
+            // flipped, `CannotPayMana`). Trickery's sources are reserved first, the fodder is
+            // paid from the rest and cast, then Trickery is paid. The combined payment is the
+            // fallback (a plan only the shared pool makes possible).
+            let mut produced = self.flip_split(
+                victim,
+                trickery,
+                &groups,
+                &pool,
+                &need_fodder,
+                &need_trickery,
+            )?;
+            if produced.is_none() {
+                self.state = saved.clone();
+                self.metrics = saved_metrics.clone();
+                produced = self.flip_combined(victim, trickery, &groups, &pool, &need)?;
+            }
+            let Some(produced) = produced else {
                 self.state = saved;
                 self.metrics = saved_metrics;
                 continue;
             };
             if self.over() {
                 return Ok(true);
-            }
-            if !self.cast_fodder(victim)? {
-                self.state = saved;
-                self.metrics = saved_metrics;
-                continue;
-            }
-            let target = self.state.legacy_object_id(victim).map_err(engine_error)?;
-            if self
-                .state
-                .cast_spell_paying_mana(
-                    trickery,
-                    self.me,
-                    engine::ModeChoice {
-                        mode: 0,
-                        targets: vec![target],
-                    },
-                    None,
-                    &[],
-                )
-                .is_err()
-            {
-                self.state = saved;
-                self.metrics = saved_metrics;
-                continue;
             }
             if let Some(turn) = self.metrics.current() {
                 turn.mana_produced += produced;
@@ -133,6 +134,100 @@ impl Planner {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Trickery's mana reserved first, then the fodder paid from the other sources and cast,
+    /// then Trickery paid and cast at it. `None`: some step failed (the caller restores).
+    /// `Some(produced)` also when a payment ended the game (the caller checks `over`).
+    fn flip_split(
+        &mut self,
+        victim: CardInstanceId,
+        trickery: CardInstanceId,
+        groups: &[Vec<mana::ManaOption>],
+        pool: &[mana::Unit],
+        need_fodder: &mana::Need,
+        need_trickery: &mana::Need,
+    ) -> Result<Option<u32>> {
+        let Some(plan_trickery) = mana::solve(groups, &[], need_trickery, None) else {
+            return Ok(None);
+        };
+        let reserved: Vec<usize> = plan_trickery.iter().map(|(group, _)| *group).collect();
+        let rest: Vec<Vec<mana::ManaOption>> = groups
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !reserved.contains(index))
+            .map(|(_, group)| group.clone())
+            .collect();
+        let Some(plan_fodder) = mana::solve(&rest, pool, need_fodder, None) else {
+            return Ok(None);
+        };
+        let Some(first) = self.pay_plan(&rest, &plan_fodder)? else {
+            return Ok(None);
+        };
+        if self.over() {
+            return Ok(Some(first));
+        }
+        if !self.cast_fodder(victim)? {
+            return Ok(None);
+        }
+        // The fodder is on the stack: Trickery's mana is made without resolving it. A mana
+        // ability that put a trigger above the fodder is not driven (rolled back).
+        let depth = self.state.stack.len();
+        let Some(second) = self.activate_plan(groups, &plan_trickery)? else {
+            return Ok(None);
+        };
+        if self.state.stack.len() != depth {
+            return Ok(None);
+        }
+        Ok(self
+            .cast_trickery_at(trickery, victim)?
+            .then_some(first + second))
+    }
+
+    /// Slices 28-40: both costs paid into the pool at once, then the fodder and Trickery cast.
+    fn flip_combined(
+        &mut self,
+        victim: CardInstanceId,
+        trickery: CardInstanceId,
+        groups: &[Vec<mana::ManaOption>],
+        pool: &[mana::Unit],
+        need: &mana::Need,
+    ) -> Result<Option<u32>> {
+        let Some(plan) = mana::solve(groups, pool, need, None) else {
+            return Ok(None);
+        };
+        let Some(produced) = self.pay_plan(groups, &plan)? else {
+            return Ok(None);
+        };
+        if self.over() {
+            return Ok(Some(produced));
+        }
+        if !self.cast_fodder(victim)? {
+            return Ok(None);
+        }
+        Ok(self.cast_trickery_at(trickery, victim)?.then_some(produced))
+    }
+
+    /// Cast Trickery from the pool targeting the fodder on the stack.
+    fn cast_trickery_at(
+        &mut self,
+        trickery: CardInstanceId,
+        victim: CardInstanceId,
+    ) -> Result<bool> {
+        let target = self.state.legacy_object_id(victim).map_err(engine_error)?;
+        Ok(self
+            .state
+            .cast_spell_paying_mana(
+                trickery,
+                self.me,
+                engine::ModeChoice {
+                    mode: 0,
+                    targets: vec![target],
+                },
+                None,
+                &[],
+            )
+            .is_ok())
     }
 
     /// Cast the fodder paying from the pool with the first mode/target the engine accepts,
