@@ -31,7 +31,7 @@ use std::sync::OnceLock;
 use anyhow::{Result, anyhow};
 
 use super::{
-    CardDefinition, CardFace, CardInstanceId, CardType, ColoredMana, Effect, ME, Planner, coverage,
+    CardDefinition, CardFace, CardInstanceId, CardType, ColoredMana, Effect, Planner, coverage,
     engine_error, game, play_land_as, player_id,
 };
 use crate::game::EntryChoice;
@@ -155,7 +155,7 @@ impl Planner {
                     tapped |= !self
                         .state
                         .game
-                        .entry_condition_matches(player_id(ME), condition)
+                        .entry_condition_matches(player_id(self.me), condition)
                         .map_err(|error| anyhow!("{error:?}"))?;
                 }
                 Some(Effect::SelfEntry {
@@ -164,7 +164,7 @@ impl Planner {
                     let player = self
                         .state
                         .game
-                        .player(player_id(ME))
+                        .player(player_id(self.me))
                         .map_err(|error| anyhow!("{error:?}"))?;
                     tapped |= player.life_payments_prohibited || player.life <= i32::from(*amount);
                 }
@@ -189,7 +189,7 @@ impl Planner {
         face: Option<CardFace>,
     ) -> Result<Option<bool>> {
         let mut probe = self.state.clone();
-        if play_land_as(&mut probe, land, face, EntryChoice::ConserveLife).is_err() {
+        if play_land_as(self.me, &mut probe, land, face, EntryChoice::ConserveLife).is_err() {
             return Ok(None);
         }
         let tapped = probe
@@ -211,7 +211,11 @@ impl Planner {
                 let Effect::SearchLibraryPut { filter, .. } = effect else {
                     continue;
                 };
-                for card in self.state.game.cards_in(game::Zone::Library(player_id(ME))) {
+                for card in self
+                    .state
+                    .game
+                    .cards_in(game::Zone::Library(player_id(self.me)))
+                {
                     if filter.matches(self.definition(*card)?) {
                         found.push(*card);
                     }
@@ -225,7 +229,7 @@ impl Planner {
     /// (one entry per symbol; hybrid and Phyrexian symbols count for no color, as before).
     fn desired_symbols(&self) -> Result<Vec<ColoredMana>> {
         let mut cards = Vec::new();
-        if self.state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
+        if self.state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(self.me))) {
             cards.push(self.commander);
         }
         for card in self.hand() {
@@ -264,7 +268,7 @@ impl Planner {
                     .state
                     .permanents
                     .get(id)
-                    .is_none_or(|permanent| permanent.controller != ME)
+                    .is_none_or(|permanent| permanent.controller != self.me)
             {
                 continue;
             }
@@ -280,8 +284,8 @@ impl Planner {
         }
         drop(sources);
         for zone in [
-            game::Zone::Hand(player_id(ME)),
-            game::Zone::Library(player_id(ME)),
+            game::Zone::Hand(player_id(self.me)),
+            game::Zone::Library(player_id(self.me)),
         ] {
             for card in self.state.game.cards_in(zone) {
                 if crate::ir::is_utopia_sprawl_card(self.definition(*card)?) {

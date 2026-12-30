@@ -10,7 +10,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{ME, Planner, mana_value, player_id};
+use super::{Planner, mana_value, player_id};
 use crate::engine::LookPickChoice;
 use crate::game::{self, CardInstanceId, RngStream};
 
@@ -19,7 +19,7 @@ impl Planner {
         let looked: Vec<CardInstanceId> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .iter()
             .rev()
             .take(usize::from(count))

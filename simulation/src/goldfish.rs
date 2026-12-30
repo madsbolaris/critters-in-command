@@ -5873,9 +5873,14 @@ fn activate_goldfish_ability(
 /// later library shuffle and reshuffle the library now, so what follows is drawn from a fresh
 /// sample of the library the player cannot see.
 fn apply_oracle_resample(state: &mut GameState) -> Result<()> {
+    apply_oracle_resample_for(GOLDFISH_PLAYER, state)
+}
+
+/// `apply_oracle_resample` reshuffling `player`'s library (seat-generic mulligan).
+fn apply_oracle_resample_for(player: PlayerId, state: &mut GameState) -> Result<()> {
     if let Some(salt) = oracle::take_resample() {
         state.rng.set_salt(salt);
-        state.shuffle_library(GOLDFISH_PLAYER)?;
+        state.shuffle_library(player)?;
     }
     Ok(())
 }
@@ -6060,22 +6065,22 @@ const SELECTIVE_MULLIGANS: usize = 2;
 ///   seeds, kept seven-card hands under the plain land rule): those hands won on mean own turn
 ///   10.39 and 10.51, against 9.36 after one free mulligan and 9.81 after two;
 /// - the last allowed mulligan is always kept, as is any hand once the library is empty.
-fn london_mulligan(
+fn london_mulligan_for(
+    player: PlayerId,
     state: &mut GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
 ) -> Result<OpeningHand> {
     for mulligans_taken in 0..=MAX_PAID_MULLIGANS + 1 {
-        let draw_count =
-            OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(GOLDFISH_PLAYER)).len());
-        state.draw_cards(GOLDFISH_PLAYER, draw_count)?;
+        let draw_count = OPENING_HAND_SIZE.min(state.cards_in(Zone::Library(player)).len());
+        state.draw_cards(player, draw_count)?;
         let forced = mulligans_taken == MAX_PAID_MULLIGANS + 1
-            || state.cards_in(Zone::Library(GOLDFISH_PLAYER)).is_empty();
-        let policy_keep = mulligan_policy_keep(state, definitions, mulligans_taken)?;
+            || state.cards_in(Zone::Library(player)).is_empty();
+        let policy_keep = mulligan_policy_keep_for(player, state, definitions, mulligans_taken)?;
         let keep = forced
             || policy_keep
                 ^ (oracle::decide(oracle::DecisionKind::Mulligan, 2, || {
                     let hand = state
-                        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                        .cards_in(Zone::Hand(player))
                         .iter()
                         .map(|card| definitions[card].name.clone())
                         .collect::<Vec<_>>()
@@ -6092,29 +6097,34 @@ fn london_mulligan(
                 }) == 1);
         let keep = mulligan_audit::override_keep(mulligans_taken, forced, policy_keep, || {
             state
-                .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                .cards_in(Zone::Hand(player))
                 .iter()
                 .map(|card| definitions[card].name.clone())
                 .collect()
         })
         .unwrap_or(keep);
-        apply_oracle_resample(state)?;
+        apply_oracle_resample_for(player, state)?;
         if keep {
             if let Some(salt) = mulligan_audit::keep_salt() {
                 state.rng.set_salt(salt);
-                state.shuffle_library(GOLDFISH_PLAYER)?;
+                state.shuffle_library(player)?;
             }
-            bottom_after_mulligan(state, definitions, mulligans_taken.saturating_sub(1))?;
+            bottom_after_mulligan_for(
+                player,
+                state,
+                definitions,
+                mulligans_taken.saturating_sub(1),
+            )?;
             return Ok(OpeningHand {
                 cards_drawn: draw_count,
                 mulligans_taken,
             });
         }
 
-        for card in state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).to_vec() {
-            state.move_card(card, Zone::Library(GOLDFISH_PLAYER))?;
+        for card in state.cards_in(Zone::Hand(player)).to_vec() {
+            state.move_card(card, Zone::Library(player))?;
         }
-        state.shuffle_library(GOLDFISH_PLAYER)?;
+        state.shuffle_library(player)?;
     }
     unreachable!("the final Commander London mulligan is always kept")
 }
@@ -6234,12 +6244,13 @@ fn hand_model_bottoms(
     Ok(Some(bottoms))
 }
 
-fn mulligan_policy_keep(
+fn mulligan_policy_keep_for(
+    player: PlayerId,
     state: &GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
     mulligans_taken: usize,
 ) -> Result<bool> {
-    let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+    let hand = state.cards_in(Zone::Hand(player));
     if let Some(thresholds) = hand_model_thresholds()
         && let Some(threshold) = thresholds.get(mulligans_taken)
         && let Some(bottoms) =
@@ -6254,18 +6265,20 @@ fn mulligan_policy_keep(
             return Ok(ev < *threshold);
         }
     }
-    let land_count = count_lands_in_hand(state, definitions);
+    let land_count = count_lands_in_hand_for(player, state, definitions);
     Ok((2..=5).contains(&land_count)
-        && !(mulligans_taken < SELECTIVE_MULLIGANS && is_weak_opening_hand(state, definitions)?))
+        && !(mulligans_taken < SELECTIVE_MULLIGANS
+            && is_weak_opening_hand_for(player, state, definitions)?))
 }
 
 /// A kept-but-weak opening hand (`london_mulligan`): exactly 2 playable lands and no cheap ramp
 /// (`is_cheap_ramp`), or at least 3 cards the goldfish never plays (`is_never_played_card`).
-fn is_weak_opening_hand(
+fn is_weak_opening_hand_for(
+    player: PlayerId,
     state: &GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
 ) -> Result<bool> {
-    let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
+    let hand = state.cards_in(Zone::Hand(player));
     let mut cheap_ramp = 0usize;
     for card in hand {
         if is_cheap_ramp(&definitions[card])? {
@@ -6276,7 +6289,10 @@ fn is_weak_opening_hand(
         .iter()
         .filter(|card| is_never_played_card(&definitions[card]))
         .count();
-    Ok((count_lands_in_hand(state, definitions) == 2 && cheap_ramp == 0) || never_played >= 3)
+    Ok(
+        (count_lands_in_hand_for(player, state, definitions) == 2 && cheap_ramp == 0)
+            || never_played >= 3,
+    )
 }
 
 /// Ramp the goldfish casts first (`is_ramp_card`) that costs at most 2 mana value: Sol Ring,
@@ -6303,12 +6319,13 @@ fn is_never_played_card(card: &CardDefinition) -> bool {
 /// Lands in hand the goldfish will actually play (`play_available_lands`, `is_playable_land`):
 /// a held land would never make a land drop, so it would not count toward the mulligan's land
 /// count and would be bottomed like spells (Urza's Saga counts since it is played).
-fn count_lands_in_hand(
+fn count_lands_in_hand_for(
+    player: PlayerId,
     state: &GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
 ) -> usize {
     state
-        .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+        .cards_in(Zone::Hand(player))
         .iter()
         .filter(|card| is_playable_land(&definitions[card]))
         .count()
@@ -6324,7 +6341,8 @@ fn is_playable_land(definition: &CardDefinition) -> bool {
 /// 3-5 land hand without a never-played card) bottomed Sol Ring, fetch lands and ramp, and the
 /// model's choice was worth 0.09 own turns per six-card keep. Otherwise the rule below.
 /// A mulligan-audit plan (`mulligan_audit::bottoms`) overrides both.
-fn bottom_after_mulligan(
+fn bottom_after_mulligan_for(
+    player: PlayerId,
     state: &mut GameState,
     definitions: &BTreeMap<CardInstanceId, CardDefinition>,
     count: usize,
@@ -6332,7 +6350,7 @@ fn bottom_after_mulligan(
     if let Some(names) = mulligan_audit::bottoms() {
         for name in names {
             let card = state
-                .cards_in(Zone::Hand(GOLDFISH_PLAYER))
+                .cards_in(Zone::Hand(player))
                 .iter()
                 .copied()
                 .find(|card| definitions[card].name == name)
@@ -6340,7 +6358,7 @@ fn bottom_after_mulligan(
             mulligan_audit::record_bottom(&name);
             state.move_card_with(
                 card,
-                Zone::Library(GOLDFISH_PLAYER),
+                Zone::Library(player),
                 MoveOptions {
                     position: ZonePosition::Bottom,
                     commander_replacement: false,
@@ -6349,9 +6367,9 @@ fn bottom_after_mulligan(
         }
         return Ok(());
     }
-    for _ in 0..count.min(state.cards_in(Zone::Hand(GOLDFISH_PLAYER)).len()) {
-        let hand = state.cards_in(Zone::Hand(GOLDFISH_PLAYER));
-        let land_count = count_lands_in_hand(state, definitions);
+    for _ in 0..count.min(state.cards_in(Zone::Hand(player)).len()) {
+        let hand = state.cards_in(Zone::Hand(player));
+        let land_count = count_lands_in_hand_for(player, state, definitions);
         // Prefer bottoming a land from a flooded hand, otherwise a card the goldfish never
         // plays (`is_never_played_card`), then a spell from a land-light hand; a hand of only
         // playable lands (deep mulligans) bottoms its first card.
@@ -6388,11 +6406,11 @@ fn bottom_after_mulligan(
             None,
         )
         .unwrap_or(selected);
-        apply_oracle_resample(state)?;
+        apply_oracle_resample_for(player, state)?;
         mulligan_audit::record_bottom(&definitions[&selected].name);
         state.move_card_with(
             selected,
-            Zone::Library(GOLDFISH_PLAYER),
+            Zone::Library(player),
             MoveOptions {
                 position: ZonePosition::Bottom,
                 commander_replacement: false,
@@ -6400,6 +6418,39 @@ fn bottom_after_mulligan(
         )?;
     }
     Ok(())
+}
+
+/// `london_mulligan_for` for the goldfish player's seat (every old-runtime game).
+fn london_mulligan(
+    state: &mut GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Result<OpeningHand> {
+    london_mulligan_for(GOLDFISH_PLAYER, state, definitions)
+}
+
+#[cfg(test)]
+fn is_weak_opening_hand(
+    state: &GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> Result<bool> {
+    is_weak_opening_hand_for(GOLDFISH_PLAYER, state, definitions)
+}
+
+#[cfg(test)]
+fn count_lands_in_hand(
+    state: &GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+) -> usize {
+    count_lands_in_hand_for(GOLDFISH_PLAYER, state, definitions)
+}
+
+#[cfg(test)]
+fn bottom_after_mulligan(
+    state: &mut GameState,
+    definitions: &BTreeMap<CardInstanceId, CardDefinition>,
+    count: usize,
+) -> Result<()> {
+    bottom_after_mulligan_for(GOLDFISH_PLAYER, state, definitions, count)
 }
 
 fn play_turns(simulation: &mut Simulation, max_turns: u8) -> Result<()> {

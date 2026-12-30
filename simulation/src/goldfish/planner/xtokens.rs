@@ -13,7 +13,7 @@
 
 use anyhow::Result;
 
-use super::{CardType, ME, Planner, engine_error, mana};
+use super::{CardType, Planner, engine_error, mana};
 use crate::engine::{self, ConvokeTap};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{AbilityKind, CardDefinition, Effect, ManaSymbol, Subtype, TriggerEvent};
@@ -115,7 +115,7 @@ impl Planner {
     /// and before combat none that could still attack; lowest power first, then card id.
     pub(super) fn convoke_creatures(&self) -> Result<Vec<engine::ObjectId>> {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
-        let reserved: Vec<engine::ObjectId> = mana::options(&self.state)
+        let reserved: Vec<engine::ObjectId> = mana::options(self.me, &self.state)
             .iter()
             .flatten()
             .flat_map(|option| option.selected.iter().copied())
@@ -129,7 +129,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(&id) else {
                 continue;
             };
-            if permanent.controller != ME || permanent.tapped {
+            if permanent.controller != self.me || permanent.tapped {
                 continue;
             }
             let characteristics = self
@@ -172,7 +172,7 @@ impl Planner {
         groups: &[Vec<mana::ManaOption>],
         convoke: &[engine::ObjectId],
     ) -> Result<Option<(mana::Need, mana::Plan, Vec<ConvokeTap>)>> {
-        let Ok(cost) = self.state.casting_cost_for(card, ME, Some(x)) else {
+        let Ok(cost) = self.state.casting_cost_for(card, self.me, Some(x)) else {
             return Ok(None);
         };
         let Some(need) = mana::Need::from_symbols(&cost.symbols, cost.additional_generic) else {
@@ -187,7 +187,7 @@ impl Planner {
                 color: None,
             })
             .collect();
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let definition = self.definition(card)?;
         Ok(mana::solve(groups, &pool, &need, Some(definition)).map(|plan| (need, plan, taps)))
     }
@@ -217,7 +217,7 @@ impl Planner {
     pub(super) fn cast_x_token_card(&mut self) -> Result<bool> {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
         let mut groups = Vec::new();
-        for group in mana::options(&self.state) {
+        for group in mana::options(self.me, &self.state) {
             let attacker = match group.first() {
                 Some(option) => precombat && self.could_attack(option.source)?,
                 None => false,
@@ -269,7 +269,7 @@ impl Planner {
         let cast = if spell {
             self.state.cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode: 0,
                     targets: Vec::new(),
@@ -279,7 +279,7 @@ impl Planner {
             )
         } else {
             self.state
-                .cast_permanent_paying_mana_with_x(card, ME, x, &taps)
+                .cast_permanent_paying_mana_with_x(card, self.me, x, &taps)
         };
         if cast.is_err() {
             self.state = saved;

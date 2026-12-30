@@ -19,7 +19,7 @@
 
 use anyhow::Result;
 
-use super::{CardType, ME, Planner, coverage, engine_error, mana, mana_value, player_id};
+use super::{CardType, Planner, coverage, engine_error, mana, mana_value, player_id};
 use crate::engine::{self, LibraryOrGraveyardChoice};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{AbilityKind, CardDefinition, Effect, Keyword};
@@ -129,7 +129,7 @@ impl Planner {
             .state
             .cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode: 0,
                     targets: Vec::new(),
@@ -169,7 +169,7 @@ impl Planner {
     /// The mana option groups a payment may use under `spare`.
     fn finale_groups(&self, spare: Spare) -> Result<Vec<Vec<mana::ManaOption>>> {
         let mut kept = Vec::new();
-        for group in mana::options(&self.state) {
+        for group in mana::options(self.me, &self.state) {
             let excluded = match (spare, group.first()) {
                 (_, None) | (Spare::Nothing, _) => false,
                 (Spare::WouldBeAttackers, Some(option)) => self.could_attack(option.source)?,
@@ -189,13 +189,13 @@ impl Planner {
         x: u8,
         groups: &[Vec<mana::ManaOption>],
     ) -> Result<Option<(mana::Need, mana::Plan)>> {
-        let Ok(cost) = self.state.casting_cost_for(card, ME, Some(x)) else {
+        let Ok(cost) = self.state.casting_cost_for(card, self.me, Some(x)) else {
             return Ok(None);
         };
         let Some(need) = mana::Need::from_symbols(&cost.symbols, cost.additional_generic) else {
             return Ok(None);
         };
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let definition = self.definition(card)?;
         Ok(mana::solve(groups, &pool, &need, Some(definition)).map(|plan| (need, plan)))
     }
@@ -235,8 +235,8 @@ impl Planner {
         type Ranked = ((bool, i32, u32), (CardInstanceId, bool));
         let mut best: Option<Ranked> = None;
         for (zone, in_library) in [
-            (game::Zone::Library(player_id(ME)), true),
-            (game::Zone::Graveyard(player_id(ME)), false),
+            (game::Zone::Library(player_id(self.me)), true),
+            (game::Zone::Graveyard(player_id(self.me)), false),
         ] {
             if library_only && !in_library {
                 continue;
@@ -301,7 +301,9 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME || !self.state.can_attack(*id).map_err(engine_error)? {
+            if permanent.controller != self.me
+                || !self.state.can_attack(*id).map_err(engine_error)?
+            {
                 continue;
             }
             let power = self
@@ -369,7 +371,7 @@ impl Planner {
             .state
             .cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode: 0,
                     targets: Vec::new(),

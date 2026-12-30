@@ -15,7 +15,7 @@
 
 use anyhow::Result;
 
-use super::{CardType, ME, Planner, engine_error};
+use super::{CardType, Planner, engine_error};
 use crate::engine::{self, GameState};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{Ability, AbilityKind, Cost, Effect, PermanentFilter};
@@ -62,6 +62,7 @@ pub(super) fn tap_tokens_kind(ability: &Ability) -> Option<TapTokens> {
 /// The spare tokens for a tap-tokens cost, best first (see the module docs). `precombat`
 /// excludes tokens that could still attack.
 pub(super) fn spare_tokens(
+    me: usize,
     state: &GameState,
     filter: &PermanentFilter,
     precombat: bool,
@@ -75,7 +76,7 @@ pub(super) fn spare_tokens(
         let Some(permanent) = state.permanents.get(&id) else {
             continue;
         };
-        if permanent.controller != ME || permanent.tapped || !permanent.token {
+        if permanent.controller != me || permanent.tapped || !permanent.token {
             continue;
         }
         let characteristics = state
@@ -124,7 +125,7 @@ impl Planner {
                     .state
                     .permanents
                     .get(&id)
-                    .is_none_or(|permanent| permanent.controller != ME)
+                    .is_none_or(|permanent| permanent.controller != self.me)
                 {
                     continue;
                 }
@@ -142,7 +143,7 @@ impl Planner {
                     let Some((count, filter)) = tap_tokens_cost(ability) else {
                         continue;
                     };
-                    let tokens = spare_tokens(&self.state, filter, precombat)?;
+                    let tokens = spare_tokens(self.me, &self.state, filter, precombat)?;
                     if tokens.len() < count {
                         continue;
                     }
@@ -150,7 +151,7 @@ impl Planner {
                     let saved = self.state.clone();
                     if self
                         .state
-                        .activate(&definition, index, ME, id, selected, &[], None)
+                        .activate(&definition, index, self.me, id, selected, &[], None)
                         .is_err()
                     {
                         self.state = saved;

@@ -15,7 +15,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, coverage, engine_error, player_id};
+use super::{CardType, Planner, coverage, engine_error, player_id};
 use crate::engine::GameState;
 use crate::game::{self, CardInstanceId};
 use crate::ir::{Ability, AbilityKind, CardDefinition, Cost, Effect};
@@ -58,7 +58,7 @@ impl Planner {
                 .game
                 .object(*card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller == player_id(ME)
+            if object.controller == player_id(self.me)
                 && !object.abilities_removed
                 && grants_top_look(&state.effective_definition(*card).map_err(engine_error)?)
             {
@@ -71,7 +71,7 @@ impl Planner {
         }
         Ok(state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .last()
             .copied())
     }
@@ -107,7 +107,7 @@ impl Planner {
         } else {
             !planner_plays(top_definition)
         };
-        if !dead || self.state.players[ME].life - 1 <= LIFE_FLOOR {
+        if !dead || self.state.players[self.me].life - 1 <= LIFE_FLOOR {
             return Ok(false);
         }
         for card in self.state.game.cards_in(game::Zone::Battlefield).to_vec() {
@@ -116,7 +116,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -128,13 +128,13 @@ impl Planner {
             };
             let id = self.state.legacy_object_id(card).map_err(engine_error)?;
             if self.state.permanents.get(&id).is_none_or(|p| p.tapped)
-                || (self.state.active_player == ME && self.could_attack(card)?)
+                || (self.state.active_player == self.me && self.could_attack(card)?)
             {
                 continue;
             }
             let mut next = self.state.clone();
             if next
-                .activate(&definition, index, ME, id, &[], &[], None)
+                .activate(&definition, index, self.me, id, &[], &[], None)
                 .is_err()
             {
                 continue;

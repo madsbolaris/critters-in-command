@@ -531,3 +531,28 @@ from the four timing fields. The same directory under `CIC_PLANNER_CAST=generic`
 (exit 1, "made for another run; refusing to mix results"). Unit test:
 `stored_seed_round_trips_result_and_metrics`. Bello `planner-failures` on seeds 1..200
 (slice 36 binary): 0 of 200 games stopped.
+
+## Slice 37b: seat-generic planner, commander damage on the engine (Dec 30, 2026)
+
+Preparation for the head-to-head seat (goal 5), plus one rules gap closed.
+
+- **Seat-generic planner.** The planner's fixed seat constant became a `Planner.me` field
+  (`Planner::seat(state, deck, commander, me)` registers a deck for any seat of a shared
+  `GameState`), opponents are "every other seat", and the London mulligan / keep policy /
+  bottom choice take the player (`london_mulligan_for` and friends in `goldfish.rs`; the old
+  seat-0 functions are thin wrappers, so the old runtime is unchanged). Identity evidence
+  (release binaries, seeds 1..N, same deck/turn limit): Bello 40 seeds `9a003495` before
+  and after; Baylen 20 seeds `7f0e45c6` before and after.
+- **Commander damage (rules gap, CR 903.10a / 704.5u).** The verified engine had no
+  commander-damage loss, but the old runtime has one. `GameState.commander_damage` now
+  accumulates combat damage each commander deals to each player, and `check_player_losses`
+  eliminates a player dealt 21 or more by one commander. Unit test:
+  `twenty_one_commander_damage_loses_the_game`. This is a rules correction, not a policy
+  change: it lets the planner knock out a passive opponent with Bello's (or Baylen's) combat
+  damage before that opponent reaches 0 life, exactly as the old runtime did. The Bello
+  before/after comparison (section "Bello rebaseline") is measured with it.
+- No new approximation: the shortcut audit has no new row.
+
+Gates (slice 37b): fmt, clippy -D warnings, cargo test (876 passed, 0 failed), adapter and repository
+Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100), audit-decks
+(207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).

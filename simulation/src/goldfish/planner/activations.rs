@@ -20,7 +20,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, coverage, engine_error, mana, mana_value, player_id};
+use super::{CardType, Planner, coverage, engine_error, mana, mana_value, player_id};
 use crate::engine::ObjectId;
 use crate::game::{self, CardInstanceId};
 use crate::ir::{
@@ -220,7 +220,7 @@ impl Planner {
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?
                 .controller
-                != player_id(ME)
+                != player_id(self.me)
             {
                 continue;
             }
@@ -238,7 +238,7 @@ impl Planner {
                 let Some(need) = mana::Need::from_symbols(&cost_mana(&ability.cost), 0) else {
                     continue;
                 };
-                let groups: Vec<Vec<mana::ManaOption>> = mana::options(&self.state)
+                let groups: Vec<Vec<mana::ManaOption>> = mana::options(self.me, &self.state)
                     .into_iter()
                     .filter(|group| {
                         group.first().is_none_or(|option| {
@@ -248,7 +248,7 @@ impl Planner {
                         })
                     })
                     .collect();
-                let pool = mana::pool_units(&self.state);
+                let pool = mana::pool_units(self.me, &self.state);
                 let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                     continue;
                 };
@@ -275,7 +275,7 @@ impl Planner {
                 let targets = self.object_ids(&choice.targets)?;
                 if self
                     .state
-                    .activate(&definition, index, ME, id, &selected, &targets, None)
+                    .activate(&definition, index, self.me, id, &selected, &targets, None)
                     .is_err()
                 {
                     self.state = saved;
@@ -366,7 +366,7 @@ impl Planner {
                 choice.selected.push(card);
             }
             Cost::PayLife(amount) => {
-                if self.state.players[ME].life - i32::from(*amount) <= TOKEN_LIFE_FLOOR {
+                if self.state.players[self.me].life - i32::from(*amount) <= TOKEN_LIFE_FLOOR {
                     return Ok(None);
                 }
             }
@@ -414,7 +414,7 @@ impl Planner {
                 if self
                     .state
                     .game
-                    .cards_in(game::Zone::Library(player_id(ME)))
+                    .cards_in(game::Zone::Library(player_id(self.me)))
                     .is_empty()
                 {
                     return Ok(None);
@@ -430,7 +430,7 @@ impl Planner {
         let mut graveyard = self
             .state
             .game
-            .cards_in(game::Zone::Graveyard(player_id(ME)))
+            .cards_in(game::Zone::Graveyard(player_id(self.me)))
             .to_vec();
         graveyard.sort_unstable();
         let mut best: Option<(u32, CardInstanceId)> = None;
@@ -456,7 +456,7 @@ impl Planner {
             .filter_map(|card| {
                 let id = *self.state.registered_permanents.get(card)?;
                 let permanent = self.state.permanents.get(&id)?;
-                (permanent.controller == ME).then_some((*card, id))
+                (permanent.controller == self.me).then_some((*card, id))
             })
             .collect()
     }
@@ -516,7 +516,7 @@ impl Planner {
     fn largest_pending_cost(&self) -> Result<u32> {
         let mut largest = 0;
         for card in self.cast_candidates(&self.state)? {
-            if let Some(need) = super::cast_need(&self.state, card)? {
+            if let Some(need) = super::cast_need(self.me, &self.state, card)? {
                 largest = largest.max(need.total());
             }
         }
@@ -581,10 +581,10 @@ impl Planner {
     /// Whether a cast candidate exists that the mana sources can't pay for now (old runtime
     /// `castable_card_waiting_for_mana`): extra mana is only useful then.
     fn castable_waiting_for_mana(&self) -> Result<bool> {
-        let groups = mana::options(&self.state);
-        let pool = mana::pool_units(&self.state);
+        let groups = mana::options(self.me, &self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         for card in self.cast_candidates(&self.state)? {
-            let Some(need) = super::cast_need(&self.state, card)? else {
+            let Some(need) = super::cast_need(self.me, &self.state, card)? else {
                 continue;
             };
             if mana::solve(&groups, &pool, &need, self.state.definitions.get(&card)).is_none() {
@@ -657,8 +657,8 @@ impl Planner {
         else {
             return Ok(None);
         };
-        let groups = mana::options(&self.state);
-        let pool = mana::pool_units(&self.state);
+        let groups = mana::options(self.me, &self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let mut best: Option<(u32, CardInstanceId)> = None;
         for card in self.hand() {
             let definition = self.definition(card)?;
@@ -668,7 +668,7 @@ impl Planner {
             {
                 continue;
             }
-            if let Some(need) = super::cast_need(&self.state, card)?
+            if let Some(need) = super::cast_need(self.me, &self.state, card)?
                 && mana::solve(&groups, &pool, &need, Some(definition)).is_some()
             {
                 continue;
@@ -694,7 +694,7 @@ impl Planner {
                     .object(*card)
                     .map_err(|error| anyhow!("{error:?}"))?
                     .controller
-                    != player_id(ME)
+                    != player_id(self.me)
             {
                 continue;
             }
@@ -719,7 +719,7 @@ impl Planner {
     }
 
     fn land_play_left(&self) -> Result<bool> {
-        let me = player_id(ME);
+        let me = player_id(self.me);
         let player = self
             .state
             .game
@@ -743,7 +743,7 @@ impl Planner {
         let mut library: Vec<CardInstanceId> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
         match kind {

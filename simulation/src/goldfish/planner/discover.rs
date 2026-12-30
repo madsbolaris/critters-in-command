@@ -8,7 +8,7 @@
 
 use anyhow::{Result, bail};
 
-use super::{CardType, ME, Planner, coverage, mana_value, player_id};
+use super::{CardType, Planner, coverage, mana_value, player_id};
 use crate::engine::DiscoverChoice;
 use crate::game::{self, RngStream};
 use crate::ir::{CardDefinition, ManaSymbol, Subtype};
@@ -30,7 +30,7 @@ impl Planner {
         let library: Vec<_> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .iter()
             .rev()
             .copied()

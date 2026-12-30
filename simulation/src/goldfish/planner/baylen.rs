@@ -24,7 +24,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, engine_error, mana};
+use super::{CardType, Planner, engine_error, mana};
 use crate::engine::{self, ObjectId};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{Ability, AbilityKind, CardDefinition, Condition, Cost, Effect, TriggerEvent};
@@ -127,7 +127,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME
+            if permanent.controller != self.me
                 || self.state.game.zone_of(*card) != Ok(game::Zone::Battlefield)
             {
                 continue;
@@ -157,7 +157,7 @@ impl Planner {
                 .state
                 .permanents
                 .get(&id)
-                .is_none_or(|permanent| permanent.controller != ME)
+                .is_none_or(|permanent| permanent.controller != self.me)
             {
                 continue;
             }
@@ -188,7 +188,7 @@ impl Planner {
     fn idle_groups(&self) -> Result<Vec<Vec<mana::ManaOption>>> {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
         let mut groups = Vec::new();
-        for group in mana::options(&self.state) {
+        for group in mana::options(self.me, &self.state) {
             let attacker = match group.first() {
                 Some(option) => precombat && self.could_attack(option.source)?,
                 None => false,
@@ -210,7 +210,7 @@ impl Planner {
             return Ok(false);
         };
         let groups = self.idle_groups()?;
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
             return Ok(false);
         };
@@ -244,7 +244,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != super::player_id(ME) {
+            if object.controller != super::player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -265,7 +265,7 @@ impl Planner {
             let done = self.pay_and(&cost, &mut |planner| {
                 if planner
                     .state
-                    .activate(&definition, index, ME, source, &[], &[target], None)
+                    .activate(&definition, index, planner.me, source, &[], &[target], None)
                     .is_err()
                 {
                     return Ok(false);
@@ -295,7 +295,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME {
+            if permanent.controller != self.me {
                 continue;
             }
             let characteristics = self
@@ -326,7 +326,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != super::player_id(ME) {
+            if object.controller != super::player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -343,7 +343,7 @@ impl Planner {
                 let done = self.pay_and(&cost, &mut |planner| {
                     if planner
                         .state
-                        .activate(&definition, index, ME, source, &[], &[], None)
+                        .activate(&definition, index, planner.me, source, &[], &[], None)
                         .is_err()
                     {
                         return Ok(false);
@@ -372,7 +372,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(&source) else {
                 continue;
             };
-            if permanent.controller != ME || permanent.tapped {
+            if permanent.controller != self.me || permanent.tapped {
                 continue;
             }
             let definition = self
@@ -402,7 +402,7 @@ impl Planner {
                     if untap.len() < count
                         || planner
                             .state
-                            .activate(&definition, index, ME, legacy, &untap, &[], None)
+                            .activate(&definition, index, planner.me, legacy, &untap, &[], None)
                             .is_err()
                     {
                         return Ok(false);
@@ -433,7 +433,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME || !permanent.tapped {
+            if permanent.controller != self.me || !permanent.tapped {
                 continue;
             }
             let characteristics = self
@@ -489,7 +489,7 @@ impl Planner {
             .state
             .cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode: 0,
                     targets: vec![target],
@@ -525,7 +525,7 @@ impl Planner {
                     .state
                     .permanents
                     .get(id)
-                    .is_none_or(|permanent| permanent.controller != ME)
+                    .is_none_or(|permanent| permanent.controller != self.me)
             {
                 continue;
             }

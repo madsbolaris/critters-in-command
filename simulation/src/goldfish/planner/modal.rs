@@ -15,7 +15,7 @@
 use anyhow::Result;
 
 use super::effects::{self, ChoiceKind};
-use super::{AbilityKind, CardDefinition, Effect, ME, Planner, engine_error, game};
+use super::{AbilityKind, CardDefinition, Effect, Planner, engine_error, game};
 use crate::ir::Cost;
 
 /// The answered untargeted modes of a single-ability modal spell, if it is one.
@@ -117,7 +117,7 @@ impl Planner {
                     .state
                     .permanents
                     .get(id)
-                    .is_none_or(|permanent| permanent.controller != ME)
+                    .is_none_or(|permanent| permanent.controller != self.me)
                 || !self.state.can_attack(*id).map_err(engine_error)?
             {
                 continue;

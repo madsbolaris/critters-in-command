@@ -73,7 +73,6 @@ use mana::{ManaOption, Need};
 /// The planner's player (seat 0); seats 1-3 are the passive opponents.
 pub(super) const ME: usize = 0;
 const SEATS: usize = 4;
-const OPPONENTS: [usize; 3] = [1, 2, 3];
 const STARTING_LIFE: i32 = 40;
 const MAX_HAND_SIZE: usize = 7;
 /// Bound on stack resolutions and main-phase actions per step: a game that exceeds it is an
@@ -368,7 +367,7 @@ pub(super) fn simulate(
         cards_remaining: game
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(game.me)))
             .len(),
     };
     Ok((result, game.metrics))
@@ -384,6 +383,8 @@ fn engine_error(error: EngineError) -> anyhow::Error {
 
 /// A game in progress.
 pub(super) struct Planner {
+    /// The planner's seat (`ME` in goldfish games; either seat in a head-to-head game).
+    pub(super) me: usize,
     pub state: GameState,
     commander: CardInstanceId,
     turns_played: u8,
@@ -437,18 +438,19 @@ impl Planner {
         if commander_index >= deck.len() {
             bail!("commander index {commander_index} is outside the deck");
         }
+        let me = ME;
         let mut state = GameState::new(SEATS);
         state.game.rng = game::DeterministicRng::new(seed);
         let mut commander = None;
         for (index, definition) in deck.iter().enumerate() {
             let is_commander = index == commander_index;
             let zone = if is_commander {
-                game::Zone::Command(player_id(ME))
+                game::Zone::Command(player_id(me))
             } else {
-                game::Zone::Library(player_id(ME))
+                game::Zone::Library(player_id(me))
             };
             let card = state
-                .register_card_with_commander(definition.clone(), ME, zone, is_commander)
+                .register_card_with_commander(definition.clone(), me, zone, is_commander)
                 .map_err(engine_error)?;
             if is_commander {
                 commander = Some(card);
@@ -467,15 +469,15 @@ impl Planner {
             }
             colors
         };
-        state.players[ME].commander_colors = commander_colors.clone();
+        state.players[me].commander_colors = commander_colors.clone();
         state
             .game
-            .shuffle_library(player_id(ME))
+            .shuffle_library(player_id(me))
             .map_err(|error| anyhow!("{error:?}"))?;
         let opening = super::london_mulligan(&mut state.game, &state.definitions)?;
         state.sync_zone_counts().map_err(engine_error)?;
         state.game.turn.number = 1;
-        state.game.turn.active_player = player_id(ME);
+        state.game.turn.active_player = player_id(me);
         let drawn_base = state.game.drawn_this_turn().len();
         let type_answer = if deck.iter().any(|definition| {
             definition
@@ -500,6 +502,7 @@ impl Planner {
             })
         });
         Ok(Self {
+            me,
             state,
             commander,
             turns_played: 0,
@@ -539,9 +542,16 @@ impl Planner {
             .eliminated)
     }
 
+    /// Every other seat, in seat order.
+    fn opponents(&self) -> Vec<usize> {
+        (0..self.state.players.len())
+            .filter(|seat| *seat != self.me)
+            .collect()
+    }
+
     fn living_opponents(&self) -> Result<Vec<usize>> {
         let mut living = Vec::new();
-        for opponent in OPPONENTS {
+        for opponent in self.opponents() {
             if !self.eliminated(opponent)? {
                 living.push(opponent);
             }
@@ -556,13 +566,14 @@ impl Planner {
     /// State-based player losses (`engine::check_player_losses`), then the game result.
     fn check_losses(&mut self) -> Result<()> {
         let lost = self.state.check_player_losses().map_err(engine_error)?;
-        if lost.contains(&ME) {
-            self.outcome =
-                if self.state.players[ME].attempted_empty_draw && self.state.players[ME].life > 0 {
-                    GoldfishOutcome::EmptyLibrary
-                } else {
-                    GoldfishOutcome::DeckPlayerDefeated
-                };
+        if lost.contains(&self.me) {
+            self.outcome = if self.state.players[self.me].attempted_empty_draw
+                && self.state.players[self.me].life > 0
+            {
+                GoldfishOutcome::EmptyLibrary
+            } else {
+                GoldfishOutcome::DeckPlayerDefeated
+            };
         } else if self.living_opponents()?.is_empty() {
             self.outcome = GoldfishOutcome::OpponentsDefeated;
         }
@@ -572,7 +583,7 @@ impl Planner {
     fn set_step(&mut self, phase: game::Phase, step: game::Step) -> Result<()> {
         let lost = self.state.empty_mana_pools().map_err(engine_error)?;
         if let Some(turn) = self.metrics.current() {
-            turn.mana_floating_lost += lost[ME];
+            turn.mana_floating_lost += lost[self.me];
         }
         self.state.game.turn.phase = phase;
         self.state.game.turn.step = step;
@@ -611,7 +622,7 @@ impl Planner {
                 self.state
                     .game
                     .card(**card)
-                    .is_ok_and(|instance| instance.owner == player_id(ME))
+                    .is_ok_and(|instance| instance.owner == player_id(self.me))
             })
             .count();
         self.cards_drawn + this_turn.saturating_sub(self.drawn_base)
@@ -625,7 +636,7 @@ impl Planner {
     }
 
     fn own_turn(&mut self) -> Result<()> {
-        if self.state.active_player != ME {
+        if self.state.active_player != self.me {
             bail!(
                 "own turn started with seat {} active",
                 self.state.active_player
@@ -696,7 +707,7 @@ impl Planner {
     /// cards trigger there yet) are resolved.
     fn opponent_turns(&mut self) -> Result<()> {
         let mut guard = 0;
-        while self.state.active_player != ME {
+        while self.state.active_player != self.me {
             guard += 1;
             if guard > SEATS {
                 bail!("turn order did not return to the planner's seat");
@@ -737,7 +748,7 @@ impl Planner {
         for card in state.game.cards_in(game::Zone::Exile) {
             if state
                 .game
-                .may_play_from_exile(*card, player_id(ME))
+                .may_play_from_exile(*card, player_id(self.me))
                 .map_err(|error| anyhow!("{error:?}"))?
             {
                 cards.push(*card);
@@ -756,7 +767,7 @@ impl Planner {
         for card in self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .iter()
             .rev()
         {
@@ -775,7 +786,7 @@ impl Planner {
     fn hand(&self) -> Vec<CardInstanceId> {
         self.state
             .game
-            .cards_in(game::Zone::Hand(player_id(ME)))
+            .cards_in(game::Zone::Hand(player_id(self.me)))
             .to_vec()
     }
 
@@ -830,7 +841,7 @@ impl Planner {
     fn color_demand(&self) -> Result<BTreeMap<ColoredMana, u32>> {
         let mut demand = BTreeMap::new();
         let mut cards = self.hand();
-        if self.state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
+        if self.state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(self.me))) {
             cards.push(self.commander);
         }
         for card in cards {
@@ -911,7 +922,7 @@ impl Planner {
                 .object(*card)
                 .map_err(|error| anyhow!("{error:?}"))?
                 .controller
-                != player_id(ME)
+                != player_id(self.me)
             {
                 continue;
             }
@@ -963,7 +974,7 @@ impl Planner {
     /// order). A "tapped unless you pay life" land pays only if that makes a better spell
     /// castable this turn (`entry_pays`).
     fn play_land(&mut self) -> Result<bool> {
-        let me = player_id(ME);
+        let me = player_id(self.me);
         let player = self
             .state
             .game
@@ -984,7 +995,7 @@ impl Planner {
                 }
                 return Ok(false);
             };
-            play_land_as(&mut self.state, land, face, choice).map_err(engine_error)?;
+            play_land_as(self.me, &mut self.state, land, face, choice).map_err(engine_error)?;
             if let Some(turn) = self.metrics.current() {
                 turn.land_played = true;
             }
@@ -1051,7 +1062,7 @@ impl Planner {
         } else {
             EntryChoice::FirstLegal
         };
-        play_land_as(&mut self.state, land, face, choice).map_err(engine_error)?;
+        play_land_as(self.me, &mut self.state, land, face, choice).map_err(engine_error)?;
         if let Some(turn) = self.metrics.current() {
             turn.land_played = true;
         }
@@ -1063,21 +1074,22 @@ impl Planner {
     /// greater mana value than entering tapped would (a one-step lookahead on engine clones).
     fn entry_pays(&self, land: CardInstanceId, face: Option<CardFace>) -> Result<bool> {
         let mut untapped = self.state.clone();
-        if play_land_as(&mut untapped, land, face, EntryChoice::FirstLegal).is_err() {
+        if play_land_as(self.me, &mut untapped, land, face, EntryChoice::FirstLegal).is_err() {
             return Ok(false);
         }
         let mut tapped = self.state.clone();
-        play_land_as(&mut tapped, land, face, EntryChoice::Decline).map_err(engine_error)?;
+        play_land_as(self.me, &mut tapped, land, face, EntryChoice::Decline)
+            .map_err(engine_error)?;
         Ok(self.best_castable_value(&untapped)? > self.best_castable_value(&tapped)?)
     }
 
     /// The greatest mana value among the spells castable now in `state` (0 if none).
     fn best_castable_value(&self, state: &GameState) -> Result<u32> {
-        let groups = mana::options(state);
-        let pool = mana::pool_units(state);
+        let groups = mana::options(self.me, state);
+        let pool = mana::pool_units(self.me, state);
         let mut best = 0;
         for card in self.cast_candidates(state)? {
-            if let Some(need) = cast_need(state, card)?
+            if let Some(need) = cast_need(self.me, state, card)?
                 && mana::solve(&groups, &pool, &need, state.definitions.get(&card)).is_some()
             {
                 best = best.max(need.total());
@@ -1097,7 +1109,7 @@ impl Planner {
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?
                 .controller
-                != player_id(ME)
+                != player_id(self.me)
             {
                 continue;
             }
@@ -1112,7 +1124,7 @@ impl Planner {
                 let id = self.state.legacy_object_id(card).map_err(engine_error)?;
                 let mut next = self.state.clone();
                 if next
-                    .activate(&definition, index, ME, id, &[], &[], None)
+                    .activate(&definition, index, self.me, id, &[], &[], None)
                     .is_err()
                 {
                     continue;
@@ -1141,10 +1153,10 @@ impl Planner {
         if let Some(top) = self.forge_candidate(state)? {
             candidates.push(top);
         }
-        if state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(ME))) {
+        if state.game.zone_of(self.commander) == Ok(game::Zone::Command(player_id(self.me))) {
             candidates.push(self.commander);
         }
-        for card in state.game.cards_in(game::Zone::Hand(player_id(ME))) {
+        for card in state.game.cards_in(game::Zone::Hand(player_id(self.me))) {
             let definition = state.definitions.get(card).context("hand card")?;
             if coverage::is_aura_ramp(definition) {
                 if self.aura_land_target(state, definition)?.is_some() {
@@ -1153,7 +1165,7 @@ impl Planner {
             } else if coverage::castable_permanent(definition)
                 || (coverage::castable_spell(definition)
                     && !coverage::is_deferred_spell(definition)
-                    && spell_worth_casting(state, definition)?
+                    && spell_worth_casting(self.me, state, definition)?
                     && (modal::answered_modes(definition).is_none()
                         || self.modal_mode(definition)?.is_some()))
             {
@@ -1176,9 +1188,9 @@ impl Planner {
         }
         let order = self.cast_priority(&self.state, &candidates)?;
         let groups = self.spend_groups()?;
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let commander_affordable = candidates.contains(&self.commander)
-            && match cast_need(&self.state, self.commander)? {
+            && match cast_need(self.me, &self.state, self.commander)? {
                 Some(need) => {
                     let commander = self.definition(self.commander)?.clone();
                     mana::solve(&groups, &pool, &need, Some(&commander)).is_some()
@@ -1201,7 +1213,7 @@ impl Planner {
             .collect();
         attempts.extend(rest);
         for card in attempts {
-            let Some(need) = cast_need(&self.state, card)? else {
+            let Some(need) = cast_need(self.me, &self.state, card)? else {
                 continue;
             };
             let spell = self.definition(card)?.clone();
@@ -1219,7 +1231,7 @@ impl Planner {
     /// combat, when the creatures that could attack are lethal now (`attack_power` against the
     /// living opponents' total life; opponents never block), none of them is tapped for mana.
     fn spend_groups(&self) -> Result<Vec<Vec<mana::ManaOption>>> {
-        let groups = mana::options(&self.state);
+        let groups = mana::options(self.me, &self.state);
         if self.state.game.turn.phase != game::Phase::PrecombatMain {
             return Ok(groups);
         }
@@ -1275,10 +1287,10 @@ impl Planner {
             ordered.push((tier, key, !exiled.contains(&card), card));
         }
         ordered.sort();
-        let groups = mana::options(&self.state);
-        let pool = mana::pool_units(&self.state);
+        let groups = mana::options(self.me, &self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         for (_, _, _, card) in ordered {
-            let Some(need) = cast_need(&self.state, card)? else {
+            let Some(need) = cast_need(self.me, &self.state, card)? else {
                 continue;
             };
             let spell = self.definition(card)?.clone();
@@ -1320,7 +1332,7 @@ impl Planner {
             // opponents hold no cards, so the mana mode would add nothing.
             self.state.cast_jeskas_will_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::JeskasWillChoice {
                     opponent: None,
                     exile: true,
@@ -1341,7 +1353,7 @@ impl Planner {
             let target = self.state.legacy_object_id(land).map_err(engine_error)?;
             self.state.cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode: 0,
                     targets: vec![target],
@@ -1364,7 +1376,7 @@ impl Planner {
             };
             self.state.cast_spell_paying_mana(
                 card,
-                ME,
+                self.me,
                 engine::ModeChoice {
                     mode,
                     targets: Vec::new(),
@@ -1378,7 +1390,7 @@ impl Planner {
             if let Some(mode) = modal_entry_choice(self.definition(card)?) {
                 self.state.mode_choices = vec![mode];
             }
-            self.state.cast_permanent_paying_mana(card, ME)
+            self.state.cast_permanent_paying_mana(card, self.me)
         };
         if cast.is_err() {
             self.state = saved;
@@ -1409,7 +1421,7 @@ impl Planner {
     /// combat the mana may not come from a creature that could still attack.
     fn cast_last_resort(&mut self) -> Result<bool> {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
-        let mut groups = mana::options(&self.state);
+        let mut groups = mana::options(self.me, &self.state);
         if precombat {
             let mut kept = Vec::new();
             for group in groups {
@@ -1423,7 +1435,7 @@ impl Planner {
             }
             groups = kept;
         }
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let mut hand = self.hand();
         let mut jeska_first = Vec::new();
         for card in &hand {
@@ -1440,7 +1452,7 @@ impl Planner {
             if !coverage::is_last_resort_spell(&definition) {
                 continue;
             }
-            let Some(need) = cast_need(&self.state, card)? else {
+            let Some(need) = cast_need(self.me, &self.state, card)? else {
                 continue;
             };
             let Some(plan) = mana::solve(&groups, &pool, &need, Some(&definition)) else {
@@ -1473,7 +1485,7 @@ impl Planner {
             let Some(permanent) = state.permanents.get(&id) else {
                 continue;
             };
-            if permanent.controller != ME {
+            if permanent.controller != self.me {
                 continue;
             }
             let characteristics = state
@@ -1535,7 +1547,7 @@ impl Planner {
             .state
             .permanents
             .get(&id)
-            .is_some_and(|permanent| permanent.controller == ME)
+            .is_some_and(|permanent| permanent.controller == self.me)
             && self.state.can_attack(id).unwrap_or(false))
     }
 
@@ -1563,7 +1575,7 @@ impl Planner {
                 .activate(
                     &definition,
                     option.ability,
-                    ME,
+                    self.me,
                     id,
                     &option.selected,
                     &[],
@@ -1827,7 +1839,7 @@ impl Planner {
                 let milled: Vec<CardInstanceId> = self
                     .state
                     .game
-                    .cards_in(game::Zone::Library(player_id(ME)))
+                    .cards_in(game::Zone::Library(player_id(self.me)))
                     .iter()
                     .rev()
                     .take(usize::from(*count))
@@ -1874,7 +1886,7 @@ impl Planner {
         let mut library: Vec<CardInstanceId> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
         let mut scored = Vec::new();
@@ -1924,15 +1936,15 @@ impl Planner {
         let definition = self.definition(card)?;
         Ok(match effect {
             Effect::PutFromHandOntoBattlefield { filter, .. } => {
-                zone == game::Zone::Hand(player_id(ME))
+                zone == game::Zone::Hand(player_id(self.me))
                     && filter.matches(definition)
                     && game::is_permanent_card(definition)
             }
             Effect::SearchLibraryPut { filter, .. }
             | Effect::SearchLibraryPutInHand { filter, .. } => {
-                zone == game::Zone::Library(player_id(ME)) && filter.matches(definition)
+                zone == game::Zone::Library(player_id(self.me)) && filter.matches(definition)
             }
-            _ => zone == game::Zone::Library(player_id(ME)),
+            _ => zone == game::Zone::Library(player_id(self.me)),
         })
     }
 
@@ -1945,7 +1957,10 @@ impl Planner {
         let Effect::LookAtTopCardsPickToHandRestToBottom { count, filter } = effect else {
             bail!("not a look-and-pick: {effect:?}");
         };
-        let library = self.state.game.cards_in(game::Zone::Library(player_id(ME)));
+        let library = self
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(self.me)));
         let looked: Vec<CardInstanceId> = library
             .iter()
             .rev()
@@ -2011,7 +2026,9 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME || !self.state.can_attack(*id).map_err(engine_error)? {
+            if permanent.controller != self.me
+                || !self.state.can_attack(*id).map_err(engine_error)?
+            {
                 continue;
             }
             let characteristics = self
@@ -2213,7 +2230,7 @@ impl Planner {
             let (_, card) = worst.context("discard")?;
             self.state
                 .game
-                .move_card(card, game::Zone::Graveyard(player_id(ME)))
+                .move_card(card, game::Zone::Graveyard(player_id(self.me)))
                 .map_err(|error| anyhow!("{error:?}"))?;
             self.state.sync_zone_counts().map_err(engine_error)?;
         }
@@ -2228,7 +2245,7 @@ impl Planner {
                 .object(*card)
                 .map_err(|error| anyhow!("{error:?}"))?
                 .controller
-                == player_id(ME)
+                == player_id(self.me)
                 && self.definition(*card)?.card_types.contains(&CardType::Land)
             {
                 lands += 1;
@@ -2238,7 +2255,7 @@ impl Planner {
     }
 
     fn observe_knockouts(&mut self) {
-        for opponent in OPPONENTS {
+        for opponent in self.opponents() {
             let id = player_id(opponent);
             if self.eliminated(opponent).unwrap_or(false) && !self.metrics.knocked_out.contains(&id)
             {
@@ -2281,7 +2298,7 @@ impl Planner {
                     .state
                     .permanents
                     .get(id)
-                    .is_none_or(|p| p.controller != ME)
+                    .is_none_or(|p| p.controller != self.me)
             {
                 continue;
             }
@@ -2298,7 +2315,7 @@ impl Planner {
         let mut life_lost = 0u32;
         let mut remaining = 0u32;
         let living = self.living_opponents()?;
-        for opponent in OPPONENTS {
+        for opponent in self.opponents() {
             let life = self.state.players[opponent].life;
             life_lost += (STARTING_LIFE - life).clamp(0, STARTING_LIFE) as u32;
             if living.contains(&opponent) {
@@ -2338,8 +2355,8 @@ impl Planner {
 
 /// The mana a cast of `card` needs now (`engine::casting_cost_for`), or `None` if the
 /// planner can't plan it (`{X}`, Phyrexian mana).
-fn cast_need(state: &GameState, card: CardInstanceId) -> Result<Option<Need>> {
-    let Ok(cost) = state.casting_cost_for(card, ME, None) else {
+fn cast_need(me: usize, state: &GameState, card: CardInstanceId) -> Result<Option<Need>> {
+    let Ok(cost) = state.casting_cost_for(card, me, None) else {
         return Ok(None);
     };
     Ok(Need::from_symbols(&cost.symbols, cost.additional_generic))
@@ -2347,14 +2364,15 @@ fn cast_need(state: &GameState, card: CardInstanceId) -> Result<Option<Need>> {
 
 /// Play `land` as its chosen modal face, or as itself.
 fn play_land_as(
+    me: usize,
     state: &mut GameState,
     land: CardInstanceId,
     face: Option<CardFace>,
     choice: EntryChoice,
 ) -> Result<game::EntryResult, EngineError> {
     match face {
-        Some(face) => state.play_land_face(land, ME, face, choice),
-        None => state.play_land(land, ME, choice),
+        Some(face) => state.play_land_face(land, me, face, choice),
+        None => state.play_land(land, me, choice),
     }
 }
 
@@ -2382,7 +2400,7 @@ fn modal_entry_choice(definition: &CardDefinition) -> Option<engine::ModeChoice>
 /// least `SECOND_HARVEST_TOKENS` own tokens; Raise the Past (return creature cards with mana
 /// value N or less) waits for at least one such card in the planner's graveyard. Every other
 /// spell is worth casting.
-fn spell_worth_casting(state: &GameState, definition: &CardDefinition) -> Result<bool> {
+fn spell_worth_casting(me: usize, state: &GameState, definition: &CardDefinition) -> Result<bool> {
     for ability in &definition.abilities {
         if ability.kind != AbilityKind::Spell {
             continue;
@@ -2398,7 +2416,7 @@ fn spell_worth_casting(state: &GameState, definition: &CardDefinition) -> Result
                                 .object(*card)
                                 .map_err(|e| anyhow!("{e:?}"))?
                                 .controller
-                                == player_id(ME)
+                                == player_id(me)
                         {
                             tokens += 1;
                         }
@@ -2409,7 +2427,7 @@ fn spell_worth_casting(state: &GameState, definition: &CardDefinition) -> Result
                 }
                 Effect::ReturnCreatureCardsFromGraveyardToBattlefield { maximum_mana_value } => {
                     let mut found = false;
-                    for card in state.game.cards_in(game::Zone::Graveyard(player_id(ME))) {
+                    for card in state.game.cards_in(game::Zone::Graveyard(player_id(me))) {
                         let other = state.definitions.get(card).context("graveyard card")?;
                         if other.card_types.contains(&CardType::Creature)
                             && mana_value(&other.mana_cost) <= u32::from(*maximum_mana_value)

@@ -71,7 +71,7 @@ impl Planner {
         };
         let precombat = self.state.game.turn.phase == crate::game::Phase::PrecombatMain;
         let mut groups = Vec::new();
-        for group in mana::options(&self.state) {
+        for group in mana::options(self.me, &self.state) {
             let attacker = match group.first() {
                 Some(option) => precombat && self.could_attack(option.source)?,
                 None => false,
@@ -80,7 +80,7 @@ impl Planner {
                 groups.push(group);
             }
         }
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
             return Ok(false);
         };
@@ -104,7 +104,7 @@ impl Planner {
                 .activate(
                     &definition,
                     option.ability,
-                    super::ME,
+                    self.me,
                     id,
                     &option.selected,
                     &[],

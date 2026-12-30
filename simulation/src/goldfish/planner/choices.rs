@@ -16,7 +16,7 @@
 
 use anyhow::Result;
 
-use super::{CardType, ME, Planner, coverage, mana_value, player_id};
+use super::{CardType, Planner, coverage, mana_value, player_id};
 use crate::engine::SylvanLibraryChoice;
 use crate::game::{self, CardInstanceId};
 
@@ -53,7 +53,10 @@ impl Planner {
 
     /// Scry 1: whether the top card goes to the bottom.
     pub(super) fn scry_to_bottom(&self) -> Result<bool> {
-        let library = self.state.game.cards_in(game::Zone::Library(player_id(ME)));
+        let library = self
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(self.me)));
         let Some(top) = library.last().copied() else {
             return Ok(false);
         };
@@ -62,7 +65,10 @@ impl Planner {
 
     /// Sylvan Library's answers (see the module docs).
     pub(super) fn sylvan_choice(&self) -> Result<SylvanLibraryChoice> {
-        let library = self.state.game.cards_in(game::Zone::Library(player_id(ME)));
+        let library = self
+            .state
+            .game
+            .cards_in(game::Zone::Library(player_id(self.me)));
         let mut drawn: Vec<CardInstanceId> = self
             .hand()
             .into_iter()
@@ -81,7 +87,7 @@ impl Planner {
         }
         ranked.sort();
         ranked.truncate(2);
-        let mut life = self.state.players[ME].life;
+        let mut life = self.state.players[self.me].life;
         let mut kept = Vec::new();
         let mut back = Vec::new();
         // Highest value first, so it is the first one kept when life allows only one.

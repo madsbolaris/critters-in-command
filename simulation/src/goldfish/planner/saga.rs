@@ -15,7 +15,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{ME, Planner, engine_error, mana, mana_value, player_id};
+use super::{Planner, engine_error, mana, mana_value, player_id};
 use crate::game::{self, CardInstanceId, LibrarySearchChoice};
 use crate::ir::{Ability, AbilityKind, CardType, Cost, Effect, ManaSymbol};
 
@@ -39,7 +39,7 @@ impl Planner {
         let mut library: Vec<CardInstanceId> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
         let mut best: Option<((bool, u32), CardInstanceId)> = None;
@@ -79,7 +79,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let id = self.state.legacy_object_id(card).map_err(engine_error)?;
@@ -99,11 +99,11 @@ impl Planner {
             ) else {
                 continue;
             };
-            let groups: Vec<Vec<mana::ManaOption>> = mana::options(&self.state)
+            let groups: Vec<Vec<mana::ManaOption>> = mana::options(self.me, &self.state)
                 .into_iter()
                 .filter(|group| group.first().is_none_or(|option| option.source != card))
                 .collect();
-            let pool = mana::pool_units(&self.state);
+            let pool = mana::pool_units(self.me, &self.state);
             let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                 continue;
             };
@@ -119,7 +119,7 @@ impl Planner {
             }
             if self
                 .state
-                .activate(&definition, index, ME, id, &[], &[], None)
+                .activate(&definition, index, self.me, id, &[], &[], None)
                 .is_err()
             {
                 self.state = saved;

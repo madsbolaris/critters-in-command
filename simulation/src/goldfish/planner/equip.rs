@@ -11,7 +11,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, engine_error, mana, player_id};
+use super::{CardType, Planner, engine_error, mana, player_id};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{Ability, AbilityKind, Condition, Cost, Effect};
 
@@ -32,7 +32,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) || object.attached_to.is_some() {
+            if object.controller != player_id(self.me) || object.attached_to.is_some() {
                 continue;
             }
             let definition = self
@@ -56,7 +56,7 @@ impl Planner {
                 continue;
             };
             let mut groups = Vec::new();
-            for group in mana::options(&self.state) {
+            for group in mana::options(self.me, &self.state) {
                 let attacker = match group.first() {
                     Some(option) => precombat && self.could_attack(option.source)?,
                     None => false,
@@ -65,7 +65,7 @@ impl Planner {
                     groups.push(group);
                 }
             }
-            let pool = mana::pool_units(&self.state);
+            let pool = mana::pool_units(self.me, &self.state);
             let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                 continue;
             };
@@ -83,7 +83,7 @@ impl Planner {
             let target_id = self.state.legacy_object_id(target).map_err(engine_error)?;
             if self
                 .state
-                .activate(&definition, index, ME, id, &[], &[target_id], None)
+                .activate(&definition, index, self.me, id, &[], &[target_id], None)
                 .is_err()
             {
                 self.state = saved;
@@ -115,7 +115,7 @@ impl Planner {
                 .game
                 .object(*card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let printed = self

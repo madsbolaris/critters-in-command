@@ -12,7 +12,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{ME, Planner, engine_error, mana, player_id};
+use super::{Planner, engine_error, mana, player_id};
 use crate::game;
 use crate::ir::Ability;
 
@@ -34,7 +34,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -50,8 +50,8 @@ impl Planner {
             let Some(need) = mana::Need::from_symbols(cost, 0) else {
                 continue;
             };
-            let groups = mana::options(&self.state);
-            let pool = mana::pool_units(&self.state);
+            let groups = mana::options(self.me, &self.state);
+            let pool = mana::pool_units(self.me, &self.state);
             let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                 continue;
             };
@@ -69,7 +69,7 @@ impl Planner {
             let id = self.state.legacy_object_id(card).map_err(engine_error)?;
             if self
                 .state
-                .activate(&definition, index, ME, id, &[], &[], None)
+                .activate(&definition, index, self.me, id, &[], &[], None)
                 .is_err()
             {
                 self.state = saved;
@@ -107,7 +107,7 @@ impl Planner {
                 .state
                 .permanents
                 .get(id)
-                .is_none_or(|permanent| permanent.controller != ME)
+                .is_none_or(|permanent| permanent.controller != self.me)
                 || !self.state.can_attack(*id).map_err(engine_error)?
             {
                 continue;

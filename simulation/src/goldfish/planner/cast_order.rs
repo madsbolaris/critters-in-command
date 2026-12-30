@@ -77,7 +77,7 @@ impl Planner {
     ) -> Result<Vec<CardInstanceId>> {
         let hand = state
             .game
-            .cards_in(game::Zone::Hand(super::player_id(super::ME)));
+            .cards_in(game::Zone::Hand(super::player_id(self.me)));
         let exiled = self.exile_playable(state)?;
         let mut keyed = Vec::new();
         for card in candidates {

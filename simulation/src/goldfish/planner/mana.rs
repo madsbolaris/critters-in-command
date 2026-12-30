@@ -14,8 +14,6 @@ use crate::engine::{ColoredMana, ConditionalSpend, GameState};
 use crate::game::{self, CardInstanceId};
 use crate::ir::{AbilityKind, CardDefinition, CardType, ManaSymbol, Supertype};
 
-use super::ME;
-
 /// One unit of mana an option adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Unit {
@@ -65,14 +63,14 @@ const ATTACKER: i32 = 1000;
 
 /// Every mana option the player can activate now, grouped by source permanent (at most one
 /// option per source is used: each one taps or sacrifices it).
-pub(super) fn options(state: &GameState) -> Vec<Vec<ManaOption>> {
+pub(super) fn options(me: usize, state: &GameState) -> Vec<Vec<ManaOption>> {
     let mut groups = Vec::new();
-    let me = game::PlayerId::new(ME as u32);
+    let me_id = game::PlayerId::new(me as u32);
     for card in state.game.cards_in(game::Zone::Battlefield).to_vec() {
         let Ok(object) = state.game.object(card) else {
             continue;
         };
-        if object.controller != me || !state.registered_permanents.contains_key(&card) {
+        if object.controller != me_id || !state.registered_permanents.contains_key(&card) {
             continue;
         }
         let Ok(definition) = state.effective_definition(card) else {
@@ -87,18 +85,18 @@ pub(super) fn options(state: &GameState) -> Vec<Vec<ManaOption>> {
             // (`tokens::spare_tokens`, P24), each its own source of one activation.
             if let Some((count, filter)) = super::tokens::tap_tokens_cost(ability) {
                 let precombat = state.game.turn.phase == game::Phase::PrecombatMain;
-                let Ok(spare) = super::tokens::spare_tokens(state, filter, precombat) else {
+                let Ok(spare) = super::tokens::spare_tokens(me, state, filter, precombat) else {
                     continue;
                 };
                 for chunk in spare.chunks_exact(count.max(1)) {
-                    let options = probe_ability(state, card, &definition, index, chunk);
+                    let options = probe_ability(me, state, card, &definition, index, chunk);
                     if !options.is_empty() {
                         groups.push(options);
                     }
                 }
                 continue;
             }
-            group.extend(probe_ability(state, card, &definition, index, &[]));
+            group.extend(probe_ability(me, state, card, &definition, index, &[]));
         }
         if !group.is_empty() {
             let colors: Vec<ColoredMana> = {
@@ -130,18 +128,19 @@ fn unit_color(unit: &Unit) -> ColoredMana {
 /// The options of one mana ability: activated with no choice if the engine accepts that,
 /// otherwise once per mana choice it accepts (distinct results only).
 fn probe_ability(
+    me: usize,
     state: &GameState,
     card: CardInstanceId,
     definition: &CardDefinition,
     ability: usize,
     selected: &[crate::engine::ObjectId],
 ) -> Vec<ManaOption> {
-    if let Some(option) = probe(state, card, definition, ability, None, selected) {
+    if let Some(option) = probe(me, state, card, definition, ability, None, selected) {
         return vec![option];
     }
     let mut found: Vec<ManaOption> = Vec::new();
     for choice in CHOICES {
-        if let Some(option) = probe(state, card, definition, ability, Some(choice), selected)
+        if let Some(option) = probe(me, state, card, definition, ability, Some(choice), selected)
             && !found.iter().any(|other| other.units == option.units)
         {
             found.push(option);
@@ -151,6 +150,7 @@ fn probe_ability(
 }
 
 fn probe(
+    me: usize,
     state: &GameState,
     card: CardInstanceId,
     definition: &CardDefinition,
@@ -160,13 +160,13 @@ fn probe(
 ) -> Option<ManaOption> {
     let id = state.legacy_object_id(card).ok()?;
     let mut next = state.clone();
-    next.activate(definition, ability, ME, id, selected, &[], choice)
+    next.activate(definition, ability, me, id, selected, &[], choice)
         .ok()?;
-    let units = pool_gain(state, &next)?;
+    let units = pool_gain(me, state, &next)?;
     if units.is_empty() {
         return None;
     }
-    let life = state.players[ME].life - next.players[ME].life;
+    let life = state.players[me].life - next.players[me].life;
     let sacrificed = next.game.zone_of(card).ok()? != game::Zone::Battlefield;
     let triggers = next.stack.len().saturating_sub(state.stack.len()) as i32;
     let creature = state
@@ -183,7 +183,7 @@ fn probe(
                 })
         })
         .count() as i32;
-    let attacker = creature && selected.is_empty() && could_attack_now(state, id);
+    let attacker = creature && selected.is_empty() && could_attack_now(me, state, id);
     let penalty = TAP
         + if attacker { ATTACKER } else { 0 }
         + if creature && selected.is_empty() {
@@ -207,24 +207,24 @@ fn probe(
 
 /// Whether `id` is a creature of the planner's with positive power that could still be
 /// declared as an attacker this turn (its precombat main phase only).
-pub(super) fn could_attack_now(state: &GameState, id: crate::engine::ObjectId) -> bool {
+pub(super) fn could_attack_now(me: usize, state: &GameState, id: crate::engine::ObjectId) -> bool {
     state.game.turn.phase == game::Phase::PrecombatMain
-        && state.active_player == ME
+        && state.active_player == me
         && state
             .permanents
             .get(&id)
-            .is_some_and(|permanent| permanent.controller == ME)
+            .is_some_and(|permanent| permanent.controller == me)
         && state.can_attack(id).unwrap_or(false)
         && state
             .characteristics_for(&state.registered_sources(), id)
             .is_ok_and(|characteristics| characteristics.power > 0)
 }
 
-/// The mana `after` has in `ME`'s pool beyond `before`; `None` if anything was spent (a mana
+/// The mana `after` has in `me`'s pool beyond `before`; `None` if anything was spent (a mana
 /// ability with a mana cost: not planned here).
-fn pool_gain(before: &GameState, after: &GameState) -> Option<Vec<Unit>> {
-    let old = &before.players[ME];
-    let new = &after.players[ME];
+fn pool_gain(me: usize, before: &GameState, after: &GameState) -> Option<Vec<Unit>> {
+    let old = &before.players[me];
+    let new = &after.players[me];
     let mut units = Vec::new();
     for color in CHOICES {
         let was = old.mana.get(&color).copied().unwrap_or(0);
@@ -251,9 +251,9 @@ fn pool_gain(before: &GameState, after: &GameState) -> Option<Vec<Unit>> {
     Some(units)
 }
 
-/// The mana already in `ME`'s pool, as units.
-pub(super) fn pool_units(state: &GameState) -> Vec<Unit> {
-    let player = &state.players[ME];
+/// The mana already in `me`'s pool, as units.
+pub(super) fn pool_units(me: usize, state: &GameState) -> Vec<Unit> {
+    let player = &state.players[me];
     let mut units = Vec::new();
     for color in CHOICES {
         for _ in 0..player.mana.get(&color).copied().unwrap_or(0) {

@@ -15,7 +15,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, engine_error, player_id};
+use super::{CardType, Planner, engine_error, player_id};
 use crate::game;
 use crate::ir::{Ability, AbilityKind, Cost, Effect};
 
@@ -56,7 +56,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -80,13 +80,13 @@ impl Planner {
                     .map_err(engine_error)?;
                 let after = burden + 1;
                 let loss = i32::try_from(after)? * LIFE_HORIZON;
-                if self.state.players[ME].life - loss <= LIFE_FLOOR {
+                if self.state.players[self.me].life - loss <= LIFE_FLOOR {
                     continue;
                 }
                 let library = self
                     .state
                     .game
-                    .cards_in(game::Zone::Library(player_id(ME)))
+                    .cards_in(game::Zone::Library(player_id(self.me)))
                     .len();
                 let reserve = LIBRARY_RESERVE + self.nonland_permanents()?;
                 if library < after as usize + reserve {
@@ -94,7 +94,7 @@ impl Planner {
                 }
                 let mut next = self.state.clone();
                 if next
-                    .activate(&definition, index, ME, id, &[], &[], None)
+                    .activate(&definition, index, self.me, id, &[], &[], None)
                     .is_err()
                 {
                     continue;
@@ -119,7 +119,7 @@ impl Planner {
                 .game
                 .object(*card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller == player_id(ME)
+            if object.controller == player_id(self.me)
                 && !self
                     .state
                     .effective_definition(*card)

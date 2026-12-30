@@ -8,7 +8,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{ME, Planner, engine_error, mana, player_id};
+use super::{Planner, engine_error, mana, player_id};
 use crate::game;
 use crate::ir::{Ability, AbilityKind, Effect, Keyword};
 
@@ -52,7 +52,7 @@ impl Planner {
             let Some(permanent) = self.state.permanents.get(id) else {
                 continue;
             };
-            if permanent.controller != ME
+            if permanent.controller != self.me
                 || permanent.tapped
                 || self.state.can_attack(*id).map_err(engine_error)?
             {
@@ -85,7 +85,7 @@ impl Planner {
                 .game
                 .object(card)
                 .map_err(|error| anyhow!("{error:?}"))?;
-            if object.controller != player_id(ME) {
+            if object.controller != player_id(self.me) {
                 continue;
             }
             let definition = self
@@ -101,7 +101,7 @@ impl Planner {
             ) else {
                 continue;
             };
-            let groups: Vec<Vec<mana::ManaOption>> = mana::options(&self.state)
+            let groups: Vec<Vec<mana::ManaOption>> = mana::options(self.me, &self.state)
                 .into_iter()
                 .filter(|group| {
                     group
@@ -109,7 +109,7 @@ impl Planner {
                         .is_none_or(|option| option.source != card && option.source != target)
                 })
                 .collect();
-            let pool = mana::pool_units(&self.state);
+            let pool = mana::pool_units(self.me, &self.state);
             let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                 continue;
             };
@@ -127,7 +127,7 @@ impl Planner {
             let target_id = self.state.legacy_object_id(target).map_err(engine_error)?;
             if self
                 .state
-                .activate(&definition, index, ME, id, &[], &[target_id], None)
+                .activate(&definition, index, self.me, id, &[], &[target_id], None)
                 .is_err()
             {
                 self.state = saved;
@@ -164,7 +164,7 @@ impl Planner {
                 .state
                 .permanents
                 .get(id)
-                .is_none_or(|permanent| permanent.controller != ME)
+                .is_none_or(|permanent| permanent.controller != self.me)
                 || !self.state.can_attack(*id).map_err(engine_error)?
             {
                 continue;

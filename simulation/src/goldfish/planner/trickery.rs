@@ -13,7 +13,7 @@
 
 use anyhow::{Result, anyhow};
 
-use super::{CardType, ME, Planner, coverage, engine_error, mana, mana_value, player_id};
+use super::{CardType, Planner, coverage, engine_error, mana, mana_value, player_id};
 use crate::engine::{self, TrickeryChoice};
 use crate::game::{self, CardInstanceId, RngStream};
 use crate::ir::{CardDefinition, Effect, ManaSymbol};
@@ -60,8 +60,8 @@ impl Planner {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
         for (_, victim) in fodder {
             let (Ok(a), Ok(b)) = (
-                self.state.casting_cost_for(victim, ME, None),
-                self.state.casting_cost_for(trickery, ME, None),
+                self.state.casting_cost_for(victim, self.me, None),
+                self.state.casting_cost_for(trickery, self.me, None),
             ) else {
                 continue;
             };
@@ -73,7 +73,7 @@ impl Planner {
                 continue;
             };
             let mut groups = Vec::new();
-            for group in mana::options(&self.state) {
+            for group in mana::options(self.me, &self.state) {
                 let attacker = match group.first() {
                     Some(option) => precombat && self.could_attack(option.source)?,
                     None => false,
@@ -82,7 +82,7 @@ impl Planner {
                     groups.push(group);
                 }
             }
-            let pool = mana::pool_units(&self.state);
+            let pool = mana::pool_units(self.me, &self.state);
             let Some(plan) = mana::solve(&groups, &pool, &need, None) else {
                 continue;
             };
@@ -106,7 +106,7 @@ impl Planner {
                 .state
                 .cast_spell_paying_mana(
                     trickery,
-                    ME,
+                    self.me,
                     engine::ModeChoice {
                         mode: 0,
                         targets: vec![target],
@@ -155,7 +155,7 @@ impl Planner {
                     .state
                     .game
                     .object(*card)
-                    .is_ok_and(|object| object.controller == player_id(ME))
+                    .is_ok_and(|object| object.controller == player_id(self.me))
             {
                 targets.push(vec![*id]);
             }
@@ -166,7 +166,7 @@ impl Planner {
                 if next
                     .cast_spell_paying_mana(
                         victim,
-                        ME,
+                        self.me,
                         engine::ModeChoice {
                             mode,
                             targets: chosen.clone(),
@@ -226,7 +226,7 @@ impl Planner {
         let library: Vec<CardInstanceId> = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .iter()
             .rev()
             .copied()

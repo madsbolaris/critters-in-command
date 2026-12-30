@@ -15,7 +15,7 @@
 
 use anyhow::Result;
 
-use super::{CardType, ME, Planner, coverage, engine_error, mana, mana_value, player_id};
+use super::{CardType, Planner, coverage, engine_error, mana, mana_value, player_id};
 use crate::engine;
 use crate::game::{self, CardInstanceId, LibrarySearchChoice, RngStream};
 use crate::ir::{CardDefinition, Effect, SearchLibraryFilter};
@@ -103,8 +103,8 @@ impl Planner {
         let Some(need) = mana::Need::from_symbols(&definition.mana_cost, 0) else {
             return Ok(false);
         };
-        let groups = mana::options(&self.state);
-        let pool = mana::pool_units(&self.state);
+        let groups = mana::options(self.me, &self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         Ok(mana::solve(&groups, &pool, &need, Some(definition)).is_some())
     }
 
@@ -120,7 +120,7 @@ impl Planner {
         let mut library = self
             .state
             .game
-            .cards_in(game::Zone::Library(player_id(ME)))
+            .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
         let mut best: Option<(i64, CardInstanceId)> = None;
@@ -176,7 +176,7 @@ impl Planner {
     /// Before combat the mana may not come from a creature that could still attack.
     pub(super) fn cast_random_tutor(&mut self) -> Result<bool> {
         let precombat = self.state.game.turn.phase == game::Phase::PrecombatMain;
-        let mut groups = mana::options(&self.state);
+        let mut groups = mana::options(self.me, &self.state);
         if precombat {
             let mut kept = Vec::new();
             for group in groups {
@@ -190,7 +190,7 @@ impl Planner {
             }
             groups = kept;
         }
-        let pool = mana::pool_units(&self.state);
+        let pool = mana::pool_units(self.me, &self.state);
         for card in self.hand() {
             let definition = self.definition(card)?.clone();
             if !is_random_tutor(&definition) {
@@ -199,7 +199,7 @@ impl Planner {
             let Some((filter, damage)) = shape(&definition) else {
                 continue;
             };
-            let Some(need) = super::cast_need(&self.state, card)? else {
+            let Some(need) = super::cast_need(self.me, &self.state, card)? else {
                 continue;
             };
             let Some(plan) = mana::solve(&groups, &pool, &need, Some(&definition)) else {
@@ -219,7 +219,7 @@ impl Planner {
                 .state
                 .cast_spell_paying_mana(
                     card,
-                    ME,
+                    self.me,
                     engine::ModeChoice {
                         mode: 0,
                         targets: Vec::new(),

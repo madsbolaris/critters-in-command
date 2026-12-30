@@ -862,7 +862,15 @@ pub struct GameState {
     /// `Effect::ControllerGainsProtectionFromEverythingUntilYourNextTurn`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub protected_players: BTreeSet<PlayerId>,
+    /// Combat damage each commander has dealt to each player over the game (CR 903.10a):
+    /// (player, commander card, total). A player dealt 21 or more by one commander loses at
+    /// the next state-based action check (CR 704.5u, `check_player_losses`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commander_damage: Vec<(PlayerId, CardInstanceId, u32)>,
 }
+
+/// Combat damage from one commander that makes a player lose (CR 704.5u).
+pub const COMMANDER_DAMAGE_LETHAL: u32 = 21;
 
 impl GameState {
     pub fn new(players: usize) -> Self {
@@ -913,6 +921,7 @@ impl GameState {
             class_levels: BTreeMap::new(),
             once_per_turn_triggered: BTreeSet::new(),
             protected_players: BTreeSet::new(),
+            commander_damage: Vec::new(),
         }
     }
 
@@ -8331,7 +8340,8 @@ impl GameState {
 
     /// The player-loss state-based actions (CR 704.5a-c): every player still in the game with
     /// 0 or less life, who attempted to draw from an empty library since the last check, or
-    /// with 10 or more poison counters loses the game. Returns the players who lost, in turn
+    /// with 10 or more poison counters, or dealt 21 or more combat damage by one commander (CR
+    /// 704.5u, `commander_damage`) loses the game. Returns the players who lost, in turn
     /// order. (A player who leaves a multiplayer game takes nothing with them here: CR
     /// 800.4a's removal of their objects is not modeled, so callers must not rely on it.)
     pub fn check_player_losses(&mut self) -> Result<Vec<PlayerId>, EngineError> {
@@ -8343,7 +8353,15 @@ impl GameState {
                 continue;
             }
             let legacy = &self.players[index];
-            if legacy.life <= 0 || legacy.attempted_empty_draw || shared.poison >= 10 {
+            let commander_lethal = self
+                .commander_damage
+                .iter()
+                .any(|(player, _, total)| *player == index && *total >= COMMANDER_DAMAGE_LETHAL);
+            if legacy.life <= 0
+                || legacy.attempted_empty_draw
+                || shared.poison >= 10
+                || commander_lethal
+            {
                 self.game
                     .player_mut(player_id)
                     .map_err(EngineError::Game)?
@@ -9198,6 +9216,21 @@ impl GameState {
         self.sync_player_resources(&resources_before)?;
         self.events
             .push(Event::CombatDamageDealtToPlayer(attacker, defender, amount));
+        // Commander damage (CR 903.10a): combat damage a commander deals to a player.
+        if let Some(card) = self.registered_card_on_battlefield(attacker)
+            && self.game.card(card).map_err(EngineError::Game)?.commander
+        {
+            match self
+                .commander_damage
+                .iter_mut()
+                .find(|(player, commander, _)| *player == defender && *commander == card)
+            {
+                Some((_, _, total)) => *total = total.saturating_add(u32::from(amount)),
+                None => self
+                    .commander_damage
+                    .push((defender, card, u32::from(amount))),
+            }
+        }
         if toxic > 0 {
             let player = self
                 .game
@@ -17006,5 +17039,33 @@ mod activated_resolution_tests {
             .begin_step(TriggerEvent::BeginningOfFirstMain)
             .unwrap();
         assert!(state.stack.is_empty());
+    }
+
+    /// CR 903.10a / 704.5u: combat damage from one commander accumulates per player; 21 or
+    /// more makes that player lose at the next check, even above 0 life. A non-commander's
+    /// combat damage does not count.
+    #[test]
+    fn twenty_one_commander_damage_loses_the_game() {
+        let mut state = GameState::new(2);
+        let commander = state
+            .register_card_with_commander(free_ghalta(), 0, game::Zone::Battlefield, true)
+            .unwrap();
+        let mut other = free_ghalta();
+        other.name = "Other Ghalta".into();
+        let other = state
+            .register_card(other, 0, game::Zone::Battlefield)
+            .unwrap();
+        let commander_id = state.legacy_object_id(commander).unwrap();
+        let other_id = state.legacy_object_id(other).unwrap();
+        state.deal_unblocked_combat_damage(other_id, 1).unwrap();
+        state.deal_unblocked_combat_damage(commander_id, 1).unwrap();
+        assert_eq!(state.commander_damage, vec![(1, commander, 12)]);
+        assert_eq!(state.players[1].life, 40 - 24);
+        assert!(state.check_player_losses().unwrap().is_empty());
+        state.deal_unblocked_combat_damage(commander_id, 1).unwrap();
+        assert_eq!(state.commander_damage, vec![(1, commander, 24)]);
+        assert_eq!(state.players[1].life, 40 - 36);
+        assert_eq!(state.check_player_losses().unwrap(), vec![1]);
+        assert!(state.events.contains(&Event::PlayerLostGame(1)));
     }
 }
