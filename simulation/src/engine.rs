@@ -9051,6 +9051,16 @@ impl GameState {
         if characteristics.power <= 0 {
             return Ok(());
         }
+        // A defender with protection from everything (The One Ring): all damage to them is
+        // prevented (CR 702.16b, 615.1). Prevented damage is not dealt, so nothing triggers,
+        // no lifelink, toxic or commander damage results (CR 615.6). The attack itself is legal.
+        if self.protected_players.contains(&defender) {
+            let amount_prevented = u16::try_from(characteristics.power)
+                .map_err(|_| EngineError::ArithmeticOverflow)?;
+            self.events
+                .push(Event::DamageToPlayerPrevented(defender, amount_prevented));
+            return Ok(());
+        }
         let definition = self
             .definitions
             .get(&card)
@@ -9206,8 +9216,9 @@ impl GameState {
         amount: u16,
         toxic: u8,
     ) -> Result<(), EngineError> {
-        // Combat damage to a player with protection from everything would be prevented, and
-        // nothing would trigger; combat prevention is not modeled, so it fails closed.
+        // Unblocked damage to a protected player is prevented before this point
+        // (`deal_unblocked_damage_once`). The remaining caller is a blocked trampler's excess
+        // (CR 702.19c), whose prevention with the blockers' damage is not modeled: fail closed.
         if self.protected_players.contains(&defender) {
             return Err(EngineError::UnsupportedCombat);
         }

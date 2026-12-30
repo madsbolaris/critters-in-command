@@ -98,8 +98,6 @@ enum Command {
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
-    /// The passive goldfish on the verified engine with the planner layer
-    /// (`goldfish::planner`); refuses a deck with any card the planner does not drive.
     /// Head-to-head games on the verified engine: two compiled decks, each driven by its own
     /// planner (`goldfish::planner::duel`); seeds 1..=games, the first seat alternating.
     HeadToHead {
@@ -114,6 +112,8 @@ enum Command {
         #[arg(long, default_value_t = 40)]
         max_turns: u8,
     },
+    /// The passive goldfish on the verified engine with the planner layer
+    /// (`goldfish::planner`); refuses a deck with any card the planner does not drive.
     BenchmarkPlanner {
         compiled_deck: PathBuf,
         #[arg(long, default_value = "Bello, Bard of the Brambles")]

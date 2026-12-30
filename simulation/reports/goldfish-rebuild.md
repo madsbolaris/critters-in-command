@@ -596,3 +596,17 @@ Gates (slice 38): fmt, clippy -D warnings, cargo test (878 passed, 0 failed), ad
 repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
 audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
 `4ad209ed` versus).
+
+## Slice 39: protection from everything in combat; first head-to-head numbers (Dec 30, 2026)
+
+- **Engine (rules gap, found by the head-to-head):** on slice 38, head-to-head seeds 5 and 20
+  (of 20) failed closed with `UnsupportedCombat`. Bello had cast The One Ring (protection from
+  everything until its next turn) and Baylen's unblocked attackers hit a protected player,
+  which the engine refused ("combat prevention is not modeled"). That damage is now prevented
+  as the rules say (CR 702.16b, 615): no life loss, nothing triggers, no lifelink, toxic or
+  commander damage, and a `DamageToPlayerPrevented` event. A blocked trampler's excess to a
+  protected player still fails closed (shortcut audit D7). Test:
+  `unblocked_combat_damage_to_a_protected_player_is_prevented`.
+- Goldfish games are unaffected (passive opponents never have protection; identity below).
+- Head-to-head, seeds 1..20, slice 39: 20/20 games complete, Bello 19 - Baylen 1, all by life
+  total. Blocks declined as unsupported (D3): Baylen 3. Hash `1ed99c37`.

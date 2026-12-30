@@ -1167,3 +1167,31 @@ fn head_to_head_blocks_value_first_then_chump_only_when_lethal() {
         vec![(ogre, elf)]
     );
 }
+
+/// Slice 39 (head-to-head seeds 5 and 20): combat damage to a player with protection from
+/// everything (The One Ring) is prevented (CR 702.16b, 615): no life lost, the prevention is
+/// an event, nothing is dealt. Before, the engine failed closed (`UnsupportedCombat`).
+#[test]
+fn unblocked_combat_damage_to_a_protected_player_is_prevented() {
+    let mut state = GameState::new(2);
+    let ogre = state
+        .register_card(
+            creature("Ogre", vec![], 3, false),
+            0,
+            game::Zone::Battlefield,
+        )
+        .unwrap();
+    let ogre = state.legacy_object_id(ogre).unwrap();
+    let mut unprotected = state.clone();
+    state.protected_players.insert(1);
+    state.deal_unblocked_combat_damage(ogre, 1).unwrap();
+    assert_eq!(state.players[1].life, 40);
+    assert!(
+        state
+            .events
+            .contains(&engine::Event::DamageToPlayerPrevented(1, 3))
+    );
+    assert!(state.commander_damage.is_empty());
+    unprotected.deal_unblocked_combat_damage(ogre, 1).unwrap();
+    assert_eq!(unprotected.players[1].life, 37);
+}
