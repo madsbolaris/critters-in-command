@@ -780,3 +780,66 @@ Baylen ~10 for three opponents). Baylen blocks far more (484 against 101): its t
 chump and value blockers under D1. D4 leaves both decks' instant-speed interaction unused
 (e.g. Bello's Deflecting Swat, Heroic Intervention, Beast Within; Baylen's combat tricks), so this
 is a proactive-race comparison, not a full interactive one; the effect of D4 is unmeasured.
+
+## Baylen goldfish on the verified engine, 2,000 seeds (slice 41 binary, Dec 30, 2026)
+
+`cic-sim benchmark-planner simulation/reports/baylen.compile.json --commander "Baylen, the Haymaker" --games 2000 --max-turns 40`
+(release build of 7cb16d0, checkpointed, seeds 1..2000). The old runtime never ran Baylen
+(`baylen-goldfish-runtime-gaps.md`), so there is no before number; slices 40 → 41 is the only
+paired comparison.
+
+| Run | Games | Mean | Median | p95 | Outcomes | Result hash | First KO mean / med / p95 | Second KO | Third KO (win) | Baylen first cast (mean) | First lethal on board | Kept seven | Mean mulligans |
+|---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|---:|
+| planner, slice 40 | 2,000 | 10.0725 | 10 | 13 | 2,000 wins | `8b985173` | 8.1070 / 8 / 11 | 9.3200 / 9 / 12 | 10.0725 / 10 / 13 | 3.6418 | 9.2240 | 57.25% | 0.672 |
+| **planner, slice 41** | 2,000 | **10.0120** | **10** | **13** | 2,000 wins | `0d4904a4` | 8.1070 / 8 / 11 | 9.2815 / 9 / 12 | 10.0120 / 10 / 13 | 3.6352 | 9.1925 | 57.25% | 0.672 |
+
+Paired slice 41 − 40: −0.0605 turns (95% CI −0.071 to −0.050; 1879 same, 121 faster, 0 slower).
+The first knockout is unchanged and the later ones are faster: this is P57 (minimal-overkill
+assignment). Mulligans: 1145 keep seven, 477 one, 294 two, 65 three, 13 four, 5 five, 1 seven
+(the same seat-generic London mulligan model as Bello; the keep-seven rate differs by deck). Baylen is cast in 97.6% of games (mean 0.976
+casts), never recast, and never leaves the battlefield (passive opponents). No deck-outs.
+Baylen-specific policy is named in the audit: P22 `{X}` token makers, P23 Chord of Calling, P24 tap-tokens abilities (Baylen's own), P44 held cards, P48-P53.
+
+Baylen (2,000 games), per own turn, live games:
+
+| Turn | Games alive | Opponent life lost (cum.) | Board power | Lethal on board | Mana produced | Mana spent on spells | Lands | Cards drawn (cum.) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 2000 | 0.0 | 0.07 | 0.0% | 0.33 | 0.33 | 1.00 | 8.0 |
+| 2 | 2000 | 0.0 | 1.50 | 0.0% | 1.94 | 1.92 | 2.07 | 9.0 |
+| 3 | 2000 | 0.9 | 4.53 | 0.0% | 2.93 | 2.90 | 3.02 | 10.1 |
+| 4 | 2000 | 2.9 | 7.64 | 0.0% | 3.75 | 3.69 | 3.84 | 11.3 |
+| 5 | 2000 | 7.8 | 12.16 | 0.1% | 4.48 | 4.34 | 4.58 | 12.7 |
+| 6 | 2000 | 18.9 | 21.66 | 2.9% | 5.03 | 4.79 | 5.34 | 14.4 |
+| 7 | 1992 | 39.0 | 34.47 | 15.8% | 5.36 | 4.99 | 6.12 | 16.3 |
+| 8 | 1924 | 64.8 | 55.44 | 38.9% | 4.94 | 4.49 | 6.80 | 18.2 |
+| 9 | 1607 | 87.9 | 69.98 | 63.0% | 4.31 | 3.93 | 7.39 | 19.8 |
+| 10 | 1133 | 103.3 | 75.94 | 80.3% | 3.59 | 3.28 | 7.89 | 20.8 |
+| 11 | 663 | 111.5 | 63.74 | 89.8% | 3.16 | 2.82 | 8.40 | 21.4 |
+| 12 | 350 | 115.5 | 186.34 | 95.0% | 3.48 | 3.11 | 8.84 | 21.7 |
+| 13 | 175 | 117.4 | 62.62 | 97.4% | 3.43 | 3.17 | 9.13 | 21.8 |
+
+Bello (2,000 games), per own turn, live games:
+
+| Turn | Games alive | Opponent life lost (cum.) | Board power | Lethal on board | Mana produced | Mana spent on spells | Lands | Cards drawn (cum.) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 2000 | 0.0 | 0.00 | 0.0% | 0.55 | 0.54 | 1.06 | 8.0 |
+| 2 | 2000 | 0.0 | 1.22 | 0.0% | 2.08 | 2.00 | 2.30 | 9.0 |
+| 3 | 2000 | 1.7 | 3.79 | 0.0% | 3.46 | 3.33 | 3.23 | 10.2 |
+| 4 | 2000 | 8.0 | 8.14 | 0.0% | 4.65 | 4.54 | 4.19 | 12.1 |
+| 5 | 2000 | 19.3 | 15.22 | 0.2% | 6.35 | 6.22 | 5.21 | 15.1 |
+| 6 | 1999 | 38.8 | 26.97 | 6.7% | 8.35 | 8.15 | 6.34 | 19.4 |
+| 7 | 1979 | 69.7 | 43.35 | 40.7% | 9.71 | 9.56 | 7.48 | 24.9 |
+| 8 | 1741 | 99.6 | 54.55 | 78.5% | 7.40 | 7.35 | 8.31 | 28.9 |
+| 9 | 975 | 113.8 | 53.82 | 93.5% | 4.42 | 4.41 | 8.85 | 30.5 |
+| 10 | 324 | 117.8 | 50.25 | 97.8% | 4.15 | 4.06 | 9.17 | 31.0 |
+| 11 | 100 | 119.0 | 46.22 | 98.8% | 4.63 | 4.28 | 9.10 | 31.2 |
+| 12 | 40 | 119.6 | 45.52 | 99.6% | 6.25 | 5.88 | 9.50 | 31.3 |
+| 13 | 18 | 119.8 | 59.78 | 99.9% | 5.00 | 4.89 | 9.22 | 31.3 |
+
+The per-turn rows count only games still running on that turn, which is why the late rows
+jump (e.g. Baylen turn 12 board power 186: the 350 slow games include token runaways).
+Bello turns faster because its mana is higher from turn 4 on (6.35 against 4.48 mana on turn 5)
+and it draws far more (Bello's combat draws: 31 against 22 cards by turn 10); Baylen's board
+power catches up from turn 7 but it starts later.
+
+The 9,999-game runs of both decks continue in the same checkpoint directories.
