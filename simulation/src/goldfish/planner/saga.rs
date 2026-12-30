@@ -4,8 +4,9 @@
 //! The planner answers:
 //!
 //! - **Chapter III** ("search for an artifact card with mana cost {0} or {1}, put it onto the
-//!   battlefield"): an artifact with a mana ability first, then the highest mana value, then
-//!   the lowest card id (`saga_search_choice`); none: decline.
+//!   battlefield"): the old runtime's key since slice 40 (renewable {T} mana per activation,
+//!   then no sacrifice-for-mana, then mana value; ties the lowest card id;
+//!   `saga_search_choice`); none: decline.
 //! - **Construct activations** (the chapter II gained `{2}, {T}: create a Construct token`,
 //!   and any other `<mana>, {T}: create a token` ability without other costs): only
 //!   postcombat, once nothing else uses the mana (the last step of the main-phase pass),
@@ -31,6 +32,38 @@ pub(super) fn is_mana_token_maker(ability: &Ability) -> bool {
                 && costs.iter().any(|cost| matches!(cost, Cost::Mana(_))))
 }
 
+/// Chapter III ranking (slice 40, the old runtime's `resolve_saga_search` key): the mana a
+/// renewable (non-sacrifice) mana ability adds per activation, then no sacrifice-for-mana
+/// ability, then mana value: Sol Ring (2) first, then Voltaic Key (no mana ability, but
+/// nothing used up), then Lotus Petal (sacrificed). Slices 22-39 put any mana ability first,
+/// so Lotus Petal beat Voltaic Key (Bello seed 145).
+pub(super) fn saga_search_key(definition: &crate::ir::CardDefinition) -> (u32, bool, u32) {
+    let mut renewable = 0u32;
+    let mut sacrifices = false;
+    for ability in &definition.abilities {
+        if ability.kind != AbilityKind::Mana {
+            continue;
+        }
+        if super::super::cost_contains_sacrifice(&ability.cost) {
+            sacrifices = true;
+            continue;
+        }
+        for effect in &ability.effects {
+            if let Effect::AddMana { amount, .. } = effect {
+                renewable += u32::from(*amount);
+            }
+        }
+    }
+    (renewable, !sacrifices, mana_value(&definition.mana_cost))
+}
+
+/// A/B switch (slice 40): `CIC_PLANNER_SAGA=generic` restores the slice 22-39 chapter III
+/// ranking. Read once per process.
+fn generic_saga_choice() -> bool {
+    static GENERIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *GENERIC.get_or_init(|| std::env::var("CIC_PLANNER_SAGA").is_ok_and(|value| value == "generic"))
+}
+
 impl Planner {
     pub(super) fn saga_search_choice(
         &self,
@@ -42,7 +75,8 @@ impl Planner {
             .cards_in(game::Zone::Library(player_id(self.me)))
             .to_vec();
         library.sort_unstable();
-        let mut best: Option<((bool, u32), CardInstanceId)> = None;
+        let generic = generic_saga_choice();
+        let mut best: Option<((u32, bool, u32), CardInstanceId)> = None;
         for card in library {
             let definition = self.definition(card)?;
             if !definition.card_types.contains(&CardType::Artifact)
@@ -51,13 +85,21 @@ impl Planner {
             {
                 continue;
             }
-            let key = (
-                definition
-                    .abilities
-                    .iter()
-                    .any(|ability| ability.kind == AbilityKind::Mana),
-                mana_value(&definition.mana_cost),
-            );
+            let key = if generic {
+                // Slices 22-39: any mana ability first, then mana value.
+                (
+                    u32::from(
+                        definition
+                            .abilities
+                            .iter()
+                            .any(|ability| ability.kind == AbilityKind::Mana),
+                    ),
+                    true,
+                    mana_value(&definition.mana_cost),
+                )
+            } else {
+                saga_search_key(definition)
+            };
             if best.is_none_or(|(other, _)| key > other) {
                 best = Some((key, card));
             }

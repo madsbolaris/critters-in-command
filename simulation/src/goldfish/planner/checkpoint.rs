@@ -25,7 +25,7 @@ use super::super::GoldfishResult;
 use super::super::metrics::GameMetrics;
 
 /// Environment switches that change planner policy (A/B only); part of the identity.
-const POLICY_SWITCHES: [&str; 2] = ["CIC_PLANNER_CAST", "CIC_PLANNER_LAND"];
+const POLICY_SWITCHES: [&str; 3] = ["CIC_PLANNER_CAST", "CIC_PLANNER_LAND", "CIC_PLANNER_SAGA"];
 
 pub(super) struct Checkpoint {
     dir: PathBuf,

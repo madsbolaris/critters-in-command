@@ -1195,3 +1195,16 @@ fn unblocked_combat_damage_to_a_protected_player_is_prevented() {
     unprotected.deal_unblocked_combat_damage(ogre, 1).unwrap();
     assert_eq!(unprotected.players[1].life, 37);
 }
+
+/// Slice 40 (Bello seed 145): Urza's Saga chapter III ranks like the old runtime: renewable
+/// {T} mana first, then nothing used up, then mana value. Sol Ring > Voltaic Key > Lotus
+/// Petal (slices 22-39 took Lotus Petal over Voltaic Key: any mana ability first).
+#[test]
+fn saga_chapter_three_ranks_renewable_mana_then_no_sacrifice() {
+    let key = |name: &str| saga::saga_search_key(&compiled_card("dumpster-dig.compile.json", name));
+    assert_eq!(key("Sol Ring"), (2, true, 1));
+    assert_eq!(key("Voltaic Key"), (0, true, 1));
+    assert_eq!(key("Lotus Petal"), (0, false, 0));
+    assert!(key("Sol Ring") > key("Voltaic Key"));
+    assert!(key("Voltaic Key") > key("Lotus Petal"));
+}

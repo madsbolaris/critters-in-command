@@ -131,6 +131,22 @@ impl Planner {
     }
 }
 
+/// P56: a sorcery whose effects include a library search for a land put onto the
+/// battlefield (Three Visits, Nature's Lore, Farseek, Rampant Growth).
+pub(super) fn land_search_sorcery(definition: &CardDefinition) -> bool {
+    definition.card_types.contains(&CardType::Sorcery)
+        && definition.abilities.iter().any(|ability| {
+            ability.kind == AbilityKind::Spell
+                && ability.effects.iter().any(coverage::is_land_search)
+        })
+}
+
+/// `CIC_PLANNER_CAST=commander-first`: the slice 36-39 order without P56 (A/B only).
+pub(super) fn commander_before_ramp() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var("CIC_PLANNER_CAST").is_ok_and(|v| v == "commander-first"))
+}
+
 /// `CIC_PLANNER_CAST=generic`: the slice 2-35 cast order (A/B only).
 pub(super) fn generic() -> bool {
     static GENERIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

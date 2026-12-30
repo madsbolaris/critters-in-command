@@ -610,3 +610,53 @@ audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` go
 - Goldfish games are unaffected (passive opponents never have protection; identity below).
 - Head-to-head, seeds 1..20, slice 39: 20/20 games complete, Bello 19 - Baylen 1, all by life
   total. Blocks declined as unsupported (D3): Baylen 3. Hash `1ed99c37`.
+
+## Slice 40: tracing the remaining Bello delta: Urza's Saga pick, untapped ramp before Bello (Dec 30, 2026)
+
+The slice-39 planner was still +0.33 turns slower than the old runtime per paired seed
+(Bello, 406 seeds). Worst seeds were traced with a battlefield/hand dump of both runtimes per
+turn (scratch diagnostic build, not committed). Findings:
+
+- **Rejected hypothesis: mana creatures attacking (P5).** The old runtime attacks with
+  Birds of Paradise / Fanatic of Rhonas, the planner holds them from non-lethal attacks.
+  Porting the old behaviour matched the old turn-3 attacker counts (seeds 5, 29, 61, 97, 151),
+  but over 183 paired seeds the result was **+0.000** turns (181 same, 1 faster, 1 slower).
+  Not adopted; P5 unchanged.
+- **Urza's Saga chapter III (policy, P34):** the old runtime ranks the {0}/{1} artifacts by
+  renewable {T} mana, then no sacrifice, then mana value (Sol Ring, then Voltaic Key, then
+  Lotus Petal). The planner put "has any mana ability" first and took Lotus Petal over
+  Voltaic Key (seed 145). Ported; `CIC_PLANNER_SAGA=generic` keeps the old planner key for A/B.
+  Test: `saga_chapter_three_ranks_renewable_mana_then_no_sacrifice`.
+- **Untapped ramp before the commander (policy, new P56):** on seed 18, turn 2 (Stomping
+  Ground, Mountain, Sol Ring; Three Visits and Bello castable) the old runtime cast Three
+  Visits, then Bello with the untapped Taiga it found. The planner cast Bello first and could
+  not pay for Three Visits afterwards. The old line came from a **gap in the old runtime's
+  greedy mana planner**, not a policy: it tapped Stomping Ground for {R} first, found no {G}
+  for Bello, and fell through to Three Visits. The planner's exact mana solver pays for Bello
+  correctly. But the old line is strictly better (Bello is still cast this turn, plus a
+  land), so the planner now does it on purpose: with the commander affordable, a land-search
+  sorcery is cast first if an engine probe shows the commander is still affordable after it
+  resolves (otherwise the cast is rolled back). `CIC_PLANNER_CAST=commander-first` keeps the
+  slice 36-39 order for A/B.
+
+Paired A/B (release binary of this slice vs slice 39, which has the same goldfish as 38f;
+seeds 1..N; per-seed win turns from the checkpoints):
+
+| Deck | Seeds | Mean delta (slice 40 − 39) | 95% CI | Changed seeds |
+|---|---:|---:|---|---|
+| Bello | 416 | −0.0120 | −0.028 to +0.004 | 8: 18 (8→6), 145 (8→7), 25, 139, 180, 260 faster by 1; 7, 43 slower by 1 |
+| Baylen | 238 | +0.0084 | −0.008 to +0.025 | 1: 125 (8→10) |
+
+The slower seeds are reshuffles: Three Visits shuffles the library, so the draws after it differ.
+Against the old runtime on the same 416 seeds: slice 39 +0.327, slice 40 +0.315 turns.
+The rest of that gap is what the planner rows P1–P56 name. The largest are the **slower**
+rows: P42 Etali exiles only the planner's own library (the old runtime also cast the
+opponents' cards from pinned decklists, e.g. Mist-Cloaked Herald on seed 18), P10/P17/P43
+holds, P29/P31 spells from exile or the Forge top, and P34's missing chapter III response.
+None is tuned away: they are rules or information limits of passive opponents on the verified
+engine.
+
+Gates (slice 40): fmt, clippy -D warnings, cargo test (880 passed, 0 failed), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
+audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
+`4ad209ed` versus).

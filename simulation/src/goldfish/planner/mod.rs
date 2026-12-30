@@ -1332,14 +1332,14 @@ impl Planner {
         let order = self.cast_priority(&self.state, &candidates)?;
         let groups = self.spend_groups()?;
         let pool = mana::pool_units(self.me, &self.state);
-        let commander_affordable = candidates.contains(&self.commander)
-            && match cast_need(self.me, &self.state, self.commander)? {
-                Some(need) => {
-                    let commander = self.definition(self.commander)?.clone();
-                    mana::solve(&groups, &pool, &need, Some(&commander)).is_some()
-                }
-                None => false,
-            };
+        let commander_affordable =
+            candidates.contains(&self.commander) && self.commander_affordable()?;
+        if commander_affordable
+            && !cast_order::commander_before_ramp()
+            && self.ramp_before_commander(&order)?
+        {
+            return Ok(true);
+        }
         let mut attempts = Vec::with_capacity(order.len() + 1);
         if commander_affordable {
             for card in &order {
@@ -1366,6 +1366,61 @@ impl Planner {
             if self.cast_with_plan(card, &groups, &plan, need.total())? {
                 return Ok(true);
             }
+        }
+        Ok(false)
+    }
+
+    /// Whether the commander in the command zone can be paid now (P3, P7a sources).
+    fn commander_affordable(&self) -> Result<bool> {
+        if self.state.game.zone_of(self.commander) != Ok(game::Zone::Command(player_id(self.me))) {
+            return Ok(false);
+        }
+        let Some(need) = cast_need(self.me, &self.state, self.commander)? else {
+            return Ok(false);
+        };
+        let groups = self.spend_groups()?;
+        let pool = mana::pool_units(self.me, &self.state);
+        let commander = self.definition(self.commander)?.clone();
+        Ok(mana::solve(&groups, &pool, &need, Some(&commander)).is_some())
+    }
+
+    /// P56 (slice 40): with the commander affordable, a land-search sorcery in hand (Three
+    /// Visits, Nature's Lore, Farseek, Rampant Growth) is cast first when the commander is
+    /// still affordable after it resolves (engine probe: the cast is rolled back otherwise).
+    /// An untapped land from the search pays for the commander's mana, so this turn gets both.
+    /// The old runtime reached this line by a gap in its greedy mana planner (Bello seed 18:
+    /// Stomping Ground tapped for {R} first left no {G}, so Three Visits was cast before the
+    /// commander). `CIC_PLANNER_CAST=commander-first` keeps the slice 36-39 order (A/B).
+    fn ramp_before_commander(&mut self, order: &[CardInstanceId]) -> Result<bool> {
+        for card in order {
+            let definition = self.definition(*card)?.clone();
+            if !cast_order::land_search_sorcery(&definition) {
+                continue;
+            }
+            let groups = self.spend_groups()?;
+            let pool = mana::pool_units(self.me, &self.state);
+            let Some(need) = cast_need(self.me, &self.state, *card)? else {
+                continue;
+            };
+            let Some(plan) = mana::solve(&groups, &pool, &need, Some(&definition)) else {
+                continue;
+            };
+            let saved = self.state.clone();
+            let saved_metrics = self.metrics.clone();
+            let saved_cast = self.permanents_cast;
+            let saved_entry = self.entry_mode_queued;
+            let saved_search = self.forced_search;
+            if !self.cast_with_plan(*card, &groups, &plan, need.total())? {
+                continue;
+            }
+            if self.over() || self.commander_affordable()? {
+                return Ok(true);
+            }
+            self.state = saved;
+            self.metrics = saved_metrics;
+            self.permanents_cast = saved_cast;
+            self.entry_mode_queued = saved_entry;
+            self.forced_search = saved_search;
         }
         Ok(false)
     }
