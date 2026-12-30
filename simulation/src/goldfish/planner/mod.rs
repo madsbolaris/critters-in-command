@@ -26,6 +26,7 @@ mod activations;
 mod assault;
 mod baylen;
 mod cast_order;
+mod checkpoint;
 mod choices;
 pub mod coverage;
 mod cube;
@@ -138,6 +139,7 @@ pub fn benchmark_planner(
                 .join("\n")
         );
     }
+    let checkpoint = checkpoint::Checkpoint::from_env(compiled_deck, commander_name, max_turns)?;
     let started = Instant::now();
     let mut durations = Vec::with_capacity(games);
     let mut hasher = Sha256::new();
@@ -149,8 +151,13 @@ pub fn benchmark_planner(
     let mut game_log = String::new();
     let turn_log_path = std::env::var("CIC_TURN_LOG").ok();
     let mut turn_log = String::new();
-    for (seed, outcome, duration) in simulate_seeds(&definitions, commander_index, games, max_turns)
-    {
+    for (seed, outcome, duration) in simulate_seeds(
+        &definitions,
+        commander_index,
+        games,
+        max_turns,
+        checkpoint.as_ref(),
+    ) {
         let (result, metrics) = outcome.with_context(|| format!("planner game seed {seed}"))?;
         if game_log_path.is_some() {
             game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
@@ -234,7 +241,8 @@ pub fn planner_failures(
         );
     }
     let mut by_error: BTreeMap<String, Vec<u64>> = BTreeMap::new();
-    for (seed, outcome, _) in simulate_seeds(&definitions, commander_index, games, max_turns) {
+    for (seed, outcome, _) in simulate_seeds(&definitions, commander_index, games, max_turns, None)
+    {
         if let Err(error) = outcome {
             by_error.entry(format!("{error:#}")).or_default().push(seed);
         }
@@ -265,11 +273,14 @@ type SeedOutcome = (u64, Result<(GoldfishResult, GameMetrics)>, Duration);
 /// Seeds 1..=games, each a pure function of (deck, seed), played on worker threads
 /// (`CIC_THREADS`, default the available parallelism) and returned in seed order, so every
 /// result, hash and metric is identical to a serial run; only the wall clock changes.
+/// With a `checkpoint`, seeds stored by an earlier run are loaded instead of replayed and
+/// every newly finished seed is stored (`checkpoint`: resumable long runs).
 fn simulate_seeds(
     definitions: &[CardDefinition],
     commander_index: usize,
     games: usize,
     max_turns: u8,
+    checkpoint: Option<&checkpoint::Checkpoint>,
 ) -> Vec<SeedOutcome> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let threads = std::env::var("CIC_THREADS")
@@ -291,9 +302,28 @@ fn simulate_seeds(
                             break;
                         }
                         let seed = game_number as u64 + 1;
+                        if let Some(stored) = checkpoint.map(|store| store.load(seed)) {
+                            match stored {
+                                Ok(Some((result, metrics, duration))) => {
+                                    local.push((seed, Ok((result, metrics)), duration));
+                                    continue;
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    local.push((seed, Err(error), Duration::ZERO));
+                                    continue;
+                                }
+                            }
+                        }
                         let started = Instant::now();
-                        let outcome = simulate(definitions, commander_index, seed, max_turns);
-                        local.push((seed, outcome, started.elapsed()));
+                        let mut outcome = simulate(definitions, commander_index, seed, max_turns);
+                        let duration = started.elapsed();
+                        if let (Some(store), Ok((result, metrics))) = (checkpoint, &outcome)
+                            && let Err(error) = store.store(result, metrics, duration)
+                        {
+                            outcome = Err(error);
+                        }
+                        local.push((seed, outcome, duration));
                     }
                     local
                 })

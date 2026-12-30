@@ -503,3 +503,31 @@ Gates (slice 36): fmt, clippy -D warnings, cargo test (817 lib + all suites, 874
 adapter and repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical,
 Baylen 100/100), audit-decks (207 supported); old-runtime metrics hashes unchanged
 (`500161e1` goldfish, `4ad209ed` versus).
+
+## Slice 37a: resumable planner benchmarks (Dec 30, 2026)
+
+A planner game takes ~16 s of wall clock under this VM's load (median of 20 Bello seeds,
+4 worker threads), so a 9,999-game run takes hours, longer than the runtime is guaranteed to
+live. New diagnostic plumbing `CIC_CHECKPOINT_DIR=dir` (`planner/checkpoint.rs`) makes
+`benchmark-planner` resumable: every finished seed is stored as one JSON file (its hashed
+`GoldfishResult`, its `GameMetrics`, its duration; written then renamed, so a killed run
+leaves no partial seed), and a rerun loads the stored seeds instead of replaying them.
+
+- **Determinism:** each seed is a pure function of binary, deck, commander, turn limit and the
+  A/B policy switches, so a resumed run's result, hash and metrics equal an uninterrupted run's.
+  Only timing fields (`elapsed_ms`, `games_per_second`, `median_game_ns`, `p95_game_ns`) differ.
+- **Fail closed:** the directory records that identity (sha256 of the running binary and the
+  compiled deck, commander, max turns, `CIC_PLANNER_CAST` / `CIC_PLANNER_LAND`) and refuses a
+  run made for anything else. Errored seeds are never stored, so they replay and fail again.
+- No approximation: nothing a game does changes, so the shortcut audit has no new row.
+
+Gates (slice 37a): fmt, clippy -D warnings, cargo test (875 passed, 0 failed), adapter and repository
+Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100), audit-decks
+(207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).
+
+Evidence (Bello, seeds 1..20, release binary of this slice): an uninterrupted 20-game run and a
+run checkpointed at 10 then resumed to 20 both give `4decb9fe`, with identical JSON apart
+from the four timing fields. The same directory under `CIC_PLANNER_CAST=generic` is refused
+(exit 1, "made for another run; refusing to mix results"). Unit test:
+`stored_seed_round_trips_result_and_metrics`. Bello `planner-failures` on seeds 1..200
+(slice 36 binary): 0 of 200 games stopped.

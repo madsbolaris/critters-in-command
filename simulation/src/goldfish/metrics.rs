@@ -6,11 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// One goldfish-player turn, recorded at the end of its postcombat main phase (or at the
 /// point the game ended during that turn).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct TurnMetrics {
     /// Mana added to the goldfish player's pool by mana abilities this turn.
     pub mana_produced: u32,
@@ -49,7 +49,7 @@ pub(super) struct TurnMetrics {
 
 /// Cumulative and board-state observations at the end of one goldfish turn (or at the point
 /// the game ended during it).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct TurnSnapshot {
     /// Cards the goldfish player has drawn so far (`Simulation::cards_drawn`): the kept
     /// opening seven plus every later draw (mulligan redraws are not counted).
@@ -66,7 +66,7 @@ pub(super) struct TurnSnapshot {
     pub lands_on_battlefield: u32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GameMetrics {
     pub turns: Vec<TurnMetrics>,
     pub commander_first_cast_turn: Option<u8>,
@@ -94,11 +94,40 @@ pub(super) struct GameMetrics {
     pub trickery_flips: usize,
     pub trickery_free_casts: usize,
     /// Etali, Primal Conqueror and Urza's Saga event counts (`etali_saga::count`).
+    #[serde(deserialize_with = "interned_counts")]
     pub etali_saga: BTreeMap<&'static str, usize>,
     /// Mystic Forge and The One Ring event counts (`forge_ring::count`).
+    #[serde(deserialize_with = "interned_counts")]
     pub forge_ring: BTreeMap<&'static str, usize>,
     /// Versus-mode event counts (`versus::count`); empty in the passive goldfish.
+    #[serde(deserialize_with = "interned_counts")]
     pub versus: BTreeMap<&'static str, usize>,
+}
+
+/// Event-count maps keyed by `&'static str` read back from a checkpoint file
+/// (`planner::checkpoint`): each distinct name is leaked once and reused.
+fn interned_counts<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<&'static str, usize>, D::Error> {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let owned = BTreeMap::<String, usize>::deserialize(deserializer)?;
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(owned
+        .into_iter()
+        .map(|(name, count)| {
+            let name: &'static str = match names.get(name.as_str()) {
+                Some(known) => known,
+                None => {
+                    let leaked: &'static str = Box::leak(name.into_boxed_str());
+                    names.insert(leaked);
+                    leaked
+                }
+            };
+            (name, count)
+        })
+        .collect())
 }
 
 impl GameMetrics {

@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::game::{
@@ -53,7 +53,7 @@ const OPPONENTS: [PlayerId; 3] = [PlayerId::new(1), PlayerId::new(2), PlayerId::
 const OPENING_HAND_SIZE: usize = 7;
 const MAX_PAID_MULLIGANS: usize = 7;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoldfishResult {
     pub seed: u64,
     pub turns: u8,
@@ -71,7 +71,7 @@ fn cost_contains_sacrifice(cost: &Cost) -> bool {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GoldfishOutcome {
     OpponentsDefeated,
