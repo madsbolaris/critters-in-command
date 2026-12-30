@@ -752,3 +752,32 @@ What the deltas are:
 
 The 9,999-game run continues in the same checkpoint directory (resumable; its first 2,000 seeds
 are these games).
+
+## Head-to-head: Bello vs Baylen, 200 games (slice 41 binary, Dec 30, 2026)
+
+`cic-sim head-to-head simulation/reports/dumpster-dig.compile.json simulation/reports/baylen.compile.json --games 200 --max-turns 40`
+(both compiled decks, 100/100 supported; seeds 1..200; seat 0 Bello, the seat on the play
+alternates by seed). Rules and policy limits between two seats are rows D1-D9 of
+`shortcut-audit.md` (named, never silent): blocks and attack holds are a simple value policy
+(D1, D2), blocks the engine cannot resolve are declined and counted (D3), the non-active seat
+casts no instants and activates nothing except its upkeep window and its own triggers (D4),
+each planner keeps its goldfish policy (D5), and failures are reported per seed, never counted
+as results.
+
+| Build | Completed | Bello wins | Baylen wins | On the play (B / Y) | On the draw (B / Y) | Mean winner own turns (B / Y) | Blocks (B / Y) | Blocks declined, unsupported (B / Y) | Failed closed | Result hash |
+|---|---:|---:|---:|---|---|---|---|---|---|---|
+| slice 40 | 184 / 200 | 156 | 28 | 81 / 14 | 75 / 14 | 6.82 / 7.32 | 94 / 443 | 11 / 53 | 16: Claim Jumper repeat search ×11, combat `IllegalSelection` ×4, seed 179 | `dfebb68f` |
+| **slice 41** | **199 / 200** | **167** | **32** | 86 / 18 | 81 / 14 | 6.85 / 7.44 | 101 / 484 | 14 / 53 | 1: seed 179 | `0c18e745` |
+
+All 199 completed games ended by life. Slice 41 removed 15 of the 16 failures (D8, D9). The one
+left, seed 179, is the D7 limit: a blocked trampler's excess damage to a player under The One
+Ring's protection fails closed in the engine (`UnsupportedCombat`). Lifting it needs trample
+prevention with blockers in the engine; it is named, not approximated.
+
+Reading the result: Bello wins 84% (167 of 199). Bello wins faster (mean own turn 6.85 against
+Baylen's 7.44 when Baylen wins), which is in line with the goldfish gap (Bello 8.59 against
+Baylen ~10 for three opponents). Baylen blocks far more (484 against 101): its tokens are
+chump and value blockers under D1. D4/D5 favour neither seat by design, but Bello's deck has
+more instant interaction that D4 leaves unused (Deflecting Swat, Heroic Intervention, Beast
+Within, Chaos Warp), so the number is a lower bound for Bello's interactive edge only in that
+respect.
