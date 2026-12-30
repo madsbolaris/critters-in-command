@@ -153,7 +153,7 @@ impl Planner {
     }
 
     /// The summed power of the own creatures that could attack now.
-    fn attack_power(&self) -> Result<i32> {
+    pub(super) fn attack_power(&self) -> Result<i32> {
         let sources = self.state.registered_sources();
         let mut total = 0;
         for (card, id) in &self.state.registered_permanents {

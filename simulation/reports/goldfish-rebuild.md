@@ -456,3 +456,50 @@ turns on average against 8.36 on the old runtime, +1.18 turns paired (95% CI +0.
 Gates (slice 35): fmt, clippy -D warnings, cargo test (817 lib + all suites), adapter and
 repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100);
 old-runtime metrics hashes unchanged (`500161e1` goldfish, `4ad209ed` versus).
+
+## Slice 36: the old runtime's cast, land and attacker-mana policy on the planner (Dec 29, 2026)
+
+The slice-35 paired look (+1.18 turns over 40 seeds) was traced per seed with an action log of
+both runtimes (diagnostic `CIC_TURN_LOG=path`: one line per own turn with land drop, lands,
+mana made and spent, spells, commander out, attackers, combat damage, board power, cards
+drawn, hand size and opponent life lost; no effect on any result or hash). The worst seeds
+showed **policy** differences, not rules differences: the planner cast in a different order,
+played different lands, and tapped Bello's animated 4/4 mana rocks for mana before combat,
+so they could not attack (and did not draw from Bello's granted combat-damage draw). Three
+old-runtime policies are now ported, each named in the shortcut audit:
+
+- **Cast order (P3, `planner/cast_order.rs`):** the old `cast_next_permanent` /
+  `cast_priority_order` (commander first unless a before-commander mana engine is
+  affordable; engine-first cards, then ramp, then highest mana value; Ghalta before Etali;
+  Rings of Brighthearth never cast). `CIC_PLANNER_CAST=generic` restores the slice 2-35 order
+  for A/B only.
+- **Land drop and land searches (P7, P4, `planner/land_policy.rs`):** the old
+  `best_land_drop` / `choose_search_card` ranking (untapped now, first Forest for Utopia
+  Sprawl, new colour symbols for the castable hand and commander, number of colours).
+  `CIC_PLANNER_LAND=generic` restores the slice 2-35 ranking.
+- **Attackers last for mana (P7a, `planner/mana.rs`, `Planner::spend_groups`):** before
+  combat, a creature that could still attack costs the mana solver more than any plan
+  without it (old `plan_mana_sources`), and when the creatures that could attack are lethal
+  now, none of them is tapped to pay for a spell (old `attack_would_be_lethal` holdback).
+- **Metrics fix:** the winning turn is now recorded at its end like every other turn (old
+  `record_turn_end` on a win). Before, the planner's last turn kept only a snapshot, so its
+  hand size, lands in hand, opponents alive and commander-on-battlefield were zero. Game
+  results and hashes do not change; only the per-turn tables do.
+
+Paired evidence (seeds 1..40, Bello, old runtime per-seed log of the 9,999-game baseline):
+
+| Planner policy | Mean delta vs old runtime | 95% CI | Same / faster / slower |
+|---|---:|---|---|
+| slice 35 (generic cast + land) | +1.175 | +0.79 to +1.56 | 7 / 2 / 31 |
+| ported cast order only | +0.750 | +0.35 to +1.15 | 18 / 2 / 20 |
+| ported cast order + land policy | +0.375 | +0.10 to +0.65 | 19 / 5 / 16 |
+| + attackers last for mana (this slice) | +0.375 | +0.10 to +0.65 | 22 / 4 / 14 |
+
+Rules deltas left after this slice are the planner's documented policy rows (P1-P7a) and the
+rules fixes of slices 33-34 (every draw counted, granted combat-damage draw, ten poison);
+the remaining +0.375 is examined in the 2,000/9,999 rebaseline (next slice).
+
+Gates (slice 36): fmt, clippy -D warnings, cargo test (817 lib + all suites, 874 total),
+adapter and repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical,
+Baylen 100/100), audit-decks (207 supported); old-runtime metrics hashes unchanged
+(`500161e1` goldfish, `4ad209ed` versus).

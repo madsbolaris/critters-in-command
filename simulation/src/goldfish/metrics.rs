@@ -570,6 +570,35 @@ pub(super) fn deck_metrics(games: &[GameMetrics], deck_outs: usize) -> DeckMetri
     }
 }
 
+/// Diagnostic only (`CIC_TURN_LOG=path` on `benchmark-goldfish` / `benchmark-planner`): one
+/// tab-separated line per own turn of a game, for paired per-seed comparisons of the two
+/// runtimes. Observation only; no effect on any result or hash.
+pub(super) fn turn_log_lines(seed: u64, metrics: &GameMetrics) -> String {
+    let mut out = String::new();
+    for (index, turn) in metrics.turns.iter().enumerate() {
+        let snapshot = turn.snapshot.unwrap_or_default();
+        out.push_str(&format!(
+            "{seed}\t{}\tland={}\tlands={}\tmana={}\tspent={}\tspells={}\tcmdr={}\tatk={}\tdmg={}\tpower={}\tdrawn={}\thand={}\tunafford={}\tdead={}\tlost={}\n",
+            index + 1,
+            u8::from(turn.land_played),
+            snapshot.lands_on_battlefield,
+            turn.mana_produced,
+            turn.mana_spent_on_spells,
+            turn.spells_cast,
+            u8::from(turn.commander_on_battlefield),
+            turn.attackers,
+            turn.combat_damage,
+            snapshot.board_power,
+            snapshot.cards_drawn,
+            turn.hand_end,
+            turn.castable_unaffordable_end,
+            turn.policy_dead_in_hand_end,
+            snapshot.opponent_life_lost,
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

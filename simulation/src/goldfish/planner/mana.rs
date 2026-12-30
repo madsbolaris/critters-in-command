@@ -58,6 +58,10 @@ const LIFE: i32 = 15;
 const SACRIFICE: i32 = 40;
 const TRIGGER: i32 = 8;
 const COLOR_FLEX: i32 = 1;
+/// Before combat on the planner's turn, a creature that could still attack (Bello's animated
+/// mana rocks) is tapped only when no plan without it pays (slice 36, the old runtime's
+/// `plan_mana_sources` order: attack-capable sources after everything else).
+const ATTACKER: i32 = 1000;
 
 /// Every mana option the player can activate now, grouped by source permanent (at most one
 /// option per source is used: each one taps or sacrifices it).
@@ -179,15 +183,18 @@ fn probe(
                 })
         })
         .count() as i32;
-    let penalty =
-        TAP + if creature && selected.is_empty() {
+    let attacker = creature && selected.is_empty() && could_attack_now(state, id);
+    let penalty = TAP
+        + if attacker { ATTACKER } else { 0 }
+        + if creature && selected.is_empty() {
             CREATURE
         } else {
             0
-        } + CREATURE * tapped_creatures
-            + LIFE * life.max(0)
-            + if sacrificed { SACRIFICE } else { 0 }
-            + TRIGGER * triggers;
+        }
+        + CREATURE * tapped_creatures
+        + LIFE * life.max(0)
+        + if sacrificed { SACRIFICE } else { 0 }
+        + TRIGGER * triggers;
     Some(ManaOption {
         source: card,
         ability,
@@ -196,6 +203,21 @@ fn probe(
         units,
         penalty,
     })
+}
+
+/// Whether `id` is a creature of the planner's with positive power that could still be
+/// declared as an attacker this turn (its precombat main phase only).
+pub(super) fn could_attack_now(state: &GameState, id: crate::engine::ObjectId) -> bool {
+    state.game.turn.phase == game::Phase::PrecombatMain
+        && state.active_player == ME
+        && state
+            .permanents
+            .get(&id)
+            .is_some_and(|permanent| permanent.controller == ME)
+        && state.can_attack(id).unwrap_or(false)
+        && state
+            .characteristics_for(&state.registered_sources(), id)
+            .is_ok_and(|characteristics| characteristics.power > 0)
 }
 
 /// The mana `after` has in `ME`'s pool beyond `before`; `None` if anything was spent (a mana

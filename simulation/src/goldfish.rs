@@ -293,6 +293,8 @@ fn run_benchmark(
         .unwrap_or(0);
     let game_log_path = std::env::var("CIC_GAME_LOG").ok();
     let mut game_log = String::new();
+    let turn_log_path = std::env::var("CIC_TURN_LOG").ok();
+    let mut turn_log = String::new();
     for game_number in 0..games {
         let game_started = Instant::now();
         let seed = seed_offset + game_number as u64 + 1;
@@ -302,6 +304,9 @@ fn run_benchmark(
         if game_log_path.is_some() {
             game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
         }
+        if turn_log_path.is_some() {
+            turn_log.push_str(&metrics::turn_log_lines(seed, &metrics));
+        }
         durations.push(game_started.elapsed());
         hasher.update(serde_json::to_vec(&result)?);
         results.push(result);
@@ -310,6 +315,9 @@ fn run_benchmark(
     let elapsed = started.elapsed();
     if let Some(path) = &game_log_path {
         fs::write(path, &game_log).with_context(|| format!("write {path}"))?;
+    }
+    if let Some(path) = &turn_log_path {
+        fs::write(path, &turn_log).with_context(|| format!("write {path}"))?;
     }
     durations.sort_unstable();
     let aggregation = aggregate_results(&results)?;

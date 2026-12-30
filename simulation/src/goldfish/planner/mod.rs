@@ -25,6 +25,7 @@
 mod activations;
 mod assault;
 mod baylen;
+mod cast_order;
 mod choices;
 pub mod coverage;
 mod cube;
@@ -34,6 +35,7 @@ mod equip;
 mod finale;
 mod forge;
 mod haste;
+mod land_policy;
 mod mana;
 mod modal;
 mod random;
@@ -145,11 +147,16 @@ pub fn benchmark_planner(
     // writes one `seed<TAB>outcome<TAB>own_turns` line per game (no effect on the hash).
     let game_log_path = std::env::var("CIC_GAME_LOG").ok();
     let mut game_log = String::new();
+    let turn_log_path = std::env::var("CIC_TURN_LOG").ok();
+    let mut turn_log = String::new();
     for (seed, outcome, duration) in simulate_seeds(&definitions, commander_index, games, max_turns)
     {
         let (result, metrics) = outcome.with_context(|| format!("planner game seed {seed}"))?;
         if game_log_path.is_some() {
             game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
+        }
+        if turn_log_path.is_some() {
+            turn_log.push_str(&super::metrics::turn_log_lines(seed, &metrics));
         }
         durations.push(duration);
         hasher.update(serde_json::to_vec(&result)?);
@@ -159,6 +166,9 @@ pub fn benchmark_planner(
     let elapsed = started.elapsed();
     if let Some(path) = &game_log_path {
         fs::write(path, &game_log).with_context(|| format!("write {path}"))?;
+    }
+    if let Some(path) = &turn_log_path {
+        fs::write(path, &turn_log).with_context(|| format!("write {path}"))?;
     }
     durations.sort_unstable();
     let aggregation = super::aggregate_results(&results)?;
@@ -937,6 +947,20 @@ impl Planner {
         if player.land_plays_used >= limit {
             return Ok(false);
         }
+        if !land_policy::generic() {
+            let Some((land, face, choice)) = self.ported_land_drop()? else {
+                if let Some(turn) = self.metrics.current() {
+                    turn.land_in_hand_unplayed = false;
+                }
+                return Ok(false);
+            };
+            play_land_as(&mut self.state, land, face, choice).map_err(engine_error)?;
+            if let Some(turn) = self.metrics.current() {
+                turn.land_played = true;
+            }
+            self.resolve_stack()?;
+            return Ok(true);
+        }
         // (score, card, face): a modal double-faced land offers each land face (P7).
         let mut best: Option<(i64, CardInstanceId, Option<CardFace>)> = None;
         let mut lands = self.exile_playable(&self.state)?;
@@ -1109,10 +1133,91 @@ impl Planner {
         Ok(candidates)
     }
 
-    /// Cast policy (shortcut-audit P3): mana producers first (cheapest first: they can pay
-    /// for more this turn), then the commander, then the rest by highest mana value; the
-    /// first one the mana sources can pay is cast and fully resolved.
+    /// Cast policy (shortcut-audit P3, `cast_order`): the old runtime's order. The commander
+    /// first when it is affordable (unless a before-commander card is affordable), otherwise
+    /// the priority order; the first card the mana sources can pay is cast and fully resolved.
     fn cast_next(&mut self) -> Result<bool> {
+        if cast_order::generic() {
+            return self.cast_next_generic();
+        }
+        let candidates = self.cast_candidates(&self.state)?;
+        if candidates.is_empty() {
+            return Ok(false);
+        }
+        let order = self.cast_priority(&self.state, &candidates)?;
+        let groups = self.spend_groups()?;
+        let pool = mana::pool_units(&self.state);
+        let commander_affordable = candidates.contains(&self.commander)
+            && match cast_need(&self.state, self.commander)? {
+                Some(need) => {
+                    let commander = self.definition(self.commander)?.clone();
+                    mana::solve(&groups, &pool, &need, Some(&commander)).is_some()
+                }
+                None => false,
+            };
+        let mut attempts = Vec::with_capacity(order.len() + 1);
+        if commander_affordable {
+            for card in &order {
+                if cast_order::before_commander(self.definition(*card)?) {
+                    attempts.push(*card);
+                }
+            }
+            attempts.push(self.commander);
+        }
+        let rest: Vec<CardInstanceId> = order
+            .iter()
+            .copied()
+            .filter(|card| !attempts.contains(card))
+            .collect();
+        attempts.extend(rest);
+        for card in attempts {
+            let Some(need) = cast_need(&self.state, card)? else {
+                continue;
+            };
+            let spell = self.definition(card)?.clone();
+            let Some(plan) = mana::solve(&groups, &pool, &need, Some(&spell)) else {
+                continue;
+            };
+            if self.cast_with_plan(card, &groups, &plan, need.total())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The mana sources a spell may use (slice 36, old runtime `plan_mana_sources`): before
+    /// combat, when the creatures that could attack are lethal now (`attack_power` against the
+    /// living opponents' total life; opponents never block), none of them is tapped for mana.
+    fn spend_groups(&self) -> Result<Vec<Vec<mana::ManaOption>>> {
+        let groups = mana::options(&self.state);
+        if self.state.game.turn.phase != game::Phase::PrecombatMain {
+            return Ok(groups);
+        }
+        let living = self.living_opponents()?;
+        let life: i32 = living
+            .iter()
+            .map(|opponent| self.state.players[*opponent].life.max(0))
+            .sum();
+        if living.is_empty() || self.attack_power()? < life {
+            return Ok(groups);
+        }
+        let mut kept = Vec::new();
+        for group in groups {
+            let attacker = match group.first() {
+                Some(option) => self.could_attack(option.source)?,
+                None => false,
+            };
+            if !attacker {
+                kept.push(group);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The slice 2-35 cast policy (`CIC_PLANNER_CAST=generic`, A/B only): mana producers
+    /// first (cheapest first), then the commander, then the rest by highest mana value; the
+    /// first one the mana sources can pay is cast and fully resolved.
+    fn cast_next_generic(&mut self) -> Result<bool> {
         let candidates = self.cast_candidates(&self.state)?;
         if candidates.is_empty() {
             return Ok(false);
@@ -1749,7 +1854,11 @@ impl Planner {
                 continue;
             }
             let score = if definition.card_types.contains(&CardType::Land) {
-                self.land_score(definition)?
+                if land_policy::generic() {
+                    self.land_score(definition)?
+                } else {
+                    self.ported_search_key(definition)?
+                }
             } else {
                 i64::from(mana_value(&definition.mana_cost))
             };
@@ -1882,11 +1991,16 @@ impl Planner {
             if characteristics.power <= 0 {
                 continue;
             }
+            // P5: a printed creature with a mana ability (Birds of Paradise, Fanatic of
+            // Rhonas) is held back from a non-lethal attack. A permanent that is a creature
+            // only by an effect (Bello's 4/4 mana rocks: haste, draw on combat damage)
+            // always attacks, as in the old runtime (slice 37).
             let mana_creature = self.state.definitions.get(card).is_some_and(|definition| {
-                definition
-                    .abilities
-                    .iter()
-                    .any(|ability| ability.kind == AbilityKind::Mana)
+                definition.card_types.contains(&CardType::Creature)
+                    && definition
+                        .abilities
+                        .iter()
+                        .any(|ability| ability.kind == AbilityKind::Mana)
             });
             candidates.push((
                 characteristics.power,
@@ -2172,11 +2286,15 @@ impl Planner {
 
     fn finish_metrics(&mut self) -> Result<()> {
         self.observe_knockouts();
-        if self
+        let unrecorded = self
             .metrics
             .current()
-            .is_some_and(|turn| turn.snapshot.is_none())
-        {
+            .is_some_and(|turn| turn.snapshot.is_none());
+        // The winning turn ends recorded like any other (old runtime: `record_turn_end` when
+        // the last opponent dies): hand, lands in hand, opponents alive, commander out.
+        if unrecorded && self.outcome == GoldfishOutcome::OpponentsDefeated {
+            self.record_turn_end()?;
+        } else if unrecorded {
             let snapshot = self.snapshot()?;
             if let Some(turn) = self.metrics.current() {
                 turn.snapshot = Some(snapshot);
