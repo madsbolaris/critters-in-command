@@ -711,3 +711,44 @@ Gates (slice 41): fmt, clippy -D warnings, cargo test (884 passed, 0 failed), ad
 repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
 audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
 `4ad209ed` versus).
+
+## Bello rebaseline on the verified engine (slice 41 binary, Dec 30, 2026)
+
+`cic-sim benchmark-planner simulation/reports/dumpster-dig.compile.json --games 2000 --max-turns 40`
+(release build of 7cb16d0; resumable checkpoints, `CIC_THREADS=2`; a checkpointed run is
+hash-identical to an uninterrupted one, slice 37a). Same seeds 1..2000 as the old runtime's
+baseline (section 1).
+
+| Run | Games | Mean | Median | p95 | Outcomes | Result hash | First KO mean / med / p95 | Second KO | Third KO (win) | Bello first cast | First lethal on board | Kept seven |
+|---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|
+| old runtime goldfish | 2,000 | 8.3625 | 8 | 10 | 2,000 wins | `500161e1` | 6.6740 / 7 / 8 | 7.7400 / 8 / 10 | 8.3625 / 8 / 10 | 2.8490 | 7.6870 | 31.95% |
+| planner, slice 40 | 2,000 | 8.7050 | 9 | 11 | 2,000 wins | `6d59e584` | 6.7635 | 7.9695 | 8.7050 | – | – | – |
+| **planner, slice 41** | 2,000 | **8.5920** | **8** | **10** | 2,000 wins | `2e836304` | 6.7645 / 7 / 8 | 7.9340 / 8 / 10 | 8.5920 / 8 / 10 | 2.7725 | 7.8450 | 31.95% |
+
+Paired per seed (win turn, planner − old runtime): **+0.2295** turns, 95% CI +0.195 to +0.264;
+1198 seeds the same, 199 faster, 603 slower. Slice 41 against slice 40: −0.1130 (CI −0.128 to
+−0.098; 234 faster, 9 slower).
+
+What the deltas are:
+
+- **Kept seven, 31.95% in both:** the planner uses the same London mulligan model and keep
+  policy on the same seeded stream, so the opening hands are the same.
+- **Bello first cast −0.08 turns (faster):** P56 (untapped ramp before the commander; the old
+  runtime only found that line by a gap in its mana planner) and the exact mana solver, which
+  pays for Bello where the old greedy planner sometimes could not.
+- **First knockout +0.09, win turn +0.23 (slower):** these are what the rows in
+  `shortcut-audit.md` marked **slower** cost, i.e. limits of the verified engine against passive
+  opponents plus held cards, not tuning. The largest: P42 Etali exiles only the planner's own
+  library (the old runtime also cast opponents' cards from pinned decklists) and never
+  transforms; P10/P17/P43/P55 cards the planner holds or never casts; P29/P31 spells from exile
+  or the top of the library; P34's missing chapter III response; P39 adventure halves; and the
+  poison-attacker pass left out of P57. No single row was isolated by A/B (several, such as
+  opponent libraries, cannot be switched on in the planner), so their shares are not measured.
+- **Rejected or kept rules differences, not policy:** P5's mana-creature hold was A/B-tested
+  at +0.000 (slice 40) and kept; D-rows apply to head-to-head only.
+- **Largest single-seed regression:** seed 578, old 9 → 14. Since slice 41 the Trickery flip
+  happens; the remaining gap is a draw difference (one or two cards in hand from turn 5, no
+  mana spent on turns 8-9), not a failed action.
+
+The 9,999-game run continues in the same checkpoint directory (resumable; its first 2,000 seeds
+are these games).
