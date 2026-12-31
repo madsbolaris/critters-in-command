@@ -3603,6 +3603,35 @@ mod tests {
     }
 
     #[test]
+    fn harvestrite_host_counts_past_255_resolutions_in_a_turn() {
+        // Slice 42 (Baylen seeds 4540/5381/7729): a token-doubled board had more than 255
+        // Rabbits enter in one turn and the `u8` resolution count overflowed. The 301st
+        // resolution boosts and, not being the second, draws nothing.
+        let card = crate::generated::harvestrite_host::definition().clone();
+        let mut played = play(&card, "trigger-uses-stack");
+        assert_eq!(played.error, None);
+        assert_eq!(played.state.stack.len(), 1);
+        let source = played.state.stack[0].source_id;
+        played
+            .state
+            .ability_resolutions_this_turn
+            .insert(source, 300);
+        let hand = |state: &GameState| {
+            state
+                .game
+                .cards_in(game::Zone::Hand(game::PlayerId::new(0)))
+                .len()
+        };
+        let before = hand(&played.state);
+        played.state.resolve_top(None).expect("resolves");
+        assert_eq!(
+            played.state.ability_resolutions_this_turn.get(&source),
+            Some(&301)
+        );
+        assert_eq!(hand(&played.state), before);
+    }
+
+    #[test]
     fn harvestrite_host_boosts_and_draws_on_the_second_resolution() {
         let card = crate::generated::harvestrite_host::definition().clone();
         assert!(crate::ir::is_harvestrite_host_card(&card));

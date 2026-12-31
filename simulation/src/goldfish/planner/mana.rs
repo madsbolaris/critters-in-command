@@ -316,8 +316,16 @@ impl Need {
 /// may pay and conditional mana never does). Exact: colored symbols take their color, hybrids
 /// green or white, generic anything left.
 pub(super) fn pays(units: &[&Unit], need: &Need, spell: Option<&CardDefinition>) -> bool {
+    counts_pay(unit_counts(units.iter().copied(), spell), need)
+}
+
+/// How many units of each color `units` count as for `spell` (`pays`: restricted mana only
+/// for activations and artifact spells, conditional mana only for qualifying spells).
+fn unit_counts<'u>(
+    units: impl IntoIterator<Item = &'u Unit>,
+    spell: Option<&CardDefinition>,
+) -> BTreeMap<ColoredMana, u32> {
     let mut counts: BTreeMap<ColoredMana, u32> = BTreeMap::new();
-    let mut any = 0u32;
     for unit in units {
         match unit {
             Unit::Normal(color) => *counts.entry(*color).or_default() += 1,
@@ -336,6 +344,13 @@ pub(super) fn pays(units: &[&Unit], need: &Need, spell: Option<&CardDefinition>)
             }
         }
     }
+    counts
+}
+
+/// Whether mana with these per-color `counts` pays `need` (`pays`). Monotone: more mana of
+/// any color never stops a payment, which `feasible` relies on.
+fn counts_pay(mut counts: BTreeMap<ColoredMana, u32>, need: &Need) -> bool {
+    let mut any = 0u32;
     for (color, amount) in &need.colored {
         let have = counts.entry(*color).or_default();
         if *have < *amount {
@@ -381,6 +396,14 @@ pub(super) fn solve(
     if pays(&pool_refs, need, spell) {
         return Some(Vec::new());
     }
+    // Bug fix (slice 42, Baylen seed 9138): `Search` stops at `NODE_LIMIT` only once it has a
+    // plan, and prunes on the unit count alone, so a cost no choice can pay for color (Baylen's
+    // {R}{G}{W} with no red source among 27 groups) visited every subset: hours. An exact
+    // color-aware feasibility check settles those first. It only ever answers `None` where the
+    // full search would have found no plan, so every plan returned is unchanged.
+    if feasible(groups, &pool_refs, need, spell) == Some(false) {
+        return None;
+    }
     // Cheapest groups first, so the first plans found are already good.
     let mut order: Vec<usize> = (0..groups.len()).collect();
     order.sort_by_key(|group| {
@@ -401,6 +424,94 @@ pub(super) fn solve(
     };
     search.visit(0, 0);
     search.best.map(|(_, plan)| plan)
+}
+
+/// Search budget of `feasible` (nodes visited); beyond it the answer is unknown (`None`).
+const FEASIBLE_NODE_LIMIT: usize = 100_000;
+
+/// Whether some choice of at most one option per group pays `need` with the pool: `Some(true)`
+/// or `Some(false)` exactly, `None` past `FEASIBLE_NODE_LIMIT`. Because more mana never hurts
+/// (`counts_pay` is monotone), choosing an option of every non-empty group is never worse than
+/// skipping it, so only full choices are searched, and a subtree is pruned as soon as even the
+/// most of each color its remaining groups could add (per color, independently: an upper bound)
+/// cannot pay.
+fn feasible(
+    groups: &[Vec<ManaOption>],
+    pool: &[&Unit],
+    need: &Need,
+    spell: Option<&CardDefinition>,
+) -> Option<bool> {
+    let options: Vec<Vec<BTreeMap<ColoredMana, u32>>> = groups
+        .iter()
+        .filter(|group| !group.is_empty())
+        .map(|group| {
+            group
+                .iter()
+                .map(|option| unit_counts(&option.units, spell))
+                .collect()
+        })
+        .collect();
+    // bound[position]: per color, the most the groups from `position` on could add.
+    let mut bound = vec![BTreeMap::<ColoredMana, u32>::new(); options.len() + 1];
+    for position in (0..options.len()).rev() {
+        let mut most = bound[position + 1].clone();
+        for color in CHOICES {
+            let best = options[position]
+                .iter()
+                .map(|counts| counts.get(&color).copied().unwrap_or(0))
+                .max()
+                .unwrap_or(0);
+            if best > 0 {
+                *most.entry(color).or_default() += best;
+            }
+        }
+        bound[position] = most;
+    }
+    let mut nodes = 0usize;
+    feasible_visit(
+        &options,
+        &bound,
+        0,
+        unit_counts(pool.iter().copied(), spell),
+        need,
+        &mut nodes,
+    )
+}
+
+fn feasible_visit(
+    options: &[Vec<BTreeMap<ColoredMana, u32>>],
+    bound: &[BTreeMap<ColoredMana, u32>],
+    position: usize,
+    counts: BTreeMap<ColoredMana, u32>,
+    need: &Need,
+    nodes: &mut usize,
+) -> Option<bool> {
+    *nodes += 1;
+    if *nodes > FEASIBLE_NODE_LIMIT {
+        return None;
+    }
+    let mut most = counts.clone();
+    for (color, amount) in &bound[position] {
+        *most.entry(*color).or_default() += amount;
+    }
+    if !counts_pay(most, need) {
+        return Some(false);
+    }
+    if position == options.len() || counts_pay(counts.clone(), need) {
+        // Every group chosen and the upper bound (now exact) pays; or it pays already.
+        return Some(true);
+    }
+    for option in &options[position] {
+        let mut next = counts.clone();
+        for (color, amount) in option {
+            *next.entry(*color).or_default() += amount;
+        }
+        match feasible_visit(options, bound, position + 1, next, need, nodes) {
+            Some(false) => {}
+            other => return other,
+        }
+    }
+    Some(false)
 }
 
 struct Search<'a> {
@@ -547,5 +658,53 @@ mod tests {
         assert!(!pays(&[&legendary], &need, None));
         creature.supertypes.push(Supertype::Legendary);
         assert!(pays(&[&legendary], &need, Some(&creature)));
+    }
+
+    #[test]
+    fn a_color_no_source_makes_is_refused_without_searching_every_subset() {
+        use ColoredMana::*;
+        // Baylen seed 9138 (slice 42): {R}{G}{W} with 27 sources and no red one ran for hours.
+        // 40 one-option groups (2^40 subsets) must now answer at once, and still pay what
+        // they can.
+        let mut groups: Vec<Vec<ManaOption>> = (0..39)
+            .map(|index| vec![option(1, vec![Unit::Normal(Green)], 10 + index)])
+            .collect();
+        groups.push(vec![
+            option(1, vec![Unit::Normal(White)], 11),
+            option(1, vec![Unit::Normal(Green)], 11),
+        ]);
+        let need = Need::from_symbols(&[ManaSymbol::Red, ManaSymbol::Green, ManaSymbol::White], 0)
+            .unwrap();
+        let started = std::time::Instant::now();
+        assert!(solve(&groups, &[], &need, None).is_none());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let need = Need::from_symbols(&[ManaSymbol::Green, ManaSymbol::White], 0).unwrap();
+        assert_eq!(
+            solve(&groups, &[], &need, None),
+            Some(vec![(0, 0), (39, 0)])
+        );
+        // Red in the pool makes it payable again.
+        let need = Need::from_symbols(&[ManaSymbol::Red, ManaSymbol::Green, ManaSymbol::White], 0)
+            .unwrap();
+        assert_eq!(
+            solve(&groups, &[Unit::Normal(Red)], &need, None),
+            Some(vec![(0, 0), (39, 0)])
+        );
+        // Joint infeasibility the per-color bound alone can't see: the one dual is the only
+        // white and the only extra source of green.
+        let groups = vec![
+            vec![option(1, vec![Unit::Normal(Green)], 10)],
+            vec![
+                option(2, vec![Unit::Normal(White)], 11),
+                option(2, vec![Unit::Normal(Green)], 11),
+            ],
+        ];
+        let need = Need::from_symbols(
+            &[ManaSymbol::Green, ManaSymbol::Green, ManaSymbol::White],
+            0,
+        )
+        .unwrap();
+        assert_eq!(feasible(&groups, &[], &need, None), Some(false));
+        assert!(solve(&groups, &[], &need, None).is_none());
     }
 }

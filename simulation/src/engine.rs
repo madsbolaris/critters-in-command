@@ -741,9 +741,10 @@ pub struct GameState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger_target_ranking: Option<Vec<ObjectId>>,
     /// How many times each source object's counted ability (Harvestrite Host's) has started
-    /// resolving this turn; cleared at end of turn.
+    /// resolving this turn; cleared at end of turn. `u32`: a token-doubled board has more
+    /// than 255 Rabbits enter in one turn (slice 42, Baylen seeds 4540/5381/7729 overflowed a `u8`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub ability_resolutions_this_turn: BTreeMap<ObjectId, u8>,
+    pub ability_resolutions_this_turn: BTreeMap<ObjectId, u32>,
     /// Queued answers for repeated searches (`Effect::RepeatPreviousSearchIf`) while one
     /// object resolves (`resolve_top_with_search_choices`); empty otherwise. Never serialized.
     #[serde(skip)]
@@ -11181,7 +11182,7 @@ impl GameState {
                         .get(&source_id)
                         .copied()
                         .unwrap_or(0);
-                    if count == *times {
+                    if count == u32::from(*times) {
                         self.draw_cards(controller, *amount)?;
                     }
                 }

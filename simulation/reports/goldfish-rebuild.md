@@ -843,3 +843,66 @@ and it draws far more (Bello's combat draws: 31 against 22 cards by turn 10); Ba
 power catches up from turn 7 but it starts later.
 
 The 9,999-game runs of both decks continue in the same checkpoint directories.
+
+## Slice 42: two Baylen 9,999 blockers fixed, result-preserving (Dec 31, 2026)
+
+The Baylen 9,999-game run on the slice-41 binary stopped at 9,996 seeds; 4 seeds never finished.
+
+- **Mana solver blow-up (planner bug, seed 9138):** the exact mana solver (`planner/mana.rs`
+  `Search`) stops at its node limit only once it has a plan, and it prunes on unit counts
+  alone. A cost that no choice can pay for color (Baylen's {R}{G}{W} with 27 source groups and
+  no red one) therefore visited every subset: hours, no answer. New `feasible`: an exact,
+  color-aware check (branch and bound on the per-color maximum the remaining groups can add)
+  runs first and answers `None` only where the full search would also have found no plan, so
+  every plan the solver returns is unchanged. Test:
+  `a_color_no_source_makes_is_refused_without_searching_every_subset`.
+- **Counter overflow (engine bug, seeds 4540, 5381, 7729):** Harvestrite Host's per-turn
+  resolution count (`GameState::ability_resolutions_this_turn`) was a `u8`. A token-doubled
+  board had more than 255 Rabbits enter in one turn, and the count failed with
+  `ArithmeticOverflow`. Errored seeds are never checkpointed, so they replayed and failed on
+  every resume. Now a `u32`. Test: `harvestrite_host_counts_past_255_resolutions_in_a_turn`.
+
+Neither fix changes a finished game: the solver change only answers early where the old search
+answered "no plan", and a finished game never counted past 255. Measured (release build of this
+slice against the slice-41 checkpoints, result and metrics per seed): Baylen seeds 1..137
+**137/137 identical**, Bello seeds 1..80 **80/80 identical**. The 9,999 runs therefore carry over:
+the slice-41 checkpoints are reused and the slice-42 binary plays only the missing seeds
+(a copy of the checkpoint directory, stamped with the new binary's identity). Seed 9138 now
+finishes: a win on turn 14.
+
+Gates (slice 42): fmt, clippy -D warnings, cargo test (886 passed, 0 failed), adapter and
+repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen 100/100),
+audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
+`4ad209ed` versus).
+
+## 9,999-game runs on the verified engine (Dec 31, 2026)
+
+`cic-sim benchmark-planner ... --games 9999 --max-turns 40` (seeds 1..9,999; checkpointed;
+Bello on the slice-41 binary, Baylen on slice 41 plus 4 seeds on slice 42, which is
+result-identical, see above). The first 2,000 seeds of each are the 2,000-game runs above
+(paired check: identical).
+
+| Run | Games | Mean | Median | p95 | Outcomes | Result hash | First KO mean / med / p95 | Second KO | Third KO (win) | Commander first cast | First lethal on board | Kept seven |
+|---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|
+| Bello, old runtime goldfish | 9,999 | 8.3644 | 8 | 10 | 9,999 wins | `817f89cc` | 6.6745 / 7 / 8 | 7.7477 / 8 / 10 | 8.3644 / 8 / 10 | 2.8687 | 7.6966 | 30.93% |
+| **Bello, planner (slice 41)** | 9,999 | **8.6087** | **8** | **11** | 9,998 wins, 1 empty library | `0ad66e84` | 6.7565 / 7 / 8 | 7.9493 / 8 / 10 | 8.6085 / 8 / 11 | 2.7794 | 7.8573 | 30.93% |
+| Baylen, planner (slices 41 + 42) | 9,999 | *in progress: 9,996 of 9,999 seeds stored (9138 done: win on turn 14); the three Rabbit-runaway seeds 4540 / 5381 / 7729 are still playing* | | | | | | | | | | |
+
+Bello paired per seed (win turn, planner − old runtime, 9,999 seeds): **+0.2441** turns
+(95% CI +0.229 to +0.260); 5,881 the same, 1,016 faster, 3,101 slower. The 2,000-seed figure was
++0.2295; the 9,999-seed figure confirms it. The deltas are the same rows as for 2,000 seeds
+(see "Bello rebaseline" above).
+
+**The one Bello loss, and a planner bug it exposed (shortcut audit P58, open):** seed 8956
+(old runtime: win on turn 9) decked on turn 10. On turn 9, 15 attackers with 146 power against
+the last opponent at 18 life dealt 0 damage. Cause: a declare-attackers trigger cast Akroma's
+Memorial for free from the top of the library, so every attacker gained first strike *after*
+the planner had read the first-strike flags. The planner then skipped the first-strike damage
+step, and in the regular step the engine (correctly) had the first strikers deal nothing. The
+checkpoints show the same signature (a turn with attackers and 0 combat damage) on **152 of the
+9,999 Bello seeds and 0 Baylen seeds**; seeds 40, 153, 467 and 8956 were traced and have the
+same cause. The fix (recompute first strike at the start of the combat damage step,
+CR 510.4) changes results, so it is queued as slice 43 with its own paired A/B, not folded
+into slice 42. Until then the Bello numbers above include this defect: it can only make Bello
+**slower**, by at most about +0.015 turns on the mean (152 seeds, roughly one turn each,
+unmeasured).
