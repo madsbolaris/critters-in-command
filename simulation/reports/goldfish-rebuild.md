@@ -723,7 +723,8 @@ baseline (section 1).
 |---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|
 | old runtime goldfish | 2,000 | 8.3625 | 8 | 10 | 2,000 wins | `500161e1` | 6.6740 / 7 / 8 | 7.7400 / 8 / 10 | 8.3625 / 8 / 10 | 2.8490 | 7.6870 | 31.95% |
 | planner, slice 40 | 2,000 | 8.7050 | 9 | 11 | 2,000 wins | `6d59e584` | 6.7635 | 7.9695 | 8.7050 | – | – | – |
-| **planner, slice 41** | 2,000 | **8.5920** | **8** | **10** | 2,000 wins | `2e836304` | 6.7645 / 7 / 8 | 7.9340 / 8 / 10 | 8.5920 / 8 / 10 | 2.7725 | 7.8450 | 31.95% |
+| planner, slice 41 | 2,000 | 8.5920 | 8 | 10 | 2,000 wins | `2e836304` | 6.7645 / 7 / 8 | 7.9340 / 8 / 10 | 8.5920 / 8 / 10 | 2.7725 | 7.8450 | 31.95% |
+| **planner, slice 43** (P58 fixed, see below) | 2,000 | **8.5865** | **8** | **10** | 2,000 wins | `76f325a7` | 6.7610 / 7 / 8 | 7.9255 / 8 / 10 | 8.5865 / 8 / 10 | 2.7725 | 7.8430 | 31.95% |
 
 Paired per seed (win turn, planner − old runtime): **+0.2295** turns, 95% CI +0.195 to +0.264;
 1198 seeds the same, 199 faster, 603 slower. Slice 41 against slice 40: −0.1130 (CI −0.128 to
@@ -924,7 +925,8 @@ and 7729 on slice 42b, all result-identical, see above). The first 2,000 seeds o
 | Run | Games | Mean | Median | p95 | Outcomes | Result hash | First KO mean / med / p95 | Second KO | Third KO (win) | Commander first cast | First lethal on board | Kept seven |
 |---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|
 | Bello, old runtime goldfish | 9,999 | 8.3644 | 8 | 10 | 9,999 wins | `817f89cc` | 6.6745 / 7 / 8 | 7.7477 / 8 / 10 | 8.3644 / 8 / 10 | 2.8687 | 7.6966 | 30.93% |
-| **Bello, planner (slice 41)** | 9,999 | **8.6087** | **8** | **11** | 9,998 wins, 1 empty library | `0ad66e84` | 6.7565 / 7 / 8 | 7.9493 / 8 / 10 | 8.6085 / 8 / 11 | 2.7794 | 7.8573 | 30.93% |
+| Bello, planner (slice 41) | 9,999 | 8.6087 | 8 | 11 | 9,998 wins, 1 empty library | `0ad66e84` | 6.7565 / 7 / 8 | 7.9493 / 8 / 10 | 8.6085 / 8 / 11 | 2.7794 | 7.8573 | 30.93% |
+| **Bello, planner (slice 43, P58 fixed)** | 9,999 | **8.5974** | **8** | **11** | 9,999 wins | `936851fe` | 6.7531 / 7 / 8 | 7.9413 / 8 / 10 | 8.5974 / 8 / 11 | 2.7794 | 7.8527 | 30.93% |
 | **Baylen, planner (slices 41 + 42 + 42b)** | 9,999 | **10.0300** | **10** | **13** | 9,999 wins | `93e440ad` | 8.1079 / 8 / 11 | 9.3157 / 9 / 12 | 10.0300 / 10 / 13 | 3.6945 | 9.2285 | 57.19% |
 
 Baylen has no old-runtime baseline (the old runtime never played it); its 2,000-seed mean was
@@ -936,7 +938,7 @@ Bello paired per seed (win turn, planner − old runtime, 9,999 seeds): **+0.244
 +0.2295; the 9,999-seed figure confirms it. The deltas are the same rows as for 2,000 seeds
 (see "Bello rebaseline" above).
 
-**The one Bello loss, and a planner bug it exposed (shortcut audit P58, open):** seed 8956
+**The one slice-41 Bello loss, and a planner bug it exposed (shortcut audit P58, fixed in slice 43, below):** seed 8956
 (old runtime: win on turn 9) decked on turn 10. On turn 9, 15 attackers with 146 power against
 the last opponent at 18 life dealt 0 damage. Cause: a declare-attackers trigger cast Akroma's
 Memorial for free from the top of the library, so every attacker gained first strike *after*
@@ -949,3 +951,48 @@ CR 510.4) changes results, so it is queued as slice 43 with its own paired A/B, 
 into slice 42. Until then the Bello numbers above include this defect: it can only make Bello
 **slower**, by at most about +0.015 turns on the mean (152 seeds, roughly one turn each,
 unmeasured).
+
+## Slice 43: first strike gained mid-combat, shortcut audit P58 fixed (Dec 31, 2026)
+
+`Planner::combat` read each attacker's first strike / double strike when the attackers were
+declared. Now it reads them from the attackers' characteristics as the combat damage step
+begins (CR 510.4: the first-strike step exists if any attacker has first or double strike
+then), after the declare-attackers triggers and blocks. Commit `5a0b024`. New test
+`first_strike_granted_by_an_attack_trigger_deals_first_strike_damage`: Cosmic Cube casts
+Akroma's Memorial during the attack and every attack still deals damage. It fails with the
+refresh disabled (seed 1 turn 7: 3 attackers, 0 damage). Gates all green (fmt, clippy,
+831 lib tests and every test binary, adapter and repo Python tests, verify-phase1, compiled
+decks and old-runtime hashes unchanged).
+
+Paired A/B against the slice-41 checkpoints (`cic-sim-43` = the committed build):
+
+| Sample | Seeds | Identical | Win turn vs slice 41 | Faster / same / slower | P58 signature |
+|---|---:|---:|---|---|---|
+| Bello, signature seeds (attackers, 0 damage) | 152 | 0 | **−0.702** (CI −0.775 to −0.629; 151 both won) | 106 / 45 / 0; seed 8956 empty library → win turn 9 | 152 → 0 |
+| Bello, seeds 1..400 | 400 | 394 (the 6 changed are signature seeds) | −0.0125 | 5 / 395 / 0 | 6 → 0 |
+| Baylen, seeds 1..200 (vs `ckpt-baylen-42`) | 200 | 199 | **+0.000** | 0 / 200 / 0 | 0 → 0 |
+
+Baylen's one changed seed (32) is the same bug in another form. Jacked Rabbit's attack trigger
+makes Rabbits, Jetmir, Nexus of Revels then gives every creature double strike (nine or more
+creatures), and the three attackers dealt their damage once instead of twice (turn 8: 20
+damage, now 28; the last opponent dies either way, same win turn). The zero-damage scan does
+not catch this case, so the Baylen 9,999 row above (slice 42b) may include a few such turns;
+it was not rerun in this slice.
+
+Bello rebaseline on the slice-43 build (fresh checkpoint directory, `CIC_THREADS=2`; the
+2,000-game run is the first 2,000 seeds of the 9,999, identical per seed). Rows are in the
+tables above.
+
+| Bello, paired win turn | 2,000 seeds | 9,999 seeds |
+|---|---|---|
+| slice 43 − old runtime | **+0.2240** (CI +0.190 to +0.259); 1,206 same, 199 faster, 595 slower | **+0.2329** (CI +0.218 to +0.248); 5,953 same, 1,027 faster, 3,019 slower |
+| slice 43 − slice 41 | **−0.0055** (CI −0.009 to −0.002); 11 faster, 0 slower | **−0.0112** (CI −0.013 to −0.009); 112 faster, 0 slower, plus seed 8956 now won |
+
+Over 9,999 seeds, 180 differ from slice 41 (9,819 identical). 152 are the signature seeds (107
+now win sooner). The other 28 had first-strike damage missing without a whole attack dealing 0
+(for example seed 476, same win turn 8: now the game ends in its first combat, 11 attackers
+for 71 damage, where slice 41 needed 24 attackers and the second main phase's 6 spells).
+6 of those 28 win a turn sooner. No seed is slower, and the
+zero-damage signature is gone (0 of 9,999). The fix removed about 0.011 turns, inside the
++0.015 upper bound estimated before the fix.
+
