@@ -73,6 +73,10 @@ impl ObjectId {
     pub const fn get(self) -> u64 {
         self.0
     }
+
+    pub(crate) const fn new(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 impl DenseKey for ObjectId {
@@ -708,6 +712,31 @@ pub struct GameState {
     /// phased-out permanents stay in the battlefield's ordered map.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     phased_out: BTreeMap<CardInstanceId, Vec<CardInstanceId>>,
+    /// Lookup cache for `card_for_object`: never serialized, never compared.
+    #[serde(skip)]
+    object_cards: ObjectCardIndex,
+}
+
+/// Object -> card reverse index, a pure lookup cache for `GameState::card_for_object`. Every
+/// hit is verified against `cards` and a miss falls back to the scan, so a stale or empty
+/// index (e.g. after deserializing) only costs time. Equality ignores it, so states compare
+/// exactly as before. (The Baylen goldfish asked `card_for_object` hundreds of millions of
+/// times a game through the engine's `registered_card_for`; seeds 4540/7729 ran for hours.)
+#[derive(Clone, Default)]
+struct ObjectCardIndex(IdMap<ObjectId, CardInstanceId, Inline<CardInstanceId>>);
+
+impl PartialEq for ObjectCardIndex {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ObjectCardIndex {}
+
+impl fmt::Debug for ObjectCardIndex {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ObjectCardIndex")
+    }
 }
 
 /// Set of identifiers used by `GameState::validate_invariants`. Identifiers are allocated
@@ -1584,6 +1613,7 @@ impl GameState {
             departed_tokens: Vec::new(),
             drawn_this_turn: Vec::new(),
             phased_out: BTreeMap::new(),
+            object_cards: ObjectCardIndex::default(),
         })
     }
 
@@ -1656,6 +1686,7 @@ impl GameState {
             object_id,
         };
         self.cards.insert(card_id, card);
+        self.object_cards.0.insert(object_id, card_id);
         self.objects
             .insert(object_id, ObjectState::new(owner, zone, self.turn.number));
         self.locations.insert(card_id, zone);
@@ -1853,6 +1884,8 @@ impl GameState {
         let old_object = card_data.object_id;
         let new_object = ObjectId(self.allocate_object_id()?);
         self.objects.remove(&old_object);
+        self.object_cards.0.remove(&old_object);
+        self.object_cards.0.insert(new_object, card);
         self.objects.insert(
             new_object,
             ObjectState::new(card_data.owner, destination, self.turn.number),
@@ -1871,6 +1904,7 @@ impl GameState {
             self.locations.remove(&card);
             self.cards.remove(&card);
             self.objects.remove(&new_object);
+            self.object_cards.0.remove(&new_object);
             self.departed_tokens.push((card, destination));
         }
         self.validate_invariants()?;
@@ -2448,6 +2482,16 @@ impl GameState {
 
     /// The card whose current object is `object`, if that object still exists.
     pub fn card_for_object(&self, object: ObjectId) -> Option<CardInstanceId> {
+        // Object ids are unique across cards (`validate_invariants`), so a verified index hit
+        // is the scan's only match.
+        if let Some(card) = self.object_cards.0.get(&object).copied()
+            && self
+                .cards
+                .get(&card)
+                .is_some_and(|instance| instance.object_id == object)
+        {
+            return Some(card);
+        }
         self.cards
             .iter()
             .find_map(|(id, card)| (card.object_id == object).then_some(id))
@@ -2953,6 +2997,32 @@ mod tests {
 
     fn game(seed: u64) -> GameState {
         GameState::new([ALICE, BOB], seed).unwrap()
+    }
+
+    #[test]
+    fn card_for_object_follows_moves_tokens_and_an_unindexed_state() {
+        let mut game = game(1);
+        let card = game
+            .register_card("Indexed", ALICE, Zone::Library(ALICE), false)
+            .unwrap();
+        let library_object = game.card(card).unwrap().object_id;
+        assert_eq!(game.card_for_object(library_object), Some(card));
+        let hand_object = game.move_card(card, Zone::Hand(ALICE)).unwrap();
+        assert_eq!(game.card_for_object(hand_object), Some(card));
+        assert_eq!(game.card_for_object(library_object), None);
+        let token = game.create_token("Rabbit", ALICE).unwrap();
+        let token_object = game.card(token).unwrap().object_id;
+        assert_eq!(game.card_for_object(token_object), Some(token));
+        let graveyard_object = game.move_card(token, Zone::Graveyard(ALICE)).unwrap();
+        assert_eq!(game.card_for_object(token_object), None);
+        assert_eq!(game.card_for_object(graveyard_object), None);
+        // The index is a cache: ignored by equality, and a state without it (as after
+        // deserializing, where it is skipped) answers the same through the scan.
+        let mut restored = game.clone();
+        restored.object_cards = ObjectCardIndex::default();
+        assert_eq!(restored, game);
+        assert_eq!(restored.card_for_object(hand_object), Some(card));
+        assert_eq!(restored.card_for_object(library_object), None);
     }
 
     #[test]

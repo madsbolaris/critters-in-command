@@ -8,7 +8,8 @@
 //! policy penalty) whose mana pays the cost; the engine re-checks the payment when the spell is
 //! cast, and a failure there rolls the whole attempt back.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::engine::{ColoredMana, ConditionalSpend, GameState};
 use crate::game::{self, CardInstanceId};
@@ -61,9 +62,49 @@ const COLOR_FLEX: i32 = 1;
 /// `plan_mana_sources` order: attack-capable sources after everything else).
 const ATTACKER: i32 = 1000;
 
+/// How many recent `options` answers are remembered (per thread).
+const OPTIONS_MEMO: usize = 8;
+
+/// A remembered `options` answer: the player, the state asked about, the answer.
+type OptionsAnswer = (usize, GameState, Vec<Vec<ManaOption>>);
+
+thread_local! {
+    /// The last `OPTIONS_MEMO` answers, oldest first.
+    static RECENT_OPTIONS: RefCell<VecDeque<OptionsAnswer>> =
+        const { RefCell::new(VecDeque::new()) };
+}
+
 /// Every mana option the player can activate now, grouped by source permanent (at most one
 /// option per source is used: each one taps or sacrifices it).
+///
+/// The answer is a pure function of `me` and the (compared-in-full) state, and the planner
+/// asks again for an unchanged state often (each cast attempt that fails before changing the
+/// state; on Baylen's Rabbit boards over half of all calls, each probing hundreds of
+/// activations), so recent answers are remembered: a remembered answer is exactly the one
+/// recomputing would give.
 pub(super) fn options(me: usize, state: &GameState) -> Vec<Vec<ManaOption>> {
+    let remembered = RECENT_OPTIONS.with(|recent| {
+        recent
+            .borrow()
+            .iter()
+            .find(|(player, known, _)| *player == me && known == state)
+            .map(|(_, _, groups)| groups.clone())
+    });
+    if let Some(groups) = remembered {
+        return groups;
+    }
+    let groups = compute_options(me, state);
+    RECENT_OPTIONS.with(|recent| {
+        let mut recent = recent.borrow_mut();
+        if recent.len() == OPTIONS_MEMO {
+            recent.pop_front();
+        }
+        recent.push_back((me, state.clone(), groups.clone()));
+    });
+    groups
+}
+
+fn compute_options(me: usize, state: &GameState) -> Vec<Vec<ManaOption>> {
     let mut groups = Vec::new();
     let me_id = game::PlayerId::new(me as u32);
     for card in state.game.cards_in(game::Zone::Battlefield).to_vec() {
@@ -159,8 +200,9 @@ fn probe(
     selected: &[crate::engine::ObjectId],
 ) -> Option<ManaOption> {
     let id = state.legacy_object_id(card).ok()?;
+    // `next` is this probe's own copy, dropped if the activation fails.
     let mut next = state.clone();
-    next.activate(definition, ability, me, id, selected, &[], choice)
+    next.activate_on_scratch_copy(definition, ability, me, id, selected, &[], choice)
         .ok()?;
     let units = pool_gain(me, state, &next)?;
     if units.is_empty() {
@@ -169,15 +211,16 @@ fn probe(
     let life = state.players[me].life - next.players[me].life;
     let sacrificed = next.game.zone_of(card).ok()? != game::Zone::Battlefield;
     let triggers = next.stack.len().saturating_sub(state.stack.len()) as i32;
+    let sources = state.registered_sources();
     let creature = state
-        .characteristics_for(&state.registered_sources(), id)
+        .characteristics_for(&sources, id)
         .is_ok_and(|characteristics| characteristics.card_types.contains(&CardType::Creature));
     // Each tapped token creature counts like a tapped creature source.
     let tapped_creatures = selected
         .iter()
         .filter(|token| {
             state
-                .characteristics_for(&state.registered_sources(), **token)
+                .characteristics_for(&sources, **token)
                 .is_ok_and(|characteristics| {
                     characteristics.card_types.contains(&CardType::Creature)
                 })

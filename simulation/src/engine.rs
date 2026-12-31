@@ -4801,17 +4801,34 @@ impl GameState {
 
     /// The registered card whose current object has this legacy id, in any zone.
     fn registered_card_for(&self, id: ObjectId) -> Option<CardInstanceId> {
-        self.definitions
-            .keys()
-            .copied()
-            .find(|card| self.legacy_object_id(*card) == Ok(id))
+        // `legacy_object_id` is the game object id + 100_000 and game object ids are unique
+        // across cards, so the card with that object (if registered) is the only match: the
+        // same answer as scanning every registered card, without the scan.
+        let object = id.checked_sub(100_000)?;
+        self.game
+            .card_for_object(game::ObjectId::new(u64::from(object)))
+            .filter(|card| self.definitions.contains_key(card))
     }
 
     /// The registered card that is the battlefield permanent with this legacy id.
     fn registered_card_on_battlefield(&self, id: ObjectId) -> Option<CardInstanceId> {
-        self.registered_permanents
-            .iter()
-            .find_map(|(card, object)| (*object == id).then_some(*card))
+        // Registered ids are legacy object ids and object ids are never reused, so at most one
+        // registration has this id. Usually it is current (the card still has that object):
+        // find that card through the game's object index and confirm the registration; else
+        // (stale registration, unregistered id) scan as before. Same answer either way.
+        let candidate = id
+            .checked_sub(100_000)
+            .and_then(|object| {
+                self.game
+                    .card_for_object(game::ObjectId::new(u64::from(object)))
+            })
+            .filter(|card| self.registered_permanents.get(card) == Some(&id));
+        candidate
+            .or_else(|| {
+                self.registered_permanents
+                    .iter()
+                    .find_map(|(card, object)| (*object == id).then_some(*card))
+            })
             .filter(|card| self.game.zone_of(*card) == Ok(game::Zone::Battlefield))
     }
 
@@ -4932,16 +4949,22 @@ impl GameState {
 
     /// The planeswalker state-based action (CR 704.5i): every registered battlefield
     /// planeswalker with no loyalty counters is put into its owner's graveyard. Planeswalker-
-    /// ness is read from current characteristics.
+    /// ness is read from current characteristics: `characteristics_with_cda` starts from the
+    /// permanent's own card types and only ever adds Creature (layer 4 animations), so a
+    /// permanent is a planeswalker exactly when its own card types say so. Reading them
+    /// directly gives the same answer without computing every permanent's characteristics
+    /// after every transaction (quadratic in the battlefield: Baylen's Rabbit boards made
+    /// single goldfish games run for hours).
     pub(crate) fn planeswalker_state_based_actions(&mut self) -> Result<(), EngineError> {
-        let sources = self.registered_sources();
         let mut dead = Vec::new();
         for (card, id) in &self.registered_permanents {
             if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
                 continue;
             }
             if !self
-                .characteristics_for(&sources, *id)?
+                .permanents
+                .get(id)
+                .ok_or(EngineError::UnknownPermanent)?
                 .card_types
                 .contains(&CardType::Planeswalker)
             {
@@ -4951,7 +4974,6 @@ impl GameState {
                 dead.push((*card, *id));
             }
         }
-        drop(sources);
         for (card, id) in dead {
             let owner = self.game.card(card).map_err(EngineError::Game)?.owner;
             self.game
@@ -4960,6 +4982,57 @@ impl GameState {
             self.events.push(Event::PermanentPutIntoGraveyard(id));
         }
         self.sync_zone_counts()
+    }
+
+    /// `planeswalker_state_based_actions` right after a `sync_zone_counts`: when no
+    /// planeswalker dies and a second sync would change nothing, the sync is skipped.
+    ///
+    /// A sync of an already synced, unchanged state is a no-op: every registered card is on
+    /// the battlefield as its registered object (registration only happens in the sync, for
+    /// cards with definitions), so no departure, dies trigger or departed token is recorded;
+    /// gained-ability and face bookkeeping, zone counts, the dies watch and illegal
+    /// attachments were already settled; and each permanent is rebuilt from the same game
+    /// objects. The exception is a land-type grant (Yavimaya, Cradle of Growth): lands
+    /// rebuilt before a newly registered source missed its type in the first sync, so with
+    /// any registered card that has that effect the sync always runs.
+    pub(crate) fn planeswalker_state_based_actions_after_sync(
+        &mut self,
+    ) -> Result<(), EngineError> {
+        let land_type_grant = self.definitions.values().any(|definition| {
+            definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Static
+                    && ability
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::AllLandsHaveBasicLandType { .. }))
+            })
+        });
+        if land_type_grant || self.any_planeswalker_without_loyalty()? {
+            return self.planeswalker_state_based_actions();
+        }
+        Ok(())
+    }
+
+    /// Whether `planeswalker_state_based_actions` would put any planeswalker into a graveyard.
+    fn any_planeswalker_without_loyalty(&self) -> Result<bool, EngineError> {
+        for (card, id) in &self.registered_permanents {
+            if self.game.zone_of(*card) != Ok(game::Zone::Battlefield) {
+                continue;
+            }
+            if !self
+                .permanents
+                .get(id)
+                .ok_or(EngineError::UnknownPermanent)?
+                .card_types
+                .contains(&CardType::Planeswalker)
+            {
+                continue;
+            }
+            if self.counters_on(*card, CounterType::Loyalty)? == 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Remove loyalty counters for `amount` damage dealt to a registered planeswalker (CR
@@ -5421,8 +5494,24 @@ impl GameState {
     /// on the battlefield with their abilities (Yavimaya, Cradle of Growth), in source order.
     fn all_land_types(&self) -> Vec<Subtype> {
         let mut types = Vec::new();
-        for (source_id, definition) in self.registered_sources() {
-            if !self.permanents.contains_key(&source_id)
+        // `registered_sources` order without collecting it (this runs for every land at every
+        // sync).
+        for (card, source_id) in &self.registered_permanents {
+            let Some(definition) = self.definitions.get(card) else {
+                continue;
+            };
+            let source_id = *source_id;
+            // Only a source with the effect can add a type; the (pure) ability checks below
+            // are asked only of those (they scanned the battlefield for every source).
+            let grants = definition.abilities.iter().any(|ability| {
+                ability.kind == AbilityKind::Static
+                    && ability
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::AllLandsHaveBasicLandType { .. }))
+            });
+            if !grants
+                || !self.permanents.contains_key(&source_id)
                 || self.modifiers.source_abilities_removed
                 || self.modifiers.abilities_removed_from.contains(&source_id)
                 || self.registered_source_lost_abilities(source_id)
@@ -5795,6 +5884,32 @@ impl GameState {
         Ok(())
     }
 
+    /// `activate` on a state the caller throws away if it fails (a planner probe on its own
+    /// copy): the same result on success, but without `activate`'s transactional copy, so on
+    /// an error this state is left partly changed and must not be used again.
+    // Eight parameters: as `activate`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn activate_on_scratch_copy(
+        &mut self,
+        card: &CardDefinition,
+        ability_index: usize,
+        controller: PlayerId,
+        source_id: ObjectId,
+        selected: &[ObjectId],
+        targets: &[ObjectId],
+        mana_choice: Option<ColoredMana>,
+    ) -> Result<(), EngineError> {
+        self.activate_inner(
+            card,
+            ability_index,
+            controller,
+            source_id,
+            selected,
+            targets,
+            mana_choice,
+        )
+    }
+
     // Eight parameters: cost selection and targets are independent lists.
     #[allow(clippy::too_many_arguments)]
     fn activate_inner(
@@ -5970,7 +6085,7 @@ impl GameState {
             // A planeswalker whose loyalty cost removed its last counter is put into its
             // owner's graveyard before anyone gets priority (CR 704.5i); its ability stays on
             // the stack.
-            self.planeswalker_state_based_actions()?;
+            self.planeswalker_state_based_actions_after_sync()?;
             // A permanent sacrificed as a cost dies (CR 700.4).
             self.queue_dies_triggers()?;
         }
@@ -8511,6 +8626,16 @@ impl GameState {
         // Rabbit/Bat/Bird/Mouse anthems of this permanent's controller (Valley Questcaller).
         let mut tribal_boosts: Vec<(i32, i32)> = Vec::new();
         for (source_id, card) in sources {
+            // Only static abilities contribute below; a source without one (most tokens) is
+            // skipped before the battlefield lookup. Same result, much less work per call on
+            // token-heavy boards.
+            if !card
+                .abilities
+                .iter()
+                .any(|ability| ability.kind == AbilityKind::Static)
+            {
+                continue;
+            }
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
             };

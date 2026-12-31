@@ -14,6 +14,7 @@
 //! stopped with an error are never stored, so they are replayed (and fail again).
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -107,8 +108,9 @@ impl Checkpoint {
         )))
     }
 
-    /// Store a finished seed (written to a temporary file, then renamed: a run killed
-    /// mid-write leaves no partial seed file).
+    /// Store a finished seed (written to a temporary file, synced, then renamed: a run killed
+    /// mid-write, or a machine reset, leaves no partial seed file. Without the sync a VM reset
+    /// once left an empty `seed-7019.json` behind the rename, which no later run could parse).
     pub fn store(
         &self,
         result: &GoldfishResult,
@@ -122,8 +124,12 @@ impl Checkpoint {
             metrics: metrics.clone(),
             duration_ns: u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX),
         };
-        fs::write(&partial, serde_json::to_vec(&stored)?)
+        let mut file =
+            fs::File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
+        file.write_all(&serde_json::to_vec(&stored)?)
+            .and_then(|()| file.sync_all())
             .with_context(|| format!("write {}", partial.display()))?;
+        drop(file);
         fs::rename(&partial, &path).with_context(|| format!("rename to {}", path.display()))
     }
 }

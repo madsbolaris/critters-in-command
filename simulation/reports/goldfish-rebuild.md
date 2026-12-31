@@ -875,18 +875,61 @@ repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, B
 audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
 `4ad209ed` versus).
 
+## Slice 42b: Baylen's Rabbit boards made playable, result-preserving (Dec 31, 2026)
+
+After slice 42 the three Rabbit-runaway seeds (4540, 5381, 7729) still needed about an hour each
+on the slice-42 binary, and the VM was replaced twice before 7729 finished. Profiled with
+thread-local timers in a scratch copy: almost all time went to the mana solver's option probes
+(`mana::options` activates each mana ability on a copy of the state), each of which ran the
+planeswalker state-based check, which computed characteristics for every permanent, and each
+lookup scanned all card definitions linearly (`registered_card_for`: 158 million object-id
+lookups per 60 s on a board of several hundred Rabbits). Changes, all on hot paths, none in rules:
+
+- `game.rs`: `ObjectCardIndex`, a verified cache from object to card (rebuilt when stale, not
+  serialized, ignored by state equality), used by `card_for_object`; engine
+  `registered_card_for` and `registered_card_on_battlefield` use it (scan kept as fallback).
+- Planeswalker state-based check reads the permanent's printed card types (continuous effects
+  only add Creature here) and skips the second, idempotent sync after an activation;
+  `characteristics_with_cda` skips sources with no static ability before looking them up;
+  `all_land_types` checks the effect first and no longer builds a list.
+- Mana probes activate on the probe's own copy (`activate_on_scratch_copy`, no second clone) and
+  hoist the source list; `mana::options` remembers its last 8 answers per thread, keyed on the
+  full state (over half the calls on Rabbit boards repeat an unchanged state), so a remembered
+  answer is exactly the recomputed one.
+- Checkpoint store syncs the file before the rename: a VM reset had left an empty
+  `seed-7019.json` (renamed but never written), which would have made the 9,999 run fail to
+  parse. That seed was replayed on this slice (win on turn 10; 3 s).
+
+Measured (release builds, 1 thread): seed 5381 3,617 s on slice 42 → 84 s on the development
+build of this slice → 50 s on the committed build; seed 4540 1,778 s on the first half of this
+slice → 397 s; seed 7729 finished for the first time (1,755 s; win on turn 9). Identity (result
+and metrics per seed): development build vs the slice-41/42 checkpoints, Baylen seeds 1..200
+**200/200 identical** and Bello seeds 1..200 **200/200 identical**, seeds 5381 and 4540 identical
+to their earlier stored results; the committed build vs the development build, Baylen 1..200 and
+Bello 1..200 200/200 identical (hashes `fc92286f` / `b283b8d1` both), seed 5381 identical to slice
+42. Test: `card_for_object_follows_moves_tokens_and_an_unindexed_state`.
+
+Gates (slice 42b): fmt, clippy -D warnings, cargo test (887 passed, 0 failed, 1 ignored), adapter
+and repository Python suites, verify-phase1, compile-deck (Dumpster Dig identical, Baylen
+100/100), audit-decks (207 supported); old-runtime metrics hashes unchanged (`500161e1` goldfish,
+`4ad209ed` versus).
+
 ## 9,999-game runs on the verified engine (Dec 31, 2026)
 
 `cic-sim benchmark-planner ... --games 9999 --max-turns 40` (seeds 1..9,999; checkpointed;
-Bello on the slice-41 binary, Baylen on slice 41 plus 4 seeds on slice 42, which is
-result-identical, see above). The first 2,000 seeds of each are the 2,000-game runs above
-(paired check: identical).
+Bello on the slice-41 binary; Baylen on slice 41 plus 4 seeds on slice 42 plus 4540, 5381, 7019
+and 7729 on slice 42b, all result-identical, see above). The first 2,000 seeds of each are the
+2,000-game runs above (paired check: identical, 2,000/2,000 same win turn for both decks).
 
 | Run | Games | Mean | Median | p95 | Outcomes | Result hash | First KO mean / med / p95 | Second KO | Third KO (win) | Commander first cast | First lethal on board | Kept seven |
 |---|---:|---:|---:|---:|---|---|---|---|---|---:|---:|---:|
 | Bello, old runtime goldfish | 9,999 | 8.3644 | 8 | 10 | 9,999 wins | `817f89cc` | 6.6745 / 7 / 8 | 7.7477 / 8 / 10 | 8.3644 / 8 / 10 | 2.8687 | 7.6966 | 30.93% |
 | **Bello, planner (slice 41)** | 9,999 | **8.6087** | **8** | **11** | 9,998 wins, 1 empty library | `0ad66e84` | 6.7565 / 7 / 8 | 7.9493 / 8 / 10 | 8.6085 / 8 / 11 | 2.7794 | 7.8573 | 30.93% |
-| Baylen, planner (slices 41 + 42) | 9,999 | *in progress: 9,996 of 9,999 seeds stored (9138 done: win on turn 14); the three Rabbit-runaway seeds 4540 / 5381 / 7729 are still playing* | | | | | | | | | | |
+| **Baylen, planner (slices 41 + 42 + 42b)** | 9,999 | **10.0300** | **10** | **13** | 9,999 wins | `93e440ad` | 8.1079 / 8 / 11 | 9.3157 / 9 / 12 | 10.0300 / 10 / 13 | 3.6945 | 9.2285 | 57.19% |
+
+Baylen has no old-runtime baseline (the old runtime never played it); its 2,000-seed mean was
+10.0120, so 9,999 seeds move it by +0.018. No Baylen seed shows the zero-damage attack signature
+of P58 below (0 of 9,999).
 
 Bello paired per seed (win turn, planner − old runtime, 9,999 seeds): **+0.2441** turns
 (95% CI +0.229 to +0.260); 5,881 the same, 1,016 faster, 3,101 slower. The 2,000-seed figure was
