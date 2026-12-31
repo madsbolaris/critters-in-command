@@ -459,6 +459,10 @@ pub(super) struct Planner {
     pub(super) finale_casts: [u32; 2],
     /// Discover hits cast without paying their mana cost this game (`discover`).
     pub(super) discover_free_casts: u32,
+    /// Attackers that gained first strike or double strike between their declaration and
+    /// combat damage this game (P58: a declare-attackers trigger such as Cosmic Cube casting
+    /// Akroma's Memorial).
+    pub(super) first_strike_granted_in_combat: u32,
     /// X token makers cast this game and their summed X (`xtokens`).
     pub(super) x_token_casts: u32,
     pub(super) x_token_x_total: u32,
@@ -603,6 +607,7 @@ impl Planner {
             random_tutor: None,
             finale_casts: [0; 2],
             discover_free_casts: 0,
+            first_strike_granted_in_combat: 0,
             x_token_casts: 0,
             x_token_x_total: 0,
             chord_casts: 0,
@@ -2460,6 +2465,29 @@ impl Planner {
         };
         let blocked = |id: &engine::ObjectId| blocks.iter().any(|(attacker, _)| attacker == id);
         self.set_step(game::Phase::Combat, game::Step::CombatDamage)?;
+        // P58 (slice 43): whether there is a first-strike damage step follows the attackers'
+        // characteristics as combat damage begins (CR 510.4), not as they were declared: a
+        // declare-attackers trigger (Cosmic Cube casting Akroma's Memorial) can grant first
+        // strike to every attacker, which then deals its damage in the first-strike step.
+        // An attacker no longer on the battlefield keeps its flag (the engine refuses its
+        // damage in either step).
+        let mut assignment = assignment;
+        let sources = self.state.registered_sources();
+        for (id, _, first_strike) in &mut assignment {
+            if !self.state.permanents.contains_key(id) {
+                continue;
+            }
+            let characteristics = self
+                .state
+                .characteristics_for(&sources, *id)
+                .map_err(engine_error)?;
+            let now = characteristics.first_strike || characteristics.double_strike;
+            if now && !*first_strike {
+                self.first_strike_granted_in_combat += 1;
+            }
+            *first_strike = now;
+        }
+        drop(sources);
         let life_before: BTreeMap<usize, i32> = living
             .iter()
             .map(|opponent| (*opponent, self.state.players[*opponent].life))

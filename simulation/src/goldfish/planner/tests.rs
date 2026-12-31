@@ -1372,3 +1372,51 @@ fn combat_damage_is_simultaneous_when_bello_dies_blocked() {
     assert_ne!(state.game.zone_of(bello), Ok(game::Zone::Battlefield));
     assert_eq!(state.game.zone_of(wall), Ok(game::Zone::Battlefield));
 }
+
+/// Slice 43 (shortcut audit P58, Bello seed 8956): a declare-attackers trigger grants first
+/// strike to every attacker (Cosmic Cube casts Akroma's Memorial for free). The planner read
+/// first strike as the attackers were declared, skipped the first-strike damage step, and the
+/// regular step dealt nothing (CR 510.4). Damage now follows the attackers' characteristics
+/// as combat damage begins: every attack against the passive opponents deals damage.
+#[test]
+fn first_strike_granted_by_an_attack_trigger_deals_first_strike_damage() {
+    let cube = compiled_card("dumpster-dig.compile.json", "Cosmic Cube");
+    let memorial = compiled_card("dumpster-dig.compile.json", "Akroma's Memorial");
+    let mut deck = vanilla_deck();
+    // 7-power two-drops: the greatest attacking power reaches the Memorial's mana value.
+    for card in deck.iter_mut().skip(41) {
+        *card = creature(
+            "Giant",
+            vec![ManaSymbol::Generic(1), ManaSymbol::Green],
+            7,
+            false,
+        );
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(2).enumerate() {
+        *card = if index % 3 == 0 {
+            cube.clone()
+        } else {
+            memorial.clone()
+        };
+    }
+    let report = coverage::coverage(&deck, 0);
+    assert!(report.unsupported.is_empty(), "{report:#?}");
+    let mut granted_mid_combat = 0;
+    for seed in 1..=20 {
+        let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        planner.play(20).unwrap();
+        assert!(planner.over(), "seed {seed}");
+        for (turn, metrics) in planner.metrics.turns.iter().enumerate() {
+            assert!(
+                metrics.attackers == 0 || metrics.combat_damage > 0,
+                "seed {seed} turn {}: {metrics:?}",
+                turn + 1
+            );
+        }
+        granted_mid_combat += planner.first_strike_granted_in_combat;
+    }
+    assert!(
+        granted_mid_combat > 0,
+        "no attack trigger granted first strike"
+    );
+}
