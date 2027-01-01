@@ -136,7 +136,7 @@ impl Planner {
                 .state
                 .characteristics_for(&sources, *id)
                 .map_err(engine_error)?;
-            let attacker = !permanent.tapped && self.state.can_attack(*id).unwrap_or(false);
+            let attacker = self.state.can_attack_with(permanent, &characteristics);
             ranked.push((!attacker, -characteristics.power, *id));
         }
         drop(sources);

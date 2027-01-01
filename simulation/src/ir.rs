@@ -7817,18 +7817,22 @@ pub fn is_harvestrite_host_trigger(ability: &Ability) -> bool {
         && ability.activation_condition.is_none()
         && ability.cost == Cost::None
         && ability.targets == [creature_you_control_target()]
-        && ability.effects
-            == [
-                Effect::BoostTarget {
-                    power: 1,
-                    toughness: 0,
-                    duration: Duration::EndOfTurn,
-                },
-                Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
-                    times: 2,
-                    amount: 1,
-                },
-            ]
+        && is_harvestrite_host_effects(&ability.effects)
+}
+
+pub(crate) fn is_harvestrite_host_effects(effects: &[Effect]) -> bool {
+    effects
+        == [
+            Effect::BoostTarget {
+                power: 1,
+                toughness: 0,
+                duration: Duration::EndOfTurn,
+            },
+            Effect::DrawCardsIfAbilityResolvedTimesThisTurn {
+                times: 2,
+                amount: 1,
+            },
+        ]
 }
 
 /// Harvestrite Host: a nonlegendary {2}{W} 3/3 Rabbit Citizen creature whose only ability is

@@ -1000,6 +1000,43 @@ fn mole_module_and_trickery_flip_on_the_verified_engine() {
     );
 }
 
+#[test]
+fn host_storm_preserves_individual_resolutions_and_second_draw() {
+    let mut planner = Planner::new(&vanilla_deck(), 0, 1).unwrap();
+    planner.ranked_triggers = true;
+    let host = planner
+        .state
+        .register_card(
+            compiled_card("baylen.compile.json", "Harvestrite Host"),
+            ME,
+            game::Zone::Hand(player_id(ME)),
+        )
+        .unwrap();
+    planner.refresh_trigger_ranking().unwrap();
+    planner
+        .state
+        .enter_battlefield(host, ME, EntryChoice::FirstLegal, false)
+        .unwrap();
+    let trigger = planner.state.stack.last().unwrap().clone();
+    let before = planner.hand().len();
+    planner
+        .state
+        .stack
+        .resize(ACTION_LIMIT + 1, trigger.clone());
+    planner.resolve_stack().unwrap();
+    assert!(planner.state.stack.is_empty());
+    assert_eq!(planner.hand().len(), before + 1);
+    assert_eq!(
+        planner.state.ability_resolutions_this_turn[&trigger.source_id] as usize,
+        ACTION_LIMIT + 1
+    );
+    let stats = planner
+        .state
+        .characteristics_for(&planner.state.registered_sources(), trigger.source_id)
+        .unwrap();
+    assert_eq!(stats.power, 3 + ACTION_LIMIT as i32 + 1);
+}
+
 /// Slice 34 (Baylen): ranked trigger targets (Harvestrite Host, Caretaker's Talent), Warren
 /// Warleader's attack mode, Skullclamp kills, Class level-ups, Halo Fountain and For the
 /// Common Good on the verified engine.

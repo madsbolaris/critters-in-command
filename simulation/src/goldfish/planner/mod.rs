@@ -1905,6 +1905,28 @@ impl Planner {
             if self.over() {
                 return Ok(());
             }
+            let Some(top) = self.state.stack.last() else {
+                return Ok(());
+            };
+            // Host targets are already locked in. A +1/+0 and conditional draw cannot
+            // queue another targeted entry. Count a finite run as one planner step,
+            // retaining the usual pre-resolution ranking for its final object.
+            if !self.duel && crate::ir::is_harvestrite_host_effects(&top.effects) {
+                let mut remaining = self.state.stack.len();
+                while remaining > 1
+                    && self.state.stack.len() == remaining
+                    && crate::ir::is_harvestrite_host_effects(
+                        &self.state.stack[remaining - 2].effects,
+                    )
+                {
+                    self.state.resolve_top(None).map_err(engine_error)?;
+                    self.check_losses()?;
+                    if self.over() {
+                        return Ok(());
+                    }
+                    remaining -= 1;
+                }
+            }
             let Some(top) = self.state.stack.last().cloned() else {
                 return Ok(());
             };
@@ -2738,7 +2760,8 @@ impl Planner {
                 dead += 1;
             }
         }
-        let groups = mana::options(self.me, &self.state);
+        // A token-heavy board can have thousands of mana options but no spell to price.
+        let mut groups = None;
         let pool = mana::pool_units(self.me, &self.state);
         let mut unaffordable = 0u32;
         for card in self.cast_candidates(&self.state)? {
@@ -2749,7 +2772,8 @@ impl Planner {
             let payable = match cast_need(self.me, &self.state, card)? {
                 Some(need) => {
                     let spell = self.definition(card)?.clone();
-                    mana::solve(&groups, &pool, &need, Some(&spell)).is_some()
+                    let options = groups.get_or_insert_with(|| mana::options(self.me, &self.state));
+                    mana::solve(options, &pool, &need, Some(&spell)).is_some()
                 }
                 None => false,
             };

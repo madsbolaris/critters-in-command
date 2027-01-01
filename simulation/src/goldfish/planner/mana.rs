@@ -179,6 +179,17 @@ fn probe_ability(
     ability: usize,
     selected: &[crate::engine::ObjectId],
 ) -> Vec<ManaOption> {
+    // One failed tap check rules out every color before cloning a token-heavy board.
+    if definition.abilities[ability].cost == crate::ir::Cost::TapSource
+        && let Some(&id) = state.registered_permanents.get(&card)
+        && (state
+            .permanents
+            .get(&id)
+            .is_some_and(|source| source.tapped)
+            || state.check_tap_sickness(definition, id).is_err())
+    {
+        return Vec::new();
+    }
     if let Some(option) = probe(me, state, card, definition, ability, None, selected) {
         return vec![option];
     }

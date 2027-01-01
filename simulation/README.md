@@ -144,8 +144,8 @@ then exits unsuccessfully if any card remains unsupported.
 
 ### Goldfish PR reports
 
-For owner-authored PRs from this repository touching simulator inputs, the two
-decklists or reporting code, open **Checks → Goldfish → Summary**
+Goldfish runs on pushes to `main` and owner-authored PRs from this repository
+touching simulator inputs, the two decklists or reporting code. Open **Actions → Goldfish → Summary**
 to read the results or download the artifact. **Actions → Goldfish → Run workflow**
 also runs it manually. The personal macOS runner plays Bello and Baylen against
 passive opponents with the verified planner, seeds 1 through 9,999, capped at
@@ -169,8 +169,9 @@ compiler, compiled deck and planner arguments reuse the original measurements
 Baylen helpers participate in shared card coverage. Formatting the Python
 report again costs no games.
 
-The report compares against cached PR base measurements (the first parent
-for manual runs), including each available `*.base.json` in the artifact.
+The report compares against cached measurements for the PR base, the previous
+`main` tip on push, or the first parent for manual runs. It includes each
+available `*.base.json` in the artifact.
 Cargo's release dependency list identifies source and embedded data inputs
 for this lookup. Missing baselines are reported, never simulated separately.
 For local reuse, add `--cache /path/to/cache --base <commit>` to the command

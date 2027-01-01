@@ -5391,6 +5391,9 @@ impl GameState {
         let mut granted = Vec::new();
         let mut is_land = None;
         for (source_id, definition) in &sources {
+            if definition.abilities.is_empty() {
+                continue;
+            }
             let Some(source) = self.permanents.get(source_id) else {
                 continue;
             };
@@ -5977,18 +5980,8 @@ impl GameState {
         {
             return Err(EngineError::IllegalSelection);
         }
-        let source = &self.permanents[&source_id];
-        if cost_taps_source(&ability.cost) && source.summoning_sick {
-            // A registered source sees every registered continuous effect (e.g. "creatures
-            // you control have haste"); a legacy source sees only its own definition.
-            let characteristics = if self.registered_card_on_battlefield(source_id).is_some() {
-                self.characteristics_for(&self.registered_sources(), source_id)?
-            } else {
-                self.permanent_characteristics(card, source_id, source_id)?
-            };
-            if characteristics.card_types.contains(&CardType::Creature) && !characteristics.haste {
-                return Err(EngineError::IllegalSelection);
-            }
+        if cost_taps_source(&ability.cost) {
+            self.check_tap_sickness(card, source_id)?;
         }
         // Protection (CR 702.16b): a permanent can't be the target of abilities from a source
         // of a color it has protection from. The colors are captured before costs are paid
@@ -6200,6 +6193,29 @@ impl GameState {
         let controller = source.controller;
         self.events.push(Event::PermanentTapped(source_id));
         self.queue_source_triggers(card, TriggerEvent::PermanentTapped, controller, source_id)
+    }
+
+    pub(crate) fn check_tap_sickness(
+        &self,
+        card: &CardDefinition,
+        source_id: ObjectId,
+    ) -> Result<(), EngineError> {
+        let source = self
+            .permanents
+            .get(&source_id)
+            .ok_or(EngineError::UnknownPermanent)?;
+        if source.summoning_sick {
+            // Registered sources see all continuous effects, including granted haste.
+            let characteristics = if self.registered_card_on_battlefield(source_id).is_some() {
+                self.characteristics_for(&self.registered_sources(), source_id)?
+            } else {
+                self.permanent_characteristics(card, source_id, source_id)?
+            };
+            if characteristics.card_types.contains(&CardType::Creature) && !characteristics.haste {
+                return Err(EngineError::IllegalSelection);
+            }
+        }
+        Ok(())
     }
 
     fn validate_cost_payment(
@@ -8972,10 +8988,18 @@ impl GameState {
             .get(&permanent_id)
             .ok_or(EngineError::UnknownPermanent)?;
         let characteristics = self.characteristics_for(&self.registered_sources(), permanent_id)?;
-        Ok(permanent.controller == self.active_player
+        Ok(self.can_attack_with(permanent, &characteristics))
+    }
+
+    pub(crate) fn can_attack_with(
+        &self,
+        permanent: &Permanent,
+        characteristics: &PermanentCharacteristics,
+    ) -> bool {
+        permanent.controller == self.active_player
             && !permanent.tapped
             && characteristics.card_types.contains(&CardType::Creature)
-            && (!permanent.summoning_sick || characteristics.haste))
+            && (!permanent.summoning_sick || characteristics.haste)
     }
 
     /// Check a proposed creature block, not attack declaration or combat assignment.
