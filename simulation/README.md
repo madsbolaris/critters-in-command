@@ -142,6 +142,27 @@ sources must also be clean and at the pinned commit.
 The compile command writes its diagnostic report even for an incomplete deck,
 then exits unsuccessfully if any card remains unsupported.
 
+### Goldfish PR reports
+
+For owner-authored PRs from this repository, open **Checks → Goldfish → Summary**
+to read the results or download the artifact. **Actions → Goldfish → Run workflow**
+also runs it manually. The personal macOS runner plays Bello and Baylen against
+passive opponents with the verified planner, seeds 1 through 9,999, capped at
+40 own turns. The report uses the checked-out revision's compiled decks and
+rejects stale decklists. Regenerate changed decks with `compile-deck` above.
+
+The artifact contains `report.md` and the complete `benchmark-planner` outputs
+`dumpster-dig.json` and `baylen.json`, including histograms, by-turn rates,
+cards held by policy, timings and result hashes. To reproduce from the repo
+root with a new output directory:
+
+```bash
+(cd simulation && cargo build --release --locked)
+python3 scripts/goldfish_report.py goldfish-results --games 9999
+```
+
+### Goldfish performance gate
+
 Run the deterministic goldfish performance gate only after every card compiled:
 
 ```bash
