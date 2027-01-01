@@ -8,26 +8,40 @@ import unittest
 from unittest.mock import patch
 
 from scripts import oracle_matrix as matrix
+from scripts import strategy_report as strategy
 
 
 class OracleMatrixTests(unittest.TestCase):
     def test_report_matches_each_live_and_compiled_deck(self):
-        text = matrix.REPORT.read_text()
-        matrix.check_log()
-        for title, name in (("Bello", "dumpster-dig"), ("Baylen", "baylen")):
+        cards = [json.loads(line) for line in strategy.CARDS.read_text().splitlines()]
+        for deck, name in (("bello", "dumpster-dig"), ("baylen", "baylen")):
             compiled = Path(f"simulation/reports/{name}.compile.json")
             matrix.check_deck(matrix.DECKS[name], compiled)
             quantities = Counter()
             for card in json.loads(compiled.read_text())["cards"]:
                 quantities[card["name"]] += card["quantity"]
-            section = text.split(f"\n## {title}\n")[1].split("\n## ")[0]
-            actual = []
-            for line in section.splitlines():
-                if line.startswith("| ") and line[2].isdigit():
-                    qty, card, play, status, evidence = (cell.strip() for cell in line.split("|")[1:-1])
-                    self.assertTrue(play and status and evidence, card)
-                    actual.append((card, int(qty)))
+            actual = [(c["name"], c["quantity"]) for c in cards if c["deck"] == deck]
             self.assertCountEqual(actual, quantities.items())
+        for card in cards:
+            self.assertTrue(card["strategy"] and card["implementation"], card["name"])
+            self.assertIn(card["scope"], ("group", "card", "none"))
+            self.assertEqual(bool(card["sources"]), card["scope"] != "none")
+        for page, rendered in strategy.pages():
+            self.assertEqual(page.read_text(), rendered, "Run python3 scripts/strategy_report.py")
+
+    def test_published_history_is_readable(self):
+        studies = [json.loads(line) for line in (strategy.ROOT / "studies.jsonl").read_text().splitlines()]
+        ids = {study["id"] for study in studies}
+        self.assertEqual(len(ids), len(studies))
+        for study in studies:
+            if "subset_of" in study:
+                self.assertIn(study["subset_of"], ids)
+        matrix.check_log()
+        with matrix.RUNS.open() as log:
+            for line in log:
+                record = json.loads(line)
+                self.assertIsInstance(record["metrics"], dict)
+                self.assertTrue(record["params"]["seeds"] > 0 and record["recipe"])
 
     def test_preview_only_and_distinct_combinations(self):
         output = StringIO()
@@ -54,12 +68,21 @@ class OracleMatrixTests(unittest.TestCase):
             with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 matrix.parse_args(flags.split())
 
-    def test_no_evidence_for_empty_or_census_only_runs(self):
+    def test_append_preserves_empty_and_census_results_and_rejects_truncated_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "result.jsonl"
             path.touch()
-            self.assertEqual(matrix.observed("gap", path, {"salts": 4}), "No matching decisions")
-            path.write_text('{"kind":"cast","options":[[0,"cast",[]],[1,"hold",[]]]}\n')
-            self.assertIn("Census only", matrix.observed("gap", path, {"salts": 0}))
-            with patch.object(matrix, "REPORT", path), self.assertRaises(ValueError):
-                matrix.check_log()
+            log = Path(tmp) / "runs.jsonl"
+            log.touch()
+            with patch.object(matrix, "RUNS", log):
+                matrix.record_run("gap", {"salts": 4}, 1, "rev", "gap", path)
+                path.write_text('{"kind":"cast","options":[[0,"cast",[]],[1,"hold",[]]]}\n')
+                matrix.record_run("gap", {"salts": 0}, 1, "rev", "gap --salts 0", path)
+                empty, census = map(json.loads, log.read_text().splitlines())
+                self.assertEqual(empty["metrics"]["rows"], 0)
+                self.assertEqual((census["method"], census["metrics"]),
+                                 ("census", {"rows": 1, "by_kind": {"cast": 1}, "options": 2}))
+                log.write_text('{"partial":')
+                with self.assertRaises(ValueError):
+                    matrix.record_run("gap", {"salts": 4}, 1, "rev", "gap", path)
+                self.assertEqual(log.read_text(), '{"partial":')

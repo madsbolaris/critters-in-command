@@ -144,9 +144,9 @@ then exits unsuccessfully if any card remains unsupported.
 
 ### Strategy and oracle experiments
 
-The [strategy and oracle report](reports/strategy-oracle.md) lists each Bello and
-Baylen card, planner gaps, historical experiments and a run log. From the repo
-root, preview a matrix, then add `--run` to execute and record it:
+The [strategy index](reports/strategy-oracle.md) links to [Bello](reports/oracle/bello.md),
+[Baylen](reports/oracle/baylen.md) and the [JSONL query guide](reports/oracle/README.md).
+From the repo root, preview a matrix, then add `--run` to execute and record it:
 
 ```sh
 python3 scripts/oracle_matrix.py gap --kinds land,cast --salts 4,12

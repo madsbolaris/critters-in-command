@@ -1,0 +1,30 @@
+{"deck":"bello","test":"line","id":"pilot","first":1,"seeds":200,"blocks":4,"params":{"depth":4,"beam":8,"budget":3000,"salts":16,"threads":1,"kinds":["mulligan","bottom","land","cast","search","discard","gate"]},"metrics":{"policy_mean":9.03,"oracle_mean":7.655},"note":"Full foresight, complete first deviations then bounded beam. No 2k or 10k sweep."}
+{"deck":"bello","test":"mulligan","id":"opening","first":100001,"seeds":2000,"params":{"steps":[0,1],"salts":24},"note":"Initial seven and free redraw before model fix."}
+{"deck":"bello","test":"mulligan","id":"bottoms","first":100001,"seeds":1000,"params":{"steps":[2],"salts":16,"bottoms":1},"metrics":{"rows":891}}
+{"deck":"bello","test":"mulligan","id":"continuation","first":100001,"seeds":2000,"params":{"steps":[2,3,4,5],"salts":0,"bottoms":0},"note":"Known-order continuation only."}
+{"deck":"bello","test":"mulligan","id":"retest","first":300001,"seeds":400,"params":{"steps":[0,1,2],"salts":12,"bottoms":1},"note":"Post-fix keep and bottom audit."}
+{"deck":"bello","test":"gap","id":"gap1","first":400001,"seeds":150,"params":{"per_kind":2,"max_options":6,"salts":12},"note":"Early cast hook missed options before payment."}
+{"deck":"bello","test":"gap","id":"gap2","first":500001,"seeds":200,"params":{"per_kind":2,"max_options":6,"salts":12},"note":"Early cast hook missed options before payment."}
+{"deck":"bello","test":"gap","id":"fixed-cast-1","first":600001,"seeds":300,"params":{"kinds":["cast"],"per_kind":4},"note":"Cast hook moved before tapping mana."}
+{"deck":"bello","test":"gap","id":"fixed-cast-2","first":700001,"seeds":null,"params":{"kinds":["cast"]},"note":"2,399 decisions pooled with fixed-cast-1; four engines promoted."}
+{"deck":"bello","test":"gap","id":"gap3","first":800001,"seeds":200,"params":{"salts":12},"note":"Gap stratified by turn."}
+{"deck":"bello","test":"gap","id":"gap3-census","first":900001,"seeds":300,"params":{"salts":0,"per_kind":1000}}
+{"deck":"bello","test":"gap","id":"expanded","first":910001,"seeds":400,"params":{"kinds":["force","target","free-cast","finale-x","timing","payment"],"per_kind":3,"max_options":6,"salts":12},"note":"Portal, Cube, discover, equip, fetch and payment alternatives."}
+{"deck":"bello","test":"gap","id":"versus","first":930001,"seeds":300,"params":{"mode":"versus","per_kind":1000,"salts":0},"metrics":{"multi_option_blocks":0}}
+{"deck":"bello","test":"gap","id":"r6-census","first":960001,"seeds":300,"params":{"salts":0}}
+{"deck":"bello","test":"gap","id":"etali-cast","first":961001,"seeds":null,"params":{"kinds":["cast"]},"note":"2,697 cast decisions pooled with 962001; Etali priority."}
+{"deck":"bello","test":"gap","id":"r8-all","first":962001,"seeds":300,"params":{"kinds":["all"],"per_kind":3,"salts":12},"metrics":{"rows":7741}}
+{"deck":"bello","test":"gap","id":"module","first":980001,"seeds":null,"params":{"kinds":["cast"]},"note":"Mole Module first within the engine tier."}
+{"deck":"bello","test":"gap","id":"pairs","first":1010001,"seeds":null,"params":{"kinds":["cast"]},"metrics":{"rows":2387},"note":"Fixed-pair cast order screen."}
+{"deck":"bello","test":"gap","id":"r10-census","first":1300001,"seeds":300,"params":{"salts":0}}
+{"deck":"bello","test":"gap","id":"r10-cast","first":1310001,"seeds":400,"params":{"kinds":["cast"],"per_kind":6,"salts":12},"metrics":{"rows":2386},"note":"Ring before Bello variants rejected."}
+{"deck":"bello","test":"gap","id":"r5-census","first":3000001,"seeds":300,"params":{"salts":0},"metrics":{"rows":13107}}
+{"deck":"bello","test":"gap","id":"r5-all","first":3010001,"seeds":300,"params":{"kinds":["all"],"per_kind":3,"salts":12},"metrics":{"rows":7542}}
+{"deck":"bello","test":"gap","id":"r5-cast","first":3020001,"seeds":300,"params":{"kinds":["cast"],"per_kind":6,"salts":12},"metrics":{"rows":1789}}
+{"deck":"baylen","test":"tokens","id":"broken-pump","first":1,"seeds":400,"params":{"arms":["baseline","df3","df6","dempty","dr2","dr4","datt","dpost","mp0","mp20","nomana","cattdf3","cattdf6"]},"note":"Pump broken. Early draws at 3/6, empty hand, reserve 2/4, attackers, postcombat, mana penalty 0/20/off, catt with early draw 3/6. Some switches retired."}
+{"deck":"baylen","test":"tokens","id":"working-pump","first":1,"seeds":400,"params":{"draw":["spare","attackers"],"pump":["always","never","lethal"],"mana":["normal"]},"note":"Full product of six arms."}
+{"deck":"baylen","test":"tokens","id":"finalists","first":401,"seeds":2000,"params":{"arms":["p24","datt","catt"]}}
+{"deck":"baylen","test":"tokens","id":"guard-screen","first":1,"seeds":400,"params":{"arms":["catt","guarded"]}}
+{"deck":"baylen","test":"tokens","id":"guard-retest","first":401,"seeds":2000,"params":{"arms":["catt","guarded"]}}
+{"deck":"baylen","test":"tokens","id":"confirmation","first":1,"seeds":9999,"params":{"arms":["slice43","catt","guarded"]},"metrics":{"slice43_missing":[7729],"guard_vs_catt_turns":-0.020},"note":"Original comparisons before P59 was fixed in f1e8683."}
+{"deck":"baylen","test":"tokens","id":"holdout","subset_of":"confirmation","first":2401,"seeds":7599,"params":{"arms":["slice43","catt","guarded"]},"metrics":{"guard_vs_catt_turns":-0.020},"note":"Untouched subset, not additional runs."}

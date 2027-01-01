@@ -18,7 +18,7 @@ else:
     from goldfish_report import DECKS, PLANNER, check_deck
 
 
-REPORT = Path("simulation/reports/strategy-oracle.md")
+RUNS = Path("simulation/reports/oracle/runs.jsonl")
 KINDS = ("mulligan bottom land cast search discard gate tutor attack-target color "
          "force target free-cast finale-x timing payment block").split()
 COMMANDS = {"line": "oracle-goldfish", "gap": "oracle-gap",
@@ -48,6 +48,7 @@ def parse_args(argv=None):
         deck = "Baylen policy comparison" if test == "tokens" else "Bello legacy oracle"
         sub = tests.add_parser(test, help=f"{deck}: {command}", description=__doc__)
         sub.add_argument("--run", action="store_true", help="execute instead of previewing")
+        sub.add_argument("--smoke", action="store_true", help="label runs as smoke tests for filtering")
         sub.add_argument("--first", **axis(1))
         sub.add_argument("--seeds", **axis(1))
         sub.add_argument("--threads", type=int, default=4)
@@ -124,41 +125,58 @@ def observed(test, path, arm):
         data = json.loads(path.read_text())
         if data["games"] != arm["seeds"] or data.get("failed_seeds"):
             raise ValueError(f"Incomplete policy run: {path}")
-        return f"{data['games']} games, {data['outcome_counts']['opponents_defeated']} wins, mean turns {data['mean_own_turns']:.4f}"
-    counts = Counter()
+        return {"games": data["games"], "wins": data["outcome_counts"]["opponents_defeated"],
+                "mean_own_turns": data["mean_own_turns"]}
+    counts = Counter(rows=0)
+    breakdown = Counter()
     with path.open() as rows:
         for line in rows:
             row = json.loads(line)
             counts["rows"] += 1
             if test == "gap":
-                counts[row["kind"]] += 1
+                breakdown[row["kind"]] += 1
                 counts["options"] += len(row["options"])
             elif test == "mulligan":
-                counts["keep choices"] += len(row["keep"])
+                counts["keep_choices"] += len(row["keep"])
                 counts["forced"] += int(row["forced"])
             else:
-                counts["total turns saved"] += row["gain"]
-                counts[f"depth {row['depth_reached']} reached"] += 1
+                counts["total_turns_saved"] += row["gain"]
+                breakdown[str(row["depth_reached"])] += 1
                 counts["evaluations"] += row["evaluations"]
-                counts["budget exhausted"] += int(row["budget_exhausted"])
-                counts["depth 1 complete"] += int(row["depth1_complete"])
+                counts["budget_exhausted"] += int(row["budget_exhausted"])
+                counts["depth1_complete"] += int(row["depth1_complete"])
     if test == "line" and counts["rows"] != arm["seeds"]:
         raise ValueError(f"Incomplete search: {path}")
-    if not counts:
-        return "No matching decisions"
-    summary = ", ".join(f"{k}: {v}" for k, v in counts.items())
-    if not arm["salts"]:
-        return ("Census only: " if test == "gap" else "Known order only: ") + summary
-    return summary
+    if test == "gap":
+        return {**counts, "by_kind": dict(breakdown)}
+    if test == "line":
+        return {**counts, "by_depth": dict(breakdown)}
+    return dict(counts)
 
 
 def check_log():
-    text = REPORT.read_text()
-    header = "| Revision | Recipe | Observed coverage | Local output |\n|---|---|---|---|\n"
-    _, found, rows = text.rpartition(header)
-    if not found or not text.endswith("\n") or any(
-            not row.startswith("| `") or row.count("|") != 5 for row in rows.splitlines()):
-        raise ValueError(f"Expected run log at end of {REPORT}")
+    # Never join a new record to an interrupted write. Avoid reading the entire history.
+    with RUNS.open("rb") as log:
+        if log.seek(0, os.SEEK_END):
+            log.seek(-1, os.SEEK_END)
+            if log.read(1) != b"\n":
+                raise ValueError(f"Unterminated record in {RUNS}")
+
+
+def record_run(test, arm, threads, revision, recipe, path, *, smoke=False):
+    metrics = observed(test, path, arm)
+    method = {"line": "beam", "gap": "gap", "mulligan": "mulligan", "tokens": "policy"}[test]
+    if arm.get("salts") == 0:
+        method = "census" if test == "gap" else "known_order"
+    record = {
+        "deck": "baylen" if test == "tokens" else "bello", "test": test, "method": method,
+        "smoke": smoke, "revision": revision, "params": {**arm, "threads": threads},
+        "metrics": metrics, "recipe": recipe, "output": f"{path.parent.name}/{path.name}",
+    }
+    check_log()
+    with RUNS.open("a") as log:
+        log.write(json.dumps(record, allow_nan=False) + "\n")
+    return metrics
 
 
 def main():
@@ -173,7 +191,7 @@ def main():
         subprocess.run(["cargo", "build", "--locked", "--release"], cwd="simulation", check=True)
         revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain", "--", "simulation", "scripts",
-                                    f":(exclude){REPORT}"]):
+                                    f":(exclude){RUNS}"]):
             revision += "+dirty"
         directory = Path("simulation/target/oracle") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         directory.mkdir(parents=True)
@@ -201,11 +219,8 @@ def main():
                 subprocess.run(cmd, env=env, stdout=output, check=True)
         else:
             subprocess.run(cmd, env=env, check=True)
-        summary = observed(args.test, path, arm)
-        print(summary, flush=True)
-        check_log()
-        with REPORT.open("a") as report:
-            report.write(f"| `{revision}` | `{recipe}` | {summary} | `{directory.name}/{path.name}` |\n")
+        metrics = record_run(args.test, arm, args.threads, revision, recipe, path, smoke=args.smoke)
+        print(json.dumps(metrics), flush=True)
 
 
 if __name__ == "__main__":
