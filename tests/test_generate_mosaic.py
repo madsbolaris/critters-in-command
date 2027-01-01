@@ -82,10 +82,10 @@ class MosaicSortTests(unittest.TestCase):
             [
                 "Commander",
                 "Borderless Creature",
-                "Showcase Creature",
                 "Extended Art",
                 "Borderless Land",
                 "Full Art Land",
+                "Showcase Creature",
                 "Normal Creature",
                 "Old Sorcery",
                 "Old Land",
@@ -94,11 +94,24 @@ class MosaicSortTests(unittest.TestCase):
             ],
         )
 
+    def test_baylen_framed_showcase_uses_normal_order_unless_featured(self):
+        effects = ["showcase", "inverted"]
+        entries = [
+            entry("Cabaretti Charm", frame_effects=effects, colors=["R", "G", "W"], type_line="Instant"),
+            entry("White Spell", colors=["W"]),
+            entry("Craterhoof Behemoth", frame_effects=effects, colors=["G"]),
+        ]
+        pinned = ["Craterhoof Behemoth"]
+        generate_mosaic.validate_pinned(entries, pinned, "baylen")
+        entries.sort(key=generate_mosaic.make_sort_key([], pinned))
+        self.assertEqual([item["name"] for item in entries],
+                         ["Craterhoof Behemoth", "White Spell", "Cabaretti Charm"])
+
     def test_pinned_order_must_cover_every_first_bucket_card(self):
         entries = [
             entry("Commander", commander=True),
             entry("Featured One", border="borderless"),
-            entry("Featured Two", frame_effects=["showcase"]),
+            entry("Featured Two", frame_effects=["extendedart"]),
             entry("Normal"),
         ]
         generate_mosaic.validate_pinned(

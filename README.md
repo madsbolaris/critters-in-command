@@ -87,10 +87,10 @@ lumra = "Unbearably Alone"
 baylen = "https://deckcheck.co/app/decklist/PUBLIC_ID"
 ```
 
-`[mosaic_order]` gives the exact order of every non-commander visually
-borderless treatment at the beginning of each deck mosaic. Generation fails if
-a first-bucket card is missing from that list or a configured card no longer
-uses a qualifying treatment.
+`[mosaic_order]` lists featured cards in order after the commander. Include
+every borderless, full-art and extended-art printing. Framed showcase cards
+sort with regular cards unless explicitly listed. Generation fails if a
+required card is missing or a listed card no longer qualifies.
 
 `[image_language]` optionally overrides the language used for a selected
 printing's mosaic image, for example `"set/collector" = "ja"`. Language-specific

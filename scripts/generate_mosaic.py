@@ -121,12 +121,13 @@ def color_group_rank(card) -> int:
     return color_rank(card_colors(card))
 
 
-def style_bucket(card) -> int:
+def style_bucket(card, *, pinned: bool = False) -> int:
     """Sort visually borderless treatments first, old frames late, and white borders last."""
     border_color = card.get("border_color", "black")
     frame_effects = set(card.get("frame_effects") or [])
     if (border_color == "borderless" or card.get("full_art")
-            or frame_effects & {"showcase", "extendedart"}):
+            or "extendedart" in frame_effects
+            or (pinned and "showcase" in frame_effects)):
         return 0
     if border_color == "white":
         return 3
@@ -221,16 +222,16 @@ def make_sort_key(end_of_color_names, pinned_names=()):
         if entry["is_commander"]:
             return (0,)
 
-        border_bucket = style_bucket(card)
-
         name = card["name"].lower()
         # Match pins on either the resolved card name or the decklist name, so
         # double-faced cards (e.g. "Search for Azcanta") can be pinned by their
         # front-face name rather than the full "Front // Back" name.
         entry_name = entry["name"].lower()
-        if name in pin_index or entry_name in pin_index:
+        pin = pin_index.get(name, pin_index.get(entry_name))
+        border_bucket = style_bucket(card, pinned=pin is not None)
+        if pin is not None:
             # Pinned cards sit right after the commander, in listed order.
-            return (border_bucket, 0, pin_index.get(name, pin_index.get(entry_name)))
+            return (border_bucket, 0, pin)
 
         if entry.get("is_attraction"):
             # The Attraction deck forms a trailing band at the very end.
@@ -522,7 +523,8 @@ def validate_pinned(entries: list, pinned_names: list[str], slug: str) -> None:
     actual = {
         entry["name"].casefold(): entry["name"]
         for entry in entries
-        if not entry["is_commander"] and style_bucket(entry["card"]) == 0
+        if not entry["is_commander"]
+        and style_bucket(entry["card"], pinned=entry["name"].casefold() in configured) == 0
     }
     missing = [actual[name] for name in actual.keys() - set(configured)]
     unknown = [name for name in pinned_names if name.casefold() not in actual]
