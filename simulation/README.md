@@ -144,12 +144,28 @@ then exits unsuccessfully if any card remains unsupported.
 
 ### Goldfish PR reports
 
-For owner-authored PRs from this repository, open **Checks → Goldfish → Summary**
+For owner-authored PRs from this repository touching simulator inputs, the two
+decklists or reporting code, open **Checks → Goldfish → Summary**
 to read the results or download the artifact. **Actions → Goldfish → Run workflow**
 also runs it manually. The personal macOS runner plays Bello and Baylen against
 passive opponents with the verified planner, seeds 1 through 9,999, capped at
 40 own turns. The report uses the checked-out revision's compiled decks and
 rejects stale decklists. Regenerate changed decks with `compile-deck` above.
+
+The runner caches each deck independently under
+`~/Library/Caches/critters-in-command/goldfish`. Identical release executable,
+compiler, compiled deck and planner arguments reuse the original measurements
+(including timings). The planner runs with default policies and no inherited
+`CIC_*` overrides. A changed executable invalidates both decks: even the
+Baylen helpers participate in shared card coverage. Formatting the Python
+report again costs no games.
+
+The report compares against cached PR base measurements (the first parent
+for manual runs), including each available `*.base.json` in the artifact.
+Cargo's release dependency list identifies source and embedded data inputs
+for this lookup. Missing baselines are reported, never simulated separately.
+For local reuse, add `--cache /path/to/cache --base <commit>` to the command
+below after a clean build and checkout. Omit both for a fresh measurement.
 
 The artifact contains `report.md` and the complete `benchmark-planner` outputs
 `dumpster-dig.json` and `baylen.json`, including histograms, by-turn rates,

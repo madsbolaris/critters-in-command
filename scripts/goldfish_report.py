@@ -2,15 +2,109 @@
 """Run both verified planner decks and package the original JSON with a Markdown report."""
 
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
+import tempfile
 
 
 DECKS = {
     "dumpster-dig": Path("decks/Dumpster Diving/Dumpster Dig/decklist.txt"),
     "baylen": Path("decks/Somebunny Is Having a Party/Somebunny Brought the Whole Warren/decklist.txt"),
 }
+PLANNER = Path("simulation/target/release/cic-sim")
+MAX_TURNS = 40
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def cache_key(inputs):
+    return digest(json.dumps(inputs, sort_keys=True).encode())
+
+
+def save(path, data):
+    # A superseded Actions run can be cancelled between decks.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(data)
+    Path(tmp.name).replace(path)
+
+
+def build_inputs():
+    # Cargo's dep-info includes Rust modules and include_str!/include_bytes! data.
+    dependencies = PLANNER.with_suffix(".d").read_text().split(": ", 1)[1]
+    return [Path(p).resolve().relative_to(Path.cwd()) for p in shlex.split(dependencies)]
+
+
+def source_key(revision, compiled, decklist, settings):
+    # Index measurements by source tree too: the PR base need not be built
+    # again, and a squash merge can have a different SHA from the PR checkout.
+    tree = subprocess.check_output([
+        "git", "ls-tree", "-r", "-z", revision, "--", ".cargo", *build_inputs(),
+        "simulation/Cargo.toml", "simulation/Cargo.lock", "simulation/rust-toolchain.toml",
+        "simulation/.cargo", "simulation/build.rs", compiled, decklist,
+    ])
+    return cache_key([digest(tree), settings])
+
+
+def planner_command(compiled, commander, settings):
+    return [str(PLANNER), "benchmark-planner", str(compiled), "--commander", commander,
+            "--games", str(settings["games"]), "--max-turns", str(settings["max_turns"])]
+
+
+def measurement_key(binary, compiled, commander, settings):
+    # Formatting doesn't change the parsed deck. Preserve the order of its cards.
+    deck = json.loads(compiled.read_bytes())
+    return cache_key([binary, deck, planner_command(compiled, commander, settings), settings])
+
+
+def measure(cache, binary, compiled, commander, settings):
+    key = measurement_key(binary, compiled, commander, settings)
+    path = cache / f"{key}.json" if cache else None
+    if path and path.exists():
+        print(f"Cache hit: {commander} ({key})", flush=True)
+        raw = path.read_bytes()
+        status = "cached"
+    else:
+        print(f"Simulating {commander} ({key})", flush=True)
+        # Fix the default policy and seed range; never inherit local A/B or checkpoint settings.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CIC_")}
+        raw = subprocess.check_output(planner_command(compiled, commander, settings), env=env)
+        status = "simulated"
+    result = json.loads(raw)
+    if (result["games"] != settings["games"] or result["max_turns"] != settings["max_turns"]
+            or sum(result["outcome_counts"].values()) != settings["games"]):
+        raise ValueError(f"Incomplete planner output for {commander}")
+    if path and status == "simulated":
+        save(path, raw)
+    return raw, status
+
+
+def comparison(result, baseline):
+    if baseline is None:
+        return "No cached measurements for this base. No extra games were run."
+    def turn(run, event, stat):
+        distribution = run["deck_metrics"][event]
+        return distribution[stat] if distribution["histogram"] else None
+
+    lines = ["| Metric | Base | Current | Change |", "|---|---:|---:|---:|"]
+    for label, value in [
+        ("Wins", lambda r: r["outcome_counts"]["opponents_defeated"]),
+        ("Mean first knockout", lambda r: turn(r, "first_knockout_turn", "mean")),
+        ("Mean win turn", lambda r: turn(r, "third_knockout_turn", "mean")),
+        ("Median win turn", lambda r: turn(r, "third_knockout_turn", "median")),
+        ("p95 win turn", lambda r: turn(r, "third_knockout_turn", "p95")),
+        ("Mean mulligans", lambda r: r["deck_metrics"]["mean_mulligans"]),
+    ]:
+        before, after = value(baseline), value(result)
+        values = ["-" if v is None else f"{v:.4f}" for v in (before, after)]
+        delta = "-" if None in (before, after) else f"{after - before:+.4f}"
+        lines.append(f"| {label} | {values[0]} | {values[1]} | {delta} |")
+    return "\n".join(lines)
 
 
 def check_deck(decklist, compiled):
@@ -88,25 +182,44 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--games", required=True, type=int)
+    parser.add_argument("--cache", type=Path)
+    parser.add_argument("--base", help="PR base commit available in the local checkout")
     args = parser.parse_args()
     decks = {}
     for name, decklist in DECKS.items():
         compiled = Path(f"simulation/reports/{name}.compile.json")
         decks[name] = compiled, check_deck(decklist, compiled)
 
+    if args.base and not args.cache:
+        parser.error("--base requires --cache")
     args.output.mkdir()
+    if args.cache:
+        args.cache.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    binary = digest(PLANNER.read_bytes())
+    settings = {"games": args.games, "max_turns": MAX_TURNS, "first_seed": 1,
+                "rustc": subprocess.check_output(["rustc", "-Vv"], cwd="simulation", text=True)}
     sections = [f"# Verified goldfish · {args.games:,} games per deck\n\n"
-                f"Commit `{revision}` · seeds 1 through {args.games:,} · 40 own turns maximum."]
+                f"Commit `{revision}` · seeds 1 through {args.games:,} · {MAX_TURNS} own turns maximum."]
+    if args.base:
+        sections.append(f"Compared with `{args.base}`. Negative turn changes mean earlier events.")
     for name, (compiled, commander) in decks.items():
-        print(f"Playing {commander}", flush=True)
-        path = args.output / f"{name}.json"
-        with path.open("w") as output:
-            subprocess.run([
-                "simulation/target/release/cic-sim", "benchmark-planner", compiled,
-                "--commander", commander, "--games", str(args.games), "--max-turns", "40",
-            ], stdout=output, check=True)
-        sections.append(render(commander, json.loads(path.read_text())))
+        raw, status = measure(args.cache, binary, compiled, commander, settings)
+        result = json.loads(raw)
+        (args.output / f"{name}.json").write_bytes(raw)
+        report = render(f"{commander} ({status})", result)
+        if args.base:
+            index = args.cache / source_key(args.base, compiled, DECKS[name], settings)
+            baseline = None
+            if index.exists():
+                base_raw = index.read_bytes()
+                baseline = json.loads(base_raw)
+                (args.output / f"{name}.base.json").write_bytes(base_raw)
+            report += "\n\n### Change from base\n\n" + comparison(result, baseline)
+        if args.cache:
+            index = source_key(revision, compiled, DECKS[name], settings)
+            save(args.cache / index, raw)
+        sections.append(report)
     (args.output / "report.md").write_text("\n\n".join(sections) + "\n")
 
 
