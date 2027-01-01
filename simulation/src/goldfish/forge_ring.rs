@@ -1,6 +1,6 @@
 //! Mystic Forge and The One Ring in the goldfish runtime (both exact card shapes,
 //! `ir::is_mystic_forge_card`, `ir::is_the_one_ring_card`). Policies and their measurements:
-//! `reports/forge-ring.md`.
+//! `reports/research/bello/forge-ring.md`.
 //!
 //! # Mystic Forge
 //!

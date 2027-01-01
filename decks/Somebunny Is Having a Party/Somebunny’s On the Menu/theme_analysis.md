@@ -1,4 +1,4 @@
-# Theme Analysis — Finneas, Ace Archer · "Somebunny's on the Menu" (B4)
+# Theme Analysis — Finneas, Ace Archer · "Somebunny’s On the Menu" (B4)
 
 > *Everybunny came for dinner.* A **Selesnya (G/W) Food-and-tokens** feast with a secret on the menu: the guests are the ingredients. Everyone brings a dish (**Food tokens**), every guest at the table is fattened up (**+1/+1 counters** and lifegain), and the ones sent through the kitchen come back as provisions. Built on the two-pillar core — **Finneas, Ace Archer** and **Heliod, Sun-Crowned** — and it ends when the Cordyceps Rat King takes his seat at the head of the table.
 

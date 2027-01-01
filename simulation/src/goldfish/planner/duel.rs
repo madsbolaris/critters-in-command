@@ -7,7 +7,7 @@
 //! after the active seat's upkeep (`opponent_window`, P30/P31, the same window the goldfish
 //! gives the planner in passive opponents' turns), declares blockers (`blocks`) and otherwise
 //! does nothing in the active seat's turn. Limits are named in `reports/shortcut-audit.md`
-//! (D-rows) and `reports/goldfish-rebuild.md`.
+//! (D-rows) and `reports/archive/goldfish-rebuild.md`.
 //!
 //! Rules: two players at 40 life (Commander life total), the first player skips its first
 //! draw (CR 103.8c), 21 combat damage from one commander loses (CR 704.5u, engine), and the

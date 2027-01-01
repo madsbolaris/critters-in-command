@@ -132,7 +132,7 @@ pub(super) enum PumpRule {
 /// the default). `p24` restores the slice-13 policy (the off-switch of the Baylen oracle
 /// audit's rules); `pump=always|never|lethal`, `draw-attackers` / `no-draw-attackers`,
 /// `draw-guard` / `no-draw-guard`, `mana-penalty=N` and `no-mana` are the A/B arms kept for documentation (see
-/// `reports/baylen-oracle-audit.md`). Unknown switches fail loudly.
+/// `reports/research/baylen/baylen-oracle-audit.md`). Unknown switches fail loudly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TokensPolicy {
     /// A precombat draw may tap tokens that could attack (the default; P24 kept them for

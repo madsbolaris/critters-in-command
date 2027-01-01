@@ -11,7 +11,7 @@ hashes are unchanged (2k e1ebcce3, 9,999 11e127f1). Versus: 2k 2,000 wins, mean 
 hash 8a344a24; 9,999 9,995 wins + 4 deck-outs, 0 losses, mean 8.8031, hash 7ecf4652.
 Approximations I1 to I4. Gates: fmt, clippy -D warnings, cargo test (729 lib + integration
 suites), Python 106 + 35, verify-phase1, compile-deck 100/100 (byte-identical). Report:
-reports/opponent-turns.md section 6.
+reports/archive/opponent-turns.md section 6.
 
 ## Opponent turns and blocks, stage 1a Dec 22, 2026 — versus mode; passive unchanged; versus mean win turn 8.7925 (2k)
 Shortcut audit #1/#2 (passive opponents, no blockers) removed in a new, separate versus mode
@@ -28,7 +28,7 @@ unchanged (2k e1ebcce3 8.7885, 9,999 11e127f1 8.8031, --max-turns 40). Versus: 2
 mean win turn 8.7925, median 9, p95 11, hash f72abc21; 9,999: 9,997 wins + 2 deck-outs, 0
 losses to damage, mean 8.8105, hash 7adfa0e9. Bello's interaction cards (stage 1b) are not
 done yet. Gates: fmt, clippy -D warnings, cargo test (721 lib + integration suites, 1
-ignored), Python 106 + 35, verify-phase1 OK. Report: reports/opponent-turns.md.
+ignored), Python 106 + 35, verify-phase1 OK. Report: reports/archive/opponent-turns.md.
 
 ## Mystic Forge + The One Ring draw Dec 22, 2026 — Forge top-casts/exile, Ring burden draw; mean 8.8135 -> 8.7890 (2k)
 Shortcut audit #10 (Forge/Ring part) removed. New `src/goldfish/forge_ring.rs`: the Forge
@@ -43,7 +43,7 @@ and exile variants were all slower. 2k: 8.8135 -> 8.7890, by t10 92.60%, hash b8
 (--max-turns 25), 58.8 s (baseline 57.2 s). Forge only 8.8154, Ring only 8.8186 (9,999). 2
 empty-library games in 9,999 (baseline 1). Gates: fmt, clippy -D warnings, cargo test (696
 lib + integration suites, 1 ignored), Python 35/35, verify-phase1 OK; the live bundle was not
-needed (no definitions changed). Report: reports/forge-ring.md.
+needed (no definitions changed). Report: reports/research/bello/forge-ring.md.
 
 ## Etali, Primal Conqueror + Urza's Saga Dec 21, 2026 — both played; mean 9.055 -> 8.815 (2k)
 Shortcut audit #8/#9 removed. New `src/goldfish/etali_saga.rs`: full Saga model (lore
@@ -60,7 +60,7 @@ poison kill. Opponent compile reports regenerated. 2k: 9.055 -> 8.815, by t10 92
 alone -0.14, Saga alone -0.07, Saga played first -0.029, transform ~2/3 of Etali's gain.
 90% of opponent hits have no supported definition (pessimistic). Gates: fmt, clippy -D
 warnings, cargo test (688 lib + integration suites, 1 ignored), Python 35/35,
-verify-phase1 OK, compile 100/100. Report: reports/etali-saga.md.
+verify-phase1 OK, compile 100/100. Report: reports/research/bello/etali-saga.md.
 
 ## Oracle optimal-line analysis Dec 21, 2026 — seed-pure RNG; land-drop ranking + Immortal Sun/Monument first; mean 9.204 -> 9.107 (2k)
 Mads: full-information oracle line per seed, mine where it beats the policy, adopt
@@ -79,7 +79,7 @@ RNG counters JSON-serializable (35 snapshot tests), RNG replay test, isolation t
 tolerates decision-placed cards (LCS), latent Mana Vault bug (untap payment resolved a
 second Vault's trigger mid-payment; Bello hashes unchanged). Gates: fmt, clippy -D
 warnings, cargo test (677 lib + integration suites, 1 ignored), Python 35/35,
-verify-phase1 OK, compile 100/100. Report: reports/oracle-line-analysis.md.
+verify-phase1 OK, compile 100/100. Report: reports/research/bello/oracle-line-analysis.md.
 
 ## Opponent predictor + shortcut audit Dec 21, 2026 — Coercive Portal cast; mean 9.2065 -> 9.2025 (2k)
 Mads: model what opponents would do from the board instead of holding Portal, and

@@ -1,4 +1,4 @@
-# Power Analysis — Finneas, Ace Archer · "The Potluck" (B4)
+# Power Analysis — Finneas, Ace Archer · "Somebunny’s On the Menu" (B4)
 
 > Card-by-card evaluation of **raw power and function** (independent of flavor), plus a cohesion verdict. Companion to [theme_analysis.md](theme_analysis.md).
 

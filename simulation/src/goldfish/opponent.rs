@@ -42,7 +42,7 @@
 //!
 //! Hidden information is respected: only hand *sizes* are read, never hand contents or the
 //! library order (the homage outcome draws the real top card, but only the count matters).
-//! The weights are named approximations recorded in `reports/shortcut-audit.md`.
+//! The weights are named approximations recorded in `reports/archive/legacy-shortcuts.md`.
 
 use super::*;
 

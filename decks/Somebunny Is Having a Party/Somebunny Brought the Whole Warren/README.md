@@ -42,5 +42,6 @@ Everybunny hopped in. Everybunny trampled out.
 * [Moxfield/Archidekt decklist](decklist_moxfield.txt)
 * [Theme analysis](theme_analysis.md)
 * [Power analysis](power_analysis.md)
+* [Simulated strategy and coverage](../../../simulation/reports/oracle/baylen.md)
 * [Full deck mosaic](deck_mosaic.png)
 * [Back to all decks](../../../README.md)

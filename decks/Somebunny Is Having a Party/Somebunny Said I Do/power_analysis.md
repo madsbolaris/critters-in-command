@@ -1,4 +1,4 @@
-# Power Analysis — Somebunny Couldn't Say No (Ms. Bumbleflower, B4)
+# Power Analysis — Somebunny Said I Do (Ms. Bumbleflower, B4)
 
 > Card-by-card evaluation of **raw power and function** (independent of flavor), plus a cohesion verdict. Companion to [theme_analysis.md](theme_analysis.md), which scores the same 100 cards for flavor fit.
 

@@ -1,6 +1,6 @@
 //! Etali, Primal Conqueror and Urza's Saga in the goldfish runtime (both exact card shapes,
 //! `ir::is_etali_card`, `ir::is_urzas_saga_card`). Policies and their measurements:
-//! `reports/etali-saga.md`.
+//! `reports/research/bello/etali-saga.md`.
 //!
 //! # Urza's Saga
 //!

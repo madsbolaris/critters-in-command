@@ -1,6 +1,6 @@
 # Baylen strategy
 
-[Coverage and legend](../strategy-oracle.md) · [Card data](cards.jsonl)
+[Coverage and legend](../README.md) · [Card data](cards.jsonl)
 
 [Somebunny Brought the Whole Warren](<../../../decks/Somebunny Is Having a Party/Somebunny Brought the Whole Warren/decklist.txt>)
 

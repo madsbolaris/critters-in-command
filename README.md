@@ -1,14 +1,15 @@
-# Somebunny Is Having a Party
+# Critters in Command
 
-A little family of rabbit-flavored Commander decks.
+Explore 16 animal-themed Commander decks, compare their cards, or test Bello
+and Baylen in the Rust simulator.
 
-They all begin the same way—*somebunny’s having a party*—but no two parties end alike. One overruns the meadow with an adorable stampede. One drags her wedding guests around the world until their bank accounts empty. One serves a magnificent feast where the guests are also the ingredients.
-
-Choose your host carefully. Each deck has its own README, decklists, and generated card mosaics.
+[Decks](#the-decks) · [Card frequency](analysis/card-frequency.md) · [Simulator](simulation/README.md) · [Strategy and research](simulation/reports/README.md) · [DeckCheck sync](#syncing-from-deckcheck)
 
 ## The Decks
 
 ### Somebunny Is Having a Party
+
+They all begin the same way—*somebunny’s having a party*—but no two parties end alike. One overruns the meadow with an adorable stampede. One drags her wedding guests around the world until their bank accounts empty. One serves a magnificent feast where the guests are also the ingredients.
 
 * [Baylen, the Haymaker — *Somebunny Brought the Whole Warren*](decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%20Brought%20the%20Whole%20Warren/README.md)
 * [Finneas, Ace Archer — *Somebunny’s On the Menu*](decks/Somebunny%20Is%20Having%20a%20Party/Somebunny%E2%80%99s%20On%20the%20Menu/README.md)
@@ -33,11 +34,14 @@ Choose your host carefully. Each deck has its own README, decklists, and generat
 ### Sky High Costs
 
 * [Kastral, the Windcrested — *Sky High Fairs*](decks/Sky%20High%20Costs/Sky%20High%20Fairs/README.md)
+* [Zinnia, Valley's Voice — *Sky High Military Spending*](decks/Sky%20High%20Costs/Sky%20High%20Military%20Spending/README.md)
 * [Zoraline, Cosmos Caller — *Sky High Premiums*](decks/Sky%20High%20Costs/Sky%20High%20Premiums/README.md)
 
-### Unbearably Alone
+### Standalone decks
 
 * [Lumra, Bellow of the Woods — *Unbearably Alone*](decks/Unbearably%20Alone/README.md)
+* [Mabel, Heir to Cragflame — *Vermin in Vogue*](decks/Vermin%20in%20Vogue/README.md)
+* [Vren, the Relentless — *Vermin in the Pantry*](decks/Vermin%20in%20the%20Pantry/README.md)
 
 ## Repository Layout
 
@@ -58,13 +62,10 @@ decks/
 
 | Path | Description |
 |------|-------------|
-| [decks/](decks/) | One folder per host, each a self-contained party |
-| [decks/Somebunny Is Having a Party/](decks/Somebunny%20Is%20Having%20a%20Party/) | Baylen, Ms. Bumbleflower, and Finneas |
-| [decks/Nuts About Capatalism/](decks/Nuts%20About%20Capatalism/) | Camellia, Hazel, and Chatterfang |
-| [decks/Dumpster Diving/](decks/Dumpster%20Diving/) | Muerra and Bello |
-| [decks/Cold-Blooded Monsters/](decks/Cold-Blooded%20Monsters/) | Clement and Gev |
-| [decks/Sky High Costs/](decks/Sky%20High%20Costs/) | Zoraline and Kastral |
-| [decks/Unbearably Alone/](decks/Unbearably%20Alone/) | Lumra (ungrouped) |
+| [decks/](decks/) | Deck resources, exports and artwork |
+| [analysis/](analysis/) | Cross-deck [frequency data](analysis/card-frequency.json), generated with `python3 scripts/card_frequency.py` |
+| [simulation/](simulation/README.md) | Compiler, verification, benchmarks and opponent models |
+| [simulation/reports/](simulation/reports/README.md) | Strategy guides, limitations, research and historical measurements |
 | [scripts/generate_mosaic.py](scripts/generate_mosaic.py) | Generates mosaics for every deck (`python scripts/generate_mosaic.py [slug]`) |
 | [scripts/dck_to_text.py](scripts/dck_to_text.py) | Exports decklists to plain text |
 | [scripts/dck_to_moxfield.py](scripts/dck_to_moxfield.py) | Exports decklists to Moxfield/Archidekt set-code format |

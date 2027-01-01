@@ -7,6 +7,7 @@
 * [Plain-text decklist](decklist.txt)
 * [Moxfield/Archidekt decklist](decklist_moxfield.txt)
 * [Full deck mosaic](deck_mosaic.png)
+* [Simulated strategy and coverage](../../../simulation/reports/oracle/bello.md)
 * [Back to all decks](../../../README.md)
 
 ![Deck mosaic](deck_mosaic_preview.jpg)

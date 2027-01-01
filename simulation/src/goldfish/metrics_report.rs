@@ -1,5 +1,5 @@
 //! `metrics-report`: the passive goldfish and the versus benchmark on the same seeds, side by
-//! side, as machine-readable JSON and a Markdown report (`reports/metrics.md`).
+//! side, as machine-readable JSON and a Markdown report (`reports/archive/metrics.md`).
 //!
 //! The groups follow the shape of DeckCheck's Threat Index (resources, access, pressure,
 //! interaction, resilience), but every number is measured from simulated games, not scored;

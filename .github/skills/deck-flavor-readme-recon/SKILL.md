@@ -28,9 +28,8 @@ your *reasoning* while proposing a spot for a card, not just the final prose
 card draw, etc., it is a rule violation even if that word never makes it
 into the shipped sentence. This was violated once mid-project and drew a
 strong negative reaction from the user — treat it as strict and
-non-negotiable, not a soft style preference. See
-[readme-editorial-rules memory](../../../../../memories/repo/readme-editorial-rules.md)
-if present.
+non-negotiable, not a soft style preference. See the
+[editorial audit](../deck-flavor-readme-editorial-audit/SKILL.md).
 
 ## Shared narrative skeleton (extract this from the reference decks)
 

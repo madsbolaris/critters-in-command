@@ -7160,7 +7160,7 @@ fn play_available_lands(simulation: &mut Simulation) -> Result<()> {
 /// permanent of the goldfish's already adds, then the most colors; hand order breaks ties. A
 /// fetch land counts the colors of the lands it can find in the library now.
 ///
-/// Found by the oracle line search (`reports/oracle-line-analysis.md`): the policy used to
+/// Found by the oracle line search (`reports/research/bello/oracle-line-analysis.md`): the policy used to
 /// play the first land in hand order, and a different non-fetch land drop was the oracle's
 /// most reliable no-foresight gain (+0.14 own turns per resampled check). Measured same seeds:
 /// 2k mean 9.204 -> 9.146, 9,999 mean 9.223 -> 9.144 (held-out seeds 2001-9999: 9.228 ->

@@ -19,8 +19,7 @@
 //! (the same `london_mulligan` and opening-hand model) are identical to the old runtime's for
 //! every seed: before/after deltas are paired per seed.
 //!
-//! Approximations of this planner are listed in `reports/shortcut-audit.md` ("Planner (engine
-//! rebuild)" section), each with its location, direction and removal cost.
+//! See `reports/shortcut-audit.md` for planner approximations, impact and remedies.
 
 mod activations;
 mod assault;

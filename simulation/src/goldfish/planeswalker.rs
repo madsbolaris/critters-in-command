@@ -38,7 +38,7 @@
 //! every planeswalker the goldfish controls that may activate a loyalty ability builds one
 //! outcome per payable ability, by running that activation in full on a clone of the game,
 //! plus the status quo (no activation) first. The opponent predictor's position score for the
-//! goldfish (`opponent::choose_option`, the value function of `reports/shortcut-audit.md`
+//! goldfish (`opponent::choose_option`, the value function of `reports/archive/legacy-shortcuts.md`
 //! P1-P2) picks the outcome; a tie keeps the earlier option. So the -2's Dragon (4 damage on
 //! the next turn) beats the +1's card (3), but not when the -2 would leave 0 loyalty and lose
 //! the planeswalker's own value (its mana value, like every noncreature permanent); the +1's

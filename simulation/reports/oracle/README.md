@@ -1,6 +1,6 @@
 # Oracle experiments and data
 
-[Strategy index](../strategy-oracle.md) · [Bello](bello.md) · [Baylen](baylen.md)
+[Strategy index](../README.md) · [Bello](bello.md) · [Baylen](baylen.md)
 
 ## GitHub Actions
 
@@ -23,8 +23,21 @@ remain in the Goldfish artifact. PRs publish artifacts only.
 
 **Strategy reports** checks the catalog against the decklists and compiled decks,
 and rejects stale generated tables on PRs. On `main` it regenerates the guides,
-validates them and commits changes. Only human review changes the card ratings
-and evidence or adds historical studies. Pull `main` before editing shared logs.
+research tables and planner coverage, validates them and commits changes.
+Human review determines strategy ratings, policy limitations and study verdicts.
+Pull `main` before editing shared logs.
+
+## Refresh reports
+
+```sh
+(cd simulation && cargo build --release --locked)
+python3 scripts/strategy_report.py
+python3 scripts/research_report.py --coverage
+PYTHONPATH=tests python3 -m unittest test_documentation test_oracle_matrix test_goldfish_report
+```
+
+Omit `--coverage` to refresh only the research tables. Add `--check` to
+compare generated research output without writing it.
 
 ## Query the data
 
@@ -41,19 +54,31 @@ jq 'select(.test=="mulligan" and .params.salts>0) | {first,seeds,params}' studie
 jq -r 'select((.smoke|not) and .method=="gap" and .metrics.rows>0) | .recipe' runs.jsonl
 # Compare Baylen win timing by revision.
 jq -r 'select(.deck=="baylen") | [.revision,.status,.milestones.third_knockout_turn.mean] | @tsv' benchmarks.jsonl
+# Current policy boundaries referencing Baylen and rejected experiments.
+jq -r 'select(.status=="current" and (.cards | index("Baylen, the Haymaker"))) | .id' limitations.jsonl
+jq -r 'select(.status=="rejected") | [.id,.change,.delta] | @tsv' findings.jsonl
 cd ../../..
 ```
 
+- [coverage.jsonl](coverage.jsonl): one Rust preflight result per deck and
+  card, with held reasons or unsupported abilities. See [coverage](../planner-coverage.md).
+- [limitations.jsonl](limitations.jsonl): one planner or duel rule per audit
+  ID, with impact, remedy and current/resolved status. `cards` indexes named
+  examples and strategy cross-references; general rules can affect other cards.
+  See [planner limitations](../shortcut-audit.md) and the [legacy audit](../archive/legacy-shortcuts.md).
+- [findings.jsonl](findings.jsonl): [policy decisions](../findings.md) with
+  evidence, verdict, turn delta, sample size `n` and standard error `se`.
+  Nulls mean unavailable, not zero. Historical studies retain the original context.
 - [cards.jsonl](cards.jsonl): one card per deck, keyed by `deck` and `name`.
   `status` is `no`, `partial`, `yes` or `held`. `scope` is `card`, `group` or
-  `none`. `sources` uses the [index legend](../strategy-oracle.md); `T` denotes
+  `none`. `sources` uses the [index legend](../README.md); `T` denotes
   a policy comparison. Edit this catalog and run `python3 scripts/strategy_report.py`
   to refresh both Markdown tables. The introductions above the markers are hand-written.
 - [studies.jsonl](studies.jsonl): one historical cohort per `id`, with first
   seed, requested seed count and recorded settings. Missing fields or `null`
   mean unknown. Cohorts can overlap; `subset_of` marks a reused holdout.
-  The [line](../oracle-line-analysis.md), [mulligan and gap](../mulligan-oracle-audit.md)
-  and [token](../baylen-oracle-audit.md) audits give the original revisions and
+  The [line](../research/bello/oracle-line-analysis.md), [mulligan and gap](../research/bello/mulligan-oracle-audit.md)
+  and [token](../research/baylen/baylen-oracle-audit.md) audits give the original revisions and
   interpretation. For Baylen, p24 = spare/always, datt = attackers/always,
   catt = attackers/lethal, guarded = guarded/lethal.
 - [runs.jsonl](runs.jsonl): one successful matrix arm per line, with the

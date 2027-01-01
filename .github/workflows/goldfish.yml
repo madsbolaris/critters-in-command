@@ -5,6 +5,7 @@ on:
     paths: &goldfish-paths
       - "simulation/**"
       - "!simulation/README.md"
+      - "!simulation/docs/**"
       - "!simulation/tests/**"
       - "!simulation/reports/**"
       - "simulation/reports/*.compile.json"

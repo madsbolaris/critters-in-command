@@ -1,6 +1,6 @@
 //! Goldfish policies for the random spells: Gamble, Reckless Handling, and Tibalt's Trickery.
 //!
-//! Research summary (Dec 21, 2026; sources in `simulation/reports/random-spells.md`):
+//! Research summary (Dec 21, 2026; sources in `simulation/reports/research/bello/random-spells.md`):
 //!
 //! - Gamble / Reckless Handling: the tutored card goes to hand *before* the random discard,
 //!   with no window in between, so the tutored card itself is at risk. With `n` other cards in

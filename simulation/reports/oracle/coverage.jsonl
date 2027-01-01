@@ -1,0 +1,178 @@
+{"deck": "bello", "name": "Abrade", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Aggravated Assault", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Akroma's Memorial", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Arid Mesa", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Beast Within", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Belbe's Portal", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Bello, Bard of the Brambles", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Birds of Paradise", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Blinkmoth Urn", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Bloodstained Mire", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Bonehoard Dracosaur", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Bootleggers' Stash", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Boseiju, Who Endures", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Burgeoning", "status": "held", "held": "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting); trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)", "unsupported": []}
+{"deck": "bello", "name": "Chaos Warp", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "City of Brass", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Coercive Portal", "status": "held", "held": "never cast, put or free-cast: its vote needs the opponents' votes (old runtime #12 casts it late; slower); never cast, put or free-cast: its vote needs the opponents' votes (old runtime #12 casts it late; slower)", "unsupported": []}
+{"deck": "bello", "name": "Command Beacon", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Command Tower", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Commune with Dinosaurs", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Conqueror's Flail", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Cosmic Cube", "status": "held", "held": "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)", "unsupported": []}
+{"deck": "bello", "name": "Coveted Jewel", "status": "held", "held": "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)", "unsupported": []}
+{"deck": "bello", "name": "Cragcrown Pathway", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Deflecting Swat", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Displaced Dinosaurs", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Etali, Primal Conqueror", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Exploration", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Fanatic of Rhonas", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Farseek", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Finale of Devastation", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Force of Vigor", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Forest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Forsaken Monument", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Foundry Inspector", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Gamble", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Garruk's Uprising", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Ghalta, Stampede Tyrant", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Grove of the Burnwillows", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Hammer of Purphoros", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Hanweir Battlements", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Heroic Intervention", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Horizon of Progress", "status": "held", "held": "optional activation never used by the policy (old runtime #10); optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Inventors' Fair", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Jeska's Will", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Karplusan Forest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Krosan Grip", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Lotus Petal", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Mana Confluence", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Misty Rainforest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Mole Module", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Monster Manual", "status": "held", "held": "adventure half never cast; the main face is (old runtime #11, slower)", "unsupported": []}
+{"deck": "bello", "name": "Moonsilver Key", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Mountain", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Mystic Forge", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Nature's Lore", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Nevinyrral's Disk", "status": "held", "held": "board wipe only used when it hits more opposing permanents; passive opponents have none (P1)", "unsupported": []}
+{"deck": "bello", "name": "Prismatic Vista", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Quicksilver Amulet", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Rampant Growth", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Reckless Handling", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Ring of Three Wishes", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Rings of Brighthearth", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Scalding Tarn", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Sokenzan, Crucible of Defiance", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Sol Ring", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Spire Garden", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Stomping Ground", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Stone Calendar", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Subterranean Tremors", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Taiga", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "The Immortal Sun", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "The Mightstone and Weakstone", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "The One Ring", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Thran Dynamo", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Three Visits", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Tibalt's Trickery", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Trading Post", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Trumpeting Carnosaur", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "bello", "name": "Tyrranax Rex", "status": "held", "held": "trigger event cannot occur against passive opponents (P1: no lands, attacks or targeting)", "unsupported": []}
+{"deck": "bello", "name": "Untimely Malfunction", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Unwinding Clock", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Urza's Saga", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Utopia Sprawl", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Vandalblast", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "bello", "name": "Vaultborn Tyrant", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Verdant Catacombs", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Voltaic Key", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Wild Growth", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Windswept Heath", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Wooded Foothills", "status": "supported", "held": null, "unsupported": []}
+{"deck": "bello", "name": "Yavimaya, Cradle of Growth", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Anointed Procession", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Arcane Signet", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Arid Mesa", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Aura Shards", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1); interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Awaken the Woods", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Baylen, the Haymaker", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Birds of Paradise", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Boseiju, Who Endures", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "baylen", "name": "Bountiful Promenade", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Branchloft Pathway", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Brushland", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Burrowguard Mentor", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Cabaretti Charm", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Caretaker's Talent", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Cavern of Souls", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Chord of Calling", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "City of Brass", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Claim Jumper", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Clever Concealment", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Command Tower", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Craterhoof Behemoth", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Crop Rotation", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "baylen", "name": "Deflecting Swat", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Delighted Halfling", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Eiganjo, Seat of the Empire", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Eladamri's Call", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Enduring Vitality", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Farmer Cotton", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Finale of Devastation", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Flawless Maneuver", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Flooded Strand", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "For the Common Good", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Forest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Generous Gift", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Grand Crescendo", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Halo Fountain", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Hare Apparent", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Harvestrite Host", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Head of the Homestead", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Heroic Intervention", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Hop to It", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Horizon Canopy", "status": "held", "held": "optional activation never used by the policy (old runtime #10)", "unsupported": []}
+{"deck": "baylen", "name": "Impact Tremors", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Jacked Rabbit", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Jetmir, Nexus of Revels", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Karplusan Forest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Mana Confluence", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "March of the Multitudes", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Misty Rainforest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Nykthos, Shrine to Nyx", "status": "held", "held": "mana ability with a mana cost never used by the mana planner (slower)", "unsupported": []}
+{"deck": "baylen", "name": "Panharmonicon", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Parallel Lives", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Path to Exile", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Pawpatch Formation", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Plains", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Plateau", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Pollen-Shield Hare", "status": "held", "held": "adventure half never cast; the main face is (old runtime #11, slower)", "unsupported": []}
+{"deck": "baylen", "name": "Raise the Past", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Reflecting Pool", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Regal Bunnicorn", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Sacred Foundry", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Savannah", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Second Harvest", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Secure the Wastes", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Seedborn Muse", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Skullclamp", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Sol Ring", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Spectator Seating", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Spire Garden", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Springleaf Parade", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Stomping Ground", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Sungrass Prairie", "status": "held", "held": "mana ability with a mana cost never used by the mana planner (slower)", "unsupported": []}
+{"deck": "baylen", "name": "Swords to Plowshares", "status": "held", "held": "interaction: no legal useful target against passive opponents (P1)", "unsupported": []}
+{"deck": "baylen", "name": "Sylvan Library", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Taiga", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Temple Garden", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "The Great Henge", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Three Tree City", "status": "held", "held": "mana ability with a mana cost never used by the mana planner (slower)", "unsupported": []}
+{"deck": "baylen", "name": "Three Visits", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Utopia Sprawl", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Valley Questcaller", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Vitalize", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Warren Warleader", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Windswept Heath", "status": "supported", "held": null, "unsupported": []}
+{"deck": "baylen", "name": "Wooded Bastion", "status": "held", "held": "mana ability with a mana cost never used by the mana planner (slower); mana ability with a mana cost never used by the mana planner (slower); mana ability with a mana cost never used by the mana planner (slower)", "unsupported": []}
+{"deck": "baylen", "name": "Wooded Foothills", "status": "supported", "held": null, "unsupported": []}

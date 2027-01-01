@@ -11,14 +11,20 @@ on:
         required: true
   pull_request:
     paths: &report-paths
+      - "**/*.md"
+      - "deckcheck.toml"
+      - "decks/**/decklist.dck"
+      - "decks/**/decklist.txt"
       - "simulation/reports/oracle/**"
+      - "simulation/src/**"
+      - "simulation/Cargo.*"
+      - "simulation/rust-toolchain.toml"
       - "simulation/reports/*.compile.json"
-      - "decks/Dumpster Diving/Dumpster Dig/decklist.txt"
-      - "decks/Somebunny Is Having a Party/Somebunny Brought the Whole Warren/decklist.txt"
       - "scripts/*report*.py"
       - "scripts/oracle_matrix.py"
       - "tests/test_*report*.py"
       - "tests/test_oracle_matrix.py"
+      - "tests/test_documentation.py"
       - ".github/workflows/publish-reports.yml"
   push:
     branches: [main]
@@ -38,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -m unittest test_oracle_matrix test_goldfish_report
+      - run: python3 -m unittest test_oracle_matrix test_goldfish_report test_documentation
 
   publish:
     if: >-
@@ -73,7 +79,11 @@ jobs:
               git add "simulation/reports/oracle/$REPORT.jsonl"
             else
               python3 scripts/strategy_report.py
-              git add simulation/reports/oracle/{bello,baylen}.md
+              (cd simulation && cargo build --release --locked)
+              python3 scripts/research_report.py --coverage
+              git add simulation/reports/oracle/{bello.md,baylen.md,coverage.jsonl}
+              git add simulation/reports/{planner-coverage,shortcut-audit,findings}.md
+              python3 -m unittest test_documentation
             fi
             python3 -m unittest test_oracle_matrix test_goldfish_report
             if git diff --cached --quiet; then exit 0; fi
