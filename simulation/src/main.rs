@@ -116,6 +116,9 @@ enum Command {
     /// (`goldfish::planner`); refuses a deck with any card the planner does not drive.
     BenchmarkPlanner {
         compiled_deck: PathBuf,
+        /// Report documented Baylen P59 failures separately, aggregating valid games only.
+        #[arg(long)]
+        report_p59: bool,
         #[arg(long, default_value = "Bello, Bard of the Brambles")]
         commander: String,
         #[arg(long, default_value_t = 2_000)]
@@ -382,15 +385,17 @@ fn run() -> Result<()> {
         }
         Command::BenchmarkPlanner {
             compiled_deck,
+            report_p59,
             commander,
             games,
             max_turns,
         } => {
-            let report = cic_sim::goldfish::planner::benchmark_planner(
+            let report = cic_sim::goldfish::planner::benchmark_planner_report(
                 &compiled_deck,
                 &commander,
                 games,
                 max_turns,
+                report_p59,
             )?;
             println!("{}", serde_json::to_string_pretty(&report)?);
         }

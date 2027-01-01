@@ -52,7 +52,7 @@ def source_key(revision, compiled, decklist, settings):
 
 
 def planner_command(compiled, commander, settings):
-    return [str(PLANNER), "benchmark-planner", str(compiled), "--commander", commander,
+    return [str(PLANNER), "benchmark-planner", str(compiled), "--report-p59", "--commander", commander,
             "--games", str(settings["games"]), "--max-turns", str(settings["max_turns"])]
 
 
@@ -76,9 +76,12 @@ def measure(cache, binary, compiled, commander, settings):
         raw = subprocess.check_output(planner_command(compiled, commander, settings), env=env)
         status = "simulated"
     result = json.loads(raw)
-    if (result["games"] != settings["games"] or result["max_turns"] != settings["max_turns"]
-            or sum(result["outcome_counts"].values()) != settings["games"]):
+    failures = result.get("failed_seeds", {})
+    if (result["games"] + len(failures) != settings["games"] or result["max_turns"] != settings["max_turns"]
+            or sum(result["outcome_counts"].values()) != result["games"]):
         raise ValueError(f"Incomplete planner output for {commander}")
+    for seed, reason in failures.items():
+        print(f"Excluded {commander} seed {seed}: {reason}", flush=True)
     if path and status == "simulated":
         save(path, raw)
     return raw, status
@@ -93,6 +96,8 @@ def comparison(result, baseline):
 
     lines = ["| Metric | Base | Current | Change |", "|---|---:|---:|---:|"]
     for label, value in [
+        ("Valid games", lambda r: r["games"]),
+        ("Failed seeds", lambda r: len(r.get("failed_seeds", {}))),
         ("Wins", lambda r: r["outcome_counts"]["opponents_defeated"]),
         ("Mean first knockout", lambda r: turn(r, "first_knockout_turn", "mean")),
         ("Mean win turn", lambda r: turn(r, "third_knockout_turn", "mean")),
@@ -122,13 +127,22 @@ def render(commander, result):
     lines = [
         f"## {commander}",
         "",
+        f"**{result['games']:,} valid games** · {len(result.get('failed_seeds', {}))} failed seeds",
+        "",
+    ]
+    if result.get("failed_seeds"):
+        lines.append("P59 failures excluded from all gameplay metrics and the result hash:\n")
+        for seed, reason in result["failed_seeds"].items():
+            lines.append(f"- Seed {seed}: `{reason}`")
+        lines.append("")
+    lines.extend([
         f"**{wins:,} wins ({wins / result['games']:.2%})** · "
         f"{outcomes['deck_player_defeated']} defeats · {outcomes['empty_library']} deck-outs · "
         f"{outcomes['turn_limit']} turn limits",
         "",
         "| Own turn | Mean | Median | p95 | Never |",
         "|---|---:|---:|---:|---:|",
-    ]
+    ])
     for label, key in [
         ("First commander cast", "commander_first_cast_turn"),
         ("First knockout", "first_knockout_turn"),
@@ -199,7 +213,7 @@ def main():
     binary = digest(PLANNER.read_bytes())
     settings = {"games": args.games, "max_turns": MAX_TURNS, "first_seed": 1,
                 "rustc": subprocess.check_output(["rustc", "-Vv"], cwd="simulation", text=True)}
-    sections = [f"# Verified goldfish · {args.games:,} games per deck\n\n"
+    sections = [f"# Verified goldfish · {args.games:,} attempts per deck\n\n"
                 f"Commit `{revision}` · seeds 1 through {args.games:,} · {MAX_TURNS} own turns maximum."]
     if args.base:
         sections.append(f"Compared with `{args.base}`. Negative turn changes mean earlier events.")

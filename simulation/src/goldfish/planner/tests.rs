@@ -1,6 +1,21 @@
 use super::*;
 use crate::ir::{Ability, Cost, Subtype, Supertype};
 
+#[test]
+fn p59_requires_the_audited_stack_and_seed() {
+    let error = anyhow::anyhow!(
+        "stack resolution exceeded 500 objects; still on the stack: {{\"ability of Harvestrite Host\": 398}}"
+    );
+    assert!(known_p59("Baylen, the Haymaker", 2048, &error));
+    assert!(!known_p59("Baylen, the Haymaker", 4904, &error));
+    assert!(!known_p59("Bello, Bard of the Brambles", 2048, &error));
+    assert!(!known_p59(
+        "Baylen, the Haymaker",
+        2048,
+        &anyhow::anyhow!("unrelated")
+    ));
+}
+
 fn mana_ability(mana: ManaSymbol) -> Ability {
     Ability {
         kind: AbilityKind::Mana,

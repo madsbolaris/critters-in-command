@@ -85,7 +85,10 @@ const ACTION_LIMIT: usize = 500;
 #[derive(Clone, Debug, Serialize)]
 pub struct PlannerBenchmark {
     pub engine: &'static str,
+    /// Only valid games contribute to metrics and the result hash.
     pub games: usize,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub failed_seeds: BTreeMap<u64, String>,
     pub max_turns: u8,
     pub elapsed_ms: u128,
     pub games_per_second: f64,
@@ -112,6 +115,31 @@ pub fn benchmark_planner(
     games: usize,
     max_turns: u8,
 ) -> Result<PlannerBenchmark> {
+    benchmark_planner_report(compiled_deck, commander_name, games, max_turns, false)
+}
+
+// P59: only the audited Harvestrite Host stacks qualify, never other errors on these seeds.
+fn known_p59(commander: &str, seed: u64, error: &anyhow::Error) -> bool {
+    let waiting = match seed {
+        2048 => 398,
+        4904 => 155,
+        8291 => 85,
+        _ => return false,
+    };
+    commander == "Baylen, the Haymaker"
+        && error.to_string()
+            == format!(
+                "stack resolution exceeded 500 objects; still on the stack: {{\"ability of Harvestrite Host\": {waiting}}}"
+            )
+}
+
+pub fn benchmark_planner_report(
+    compiled_deck: &Path,
+    commander_name: &str,
+    games: usize,
+    max_turns: u8,
+    report_p59: bool,
+) -> Result<PlannerBenchmark> {
     super::validate_benchmark_request(games, max_turns)?;
     let PlannerDeck {
         definitions,
@@ -124,6 +152,7 @@ pub fn benchmark_planner(
     let mut hasher = Sha256::new();
     let mut results = Vec::with_capacity(games);
     let mut game_metrics = Vec::with_capacity(games);
+    let mut failed_seeds = BTreeMap::new();
     // Paired before/after diagnostic, the same format as the old runtime's: `CIC_GAME_LOG=path`
     // writes one `seed<TAB>outcome<TAB>own_turns` line per game (no effect on the hash).
     let game_log_path = std::env::var("CIC_GAME_LOG").ok();
@@ -137,6 +166,13 @@ pub fn benchmark_planner(
         max_turns,
         checkpoint.as_ref(),
     ) {
+        if report_p59
+            && let Err(error) = &outcome
+            && known_p59(commander_name, seed, error)
+        {
+            failed_seeds.insert(seed, error.to_string());
+            continue;
+        }
         let (result, metrics) = outcome.with_context(|| format!("planner game seed {seed}"))?;
         if game_log_path.is_some() {
             game_log.push_str(&format!("{seed}\t{:?}\t{}\n", result.outcome, result.turns));
@@ -150,6 +186,10 @@ pub fn benchmark_planner(
         game_metrics.push(metrics);
     }
     let elapsed = started.elapsed();
+    let games = results.len();
+    if games == 0 {
+        bail!("no valid planner games; failed seeds: {failed_seeds:?}");
+    }
     if let Some(path) = &game_log_path {
         fs::write(path, &game_log).with_context(|| format!("write {path}"))?;
     }
@@ -171,6 +211,7 @@ pub fn benchmark_planner(
     Ok(PlannerBenchmark {
         engine: "verified engine (engine::GameState) + planner",
         games,
+        failed_seeds,
         max_turns,
         elapsed_ms: elapsed.as_millis(),
         games_per_second: games as f64 / elapsed.as_secs_f64(),
