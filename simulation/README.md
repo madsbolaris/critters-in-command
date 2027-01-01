@@ -142,6 +142,22 @@ sources must also be clean and at the pinned commit.
 The compile command writes its diagnostic report even for an incomplete deck,
 then exits unsuccessfully if any card remains unsupported.
 
+### Strategy and oracle experiments
+
+The [strategy and oracle report](reports/strategy-oracle.md) lists each Bello and
+Baylen card, planner gaps, historical experiments and a run log. From the repo
+root, preview a matrix, then add `--run` to execute and record it:
+
+```sh
+python3 scripts/oracle_matrix.py gap --kinds land,cast --salts 4,12
+python3 scripts/oracle_matrix.py mulligan --steps 0,1,2 --bottoms 0,1
+python3 scripts/oracle_matrix.py line --depth 1,2 --beam 4,8
+python3 scripts/oracle_matrix.py tokens --draw spare,attackers,guarded --pump always,lethal
+```
+
+The first three commands use Bello's legacy oracle. `tokens` compares fixed
+Baylen policies in the verified planner.
+
 ### Goldfish PR reports
 
 Goldfish runs on pushes to `main` and owner-authored PRs from this repository
