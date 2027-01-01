@@ -39,6 +39,18 @@ class GoldfishCacheTests(unittest.TestCase):
         self.assertEqual(run.call_count, 5)
 
     @patch("scripts.goldfish_report.subprocess.check_output")
+    def test_excluded_seeds_account_for_attempts_but_not_outcomes(self, run):
+        run.return_value = json.dumps({
+            "games": 2047, "max_turns": 40, "outcome_counts": {"opponents_defeated": 2047},
+            "failed_seeds": {"2048": "P59"},
+        }).encode()
+        settings = dict(self.settings, games=2048)
+        args = (self.cache, "binary", self.decks[1], "Baylen, the Haymaker", settings)
+        report.measure(*args)
+        self.assertEqual(report.measure(*args), (run.return_value, "cached"))
+        self.assertEqual(run.call_count, 1)
+
+    @patch("scripts.goldfish_report.subprocess.check_output")
     def test_incomplete_output_never_cached(self, run):
         run.return_value = b'{"games":5,"max_turns":40,"outcome_counts":{"turn_limit":4}}'
         with self.assertRaisesRegex(ValueError, "Incomplete planner output"):

@@ -152,6 +152,15 @@ passive opponents with the verified planner, seeds 1 through 9,999, capped at
 40 own turns. The report uses the checked-out revision's compiled decks and
 rejects stale decklists. Regenerate changed decks with `compile-deck` above.
 
+The report runs `benchmark-planner --report-p59`. Every seed is attempted.
+Only the three [documented P59 failures](reports/baylen-oracle-audit.md)
+(Baylen seeds 2048, 4904 and 8291, with their exact Harvestrite Host stack
+errors) can be reported separately. If they succeed, they count normally.
+`games`, win rates, turn statistics, deck metrics and result hashes cover
+valid games only. `failed_seeds` lists excluded seeds and reasons when present.
+Wall time includes all attempts. Any other failure stops the job. Without
+the flag, `benchmark-planner` still fails on every simulation error.
+
 The runner caches each deck independently under
 `~/Library/Caches/critters-in-command/goldfish`. Identical release executable,
 compiler, compiled deck and planner arguments reuse the original measurements
