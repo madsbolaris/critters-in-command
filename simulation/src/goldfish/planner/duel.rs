@@ -67,6 +67,10 @@ pub fn play(decks: [(&[CardDefinition], usize); 2], seed: u64, max_turns: u8) ->
     let mut seats = [Box::new(seat0), Box::new(seat1)];
     for seat in &mut seats {
         seat.duel = true;
+        // The Baylen oracle audit's tap-tokens rules are goldfish-only (their lethal test
+        // ignores blockers; measured only against passive opponents): head-to-head keeps the
+        // slice-13 policy (Jan 1, 2027).
+        seat.tokens_policy = super::tokens::TokensPolicy::P24;
     }
     seats[first].skip_next_draw = true;
     let [seat0, seat1] = seats;

@@ -1048,6 +1048,8 @@ fn baylen_tapped_tokens_stay_tapped_on_the_verified_engine() {
     let mut pumps = 0;
     for seed in 1..=10 {
         let mut planner = Planner::new(&deck, 0, seed).unwrap();
+        // The slice-13 pump rule (pump whenever Baylen could attack) exercises the cost most.
+        planner.tokens_policy = tokens::TokensPolicy::P24;
         planner.play(20).unwrap();
         let used = planner
             .policy_activations
@@ -1059,6 +1061,64 @@ fn baylen_tapped_tokens_stay_tapped_on_the_verified_engine() {
         pumps += used;
     }
     assert!(pumps > 0, "Baylen never pumped");
+}
+
+/// Baylen oracle audit (Dec 31, 2026): on the same games the adopted policy (precombat draws
+/// may tap would-be attackers; pump only for lethal) draws more and pumps less than P24.
+#[test]
+fn baylen_default_draws_more_and_pumps_less_than_p24() {
+    let baylen = compiled_card("baylen.compile.json", "Baylen, the Haymaker");
+    let makers = [
+        compiled_card("baylen.compile.json", "Secure the Wastes"),
+        compiled_card("baylen.compile.json", "Hare Apparent"),
+        compiled_card("baylen.compile.json", "Farmer Cotton"),
+    ];
+    let plains = compiled_card("baylen.compile.json", "Plains");
+    let mountain = compiled_card("dumpster-dig.compile.json", "Mountain");
+    let mut deck = vanilla_deck();
+    deck[0] = baylen;
+    for (index, card) in deck.iter_mut().skip(1).take(40).step_by(2).enumerate() {
+        *card = if index % 2 == 0 {
+            plains.clone()
+        } else {
+            mountain.clone()
+        };
+    }
+    for (index, card) in deck.iter_mut().skip(41).step_by(2).enumerate() {
+        *card = makers[index % makers.len()].clone();
+    }
+    let count = |planner: &Planner, kind: &str| {
+        planner
+            .policy_activations
+            .get(&format!("Baylen, the Haymaker ({kind})"))
+            .copied()
+            .unwrap_or(0)
+    };
+    let (mut draws, mut pumps) = ([0; 2], [0; 2]);
+    for seed in 1..=10 {
+        for (arm, policy) in [tokens::TokensPolicy::P24, tokens::TokensPolicy::DEFAULT]
+            .into_iter()
+            .enumerate()
+        {
+            let mut planner = Planner::new(&deck, 0, seed).unwrap();
+            planner.tokens_policy = policy;
+            planner.play(12).unwrap();
+            draws[arm] += count(&planner, "Draw");
+            pumps[arm] += count(&planner, "Pump");
+        }
+    }
+    assert!(
+        draws[1] > draws[0],
+        "draws P24 {} default {}",
+        draws[0],
+        draws[1]
+    );
+    assert!(
+        pumps[1] < pumps[0],
+        "pumps P24 {} default {}",
+        pumps[0],
+        pumps[1]
+    );
 }
 
 /// Slice 34: Caretaker's Talent's once-each-turn token draw with Panharmonicon out triggers
@@ -1419,4 +1479,276 @@ fn first_strike_granted_by_an_attack_trigger_deals_first_strike_damage() {
         granted_mid_combat > 0,
         "no attack trigger granted first strike"
     );
+}
+
+/// Baylen oracle audit (Dec 31, 2026): the tap-tokens switches parse left to right, unset is
+/// the adopted policy, `p24` restores the slice-13 policy, and an unknown switch fails loudly.
+#[test]
+fn tap_tokens_policy_switches_parse_and_p24_is_the_off_switch() {
+    use tokens::{PumpRule, TokensPolicy};
+    let default = TokensPolicy::parse("").unwrap();
+    assert_eq!(default, TokensPolicy::DEFAULT);
+    assert!(default.draw_attackers && default.draw_guard);
+    assert_eq!(default.pump, PumpRule::Lethal);
+    let p24 = TokensPolicy::parse("p24").unwrap();
+    assert_eq!(p24, TokensPolicy::P24);
+    assert!(!p24.draw_attackers);
+    assert_eq!(p24.pump, PumpRule::Always);
+    let policy = TokensPolicy::parse("p24, draw-attackers,pump=lethal,draw-guard").unwrap();
+    assert_eq!(policy, TokensPolicy::DEFAULT);
+    let policy = TokensPolicy::parse("no-draw-guard").unwrap();
+    assert!(!policy.draw_guard && policy.draw_attackers);
+    let policy = TokensPolicy::parse("no-draw-attackers,pump=never").unwrap();
+    assert!(!policy.draw_attackers);
+    assert_eq!(policy.pump, PumpRule::Never);
+    let policy = TokensPolicy::parse("mana-penalty=0,no-mana").unwrap();
+    assert_eq!(policy.mana_penalty, Some(0));
+    assert!(policy.no_mana);
+    assert!(TokensPolicy::parse("draw-sooner").is_err());
+    assert!(TokensPolicy::parse("pump=sometimes").is_err());
+    assert!(TokensPolicy::parse("mana-penalty=x").is_err());
+}
+
+/// The pump rule: `lethal` pumps only when the three counters turn an attack that does not
+/// kill every living opponent into one that does, under the planner's own defender assignment
+/// (one attacker's damage goes to one opponent). An already lethal attack needs no pump (P54
+/// ends the main phase anyway).
+#[test]
+fn pump_lethal_only_when_three_counters_kill_every_opponent() {
+    use tokens::{PumpRule, attack_kills_all, pump_allowed};
+    let one = [(1, 20)];
+    assert!(pump_allowed(PumpRule::Lethal, &one, &[17], 0, false));
+    assert!(pump_allowed(PumpRule::Lethal, &one, &[10, 9], 1, false));
+    assert!(!pump_allowed(PumpRule::Lethal, &one, &[16], 0, false));
+    assert!(!pump_allowed(PumpRule::Lethal, &one, &[20], 0, false));
+    // Two opponents at 10 and 10: 17 + 3 total power is 20, but a single 20-power attacker
+    // kills only one of them.
+    let two = [(1, 10), (2, 10)];
+    assert!(!pump_allowed(PumpRule::Lethal, &two, &[17], 0, false));
+    assert!(!attack_kills_all(&two, &[20], false));
+    // 7 and 10 against 10 and 10: pumping the 7 makes both lethal.
+    assert!(pump_allowed(PumpRule::Lethal, &two, &[7, 10], 0, false));
+    assert!(attack_kills_all(&two, &[10, 10], false));
+    // Pumping the 10 instead gives 13 + 7: still only one opponent dies.
+    assert!(!pump_allowed(PumpRule::Lethal, &two, &[7, 10], 1, false));
+    assert!(!attack_kills_all(&[], &[5], false));
+    assert!(pump_allowed(PumpRule::Always, &two, &[0], 0, false));
+    assert!(!pump_allowed(PumpRule::Never, &one, &[19], 0, false));
+}
+
+/// Baylen oracle audit critic fix (Jan 1, 2027): one pump puts three +1/+1 counters on
+/// Baylen, so the power that could attack rises by 3 (and Baylen has trample). Before the
+/// fix the counters never landed in planner games (131/131 same-turn pump pairs unchanged).
+#[test]
+fn baylen_pump_adds_three_power_on_the_verified_engine() {
+    let baylen = compiled_card("baylen.compile.json", "Baylen, the Haymaker");
+    let mut planner = Planner::new(&vanilla_deck(), 0, 1).unwrap();
+    planner.tokens_policy = tokens::TokensPolicy::P24;
+    let card = planner
+        .state
+        .register_card(baylen.clone(), ME, game::Zone::Battlefield)
+        .unwrap();
+    planner.state.game.object_mut(card).unwrap().summoning_sick = false;
+    for _ in 0..4 {
+        let token = planner
+            .state
+            .game
+            .create_token("Rabbit", game::PlayerId::new(ME as u32))
+            .unwrap();
+        planner
+            .state
+            .definitions
+            .insert(token, creature("Rabbit", vec![], 1, false));
+    }
+    planner.state.sync_zone_counts().unwrap();
+    planner.state.game.turn.phase = game::Phase::PrecombatMain;
+    planner.state.game.turn.step = game::Step::Main;
+    let id = planner.state.legacy_object_id(card).unwrap();
+    let power = |planner: &Planner| {
+        planner
+            .state
+            .characteristics_for(&planner.state.registered_sources(), id)
+            .unwrap()
+            .power
+    };
+    let before = power(&planner);
+    let attack_before = planner.attack_power().unwrap();
+    assert!(planner.activate_tap_tokens().unwrap(), "no pump");
+    assert_eq!(
+        planner
+            .policy_activations
+            .get("Baylen, the Haymaker (Pump)")
+            .copied(),
+        Some(1)
+    );
+    assert_eq!(power(&planner), before + 3);
+    assert_eq!(planner.attack_power().unwrap(), attack_before + 3);
+    assert_eq!(
+        planner
+            .state
+            .game
+            .object(card)
+            .unwrap()
+            .counters
+            .get("+1/+1"),
+        Some(&3)
+    );
+    // The counters survive the next sync from the shared game.
+    planner.state.sync_zone_counts().unwrap();
+    assert_eq!(power(&planner), before + 3);
+}
+
+/// Baylen on the battlefield in a precombat main phase of a fresh planner game: `bears`
+/// non-sick 2/2 creatures that can attack, `rabbits` 1/1 tokens (`ready`: not summoning sick,
+/// so they could attack). Returns the planner and Baylen's power.
+fn baylen_board(bears: usize, rabbits: usize, ready: bool) -> (Planner, i32) {
+    let baylen = compiled_card("baylen.compile.json", "Baylen, the Haymaker");
+    let mut planner = Planner::new(&vanilla_deck(), 0, 1).unwrap();
+    let card = planner
+        .state
+        .register_card(baylen, ME, game::Zone::Battlefield)
+        .unwrap();
+    planner.state.game.object_mut(card).unwrap().summoning_sick = false;
+    for _ in 0..bears {
+        let bear = planner
+            .state
+            .register_card(
+                creature("Bear", vec![], 2, false),
+                ME,
+                game::Zone::Battlefield,
+            )
+            .unwrap();
+        planner.state.game.object_mut(bear).unwrap().summoning_sick = false;
+    }
+    for _ in 0..rabbits {
+        let token = planner
+            .state
+            .game
+            .create_token("Rabbit", game::PlayerId::new(ME as u32))
+            .unwrap();
+        planner
+            .state
+            .definitions
+            .insert(token, creature("Rabbit", vec![], 1, false));
+        planner.state.game.object_mut(token).unwrap().summoning_sick = !ready;
+    }
+    planner.state.sync_zone_counts().unwrap();
+    planner.state.game.turn.phase = game::Phase::PrecombatMain;
+    planner.state.game.turn.step = game::Step::Main;
+    let id = planner.state.legacy_object_id(card).unwrap();
+    let power = planner
+        .state
+        .characteristics_for(&planner.state.registered_sources(), id)
+        .unwrap()
+        .power;
+    (planner, power)
+}
+
+fn baylen_activations(planner: &Planner, kind: &str) -> u32 {
+    planner
+        .policy_activations
+        .get(&format!("Baylen, the Haymaker ({kind})"))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Critic fix (Jan 1, 2027): the default pump's lethal gate runs inside the activation and
+/// uses the planner's per-opponent assignment: Baylen + two 2/2s against lives 2, 2 and
+/// Baylen's power + 3 pumps (each opponent dies); 2, 2, power + 4 does not (a draw instead);
+/// 3, 3, power + 1 does not either, although the pumped total power reaches the total life.
+#[test]
+fn baylen_default_pumps_only_when_every_opponent_dies() {
+    for (lives, pump) in [([2, 2, 3], true), ([2, 2, 4], false), ([3, 3, 1], false)] {
+        let (mut planner, power) = baylen_board(2, 4, false);
+        planner.tokens_policy = tokens::TokensPolicy::DEFAULT;
+        for (seat, life) in (1..4).zip(lives) {
+            planner.state.players[seat].life = if seat == 3 { power + life } else { life };
+        }
+        assert!(planner.activate_tap_tokens().unwrap(), "{lives:?}");
+        assert_eq!(
+            baylen_activations(&planner, "Pump"),
+            u32::from(pump),
+            "{lives:?}"
+        );
+        assert_eq!(
+            baylen_activations(&planner, "Draw"),
+            u32::from(!pump),
+            "{lives:?}"
+        );
+    }
+}
+
+/// The default precombat draw may tap tokens that could attack; P24 keeps them for combat
+/// (and its pump needs four spare tokens).
+#[test]
+fn baylen_default_draw_taps_would_be_attackers_and_p24_does_not() {
+    let (mut planner, _) = baylen_board(0, 3, true);
+    planner.tokens_policy = tokens::TokensPolicy::DEFAULT;
+    let hand = planner.hand().len();
+    assert!(planner.activate_tap_tokens().unwrap());
+    assert_eq!(baylen_activations(&planner, "Draw"), 1);
+    assert_eq!(planner.hand().len(), hand + 1);
+    let (mut planner, _) = baylen_board(0, 3, true);
+    planner.tokens_policy = tokens::TokensPolicy::P24;
+    assert!(!planner.activate_tap_tokens().unwrap());
+}
+
+/// Critic A round 2 (Jan 1, 2027; seed 8: three precombat draws tapped 9, 6 and 3 would-be
+/// attackers of an attack that already killed everyone, and the win slipped a turn):
+/// `draw-guard` keeps would-be attackers for combat while the attack already kills every
+/// living opponent, counting double strike twice. Baylen, two 5-power double strikers and
+/// three ready Rabbits against lives 10, 10 and Baylen's power + 1: the printed total power
+/// (Baylen + 13) is below the total life (Baylen + 21), so P54 does not end the main phase,
+/// but the double strikers kill the first two opponents and Baylen plus a Rabbit the third.
+#[test]
+fn baylen_draw_guard_keeps_attackers_when_the_attack_already_kills_all() {
+    let double_striker = || {
+        let mut card = creature("Double Striker", vec![], 5, false);
+        card.abilities.push(Ability {
+            kind: AbilityKind::Static,
+            trigger: None,
+            activation_condition: None,
+            cost: Cost::None,
+            targets: vec![],
+            effects: vec![Effect::StaticSourceKeyword {
+                keyword: crate::ir::Keyword::DoubleStrike,
+            }],
+        });
+        card
+    };
+    let guard = tokens::TokensPolicy::parse("draw-guard").unwrap();
+    assert!(guard.draw_guard && !tokens::TokensPolicy::P24.draw_guard);
+    // (policy, third opponent's life above Baylen's power, draws)
+    for (policy, third, draws) in [
+        (guard, 1, false),
+        (
+            tokens::TokensPolicy::parse("no-draw-guard").unwrap(),
+            1,
+            true,
+        ),
+        (guard, 10, true),
+    ] {
+        let (mut planner, power) = baylen_board(0, 3, true);
+        planner.tokens_policy = policy;
+        for _ in 0..2 {
+            let card = planner
+                .state
+                .register_card(double_striker(), ME, game::Zone::Battlefield)
+                .unwrap();
+            planner.state.game.object_mut(card).unwrap().summoning_sick = false;
+        }
+        planner.state.sync_zone_counts().unwrap();
+        for (seat, life) in (1..4).zip([10, 10, power + third]) {
+            planner.state.players[seat].life = life;
+        }
+        let life: i32 = (1..4).map(|seat| planner.state.players[seat].life).sum();
+        assert!(
+            planner.attack_power().unwrap() < life,
+            "P54 would end the phase"
+        );
+        let hand = planner.hand().len();
+        assert_eq!(planner.activate_tap_tokens().unwrap(), draws, "{third}");
+        assert_eq!(baylen_activations(&planner, "Draw"), u32::from(draws));
+        assert_eq!(planner.hand().len(), hand + usize::from(draws));
+    }
 }

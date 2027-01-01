@@ -27,6 +27,7 @@ mod assault;
 mod assign;
 mod baylen;
 mod cast_order;
+mod census;
 mod checkpoint;
 mod choices;
 pub mod coverage;
@@ -154,6 +155,9 @@ pub fn benchmark_planner(
     }
     if let Some(path) = &turn_log_path {
         fs::write(path, &turn_log).with_context(|| format!("write {path}"))?;
+    }
+    if let Ok(path) = std::env::var("CIC_BAYLEN_CENSUS") {
+        fs::write(&path, census::take_lines()).with_context(|| format!("write {path}"))?;
     }
     durations.sort_unstable();
     let aggregation = super::aggregate_results(&results)?;
@@ -332,6 +336,11 @@ fn simulate_seeds(
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
         })
         .clamp(1, games.max(1));
+    // Paired A/B on fresh seeds (as the old runtime's): `CIC_SEED_OFFSET=n` plays seeds
+    // n+1..n+games. Unset: seeds 1..games.
+    let seed_offset: u64 = std::env::var("CIC_SEED_OFFSET")
+        .ok()
+        .map_or(0, |value| value.parse().expect("CIC_SEED_OFFSET"));
     let next = AtomicUsize::new(0);
     let mut outcomes: Vec<SeedOutcome> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
@@ -343,7 +352,7 @@ fn simulate_seeds(
                         if game_number >= games {
                             break;
                         }
-                        let seed = game_number as u64 + 1;
+                        let seed = seed_offset + game_number as u64 + 1;
                         if let Some(stored) = checkpoint.map(|store| store.load(seed)) {
                             match stored {
                                 Ok(Some((result, metrics, duration))) => {
@@ -401,6 +410,7 @@ pub(super) fn simulate(
     let mut game = Planner::new(deck, commander_index, seed)?;
     game.play(max_turns)?;
     game.finish_metrics()?;
+    game.census_finish();
     let result = GoldfishResult {
         seed,
         turns: game.turns_played,
@@ -488,6 +498,11 @@ pub(super) struct Planner {
     /// Own permanents tapped right after this turn's untap step (instrumentation only:
     /// `potential_attackers_tapped`, as the old runtime's `tapped_controlled_permanents`).
     tapped_at_turn_start: BTreeSet<engine::ObjectId>,
+    /// The tap-tokens census (`CIC_BAYLEN_CENSUS`, diagnostic only), one entry per own turn.
+    census: Option<Vec<census::Turn>>,
+    census_seed: u64,
+    /// The tap-tokens policy (`CIC_PLANNER_TOKENS`; tests may replace it).
+    tokens_policy: tokens::TokensPolicy,
 }
 
 impl Planner {
@@ -497,7 +512,12 @@ impl Planner {
     pub fn new(deck: &[CardDefinition], commander_index: usize, seed: u64) -> Result<Self> {
         let mut state = GameState::new(SEATS);
         state.game.rng = game::DeterministicRng::new(seed);
-        Self::seat(state, deck, commander_index, ME)
+        let mut planner = Self::seat(state, deck, commander_index, ME)?;
+        if census::enabled() {
+            planner.census = Some(Vec::new());
+            planner.census_seed = seed;
+        }
+        Ok(planner)
     }
 
     /// Register `deck` for seat `me` in `state` (other seats may already hold their decks: a
@@ -620,6 +640,9 @@ impl Planner {
             partner: None,
             duel_stats: duel::DuelTurnStats::default(),
             tapped_at_turn_start: BTreeSet::new(),
+            census: None,
+            census_seed: 0,
+            tokens_policy: *tokens::policy(),
         })
     }
 
@@ -1619,6 +1642,7 @@ impl Planner {
             self.metrics = saved_metrics;
             return Ok(false);
         }
+        self.census_cast(card, groups, plan);
         if card == self.commander {
             self.metrics.commander_casts += 1;
             if self.metrics.commander_first_cast_turn.is_none() {
@@ -2031,7 +2055,14 @@ impl Planner {
             };
             result.map_err(|error| anyhow!("{label}: engine refused resolution: {error:?}"))?;
         }
-        bail!("stack resolution exceeded {ACTION_LIMIT} objects")
+        let mut waiting: BTreeMap<String, usize> = BTreeMap::new();
+        for object in self.state.stack.clone() {
+            let name = self
+                .resolving_effects(&object)
+                .map_or_else(|_| "?".to_string(), |(name, _)| name);
+            *waiting.entry(name).or_default() += 1;
+        }
+        bail!("stack resolution exceeded {ACTION_LIMIT} objects; still on the stack: {waiting:?}")
     }
 
     /// A stack object's name and the effects that resolve with it: a spell's spell-ability
@@ -2325,6 +2356,7 @@ impl Planner {
     fn combat(&mut self) -> Result<()> {
         if self.state.game.turn.phase == game::Phase::PrecombatMain {
             self.record_tapped_potential_attackers()?;
+            self.census_combat();
         }
         self.set_step(game::Phase::Combat, game::Step::BeginCombat)?;
         self.set_step(game::Phase::Combat, game::Step::DeclareAttackers)?;
@@ -2693,6 +2725,7 @@ impl Planner {
             turn.opponents_alive_end = alive;
             turn.commander_on_battlefield = commander_out;
         }
+        self.census_turn_end();
         if metrics::zone_log_enabled() {
             let line = metrics::zone_line(&self.state.game, player_id(self.me), &|card| {
                 self.state

@@ -510,6 +510,7 @@ impl Planner {
         }
         self.x_token_casts += 1;
         self.x_token_x_total += u32::from(x);
+        self.census_cast(card, &groups, &plan);
         self.resolve_stack()?;
         Ok(true)
     }

@@ -11925,6 +11925,8 @@ impl GameState {
                     return Err(EngineError::UnsupportedTarget);
                 }
                 Effect::AddCountersToSource { counter, amount } => {
+                    // A source that left the battlefield gets no counters (CR 608.2b: the
+                    // ability still resolves, it just can't affect an object that is gone).
                     if !self.permanents.contains_key(&source_id) {
                         continue;
                     }
@@ -11938,7 +11940,19 @@ impl GameState {
                                     .permanents
                                     .get_mut(&source_id)
                                     .ok_or(EngineError::UnknownPermanent)?;
-                                source.plus_one_counters += amount;
+                                source.plus_one_counters = source
+                                    .plus_one_counters
+                                    .checked_add(*amount)
+                                    .ok_or(EngineError::ArithmeticOverflow)?;
+                                // A registered source keeps its counters on the shared game's
+                                // object: `sync_zone_counts` rebuilds the permanent from it,
+                                // so a legacy-only increment was lost at the next sync
+                                // (Baylen's pump never grew Baylen; Jan 1, 2027).
+                                if let Some(card) = self.registered_card_on_battlefield(source_id) {
+                                    self.game
+                                        .add_counter(card, counter.game_counter_name(), u32::from(*amount))
+                                        .map_err(EngineError::Game)?;
+                                }
                             }
                             // Wish and burden counters are stored only on registered game
                             // objects; an unregistered legacy source fails closed.
@@ -15822,6 +15836,54 @@ mod tests {
         state.activate(&card, 0, 0, 1, &[], &[], None).unwrap();
         assert_eq!(state.permanents[&1].plus_one_counters, 1);
         assert_eq!(state.stack.len(), 1);
+    }
+
+    /// Baylen oracle audit critic fix (Jan 1, 2027): +1/+1 counters put on a registered source
+    /// live on the shared game's object, so they survive the next `sync_zone_counts` (before,
+    /// only the legacy permanent was incremented and the sync rebuilt it without them).
+    #[test]
+    fn plus_one_counters_on_a_registered_source_survive_the_sync() {
+        let mut card = activated_card(Cost::PayLife(1), vec![]);
+        card.abilities[0].effects = vec![Effect::AddCountersToSource {
+            counter: CounterType::PlusOnePlusOne,
+            amount: 3,
+        }];
+        let mut state = GameState::new(2);
+        let (source, source_id) = registered_source(&mut state, card.clone());
+        state
+            .activate(&card, 0, 0, source_id, &[], &[], None)
+            .unwrap();
+        state.resolve_top(None).unwrap();
+        state.sync_zone_counts().unwrap();
+        assert_eq!(state.permanents[&source_id].plus_one_counters, 3);
+        assert_eq!(state.game.object(source).unwrap().counters["+1/+1"], 3);
+        let sources = state.registered_sources();
+        assert_eq!(
+            state
+                .characteristics_for(&sources, source_id)
+                .unwrap()
+                .power,
+            4
+        );
+        // The +1/+1 remove-counters cost on a registered source also lands on the object.
+        let mut remover = activated_card(
+            Cost::RemoveCounters {
+                counter: CounterType::PlusOnePlusOne,
+                amount: 1,
+            },
+            vec![],
+        );
+        remover.name = "Test Counter Remover".into();
+        let mut state = GameState::new(2);
+        let (source, source_id) = registered_source(&mut state, remover.clone());
+        state.game.add_counter(source, "+1/+1", 2).unwrap();
+        state.sync_zone_counts().unwrap();
+        state
+            .activate(&remover, 0, 0, source_id, &[], &[], None)
+            .unwrap();
+        state.sync_zone_counts().unwrap();
+        assert_eq!(state.permanents[&source_id].plus_one_counters, 1);
+        assert_eq!(state.game.object(source).unwrap().counters["+1/+1"], 1);
     }
 
     #[test]

@@ -129,6 +129,9 @@ fn compute_options(me: usize, state: &GameState) -> Vec<Vec<ManaOption>> {
                 let Ok(spare) = super::tokens::spare_tokens(me, state, filter, precombat) else {
                     continue;
                 };
+                if super::tokens::policy().no_mana {
+                    continue;
+                }
                 for chunk in spare.chunks_exact(count.max(1)) {
                     let options = probe_ability(me, state, card, &definition, index, chunk);
                     if !options.is_empty() {
@@ -234,7 +237,7 @@ fn probe(
         } else {
             0
         }
-        + CREATURE * tapped_creatures
+        + super::tokens::policy().mana_penalty.unwrap_or(CREATURE) * tapped_creatures
         + LIFE * life.max(0)
         + if sacrificed { SACRIFICE } else { 0 }
         + TRIGGER * triggers;

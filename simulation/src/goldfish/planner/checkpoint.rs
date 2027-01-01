@@ -26,8 +26,9 @@ use super::super::GoldfishResult;
 use super::super::metrics::GameMetrics;
 
 /// Environment switches that change planner policy (A/B only); part of the identity.
-const POLICY_SWITCHES: [&str; 4] = [
+const POLICY_SWITCHES: [&str; 5] = [
     "CIC_PLANNER_CAST",
+    "CIC_PLANNER_TOKENS",
     "CIC_PLANNER_LAND",
     "CIC_PLANNER_SAGA",
     "CIC_PLANNER_ASSIGN",

@@ -782,6 +782,19 @@ chump and value blockers under D1. D4 leaves both decks' instant-speed interacti
 (e.g. Bello's Deflecting Swat, Heroic Intervention, Beast Within; Baylen's combat tricks), so this
 is a proactive-race comparison, not a full interactive one; the effect of D4 is unmeasured.
 
+**Note (Jan 1, 2027, Baylen oracle audit):** Baylen's pump (`{tap four tokens}`: three +1/+1
+counters) put its counters only on the engine's legacy permanent entry, which the next zone
+sync rebuilt without them, so the pump never grew Baylen in any slice up to 43, here included.
+The engine now also puts the counters on the game object. The audit's new tap-tokens rules are
+goldfish-only (head-to-head seats keep the slice-13 rule, audit D5). Re-run on the fixed
+binary: 199 / 200 completed, **Bello 165 - Baylen 34** (slice-43 behaviour on the same seeds:
+167 - 32; seed 179 still fails closed, D7), hash `f182e920`. Details in
+`baylen-oracle-audit.md` §5a. The audit's adopted goldfish default moves the Baylen planner
+goldfish from the slice-42b row below (10.0300 / 10 / 13, `93e440ad`) to **9.6934 / 9 / 13 on
+9,999 seeds** (1..2000: 9.6845 / 9 / 13). Three seeds (2048, 4904, 8291) fail closed on the
+stack guard (shortcut audit P59) and count as turn 41, so that run has no hash; the row is
+rebuilt from its per-seed checkpoints (audit §5). Bello is unchanged (76f325a7).
+
 ## Baylen goldfish on the verified engine, 2,000 seeds (slice 41 binary, Dec 30, 2026)
 
 `cic-sim benchmark-planner simulation/reports/baylen.compile.json --commander "Baylen, the Haymaker" --games 2000 --max-turns 40`
