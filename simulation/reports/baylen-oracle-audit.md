@@ -345,8 +345,9 @@ per-object state clones; then restore a 9,999 hash for the default. Until then t
 per-seed checkpoints.
 
 **Failed seeds under the adopted default (1..9999):** 2048 (398 Harvestrite Host triggers
-waiting), 4904 (155) and 8291 (85), all on the same stack guard. Each fails within seconds when
-rerun alone, so the failures are deterministic. In slice 43 all three win (turns 10, 21 and 9).
+waiting), 4904 (155) and 8291 (85), all on the same stack guard. Each fails again when rerun
+alone (2048 after 668 s, 4904 after 13 s, 8291 after 8 s), so the failures are
+deterministic. In slice 43 all three win (turns 10, 21 and 9).
 Under `p24` on the fixed binary, 2048 wins on turn 10; 4904 and 8291 were not run under `p24`.
 (The slice-43 log has no row for seed 7729, which is a separate gap.) The benchmark names
 only the first failure in its error output, so 4904 and 8291 were found because their
@@ -403,3 +404,10 @@ checkpoints are missing and then confirmed by single-seed reruns.
   `baylen_default_draws_more_and_pumps_less_than_p24`,
   `baylen_draw_guard_keeps_attackers_when_the_attack_already_kills_all`; the slice-13 tapped-tokens test pins
   `P24` (it exercises the pump cost).
+
+**Gates (final source, Jan 1, 2027).** `gates4`: clippy -D warnings OK, cargo test OK (839
+lib tests passed, 0 failed, plus all suites); its fmt check failed on whitespace in
+`planner/tests.rs`, fixed by `cargo fmt` (whitespace only) and rechecked OK. `gates5` and
+`gates6` (no clippy or cargo test): fmt OK, adapter and repository Python suites OK (106
+tests), verify-phase1 OK, compile-deck (Dumpster Dig identical, Baylen 100/100), metrics
+hashes 500161e1 / 4ad209ed, audit-decks 207 supported cards.
