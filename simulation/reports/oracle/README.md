@@ -2,6 +2,30 @@
 
 [Strategy index](../strategy-oracle.md) · [Bello](bello.md) · [Baylen](baylen.md)
 
+## GitHub Actions
+
+**Actions → Oracle matrix → Run workflow** runs on the owner's Mac from `main`.
+Select `gap`, `line`, `mulligan` or `tokens`, then enter just the flags on one
+line, e.g. `--kinds cast,land --seeds 5 --salts 4,12`. The form defaults to a
+one-seed smoke test. Replace the default flags for research runs. Dispatch
+executes immediately; preview the combinations locally before large runs.
+
+The Mac uploads the raw outputs and a batch journal. A GitHub-hosted job
+appends completed arms to [runs.jsonl](runs.jsonl), even if a later arm fails.
+`run_id` and `artifact_id` identify the Actions run and its download. Retain
+the download for long-term analysis before the artifact expires.
+
+Goldfish publishes [benchmarks.jsonl](benchmarks.jsonl) separately: one row per
+measured `main` revision and deck, including cache hits. Use `status` to distinguish
+`cached` from `simulated`, `result_sha256` to identify identical outcomes and
+`milestones.third_knockout_turn` for win timing. Full per-turn distributions
+remain in the Goldfish artifact. PRs publish artifacts only.
+
+**Strategy reports** checks the catalog against the decklists and compiled decks,
+and rejects stale generated tables on PRs. On `main` it regenerates the guides,
+validates them and commits changes. Only human review changes the card ratings
+and evidence or adds historical studies. Pull `main` before editing shared logs.
+
 ## Query the data
 
 Each file contains one JSON object per line. Stream it with `jq` or Python's
@@ -15,6 +39,8 @@ jq -r 'select(.deck=="baylen" and .status=="no" and .scope=="none") | .name' car
 jq 'select(.test=="mulligan" and .params.salts>0) | {first,seeds,params}' studies.jsonl
 # Which gap recipes produced observations? Drop smoke tests and censuses.
 jq -r 'select((.smoke|not) and .method=="gap" and .metrics.rows>0) | .recipe' runs.jsonl
+# Compare Baylen win timing by revision.
+jq -r 'select(.deck=="baylen") | [.revision,.status,.milestones.third_knockout_turn.mean] | @tsv' benchmarks.jsonl
 cd ../../..
 ```
 

@@ -192,6 +192,23 @@ def render(commander, result):
     return "\n".join(lines)
 
 
+def benchmark_record(name, revision, settings, result, status):
+    metrics = result["deck_metrics"]
+    return {
+        "revision": revision, "deck": "bello" if name == "dumpster-dig" else name,
+        "status": status, "first_seed": settings["first_seed"], "attempts": settings["games"],
+        "max_turns": result["max_turns"], "games": result["games"],
+        "failed_seeds": result.get("failed_seeds", {}), "outcome_counts": result["outcome_counts"],
+        "mean_own_turns": result["mean_own_turns"], "mean_mulligans": metrics["mean_mulligans"],
+        "keep_seven_rate": metrics["keep_seven_rate"], "result_sha256": result["result_sha256"],
+        "milestones": {
+            name: {stat: metrics[name][stat] for stat in ("mean", "median", "p95", "never")}
+            for name in ("commander_first_cast_turn", "first_knockout_turn", "second_knockout_turn",
+                         "third_knockout_turn", "first_lethal_on_board_turn")
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -217,9 +234,11 @@ def main():
                 f"Commit `{revision}` · seeds 1 through {args.games:,} · {MAX_TURNS} own turns maximum."]
     if args.base:
         sections.append(f"Compared with `{args.base}`. Negative turn changes mean earlier events.")
+    records = []
     for name, (compiled, commander) in decks.items():
         raw, status = measure(args.cache, binary, compiled, commander, settings)
         result = json.loads(raw)
+        records.append(benchmark_record(name, revision, settings, result, status))
         (args.output / f"{name}.json").write_bytes(raw)
         report = render(f"{commander} ({status})", result)
         if args.base:
@@ -235,6 +254,7 @@ def main():
             save(args.cache / index, raw)
         sections.append(report)
     (args.output / "report.md").write_text("\n\n".join(sections) + "\n")
+    (args.output / "benchmarks.jsonl").write_text("".join(json.dumps(row) + "\n" for row in records))
 
 
 if __name__ == "__main__":

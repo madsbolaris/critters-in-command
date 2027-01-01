@@ -18,7 +18,7 @@ else:
     from goldfish_report import DECKS, PLANNER, check_deck
 
 
-RUNS = Path("simulation/reports/oracle/runs.jsonl")
+RUNS = Path(os.environ.get("ORACLE_ARTIFACT", "simulation/reports/oracle")) / "runs.jsonl"
 KINDS = ("mulligan bottom land cast search discard gate tutor attack-target color "
          "force target free-cast finale-x timing payment block").split()
 COMMANDS = {"line": "oracle-goldfish", "gap": "oracle-gap",
@@ -191,9 +191,10 @@ def main():
         subprocess.run(["cargo", "build", "--locked", "--release"], cwd="simulation", check=True)
         revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain", "--", "simulation", "scripts",
-                                    f":(exclude){RUNS}"]):
+                                    ":(exclude)simulation/reports/oracle/runs.jsonl"]):
             revision += "+dirty"
-        directory = Path("simulation/target/oracle") / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        root = Path(os.environ.get("ORACLE_ARTIFACT", "simulation/target/oracle"))
+        directory = root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         directory.mkdir(parents=True)
         print(f"Results: {directory}", flush=True)
     for i, arm in enumerate(permutations(args), 1):

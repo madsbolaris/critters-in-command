@@ -156,14 +156,17 @@ python3 scripts/oracle_matrix.py tokens --draw spare,attackers,guarded --pump al
 ```
 
 The first three commands use Bello's legacy oracle. `tokens` compares fixed
-Baylen policies in the verified planner.
+Baylen policies in the verified planner. **Actions → Oracle matrix** runs
+selected permutations on the Mac and records completed arms on `main`.
+**Strategy reports** validates PRs and refreshes the guides on `main`.
 
 ### Goldfish PR reports
 
 Goldfish runs on pushes to `main` and owner-authored PRs from this repository
 touching simulator inputs, the two decklists or reporting code. Open **Actions → Goldfish → Summary**
 to read the results or download the artifact. **Actions → Goldfish → Run workflow**
-also runs it manually. The personal macOS runner plays Bello and Baylen against
+also runs it manually on `main`. Main runs update the [benchmark history](reports/oracle/benchmarks.jsonl).
+The personal macOS runner plays Bello and Baylen against
 passive opponents with the verified planner, seeds 1 through 9,999, capped at
 40 own turns. The report uses the checked-out revision's compiled decks and
 rejects stale decklists. Regenerate changed decks with `compile-deck` above.

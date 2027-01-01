@@ -5,6 +5,36 @@ import unittest
 from unittest.mock import patch
 
 from scripts import goldfish_report as report
+from scripts.append_report import append_batch
+
+
+class BenchmarkHistoryTests(unittest.TestCase):
+    def test_main_history_records_cached_revisions_once_and_rejects_mismatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history = Path(tmp) / "benchmarks.jsonl"
+            history.touch()
+            batch = Path(tmp) / "batch.jsonl"
+            for revision in ("1234567", "7654321"):
+                batch.write_text("".join(json.dumps({"deck": d, "status": "cached", "revision": revision}) + "\n"
+                                         for d in ("baylen", "bello")))
+                append_batch(history, batch, revision, 1, 2)
+                append_batch(history, batch, revision, 3, 4)
+            with self.assertRaisesRegex(ValueError, "revision"):
+                append_batch(history, batch, "invalid", 5, 6)
+            rows = [json.loads(line) for line in history.read_text().splitlines()]
+            self.assertEqual([(r["revision"], r["deck"], r["artifact_id"]) for r in rows],
+                             [(rev, deck, 2) for rev in ("1234567", "7654321") for deck in ("baylen", "bello")])
+
+    def test_published_benchmarks_have_complete_game_counts(self):
+        seen = set()
+        with Path("simulation/reports/oracle/benchmarks.jsonl").open() as history:
+            for line in history:
+                row = json.loads(line)
+                key = row["revision"], row["deck"]
+                self.assertNotIn(key, seen)
+                seen.add(key)
+                self.assertEqual(row["games"] + len(row["failed_seeds"]), row["attempts"])
+                self.assertEqual(sum(row["outcome_counts"].values()), row["games"])
 
 
 class GoldfishCacheTests(unittest.TestCase):

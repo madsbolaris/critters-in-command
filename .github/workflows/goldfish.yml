@@ -30,11 +30,14 @@ jobs:
     # This runner is a personal Mac. Never check out a fork's code here.
     if: >-
       github.repository == 'madsbolaris/critters-in-command' &&
-      (github.event_name == 'workflow_dispatch' ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == github.repository_owner))
     runs-on: critters-macos-arm64
+    outputs:
+      artifact: ${{ steps.report.outputs.artifact-id }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,3 +71,13 @@ jobs:
             echo
             cat "$RUNNER_TEMP/goldfish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/report.md"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: measurements
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-reports.yml
+    with:
+      artifact: ${{ needs.measurements.outputs.artifact }}
+      report: benchmarks

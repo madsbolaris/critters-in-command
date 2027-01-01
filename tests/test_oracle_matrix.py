@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from scripts import oracle_matrix as matrix
 from scripts import strategy_report as strategy
+from scripts.append_report import append_batch
 
 
 class OracleMatrixTests(unittest.TestCase):
@@ -26,6 +27,7 @@ class OracleMatrixTests(unittest.TestCase):
             self.assertTrue(card["strategy"] and card["implementation"], card["name"])
             self.assertIn(card["scope"], ("group", "card", "none"))
             self.assertEqual(bool(card["sources"]), card["scope"] != "none")
+            self.assertTrue(set(card["sources"]) <= ({"T"} if card["deck"] == "baylen" else {"L", "G"}))
         for page, rendered in strategy.pages():
             self.assertEqual(page.read_text(), rendered, "Run python3 scripts/strategy_report.py")
 
@@ -52,6 +54,18 @@ class OracleMatrixTests(unittest.TestCase):
         lines = output.getvalue().splitlines()
         self.assertIn("8 arms, 20 seed runs", lines[0])
         self.assertEqual(len(set(line.split(": ")[1] for line in lines[1:])), 8)
+
+    def test_ci_retries_do_not_duplicate_arms_but_repeat_experiments_are_distinct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            history = Path(tmp) / "runs.jsonl"
+            history.touch()
+            batch = Path(tmp) / "batch.jsonl"
+            batch.write_text("".join(json.dumps({"revision": "1234567", "output": f"batch/{i}.json"}) + "\n"
+                                     for i in (1, 2)))
+            for artifact in (10, 10, 11):
+                append_batch(history, batch, "12345678", 7, artifact)
+            self.assertEqual([json.loads(line)["artifact_id"] for line in history.read_text().splitlines()],
+                             [10, 10, 11, 11])
 
     def test_token_switches_and_seed_offset(self):
         args = matrix.parse_args("tokens --first 401 --draw spare,guarded --mana off".split())

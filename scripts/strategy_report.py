@@ -15,7 +15,7 @@ def render(page, cards):
     intro, marker, _ = page.partition(MARKER)
     if not marker:
         raise ValueError("Missing strategy table marker")
-    lines = [intro + marker, ""]
+    lines = [intro + marker, "", f"{len(cards)} distinct cards, {sum(c['quantity'] for c in cards)} copies.", ""]
     groups = {status: [card for card in cards if card["status"] == status] for status in SECTIONS}
     lines.append(" · ".join(f"[{heading} ({len(groups[status])})](#{heading.lower()})"
                             for status, heading in SECTIONS.items()))

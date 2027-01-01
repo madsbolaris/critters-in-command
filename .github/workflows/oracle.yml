@@ -1,0 +1,63 @@
+name: Oracle matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Bello legacy (gap, line, mulligan) or Baylen policy (tokens)
+        type: choice
+        options: [gap, line, mulligan, tokens]
+        required: true
+      options:
+        description: 'Matrix flags, e.g. --kinds cast,land --seeds 5 --salts 4,12'
+        type: string
+        default: --seeds 1 --smoke
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  experiments:
+    if: >-
+      github.repository == 'madsbolaris/critters-in-command' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: critters-macos-arm64
+    timeout-minutes: 360
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run selected permutations
+        shell: bash
+        env:
+          TEST: ${{ inputs.test }}
+          OPTIONS: ${{ inputs.options }}
+          ORACLE_ARTIFACT: ${{ runner.temp }}/oracle-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir "$ORACLE_ARTIFACT"
+          touch "$ORACLE_ARTIFACT/runs.jsonl"
+          read -r -a flags <<< "$OPTIONS"
+          python3 scripts/oracle_matrix.py "$TEST" "${flags[@]}" --run
+      - name: Upload raw results and completed arms
+        if: ${{ !cancelled() }}
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oracle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oracle-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+
+  publish:
+    needs: experiments
+    if: ${{ !cancelled() && needs.experiments.outputs.artifact != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-reports.yml
+    with:
+      artifact: ${{ needs.experiments.outputs.artifact }}
+      report: runs

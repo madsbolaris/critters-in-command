@@ -5,7 +5,7 @@
 | Bello | [Dumpster Dig](oracle/bello.md) | [Legacy line search](oracle-line-analysis.md) and [mulligans and gaps](mulligan-oracle-audit.md) |
 | Baylen | [Somebunny Brought the Whole Warren](oracle/baylen.md) | [Token policy comparisons](baylen-oracle-audit.md) |
 
-[Run experiments and query data](oracle/README.md) · [Cards](oracle/cards.jsonl) · [Historical studies](oracle/studies.jsonl) · [Run log](oracle/runs.jsonl)
+[Run experiments and query data](oracle/README.md) · [Cards](oracle/cards.jsonl) · [Historical studies](oracle/studies.jsonl) · [Run log](oracle/runs.jsonl) · [Benchmarks](oracle/benchmarks.jsonl)
 
 Scope: the two compiled player lists at `f1e8683`. Each row gives a proposed play
 and its payoff, not a claim of proven optimality. The goal is the earliest win
